@@ -311,5 +311,554 @@ LAB.extend("fml-fracdiff", {
         "Repeat the analysis on Binance BTCUSDT daily or hourly returns (data.binance.vision) and contrast the crypto memory profile with US equities."
       ]
     }
+  ],
+  "problems": [
+    {
+      "id": "fml-fracdiff-x1",
+      "title": "Fractional-difference weights by hand",
+      "points": 9,
+      "difficulty": 1,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 5 (the method: binomial expansion and weights)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>The weights of $(1-B)^d$ satisfy $\\omega_0=1$, $\\omega_k=-\\omega_{k-1}\\frac{d-k+1}{k}$. Take $d=0.5$ and the last five log prices $X_{t-4},\\dots,X_t=4.600,\\ 4.610,\\ 4.605,\\ 4.620,\\ 4.630$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Compute $\\omega_0,\\dots,\\omega_4$ and the partial sum $S_4=\\sum_{k=0}^4\\omega_k$. Verify $S_4$ with the product formula $S_L=\\prod_{k=1}^L(1-d/k)$.",
+          "hints": [
+            "$\\omega_2=-\\omega_1(d-1)/2$."
+          ],
+          "solution": "<p>$\\omega_1=-0.5$; $\\omega_2=-(-0.5)(-0.5)/2=-0.125$; $\\omega_3=-(-0.125)(-1.5)/3=-0.0625$; $\\omega_4=-(-0.0625)(-2.5)/4=-0.0390625$. $S_4=1-0.5-0.125-0.0625-0.0390625=0.2734375$. Product: $0.5\\times0.75\\times0.8\\overline3\\times0.875=0.2734375$. ✓</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Four weights correct"
+            },
+            {
+              "pts": 1,
+              "item": "$S_4=0.2734$"
+            },
+            {
+              "pts": 1,
+              "item": "Product-formula check"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "Compute the width-4 fractionally differenced value $\\tilde X_t=\\sum_{k=0}^4\\omega_kX_{t-k}$. What fraction of it comes from the level term $S_4X_t$?",
+          "hints": [
+            "Pair each weight with the right lag: $\\omega_0$ with $X_t=4.630$."
+          ],
+          "solution": "<p>$\\tilde X_t=4.630-0.5(4.620)-0.125(4.605)-0.0625(4.610)-0.0390625(4.600)=1.2766$. The level term is $S_4X_t=0.2734\\times4.630=1.2660$, so 99% of the value is a scaled price level and only $0.0106$ comes from recent price changes. With only four weights the filter has not differenced much at all.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Value ≈ 1.2766"
+            },
+            {
+              "pts": 1,
+              "item": "Level share ≈ 99% with interpretation"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Explain (i) why all $\\omega_k$, $k\\ge1$, are negative for $0\\lt d\\lt1$; (ii) what $\\sum_{k=0}^\\infty\\omega_k=0$ implies and why truncation spoils it; (iii) how fast $|\\omega_k|$ decays, and compare the asymptotic value at $k=4$ with the exact one.",
+          "hints": [
+            "$|\\omega_k|\\sim k^{-d-1}/|\\Gamma(-d)|$, $\\Gamma(-0.5)=-2\\sqrt\\pi$."
+          ],
+          "solution": "<p>(i) $\\omega_1=-d\\lt0$, and for $k\\ge2$ the factor $-(d-k+1)/k=(k-1-d)/k\\gt0$ preserves the sign. (ii) $\\sum\\omega_k=(1-1)^d=0$: the infinite filter annihilates a constant, so it removes the level and can produce a stationary series. A truncated filter sums to $S_L\\gt0$, so it keeps a loading $S_L$ on the level. Here it is 0.27, which is why (b) is mostly level. (iii) $|\\omega_k|\\sim k^{-d-1}/|\\Gamma(-d)|$ decays hyperbolically, not geometrically; that long tail is the memory. At $k=4$: $4^{-1.5}/(2\\sqrt\\pi)=0.0353$ against the exact $0.0391$. The approximation is already within about 10%.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Sign argument"
+            },
+            {
+              "pts": 1,
+              "item": "Sum-to-zero vs truncated $S_L\\gt0$ level loading"
+            },
+            {
+              "pts": 1,
+              "item": "Hyperbolic decay and the $k=4$ comparison"
+            }
+          ]
+        }
+      ],
+      "takeaway": "The weights are $1,-d$, and then a slowly decaying negative tail. They sum to zero only in the limit, so every truncated filter keeps a level loading $S_L$. With very few weights it is mostly a scaled price."
+    },
+    {
+      "id": "fml-fracdiff-x2",
+      "title": "FFD window width, level loading and warm-up cost",
+      "points": 10,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 5 (fixed-width window fracdiff)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>FFD keeps the weights with $|\\omega_k|\\ge\\tau$ and applies them at every $t$; the width $L$ is the last kept lag. Use $|\\omega_k|\\approx k^{-d-1}/|\\Gamma(-d)|$ and $S_L\\approx L^{-d}/\\Gamma(1-d)$, with $\\Gamma(-0.35)=-3.957$, $\\Gamma(0.65)=1.385$, $\\Gamma(-0.5)=-3.545$, $\\Gamma(0.5)=1.772$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Derive $L\\approx\\big(\\tau\\,|\\Gamma(-d)|\\big)^{-1/(1+d)}$ and evaluate it for $d=0.35$ and $d=0.5$ at $\\tau=10^{-4}$ and $\\tau=10^{-5}$. How does $L$ scale when $\\tau$ falls tenfold?",
+          "hints": [
+            "Solve $k^{-d-1}/|\\Gamma(-d)|=\\tau$ for $k$."
+          ],
+          "solution": "<p>Setting $k^{-(1+d)}/|\\Gamma(-d)|=\\tau$ gives $L\\approx(\\tau|\\Gamma(-d)|)^{-1/(1+d)}$.</p>\n<ul><li>$d=0.35$: $\\tau=10^{-4}$: $(3.957\\times10^{-4})^{-1/1.35}\\approx332$; $\\tau=10^{-5}$: $\\approx1825$.</li><li>$d=0.5$: $\\tau=10^{-4}$: $(3.545\\times10^{-4})^{-2/3}\\approx200$; $\\tau=10^{-5}$: $\\approx927$.</li></ul>\n<p>Exact counts from the recursion are 331, 1825, 199 and 926. A tenfold fall in $\\tau$ multiplies $L$ by $10^{1/(1+d)}$: 5.5 for $d=0.35$ and 4.6 for $d=0.5$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Derivation"
+            },
+            {
+              "pts": 2,
+              "item": "Four widths (≈331, 1825, 199, 926)"
+            },
+            {
+              "pts": 1,
+              "item": "Scaling factor $10^{1/(1+d)}$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "For each case compute the level loading $S_L$ and the warm-up in years of daily data (252 days a year).",
+          "hints": [
+            "$S_L\\approx L^{-d}/\\Gamma(1-d)$."
+          ],
+          "solution": "<table><thead><tr><th>$d$</th><th>$\\tau$</th><th>$L$</th><th>$S_L$</th><th>Warm-up (years)</th></tr></thead>\n<tbody><tr><td>0.35</td><td>$10^{-4}$</td><td>331</td><td>0.095</td><td>1.3</td></tr>\n<tr><td>0.35</td><td>$10^{-5}$</td><td>1825</td><td>0.052</td><td>7.2</td></tr>\n<tr><td>0.5</td><td>$10^{-4}$</td><td>199</td><td>0.040</td><td>0.8</td></tr>\n<tr><td>0.5</td><td>$10^{-5}$</td><td>926</td><td>0.019</td><td>3.7</td></tr></tbody></table>\n<p>The asymptotic $S_L$ agrees with the exact partial sums to three decimals. Halving the level loading costs roughly a fivefold longer warm-up.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Correct $S_L$ values"
+            },
+            {
+              "pts": 1,
+              "item": "Warm-up years"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Equity critique: in a US universe, many names have fewer than four years of listed history. Discuss what $\\tau=10^{-5}$ does to the sample, and why $\\tau$ must not be tuned on backtest results.",
+          "hints": [
+            "Which names can have the feature, and which period does each name's model train on?"
+          ],
+          "solution": "<p>At $\\tau=10^{-5}$ and $d=0.35$, a name needs 7.2 years of history before the feature exists. Recent IPOs, spin-offs and many small caps are then excluded or need imputation. The covered universe skews toward old, large survivors, which is a selection bias correlated with size and with returns. Within each name, the first $L$ observations are lost, which changes the training period. Tuning $\\tau$ on backtest performance therefore selects the sample as well as the feature: it is look-ahead and multiple testing. Fix $\\tau$ in advance from data frequency and history length (for example $10^{-4}$ for daily data), report $L$ and coverage, and count any search over $(d,\\tau)$ as trials.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Universe/coverage selection bias from long warm-up"
+            },
+            {
+              "pts": 1,
+              "item": "Training-window change and look-ahead/multiple testing"
+            },
+            {
+              "pts": 1,
+              "item": "Concrete policy (fix $\\tau$ ex ante, report $L$ and coverage)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "FFD width scales as $\\tau^{-1/(1+d)}$ and the level loading as $L^{-d}$. Small thresholds buy little extra differencing at the cost of years of warm-up and a biased universe."
+    },
+    {
+      "id": "fml-fracdiff-x3",
+      "title": "FFD of a random walk: how long until the unit root shows?",
+      "points": 14,
+      "difficulty": 3,
+      "source": {
+        "label": "López de Prado (2018), AFML ch. 5; Hosking (1981), Fractional differencing, Biometrika 68(1)",
+        "url": "https://doi.org/10.1093/biomet/68.1.165",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Let $X_t=X_{t-1}+\\varepsilon_t$ with i.i.d. $\\varepsilon_t$ of variance $\\sigma^2$, and apply FFD with weights $\\omega_0,\\dots,\\omega_L$ and partial sums $S_j=\\sum_{k=0}^j\\omega_k$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Show that $\\tilde X_t=S_LX_{t-L}+\\sum_{j=0}^{L-1}S_j\\varepsilon_{t-j}$. Conclude that $\\tilde X$ is I(1) for any $d\\lt1$, and give the variance $V_L\\sigma^2$ of the stationary part.",
+          "hints": [
+            "Write $X_{t-k}=X_{t-L}+\\sum_{j=k}^{L-1}\\varepsilon_{t-j}$ and swap the order of summation."
+          ],
+          "solution": "<p>Substituting $X_{t-k}=X_{t-L}+\\sum_{j=k}^{L-1}\\varepsilon_{t-j}$:</p>\n$$\\tilde X_t=\\sum_{k=0}^L\\omega_kX_{t-L}+\\sum_{k=0}^{L}\\omega_k\\sum_{j=k}^{L-1}\\varepsilon_{t-j}=S_LX_{t-L}+\\sum_{j=0}^{L-1}\\Big(\\sum_{k=0}^{j}\\omega_k\\Big)\\varepsilon_{t-j}=S_LX_{t-L}+\\sum_{j=0}^{L-1}S_j\\varepsilon_{t-j}.$$\n<p>The second term is a finite moving average, so it is stationary with variance $\\sigma^2V_L$, $V_L=\\sum_{j=0}^{L-1}S_j^2$. The first is the random walk scaled by $S_L\\gt0$, so $\\tilde X$ is still I(1) for any truncated filter with $d\\lt1$. (A numerical check on a simulated path reproduces $\\tilde X_t$ to machine precision.)</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Substitution"
+            },
+            {
+              "pts": 1,
+              "item": "Exchange of sums giving $S_j$ weights"
+            },
+            {
+              "pts": 1,
+              "item": "I(1) conclusion"
+            },
+            {
+              "pts": 1,
+              "item": "$V_L=\\sum S_j^2$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "For $d=0.35$, $\\tau=10^{-4}$: $L=331$, $S_L=0.0947$, $V_L=9.24$. Over a sample of length $T$, a demeaned random walk has expected sample variance $\\sigma^2T/6$. Find the sample length $T^*$ at which the I(1) component's sample variance equals the stationary part's variance, in years of daily data. Repeat for $d=0.5$ ($L=199$, $S_L=0.0400$, $V_L=2.75$).",
+          "hints": [
+            "Solve $S_L^2T/6=V_L$."
+          ],
+          "solution": "<p>$T^*=6V_L/S_L^2$. For $d=0.35$: $6\\times9.24/0.0947^2=6{,}180$ days, about <strong>24.5 years</strong>. For $d=0.5$: $6\\times2.75/0.0400^2=10{,}300$ days, about <strong>41 years</strong>. On typical samples of 5–20 years, the stationary moving average dominates the variance of the FFD series, so it looks stationary even though it is not.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Equation $T^*=6V_L/S_L^2$"
+            },
+            {
+              "pts": 2,
+              "item": "≈ 6,180 days (24.5 y) and ≈ 10,300 days (41 y)"
+            },
+            {
+              "pts": 1,
+              "item": "Interpretation for typical sample lengths"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Explain why an ADF test on $\\tilde X$ rejects the unit root on a 10-year daily sample, and why that rejection is not evidence that $\\tilde X$ is stationary.",
+          "hints": [
+            "What does the process look like to a test: a small unit-root component plus a large stationary component?"
+          ],
+          "solution": "<p>$\\tilde X$ is a small random walk plus a large stationary component. In first differences this is an MA process with a root close to $-1$: the unit root is almost cancelled. ADF regressions with a few lags are badly oversized in exactly this case (Schwert's 1989 Monte Carlo evidence). At $T\\ll T^*$ the sample path behaves like the stationary MA, so the test rejects. The rejection reflects low power against a near-cancelled unit root in a finite sample. It does not show that the series is I(0). As $T$ grows past $T^*$ the random walk dominates and rejections disappear, so the \"minimum $d$\" rises with sample length.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Near-cancelling MA root / small unit-root component"
+            },
+            {
+              "pts": 1,
+              "item": "ADF size distortion in this setting"
+            },
+            {
+              "pts": 1,
+              "item": "Rejection is finite-sample; $d^*$ depends on $T$"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique the use of $\\operatorname{corr}(\\tilde X,X)$ as evidence that FFD \"preserves memory\". Simulation with $d=0.35$, $\\tau=10^{-4}$ gives an average correlation of 0.76 at $T=1{,}000$, 0.85 at $T=6{,}000$ and 0.97 at $T=50{,}000$. Explain the trend and suggest a better criterion.",
+          "hints": [
+            "Both series share the I(1) component, and the MA part also loads on the most recent shocks in $X_t$."
+          ],
+          "solution": "<p>Two effects drive the correlation. The MA part loads most on the recent shocks, which are also part of $X_t$. And $\\tilde X$ contains $S_LX_{t-L}$, a scaled copy of the level whose share of the sample variance grows linearly in $T$. As $T\\to\\infty$ the shared random walk dominates both series and the correlation goes to 1 for any $d\\lt1$ and any truncation. High correlation is mechanical; it measures how long the sample is, not how much useful memory is kept. A better criterion: the out-of-sample predictive gain of the feature under purged CV, relative to returns and to standard level-based characteristics.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Shared I(1) component and recent shocks drive the correlation"
+            },
+            {
+              "pts": 1,
+              "item": "Correlation → 1 with $T$, so it is mechanical"
+            },
+            {
+              "pts": 1,
+              "item": "Predictive-value criterion"
+            }
+          ]
+        }
+      ],
+      "takeaway": "FFD of a random walk is the scaled random walk $S_LX_{t-L}$ plus a moving average with variance $\\sigma^2\\sum S_j^2$. The unit root only becomes visible after about $6\\sum S_j^2/S_L^2$ observations, decades for usual settings."
+    },
+    {
+      "id": "fml-fracdiff-x4",
+      "title": "ARFIMA(0,d,0): hyperbolic autocorrelation and the cost of long memory",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "Hosking (1981), Fractional differencing, Biometrika 68(1); Corsi (2009), A simple approximate long-memory model of realized volatility, J. Financial Econometrics 7(2)",
+        "url": "https://doi.org/10.1093/biomet/68.1.165",
+        "relation": "motivated by"
+      },
+      "stem": "<p>A stationary ARFIMA$(0,d,0)$ process $(1-B)^dx_t=\\varepsilon_t$, $0\\lt d\\lt\\tfrac12$, has autocorrelations</p>\n$$\\rho_k=\\frac{\\Gamma(k+d)\\,\\Gamma(1-d)}{\\Gamma(k-d+1)\\,\\Gamma(d)}.$$\n<p>Take $d=0.3$, a typical estimate for log realised volatility. Use $\\Gamma(0.7)=1.2981$, $\\Gamma(0.3)=2.9916$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Derive $\\rho_1=d/(1-d)$ and the recursion $\\rho_k=\\rho_{k-1}\\frac{k-1+d}{k-d}$, and compute $\\rho_1,\\rho_2$. Show that $\\rho_k\\sim\\frac{\\Gamma(1-d)}{\\Gamma(d)}k^{2d-1}$.",
+          "hints": [
+            "$\\Gamma(z+1)=z\\Gamma(z)$. For the asymptote use $\\Gamma(k+a)/\\Gamma(k+b)\\sim k^{a-b}$."
+          ],
+          "solution": "<p>$\\rho_1=\\frac{\\Gamma(1+d)\\Gamma(1-d)}{\\Gamma(2-d)\\Gamma(d)}=\\frac{d\\Gamma(d)\\Gamma(1-d)}{(1-d)\\Gamma(1-d)\\Gamma(d)}=\\frac d{1-d}$. The ratio $\\rho_k/\\rho_{k-1}=\\frac{\\Gamma(k+d)}{\\Gamma(k-1+d)}\\cdot\\frac{\\Gamma(k-d)}{\\Gamma(k-d+1)}=\\frac{k-1+d}{k-d}$. For $d=0.3$: $\\rho_1=0.4286$ and $\\rho_2=0.4286\\times1.3/1.7=0.3277$. Asymptotically $\\Gamma(k+d)/\\Gamma(k+1-d)\\sim k^{2d-1}$, so $\\rho_k\\sim Ck^{2d-1}$ with $C=\\Gamma(0.7)/\\Gamma(0.3)=0.4339$: $\\rho_k\\approx0.434\\,k^{-0.4}$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\rho_1$ derivation"
+            },
+            {
+              "pts": 1,
+              "item": "Recursion"
+            },
+            {
+              "pts": 1,
+              "item": "Values 0.4286, 0.3277"
+            },
+            {
+              "pts": 1,
+              "item": "Asymptotic $Ck^{2d-1}$ with $C\\approx0.434$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Compute $\\rho_{50}$ from the asymptote, and compare it with an AR(1) with the same lag-1 autocorrelation. Relate the decay to the Hurst exponent and to the behaviour of the spectral density near frequency zero.",
+          "hints": [
+            "$50^{-0.4}=0.2091$."
+          ],
+          "solution": "<p>$\\rho_{50}\\approx0.434\\times0.2091=0.0907$ (exact recursion: 0.0907). AR(1) with $\\phi=0.4286$: $\\phi^{50}\\approx4\\times10^{-19}$. The ARFIMA autocorrelation decays hyperbolically, the AR(1) geometrically. The sum $\\sum\\rho_k$ diverges because $2d-1\\gt-1$, which is long memory. Equivalently, $H=d+\\tfrac12=0.8$ (persistent), and the spectral density diverges at the origin as $f(\\lambda)\\sim c|\\lambda|^{-2d}=c|\\lambda|^{-0.6}$, which is what the GPH regression estimates.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\rho_{50}\\approx0.091$ vs ≈ 0 for AR(1)"
+            },
+            {
+              "pts": 1,
+              "item": "$H=0.8$"
+            },
+            {
+              "pts": 1,
+              "item": "Spectral pole $|\\lambda|^{-2d}$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "The variance ratio $\\mathrm{VR}(n)=n\\operatorname{Var}(\\bar x_n)/\\gamma_0=1+2\\sum_{k=1}^{n-1}(1-k/n)\\rho_k$. Using the asymptote, show that $\\mathrm{VR}(n)\\approx\\frac{\\Gamma(1-d)}{\\Gamma(d)}\\frac{n^{2d}}{d(2d+1)}$. Evaluate it at $n=250$ and give the effective sample size. Why does this matter when you normalise a long-memory feature (realised vol, volume, spread) cross-sectionally or over time?",
+          "hints": [
+            "Replace the sum by $\\int_0^n(1-k/n)k^{2d-1}dk=n^{2d}\\big(\\frac1{2d}-\\frac1{2d+1}\\big)$. $250^{0.6}=27.46$."
+          ],
+          "solution": "<p>$2\\sum(1-k/n)\\rho_k\\approx2C\\int_0^n(1-k/n)k^{2d-1}dk=2Cn^{2d}\\frac{1}{2d(2d+1)}=\\frac{C\\,n^{2d}}{d(2d+1)}$, and this term dominates the leading 1. At $n=250$: $0.434\\times27.46/(0.3\\times1.6)=24.8$ (the exact sum also gives 24.8; a simulation gives 24.3). Effective sample size: $250/24.8\\approx10$. A year of daily observations of log realised volatility estimates its mean about as well as 10 independent observations would. Trailing-mean normalisations (z-scores of volatility or volume against a one-year mean) are therefore very noisy and slowly drifting, and standard errors that assume short memory are far too small.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Integral approximation to the stated form"
+            },
+            {
+              "pts": 1,
+              "item": "VR ≈ 24.8, ESS ≈ 10"
+            },
+            {
+              "pts": 1,
+              "item": "Consequence for normalisation/inference"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: HAR models of realised volatility (daily, weekly, monthly averages) fit the same data about as well as ARFIMA. Explain why, and what that implies for claiming that volatility \"has $d=0.3$\".",
+          "hints": [
+            "A sum of a few AR components with different persistence can mimic a power law over a finite range of lags."
+          ],
+          "solution": "<p>HAR is a restricted AR(22): a combination of three components with time scales of 1, 5 and 22 days. A few exponentials with geometrically spaced time scales can approximate a power-law decay over a finite range of lags. Over 1–100 days the two autocorrelation functions are nearly indistinguishable, although HAR has short memory asymptotically. With finite samples, breaks and regime shifts (which also create spurious long memory), \"$d=0.3$\" is best read as a convenient description of persistence over the horizons that matter, not as a structural parameter. Choose between the models on out-of-sample forecast loss.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Mixture of time scales mimics hyperbolic decay over a finite range"
+            },
+            {
+              "pts": 1,
+              "item": "Implication: $d$ descriptive, choose by forecasting performance"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Long memory means hyperbolic autocorrelation $\\rho_k\\approx0.43k^{-0.4}$ at $d=0.3$. It is expensive statistically: a year of daily data has an effective sample size of about 10 for estimating the mean."
+    },
+    {
+      "id": "fml-fracdiff-x5",
+      "title": "What is an FFD feature in a cross-sectional equity model?",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 5 (FFD implementation, maximum memory preservation)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Write log price $X_t$ and returns $r_t=X_t-X_{t-1}$. Use FFD with $d=0.4$, $\\tau=10^{-4}$, which gives $L=281$ and $S_L=0.0704$. Partial sums are $S_j=\\prod_{k=1}^j(1-d/k)$: $S_1=0.600$, $S_5=0.344$, $S_{21}=0.198$, $S_{63}=0.128$, $S_{252}=0.0735$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Show that $\\tilde X_t=S_LX_t+\\sum_{j=0}^{L-1}(S_j-S_L)\\,r_{t-j}$. Interpret both terms.",
+          "hints": [
+            "Write $X_{t-k}=X_t-\\sum_{j=0}^{k-1}r_{t-j}$ and swap the sums: $\\sum_{k=j+1}^L\\omega_k=S_L-S_j$."
+          ],
+          "solution": "<p>Substituting $X_{t-k}=X_t-\\sum_{j=0}^{k-1}r_{t-j}$:</p>\n$$\\tilde X_t=\\sum_{k=0}^L\\omega_kX_t-\\sum_{j=0}^{L-1}r_{t-j}\\sum_{k=j+1}^{L}\\omega_k=S_LX_t-\\sum_{j=0}^{L-1}(S_L-S_j)r_{t-j}=S_LX_t+\\sum_{j=0}^{L-1}(S_j-S_L)r_{t-j}.$$\n<p>Term 1 is the <em>current</em> log price level with a small weight $S_L$. Term 2 is a weighted sum of past returns with positive, slowly declining weights $S_j-S_L$, starting at $1-S_L\\approx0.93$ on today's return. So an FFD feature is \"a little log price plus a long, front-loaded momentum signal\".</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Correct derivation"
+            },
+            {
+              "pts": 1,
+              "item": "Level term interpretation"
+            },
+            {
+              "pts": 1,
+              "item": "Return-weighting interpretation (front-loaded momentum)"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Treat returns as i.i.d. (i) Compute the ratio of the weights on lag 21 and lag 252 to the weight on lag 0. (ii) Of the variance of the return part, 60% comes from lags 0–4 and 34% from lag 0 alone (numerical summation). The correlation of the return part with the trailing 1-day, 5-day, 21-day and 252-day returns is 0.58, 0.71, 0.75 and 0.52. Show how the 1-day correlation follows from the weights, and say which standard equity characteristic the feature most resembles.",
+          "hints": [
+            "With i.i.d. returns, the correlation with $r_t$ is $(S_0-S_L)/\\sqrt{\\sum_j(S_j-S_L)^2}$."
+          ],
+          "solution": "<p>(i) $(S_{21}-S_L)/(1-S_L)=(0.198-0.070)/0.930=0.137$ and $(S_{252}-S_L)/(1-S_L)=0.003/0.930=0.0034$. A one-month-old return gets about 14% of today's weight; a one-year-old return gets almost none.</p>\n<p>(ii) $\\operatorname{corr}(\\text{part},r_t)=\\frac{1-S_L}{\\sqrt{\\sum(S_j-S_L)^2}}$. Since lag 0 contributes 34% of the variance, the correlation is $\\sqrt{0.34}=0.58$. The correlation peaks at about one month (0.75), so the return part behaves like a past-month return, the <strong>short-term reversal</strong> characteristic, with extra weight on the last few days. The level part is a log-price (nominal price) characteristic.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Weight ratios 0.137 and 0.0034"
+            },
+            {
+              "pts": 1,
+              "item": "Derives 0.58 from the variance share"
+            },
+            {
+              "pts": 2,
+              "item": "Identifies short-term reversal / 1-month return and the price-level component"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Critique the claim that FFD adds \"memory\" to a cross-sectional equity model. What should the evaluation control for, and what does the level term do cross-sectionally?",
+          "hints": [
+            "Two stocks with identical returns but prices of 10 and 1,000 USD."
+          ],
+          "solution": "<p>Most of the feature's variance is recent returns, so it is largely a re-weighted short-term reversal or momentum signal. Any apparent alpha must be shown to be incremental to 1-month reversal, 12-1 momentum, 52-week-high distance and moving-average gaps. Use feature importance on clustered features, or residualise the feature on these characteristics. The level term $S_LX_t$ differs across names by $S_L\\Delta\\log P$: for prices of 10 and 1,000 USD, $0.0704\\times\\ln100=0.32$, about ten times the standard deviation of the return part at 2% daily volatility ($0.02\\sqrt{\\sum(S_j-S_L)^2}\\approx0.032$). Without cross-sectional normalisation the feature sorts stocks by nominal price, which is a low-price or small-cap tilt, and splits change it. Normalise or remove the level term, and test against these baselines out of sample under purged CV.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Overlap with existing return characteristics; need for incremental test"
+            },
+            {
+              "pts": 1,
+              "item": "Level offset 0.32 and the nominal-price tilt"
+            },
+            {
+              "pts": 1,
+              "item": "Concrete remedy (normalise, residualise, purged CV)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Algebraically, FFD is $S_L\\times$ log price plus a front-loaded weighted sum of past returns. In a cross-section it behaves like short-term reversal plus a nominal-price tilt, so test it against those characteristics before crediting it with memory."
+    },
+    {
+      "id": "fml-fracdiff-x6",
+      "title": "Expanding windows drift; unadjusted splits echo for a year",
+      "points": 10,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 5 (expanding window vs fixed-width window)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Take $d=0.4$ and partial sums $S_j=\\prod_{k=1}^j(1-d/k)$, with $S_9=0.2752$, $S_{21}=0.1976$, $S_{63}=0.1278$, $S_{99}=0.1067$, $S_{252}=0.0735$, $S_{999}=0.0424$. FFD with $\\tau=10^{-4}$ has $L=281$, $S_L=0.0704$, and its stationary part has standard deviation $0.048$ when daily volatility is 2%.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Apply the expanding-window fractional difference $\\tilde X_t=\\sum_{k=0}^{t-1}\\omega_kX_{t-k}$ to a constant log price $X\\equiv\\ln50=3.912$. Give $\\tilde X_t$ for $t=1,10,100,1000$, and the FFD value. What does this show?",
+          "hints": [
+            "For a constant input, the output is the constant times the sum of the weights used."
+          ],
+          "solution": "<p>$\\tilde X_t=3.912\\,S_{t-1}$: $t=1$: $3.912$; $t=10$: $3.912\\times0.2752=1.076$; $t=100$: $3.912\\times0.1067=0.417$; $t=1000$: $3.912\\times0.0424=0.166$. FFD: $3.912\\times0.0704=0.275$ at every $t$. The expanding filter produces a downward-drifting series from an input that never changes: its mean depends on $t$ because each point uses a different filter. It cannot be computed consistently in live trading without recomputing all history. FFD applies the same filter everywhere and so has a constant offset.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Values 3.912, 1.076, 0.417, 0.166"
+            },
+            {
+              "pts": 1,
+              "item": "FFD constant 0.275"
+            },
+            {
+              "pts": 1,
+              "item": "Interpretation: time-varying filter means spurious drift"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "A 2:1 split is left unadjusted, so $X$ drops by $\\ln2$ on day $s$. Show that the FFD response $k$ days later is $-\\ln2\\cdot S_{\\min(k,L)}$. Evaluate it at $k=0,21,63,252$ and in the long run, and express the size in units of the feature's stationary standard deviation.",
+          "hints": [
+            "FFD is linear: the response to a unit step is the cumulative sum of the weights."
+          ],
+          "solution": "<p>The input is $-\\ln2\\cdot\\mathbb 1\\{t\\ge s\\}$. By linearity $\\tilde X_{s+k}$ shifts by $-\\ln2\\sum_{j=0}^{\\min(k,L)}\\omega_j=-\\ln2\\cdot S_{\\min(k,L)}$. Values: $k=0$: $-0.693$ (14 sd); $k=21$: $-0.137$ (2.8 sd); $k=63$: $-0.089$ (1.8 sd); $k=252$: $-0.051$ (1.1 sd); for $k\\ge281$ it stays at $-\\ln2\\cdot S_L=-0.049$ (1.0 sd) permanently. One unadjusted split contaminates the feature for more than a year and leaves a permanent offset.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Step response is $S_k$ by linearity"
+            },
+            {
+              "pts": 2,
+              "item": "Values −0.693, −0.137, −0.089, −0.051, −0.049"
+            },
+            {
+              "pts": 1,
+              "item": "Standardised magnitudes (≈14, 2.8, 1.8, 1.1, 1.0 sd)"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Explain what input series FFD must be applied to in an equity panel, and critique using vendor \"adjusted close\" for it.",
+          "hints": [
+            "Splits, dividends and retroactive adjustment factors."
+          ],
+          "solution": "<p>Apply FFD to a continuous total-return log-price index per name, adjusted for splits <em>and</em> dividends. Otherwise every split or dividend is filtered as a price move, with the slowly decaying echo of (b) (a dividend is a smaller step of size $\\ln(1-\\text{div}/P)$). Vendor adjusted closes rescale history multiplicatively at each new event. In log terms that shifts all past $X$ by a constant, which changes past FFD values by $S_L\\times$ constant, so features from an old download differ from a new one. For point-in-time research, build the total-return index from the corporate-action history as known at each date, or note that log-constant shifts only move the $S_L$-weighted level term, and remove that term by cross-sectional normalisation.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Total-return, split- and dividend-adjusted log index per name"
+            },
+            {
+              "pts": 1,
+              "item": "Retroactive adjustment shifts FFD by $S_L\\times$ constant (look-ahead/irreproducibility)"
+            },
+            {
+              "pts": 1,
+              "item": "Point-in-time remedy or level-term normalisation"
+            }
+          ]
+        }
+      ],
+      "takeaway": "An expanding window turns a constant into a drifting series, and FFD's response to a step is $S_k$, which decays like $k^{-d}$. Feed FFD a clean, point-in-time total-return index, or a single split will echo through the feature for a year."
+    }
   ]
-});
+}
+);

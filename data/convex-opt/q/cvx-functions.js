@@ -301,6 +301,598 @@ LAB.extend("cvx-functions", {
         "Compare scenario counts needed for stable weights at alpha = 0.90, 0.95, 0.99, and relate them to the number of tail scenarios (1 - alpha) N."
       ]
     }
+  ],
+  "problems": [
+    {
+      "id": "cvx-functions-x1",
+      "title": "Hessians of quadratic-over-linear and of portfolio volatility",
+      "points": 8,
+      "difficulty": 1,
+      "source": {
+        "label": "B&V §3.1.4 (second-order conditions) and §3.1.5 (quadratic-over-linear, norms)",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Second-order checks of two functions that appear in every portfolio formulation: $f(x,y)=x^2/y$ on $y\\gt0$, and the ex-ante volatility $\\sigma(w)=\\sqrt{w^T\\Sigma w}$ with $\\Sigma\\succ0$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Compute $\\nabla^2 f$ for $f(x,y)=x^2/y$ and show it is PSD on $y\\gt0$. What is its rank, and which direction is flat?",
+          "hints": [
+            "Write the Hessian as a scalar times an outer product."
+          ],
+          "solution": "<p>$f_x=2x/y$, $f_y=-x^2/y^2$, $f_{xx}=2/y$, $f_{xy}=-2x/y^2$, $f_{yy}=2x^2/y^3$. Hence</p>$$\\nabla^2f(x,y)=\\frac{2}{y^3}\\begin{bmatrix}y^2&-xy\\\\-xy&x^2\\end{bmatrix}=\\frac{2}{y^3}\\begin{bmatrix}y\\\\-x\\end{bmatrix}\\begin{bmatrix}y\\\\-x\\end{bmatrix}^T\\succeq0\\quad(y\\gt0).$$<p>It has rank 1. The null direction is $(x,y)$ itself: $f$ is positively homogeneous of degree 1 ($f(tx,ty)=tf(x,y)$), so it is linear along rays through the origin. Example: at $(1.5,2)$ the Hessian is $\\begin{bmatrix}1&-0.75\\\\-0.75&0.5625\\end{bmatrix}$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correct second derivatives"
+            },
+            {
+              "pts": 1,
+              "item": "Outer-product form, PSD for $y\\gt0$"
+            },
+            {
+              "pts": 1,
+              "item": "Rank 1, flat along rays (homogeneity)"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Show $\\sigma(w)$ is convex without computing a Hessian. Then compute $\\nabla^2\\sigma(w)$ for $w\\ne0$, show it is PSD and singular, and say where $\\sigma$ is not differentiable.",
+          "hints": [
+            "$\\sigma(w)=\\|L^Tw\\|_2$ with $\\Sigma=LL^T$.",
+            "Differentiate $\\nabla\\sigma=\\Sigma w/\\sigma(w)$ once more."
+          ],
+          "solution": "<p>With $\\Sigma=LL^T$, $\\sigma(w)=\\|L^Tw\\|_2$, a norm composed with a linear map, hence convex.</p><p>$\\nabla\\sigma(w)=\\Sigma w/\\sigma(w)$. Differentiating,</p>$$\\nabla^2\\sigma(w)=\\frac{1}{\\sigma(w)}\\Big(\\Sigma-\\frac{\\Sigma ww^T\\Sigma}{w^T\\Sigma w}\\Big).$$<p>PSD: for any $z$, by Cauchy–Schwarz in the $\\Sigma$ inner product, $(z^T\\Sigma w)^2\\le(z^T\\Sigma z)(w^T\\Sigma w)$, so $z^T\\nabla^2\\sigma\\,z\\ge0$. Singular: $\\nabla^2\\sigma(w)\\,w=(\\Sigma w-\\Sigma w)/\\sigma=0$, again because $\\sigma$ is homogeneous of degree 1. $\\sigma$ is not differentiable at $w=0$ (it behaves like a cone point $\\|L^Tw\\|$ there); its subdifferential there is $\\{Lg:\\ \\|g\\|_2\\le1\\}$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Convexity via norm of a linear map"
+            },
+            {
+              "pts": 1,
+              "item": "Correct Hessian formula"
+            },
+            {
+              "pts": 1,
+              "item": "PSD by Cauchy–Schwarz, null direction $w$, nondifferentiable at 0"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Explain why, for a convex differentiable objective, a point with zero gradient is a global minimiser. Then give a function of one variable whose sublevel sets are all convex but which is not convex, with a numerical violation of the convexity inequality.",
+          "hints": [
+            "First-order condition: $f(y)\\ge f(x)+\\nabla f(x)^T(y-x)$."
+          ],
+          "solution": "<p>For convex differentiable $f$, $f(y)\\ge f(x)+\\nabla f(x)^T(y-x)$ for all $y$ (the tangent plane is a global underestimator). If $\\nabla f(x)=0$ this reads $f(y)\\ge f(x)$ for all $y$.</p><p>$f(x)=\\sqrt{|x|}$ has sublevel sets $\\{|x|\\le\\alpha^2\\}$, intervals, so it is quasiconvex. It is not convex: with $x=0$, $y=1$, $\\theta=\\tfrac34$, the point $0.25$ has $f(0.25)=0.5$ while $\\tfrac34f(0)+\\tfrac14f(1)=0.25\\lt0.5$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Tangent-plane argument"
+            },
+            {
+              "pts": 1,
+              "item": "Valid quasiconvex non-convex example with a numerical violation"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Homogeneous convex functions like volatility and $x^2/y$ have singular Hessians along rays: convexity is \"PSD\", not \"PD\". Convex sublevel sets alone give only quasiconvexity."
+    },
+    {
+      "id": "cvx-functions-x2",
+      "title": "Jensen, volatility drag and the diversification return",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "B&V §3.1.8 (Jensen's inequality) and the log-normal example in the EE364a functions deck",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Let $R\\gt0$ be a gross return. Long-run wealth grows at $\\mathbb E\\log R$, while the expected return is $\\log\\mathbb E R$ in log units. Throughout, assume log-normal returns or continuously rebalanced geometric Brownian motion (GBM) unless told otherwise.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "If $\\log R\\sim N(m,s^2)$, compute $\\log\\mathbb E R-\\mathbb E\\log R$. Show the sign agrees with Jensen's inequality and give the value at $s=30\\%$.",
+          "hints": [
+            "Use the normal moment-generating function: $\\mathbb E e^{X}=e^{m+s^2/2}$."
+          ],
+          "solution": "<p>$\\mathbb E\\log R=m$ and $\\mathbb E R=\\mathbb E e^{\\log R}=e^{m+s^2/2}$, so $\\log\\mathbb E R=m+s^2/2$ and the gap is</p>$$\\log\\mathbb E R-\\mathbb E\\log R=\\frac{s^2}{2}.$$<p>Jensen for the concave $\\log$: $\\mathbb E\\log R\\le\\log\\mathbb E R$, so the gap must be $\\ge0$: consistent. At $s=0.3$ the gap is $0.045$, i.e. 4.5% per year of \"volatility drag\".</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\mathbb E R=e^{m+s^2/2}$"
+            },
+            {
+              "pts": 1,
+              "item": "Gap $s^2/2$ and agreement with Jensen (log concave)"
+            },
+            {
+              "pts": 1,
+              "item": "Value 4.5% at 30% vol"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Two uncorrelated GBM assets each have drift $\\mu=8\\%$ and volatility $30\\%$. Compute the growth rate $g=\\mu-\\sigma^2/2$ of each asset and of the continuously rebalanced 50/50 portfolio. Then prove that for any long-only weights $w$ summing to 1, the diversification return $\\Delta=g_p-\\sum_iw_ig_i$ is nonnegative, where $g_p=w^T\\mu-\\tfrac12w^T\\Sigma w$ is the growth rate of the continuously rebalanced portfolio.",
+          "hints": [
+            "$g_p-\\sum_iw_ig_i=\\tfrac12\\big(\\sum_iw_i\\sigma_i^2-w^T\\Sigma w\\big)$.",
+            "Bound $w^T\\Sigma w\\le(\\sum_iw_i\\sigma_i)^2$ and use Jensen on $x\\mapsto x^2$."
+          ],
+          "solution": "<p>Each asset: $g=0.08-0.09/2=3.5\\%$. Portfolio: $\\mu_p=8\\%$, $\\sigma_p^2=0.25\\cdot0.09+0.25\\cdot0.09=0.045$, so $g_p=0.08-0.0225=5.75\\%$: a diversification return of $2.25\\%$ per year with no change in expected arithmetic return.</p><p>General proof: $g_p-\\sum_iw_ig_i=\\tfrac12\\big(\\sum_iw_i\\sigma_i^2-w^T\\Sigma w\\big)$ since the drift terms cancel. By Cauchy–Schwarz on correlations $|\\Sigma_{ij}|\\le\\sigma_i\\sigma_j$, so $w^T\\Sigma w\\le(\\sum_iw_i\\sigma_i)^2$ for $w\\succeq0$. By Jensen (convexity of $x^2$, weights $w_i$ summing to 1), $(\\sum_iw_i\\sigma_i)^2\\le\\sum_iw_i\\sigma_i^2$. Hence</p>$$g_p-\\sum_iw_ig_i=\\tfrac12\\Big(\\sum_iw_i\\sigma_i^2-w^T\\Sigma w\\Big)\\ge0,$$<p>with equality iff all held assets have equal volatility and are perfectly correlated.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Asset growth 3.5%"
+            },
+            {
+              "pts": 1,
+              "item": "Portfolio growth 5.75% (variance 0.045)"
+            },
+            {
+              "pts": 2,
+              "item": "Proof via the two inequalities (correlation bound and Jensen for $x^2$) with the equality case"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "A PM claims the 2.25% is \"rebalancing alpha\". In one or two sentences, say precisely what it is and what it is not.",
+          "hints": [
+            "Compare expected arithmetic returns of the portfolio and of the assets."
+          ],
+          "solution": "<p>It is the gap between the portfolio's growth rate and the weighted average of the components' growth rates, which comes from lower portfolio variance (a Jensen/variance effect). It is not extra expected return: the portfolio's arithmetic mean is still 8%, the same as each asset. Expected terminal wealth is $e^{0.08T}$ either way; what rises is the median (typical) outcome, because the median grows at $g$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Identifies it as a growth-rate (variance) effect"
+            },
+            {
+              "pts": 1,
+              "item": "States it is not higher expected arithmetic return / not free alpha"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: the formula $g\\approx\\mu-\\sigma^2/2$ relies on log-normality. For a one-period asset with return $+60\\%$ or $-50\\%$ with equal probability, compute the exact $\\mathbb E\\log(1+r)$, the approximation $\\mu-\\sigma^2/2$, and explain the discrepancy.",
+          "hints": [
+            "$\\mu=5\\%$, $\\sigma=55\\%$.",
+            "Expand $\\log(1+r)$ to fourth order around 0."
+          ],
+          "solution": "<p>Exact: $\\mathbb E\\log(1+r)=\\tfrac12(\\log1.6+\\log0.5)=\\tfrac12(0.4700-0.6931)=-0.1116$. Moments: $\\mu=0.05$, $\\sigma=0.55$, so the approximation gives $0.05-0.15125=-0.1013$. The approximation overstates growth by about 1 percentage point.</p><p>Reason: $\\log(1+r)=r-\\tfrac{r^2}{2}+\\tfrac{r^3}{3}-\\tfrac{r^4}{4}+\\dots$; the quadratic approximation drops the skewness and kurtosis terms, which matter when single-period moves are large (or returns are fat-tailed or discretely rebalanced). For large drawdowns the log penalty is much more severe than quadratic, so Kelly-type sizing based on $\\mu-\\sigma^2/2$ is too aggressive when tails are heavy.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Exact value $-0.1116$"
+            },
+            {
+              "pts": 1,
+              "item": "Approximation $-0.1013$"
+            },
+            {
+              "pts": 1,
+              "item": "Explains via higher-order terms (skewness/kurtosis, large discrete moves)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Jensen's inequality for $\\log$ is the whole theory of volatility drag: growth is mean minus half variance, and diversification raises growth without raising expected return."
+    },
+    {
+      "id": "cvx-functions-x3",
+      "title": "Pointwise max, smooth max and the composition rules",
+      "points": 10,
+      "difficulty": 2,
+      "source": {
+        "label": "B&V Example 3.6 (sum of r largest components) and §3.2.3–3.2.4 (pointwise supremum, composition)",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Let $x=(3,-1,4,1,-5)$ where needed. Risk teams use \"top-$r$ concentration\" limits, smooth approximations of maxima, and penalties on deviations from a risk target.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Show that $f_r(x)=\\sum_{i=1}^rx_{[i]}$ (sum of the $r$ largest entries) is convex and piecewise linear, compute $f_2(x)$ and $f_3(x)$, and write a constraint \"the 10 largest weights sum to at most 40%\" in a form a convex solver accepts (without introducing integer variables).",
+          "hints": [
+            "Write $f_r$ as a maximum over index sets of size $r$."
+          ],
+          "solution": "<p>$f_r(x)=\\max\\{\\sum_{i\\in I}x_i:\\ I\\subseteq\\{1,\\dots,n\\},\\ |I|=r\\}$, a pointwise maximum of $\\binom nr$ linear functions, hence convex and piecewise linear.</p><p>$x$ sorted: $4,3,1,-1,-5$. $f_2=4+3=7$, $f_3=8$.</p><p>The limit $f_{10}(w)\\le0.4$ is a convex constraint. Writing it literally needs $\\binom{n}{10}$ linear inequalities $\\sum_{i\\in I}w_i\\le0.4$; in practice it is passed as the atom <code>sum_largest(w, 10) &lt;= 0.4</code>, which the modelling layer expands with $O(n)$ auxiliary variables (that expansion comes from LP duality, covered in the duality module). On gross exposure use $|w|$ inside: $f_{10}(|w|)$ is convex because $f_{10}$ is convex and nondecreasing in each argument and $|w_i|$ is convex.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Max over subsets, so convex piecewise linear"
+            },
+            {
+              "pts": 1,
+              "item": "$f_2=7$, $f_3=8$"
+            },
+            {
+              "pts": 1,
+              "item": "Constraint written as a convex atom (or exponential family of inequalities), with the $|w|$ composition justified"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "For temperature $\\tau\\gt0$ let $g_\\tau(x)=\\tau\\log\\sum_{i=1}^ne^{x_i/\\tau}$. Prove $\\max_ix_i\\le g_\\tau(x)\\le\\max_ix_i+\\tau\\log n$. Evaluate $g_1$ at the given $x$ and check the bounds. What does the gradient of $g_\\tau$ converge to as $\\tau\\to0$?",
+          "hints": [
+            "Bound the sum below by its largest term and above by $n$ times its largest term."
+          ],
+          "solution": "<p>Let $M=\\max_ix_i$. Then $e^{M/\\tau}\\le\\sum_ie^{x_i/\\tau}\\le ne^{M/\\tau}$. Taking $\\tau\\log$: $M\\le g_\\tau(x)\\le M+\\tau\\log n$.</p><p>At $x=(3,-1,4,1,-5)$, $\\tau=1$: $g_1=4+\\log(1+e^{-1}+e^{-3}+e^{-5}+e^{-9})=4+\\log(1.4194)\\approx4.354$, within $[4,\\ 4+\\log5]=[4,\\ 5.609]$.</p><p>$\\nabla g_\\tau(x)=\\operatorname{softmax}(x/\\tau)$, with entries $e^{x_i/\\tau}/\\sum_je^{x_j/\\tau}$. As $\\tau\\to0$ it converges to the indicator vector of the argmax (here $e_3$), or to a uniform split among ties: the smooth max becomes the hard max, and its gradient becomes a subgradient of $\\max$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Proof of the two bounds"
+            },
+            {
+              "pts": 1,
+              "item": "Value $\\approx4.354$ and bound check"
+            },
+            {
+              "pts": 1,
+              "item": "Gradient is softmax, converging to the argmax indicator"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 4,
+          "prompt": "Classify each as convex or not, using composition rules or a counterexample: (i) $\\phi_1(w)=\\big(\\sigma(w)-\\sigma_{\\rm tgt}\\big)^2$ with $\\sigma(w)=\\|L^Tw\\|_2$ and $\\sigma_{\\rm tgt}\\gt0$; (ii) $\\phi_2(w)=\\big(\\sigma(w)-\\sigma_{\\rm tgt}\\big)_+^2$; (iii) $\\phi_3(w)=\\max_{\\Sigma\\in\\mathcal U}w^T\\Sigma w$ for an arbitrary, possibly nonconvex, set $\\mathcal U\\subseteq\\mathbb S^n_+$. Critique: what breaks (iii) if $\\mathcal U$ contains an indefinite matrix?",
+          "hints": [
+            "For (i), take $n=1$, $L=1$, $\\sigma_{\\rm tgt}=1$ and test $w=-1,0,1$.",
+            "For (ii), $h(z)=(z)_+^2$ is convex and nondecreasing."
+          ],
+          "solution": "<p>(i) Not convex. With $n=1$, $\\sigma(w)=|w|$, $\\sigma_{\\rm tgt}=1$: $\\phi_1(\\pm1)=0$ but $\\phi_1(0)=1\\gt0=\\tfrac12\\phi_1(-1)+\\tfrac12\\phi_1(1)$. The composition rule fails because $h(z)=(z-\\sigma_{\\rm tgt})^2$ is convex but not monotone, and $\\sigma$ is convex, not affine.</p><p>(ii) Convex: $h(z)=(z-\\sigma_{\\rm tgt})_+^2$ is convex and nondecreasing, and $\\sigma$ is convex, so $h\\circ\\sigma$ is convex. It penalises only risk above target (DCP form <code>square(pos(norm(L.T@w) - s))</code>).</p><p>(iii) Convex for any $\\mathcal U\\subseteq\\mathbb S^n_+$: each $w\\mapsto w^T\\Sigma w$ is convex when $\\Sigma\\succeq0$, and a pointwise supremum of convex functions is convex, regardless of the index set's shape.</p><p>Critique: if $\\mathcal U$ contains an indefinite $\\Sigma_0$, the function $w^T\\Sigma_0w$ is not convex, and the supremum can lose convexity (e.g. $\\mathcal U=\\{\\Sigma_0\\}$ with $\\Sigma_0=\\operatorname{diag}(1,-1)$ gives the saddle $w_1^2-w_2^2$). This is the practical danger of stress matrices assembled from hand-edited correlations.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "(i) counterexample and the reason (non-monotone outer function)"
+            },
+            {
+              "pts": 1,
+              "item": "(ii) convex via nondecreasing convex outer function"
+            },
+            {
+              "pts": 1,
+              "item": "(iii) convex as a supremum of convex functions for any index set"
+            },
+            {
+              "pts": 1,
+              "item": "Indefinite member breaks convexity, with an example"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Sup of convex is convex whatever you index over; composition needs monotonicity of the outer function, which is why \"distance from target risk\" must be one-sided to be convex."
+    },
+    {
+      "id": "cvx-functions-x4",
+      "title": "Conjugates: log barrier, gross-leverage support function and biconjugates",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "B&V §3.3.1 (conjugate function; Examples 3.21, 3.24) and §3.3.2 (Fenchel's inequality, conjugate of the conjugate)",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Recall $f^*(y)=\\sup_x\\big(y^Tx-f(x)\\big)$, which is convex for every $f$, and $f^{**}=f$ for closed convex $f$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Compute the conjugate of the log barrier $f(x)=-\\sum_{i=1}^n\\log x_i$ on $\\mathbb R^n_{++}$, including its domain. Check your formula at $n=1$, $y=-2$.",
+          "hints": [
+            "The problem separates by coordinate. For $y_i\\ge0$, let $x_i\\to\\infty$."
+          ],
+          "solution": "<p>The supremum separates: $f^*(y)=\\sum_i\\sup_{x_i\\gt0}(y_ix_i+\\log x_i)$. If $y_i\\ge0$, the expression tends to $+\\infty$ as $x_i\\to\\infty$. If $y_i\\lt0$ it is strictly concave with stationary point $y_i+1/x_i=0$, i.e. $x_i=-1/y_i$, giving $-1+\\log(-1/y_i)=-1-\\log(-y_i)$. Hence</p>$$f^*(y)=-n-\\sum_{i=1}^n\\log(-y_i),\\qquad\\operatorname{dom}f^*=\\{y:\\ y\\prec0\\}.$$<p>Check: $n=1$, $y=-2$: $\\sup_x(-2x+\\log x)$ at $x=\\tfrac12$ is $-1+\\log\\tfrac12=-1.693=-1-\\log2$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Separation and $+\\infty$ for $y_i\\ge0$"
+            },
+            {
+              "pts": 1,
+              "item": "Stationary point $x_i=-1/y_i$"
+            },
+            {
+              "pts": 1,
+              "item": "Formula and domain $y\\prec0$"
+            },
+            {
+              "pts": 1,
+              "item": "Numerical check"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Let $I_L(w)$ be the indicator of the gross-leverage ball $\\{\\|w\\|_1\\le L\\}$. Compute $I_L^*(\\alpha)$ and interpret it as the best expected return a gross-$L$ book can achieve with alpha vector $\\alpha$. Which portfolio attains it, and why is that portfolio unrealistic?",
+          "hints": [
+            "The conjugate of an indicator is the support function $\\sup_{w\\in C}\\alpha^Tw$."
+          ],
+          "solution": "<p>$I_L^*(\\alpha)=\\sup_{\\|w\\|_1\\le L}\\alpha^Tw=L\\|\\alpha\\|_\\infty$, since $\\|\\cdot\\|_\\infty$ is the dual norm of $\\|\\cdot\\|_1$. It is the maximum expected return of a book with gross exposure at most $L$ and no other constraints.</p><p>Attained by $w=L\\operatorname{sign}(\\alpha_k)e_k$ with $k=\\arg\\max_i|\\alpha_i|$: everything in the single name with the largest absolute alpha. It is unrealistic because the $\\ell_1$ ball's vertices are single-name portfolios: without a risk term or position limits, a linear objective over a polytope sits at a vertex, so pure alpha maximisation under a gross cap concentrates completely.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Support function equals $L\\|\\alpha\\|_\\infty$ (dual norm)"
+            },
+            {
+              "pts": 1,
+              "item": "Maximiser is a single-name position"
+            },
+            {
+              "pts": 1,
+              "item": "Explains vertex solution and the need for risk/position limits"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 4,
+          "prompt": "Critique and compute: $f(x)=(x^2-1)^2$ on $\\mathbb R$ is not convex. Find $f^{**}$ (justify, you need not compute $f^*$ in closed form), compare $\\min f$ with $\\min f^{**}$ and their minimiser sets, and explain what this implies for \"convexifying\" a nonconvex cost (e.g. a fixed ticket charge) by its biconjugate.",
+          "hints": [
+            "$f^{**}$ is the largest closed convex function below $f$ (the convex envelope).",
+            "Where is $f''\\ge0$? Check the tangent line at $x=\\pm1$."
+          ],
+          "solution": "<p>$f^{**}$ is the convex envelope of $f$. $f''(x)=12x^2-4\\ge0$ iff $|x|\\ge1/\\sqrt3$, so $f$ is convex on $|x|\\ge1$. At $x=\\pm1$, $f=0$ and $f'=0$, so the horizontal line $0$ supports $f$ at both points, and $f\\ge0$ everywhere. Hence</p>$$f^{**}(x)=\\begin{cases}0,&|x|\\le1,\\\\(x^2-1)^2,&|x|\\gt1.\\end{cases}$$<p>(A numerical double-Legendre transform confirms $f^{**}(0.5)=0$, $f^{**}(1.5)=1.5625$.)</p><p>$\\min f=\\min f^{**}=0$: the value is preserved. But $\\arg\\min f=\\{-1,1\\}$ while $\\arg\\min f^{**}=[-1,1]$, which includes $x=0$ where $f(0)=1$. Implication: replacing a nonconvex cost by its convex envelope gives a valid lower bound and the correct optimal <em>value</em> in simple cases, but a solver may return a point in the interior of the convexified region whose true cost is much higher (for a fixed charge: many small trades priced as if the fixed cost were spread linearly). The relaxed solution must be checked against, or rounded back to, the original cost.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Identifies $f^{**}$ as the convex envelope"
+            },
+            {
+              "pts": 1,
+              "item": "Correct piecewise formula with the tangent argument"
+            },
+            {
+              "pts": 1,
+              "item": "Same minimum value, larger minimiser set including $x=0$"
+            },
+            {
+              "pts": 1,
+              "item": "Consequence for convexified costs: lower bound, solutions may be infeasible/expensive in the original model"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Conjugates of indicators are support functions (gross cap gives $L\\|\\alpha\\|_\\infty$); biconjugates are convex envelopes, which keep the optimal value but can enlarge the set of minimisers."
+    },
+    {
+      "id": "cvx-functions-x5",
+      "title": "Internal rate of return is quasiconcave, not concave",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "B&V Example 3.34 (internal rate of return)",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>For a cash flow $x=(x_0,\\dots,x_n)$ with $x_0\\lt0$ and $\\sum_ix_i\\gt0$, let $\\mathrm{PV}(x,r)=\\sum_{i=0}^n(1+r)^{-i}x_i$ and $\\mathrm{IRR}(x)=\\inf\\{r\\ge0:\\ \\mathrm{PV}(x,r)=0\\}$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Show that for every $R\\ge0$, $\\{x:\\ \\mathrm{IRR}(x)\\ge R\\}$ (within the domain) is an intersection of open halfspaces. Conclude that IRR is quasiconcave.",
+          "hints": [
+            "$\\mathrm{PV}(x,0)\\gt0$ and $\\mathrm{PV}$ is continuous in $r$. What does \"no root before $R$\" mean?"
+          ],
+          "solution": "<p>$\\mathrm{PV}(x,0)=\\sum_ix_i\\gt0$ and $\\mathrm{PV}(x,\\cdot)$ is continuous. $\\mathrm{IRR}(x)\\ge R$ means there is no root in $[0,R)$, which (by the intermediate value theorem and $\\mathrm{PV}(x,0)\\gt0$) is equivalent to $\\mathrm{PV}(x,r)\\gt0$ for all $0\\le r\\lt R$. Hence</p>$$\\{x:\\ \\mathrm{IRR}(x)\\ge R\\}=\\bigcap_{0\\le r\\lt R}\\Big\\{x:\\ \\sum_{i}(1+r)^{-i}x_i\\gt0\\Big\\}$$<p>(intersected with the convex domain). For each fixed $r$ the condition is linear in $x$: an open halfspace. An intersection of convex sets is convex, so all superlevel sets of IRR are convex: IRR is quasiconcave.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Equivalence $\\mathrm{IRR}\\ge R\\iff\\mathrm{PV}(x,r)\\gt0$ on $[0,R)$, using continuity"
+            },
+            {
+              "pts": 1,
+              "item": "Each condition is a halfspace in $x$"
+            },
+            {
+              "pts": 1,
+              "item": "Intersection is convex"
+            },
+            {
+              "pts": 1,
+              "item": "Superlevel sets convex implies quasiconcave"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "Compute $\\mathrm{IRR}(-100,60,60)$ in closed form.",
+          "hints": [
+            "Put $u=1/(1+r)$ and solve the quadratic."
+          ],
+          "solution": "<p>$-100+60u+60u^2=0\\iff3u^2+3u-5=0\\iff u=\\dfrac{-3+\\sqrt{69}}{6}\\approx0.88443$. So $r=1/u-1\\approx13.07\\%$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Quadratic in $u$"
+            },
+            {
+              "pts": 1,
+              "item": "$r\\approx13.07\\%$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Let $x=(-100,0,121)$ and $y=(-100,150,0)$. Compute their IRRs and the IRR of the midpoint $\\tfrac12(x+y)$. Show IRR is not concave, and check that the quasiconcavity inequality holds.",
+          "hints": [
+            "Midpoint is $(-100,75,60.5)$: solve $60.5u^2+75u-100=0$."
+          ],
+          "solution": "<p>$\\mathrm{IRR}(x)$: $121/(1+r)^2=100\\Rightarrow r=10\\%$. $\\mathrm{IRR}(y)$: $150/(1+r)=100\\Rightarrow r=50\\%$. Midpoint $(-100,75,60.5)$: $u=\\dfrac{-75+\\sqrt{5625+24200}}{121}=\\dfrac{-75+172.70}{121}\\approx0.8074$, $r\\approx23.85\\%$.</p><p>Concavity would require $\\mathrm{IRR}(\\text{mid})\\ge\\tfrac12(10\\%+50\\%)=30\\%$; but $23.85\\%\\lt30\\%$, so IRR is not concave. Quasiconcavity requires $\\mathrm{IRR}(\\text{mid})\\ge\\min(10\\%,50\\%)=10\\%$: holds.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "IRRs 10% and 50%"
+            },
+            {
+              "pts": 1,
+              "item": "Midpoint IRR $\\approx23.85\\%$"
+            },
+            {
+              "pts": 1,
+              "item": "Fails concavity, satisfies quasiconcavity"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: the cash flow $(-100,230,-132)$ (an investment with a clean-up cost) lies outside the domain above. Compute its PV at $r=0,5\\%,10\\%,15\\%,20\\%$, discuss what \"the IRR\" means, and explain why ranking projects or strategies by IRR is unreliable compared with PV at the actual cost of capital.",
+          "hints": [
+            "Factor $-100+230u-132u^2$."
+          ],
+          "solution": "<p>$\\mathrm{PV}(r)=-100+230u-132u^2$ with $u=1/(1+r)$; roots $u=10/11$ and $u=5/6$, i.e. $r=10\\%$ and $r=20\\%$. Values: $r=0$: $-2$; $5\\%$: $-0.68$; $10\\%$: $0$; $15\\%$: $+0.19$; $20\\%$: $0$. Here $\\sum x_i=-2\\lt0$, so the domain assumption fails and there are two IRRs (B&V's definition would pick 10%).</p><p>An IRR of 10% or 20% suggests an attractive project, yet at a 5% cost of capital PV is negative: you lose money. Quasiconcavity and uniqueness of IRR depend on one sign change (an outlay followed by inflows); with several sign changes (strategies with financing legs, clean-up costs, margin calls) IRR can be multiple, nonexistent or misleading. Rank by PV (or NPV) at the relevant discount rate, which is linear in the cash flows.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "PV values and the two roots 10%, 20%"
+            },
+            {
+              "pts": 1,
+              "item": "Notes domain assumption fails ($\\sum x_i\\lt0$), multiple IRRs"
+            },
+            {
+              "pts": 1,
+              "item": "Explains why PV at cost of capital is the right criterion"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Ratios and rates such as IRR or Sharpe are typically quasiconcave: their superlevel sets are intersections of halfspaces, so bisection works, but averages of good projects can look worse than the average of their IRRs."
+    },
+    {
+      "id": "cvx-functions-x6",
+      "title": "log det: concavity, Gaussian covariance estimation and the T < n failure",
+      "points": 14,
+      "difficulty": 3,
+      "source": {
+        "label": "B&V §3.1.5 (log-determinant example) and §7.1.1 (covariance estimation for Gaussian variables)",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Gaussian maximum likelihood for a covariance matrix with sample covariance $S\\succeq0$ (zero mean, $T$ observations) maximises, over the precision matrix $K=\\Sigma^{-1}\\succ0$,</p>$$\\ell(K)=\\log\\det K-\\operatorname{tr}(SK)$$<p>(up to constants and a factor $T/2$).</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Prove that $\\log\\det$ is concave on $\\mathbb S^n_{++}$ by restriction to a line: for $X\\succ0$ and symmetric $V$, express $g(t)=\\log\\det(X+tV)$ through eigenvalues and show $g''(t)\\le0$.",
+          "hints": [
+            "Factor $X+tV=X^{1/2}(I+tX^{-1/2}VX^{-1/2})X^{1/2}$."
+          ],
+          "solution": "<p>On the interval where $X+tV\\succ0$:</p>$$g(t)=\\log\\det X+\\log\\det(I+tM),\\qquad M=X^{-1/2}VX^{-1/2}\\in\\mathbb S^n.$$<p>With eigenvalues $\\lambda_i$ of $M$, $\\det(I+tM)=\\prod_i(1+t\\lambda_i)$, so</p>$$g(t)=\\log\\det X+\\sum_i\\log(1+t\\lambda_i),\\quad g'(t)=\\sum_i\\frac{\\lambda_i}{1+t\\lambda_i},\\quad g''(t)=-\\sum_i\\frac{\\lambda_i^2}{(1+t\\lambda_i)^2}\\le0.$$<p>$g$ is concave on every line through the domain, so $\\log\\det$ is concave (B&V: convexity is checked along lines).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Factorisation through $X^{1/2}$"
+            },
+            {
+              "pts": 1,
+              "item": "Eigenvalue expression of $g(t)$"
+            },
+            {
+              "pts": 1,
+              "item": "$g''\\le0$"
+            },
+            {
+              "pts": 1,
+              "item": "Restriction-to-line argument concludes concavity"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Using $\\nabla\\log\\det X=X^{-1}$ and the first-order condition for concave functions, show $\\log\\det K\\le-\\log\\det S+\\operatorname{tr}(SK)-n$ for $S\\succ0$, and deduce that the ML estimate is $K^\\star=S^{-1}$. Evaluate $K^\\star$ and $\\ell(K^\\star)$ for $S=\\begin{bmatrix}0.04&0.02\\\\0.02&0.04\\end{bmatrix}$.",
+          "hints": [
+            "Apply $\\log\\det Y\\le\\log\\det X+\\operatorname{tr}(X^{-1}(Y-X))$ with $X=S^{-1}$, $Y=K$."
+          ],
+          "solution": "<p>For concave differentiable $h$, $h(Y)\\le h(X)+\\langle\\nabla h(X),Y-X\\rangle$. With $h=\\log\\det$, $X=S^{-1}$, $Y=K$:</p>$$\\log\\det K\\le\\log\\det S^{-1}+\\operatorname{tr}\\big(S(K-S^{-1})\\big)=-\\log\\det S+\\operatorname{tr}(SK)-n.$$<p>Rearranged: $\\ell(K)=\\log\\det K-\\operatorname{tr}(SK)\\le-\\log\\det S-n=\\ell(S^{-1})$, with equality at $K=S^{-1}$. So $K^\\star=S^{-1}$, i.e. $\\hat\\Sigma=S$.</p><p>Numbers: $\\det S=0.0016-0.0004=0.0012$, $K^\\star=\\dfrac{1}{0.0012}\\begin{bmatrix}0.04&-0.02\\\\-0.02&0.04\\end{bmatrix}=\\begin{bmatrix}33.33&-16.67\\\\-16.67&33.33\\end{bmatrix}$, and $\\ell(K^\\star)=-\\log0.0012-2\\approx4.725$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "First-order (tangent) inequality for concave log det"
+            },
+            {
+              "pts": 1,
+              "item": "Inequality rearranged to $\\ell(K)\\le\\ell(S^{-1})$"
+            },
+            {
+              "pts": 1,
+              "item": "$K^\\star=S^{-1}$"
+            },
+            {
+              "pts": 1,
+              "item": "Numerical $K^\\star$ and $\\ell(K^\\star)\\approx4.725$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Now $T\\lt n$: take $S=vv^T$ with $v=(0.2,0.1)$ (one observation, two assets). Show $\\sup_K\\ell(K)=+\\infty$ by exhibiting a family $K_t$, and identify the portfolio whose estimated variance goes to zero. Why is this dangerous for an optimiser?",
+          "hints": [
+            "Let $u\\perp v$ be a unit vector and try $K_t=t\\,uu^T+c\\,\\hat v\\hat v^T$ with $\\hat v=v/\\|v\\|$."
+          ],
+          "solution": "<p>Let $\\hat v=v/\\|v\\|$ and $u=(1,-2)/\\sqrt5\\perp v$. For $K_t=t\\,uu^T+c\\,\\hat v\\hat v^T$: $\\log\\det K_t=\\log t+\\log c$ and $\\operatorname{tr}(SK_t)=c\\,(v^T\\hat v)^2=c\\|v\\|^2=0.05c$. So $\\ell(K_t)=\\log t+\\log c-0.05c$, which tends to $+\\infty$ as $t\\to\\infty$ (best $c=20$). The ML \"estimate\" puts infinite precision, i.e. zero variance, on the direction $u$: the portfolio long 1 unit of asset 1 and short 2 of asset 2, which had zero return in the single observation.</p><p>Danger: a mean–variance optimiser using such an estimate sees a riskless portfolio $u$ and will lever it without bound (or up to other constraints). With $T\\lt n$ there is always an $(n-T)$-dimensional subspace of apparently riskless portfolios.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Valid family with $\\ell\\to\\infty$"
+            },
+            {
+              "pts": 1,
+              "item": "Zero-variance portfolio $u\\propto(1,-2)$"
+            },
+            {
+              "pts": 1,
+              "item": "Explains leverage on spurious riskless directions"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Fix: maximise $\\log\\det K-\\operatorname{tr}\\big((S+\\rho I)K\\big)$ for $\\rho\\gt0$. Give the solution, explain why it is always finite, and evaluate the smallest predicted variance for the data in (c) with $\\rho=0.01$. What does this penalty correspond to as a covariance estimator?",
+          "hints": [
+            "Repeat (b) with $S$ replaced by $S+\\rho I\\succ0$."
+          ],
+          "solution": "<p>$S+\\rho I\\succ0$, so by (b) the maximiser is $K^\\star=(S+\\rho I)^{-1}$: $\\hat\\Sigma=S+\\rho I$. It is finite because $\\operatorname{tr}((S+\\rho I)K)\\ge\\rho\\operatorname{tr}K$ grows linearly in every direction while $\\log\\det$ grows only logarithmically.</p><p>For $S=vv^T$, $\\rho=0.01$: eigenvalues of $S+\\rho I$ are $\\|v\\|^2+\\rho=0.06$ (along $v$) and $\\rho=0.01$ (along $u$). The smallest predicted variance is $0.01$ (10% vol per unit-norm portfolio) instead of 0.</p><p>This is ridge-type shrinkage toward a multiple of the identity (the $\\operatorname{tr}K$ penalty can be read as a MAP estimate under a Wishart prior on $K$); Ledoit–Wolf chooses the shrinkage intensity from data and also rescales $S$. The point of the convex analysis: the regularised problem is strictly concave with a unique, well-conditioned solution for every $T$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Solution $(S+\\rho I)^{-1}$ and finiteness argument"
+            },
+            {
+              "pts": 1,
+              "item": "Smallest eigenvalue 0.01 for the example"
+            },
+            {
+              "pts": 1,
+              "item": "Identifies ridge/identity shrinkage (Ledoit–Wolf style)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "$\\log\\det$ is concave by a one-line eigenvalue argument, its tangent inequality gives the Gaussian covariance MLE, and the same algebra shows why $T\\lt n$ produces fake riskless portfolios unless you shrink."
+    }
   ]
 }
 );

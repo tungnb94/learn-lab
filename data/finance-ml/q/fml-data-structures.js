@@ -310,5 +310,580 @@ LAB.extend("fml-data-structures", {
         "Compare with Gillemot, Farmer and Lillo (2006): does volatility clustering survive sampling in trade-count time on BTCUSDT?"
       ]
     }
+  ],
+  "problems": [
+    {
+      "id": "fml-data-structures-x1",
+      "title": "Which bars survive a split, fragmentation and a re-rating?",
+      "points": 9,
+      "difficulty": 1,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 2 (standard bars)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>A single US stock goes through three periods. Treat every day in a period as identical.</p>\n<table><thead><tr><th>Period</th><th>Price (USD)</th><th>Shares traded per day</th><th>Average trade size (shares)</th></tr></thead>\n<tbody><tr><td>P1 (before a 2:1 split)</td><td>100</td><td>2.0 million</td><td>200</td></tr>\n<tr><td>P2 (after the split, same dollar volume; orders now sliced finer)</td><td>50</td><td>4.0 million</td><td>100</td></tr>\n<tr><td>P3 (two years later, price doubled, more interest)</td><td>100</td><td>3.0 million</td><td>100</td></tr></tbody></table>\n<p>You build tick bars with $N=250$ trades, volume bars with $V=50{,}000$ shares and dollar bars with $D=5$ million USD, all with fixed thresholds.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Compute the number of bars per day of each type in each period.",
+          "hints": [
+            "Trades per day = shares per day / average trade size. Dollar volume = price × shares."
+          ],
+          "solution": "<p>Trades per day: P1 $2.0\\text{M}/200=10{,}000$; P2 $4.0\\text{M}/100=40{,}000$; P3 $3.0\\text{M}/100=30{,}000$. Dollar volume: P1 $100\\times2.0\\text{M}=200\\text{M}$; P2 $50\\times4.0\\text{M}=200\\text{M}$; P3 $100\\times3.0\\text{M}=300\\text{M}$ USD.</p>\n<table><thead><tr><th></th><th>Tick ($N=250$)</th><th>Volume ($V=50$k)</th><th>Dollar ($D=5$M)</th></tr></thead>\n<tbody><tr><td>P1</td><td>40</td><td>40</td><td>40</td></tr><tr><td>P2</td><td>160</td><td>80</td><td>40</td></tr><tr><td>P3</td><td>120</td><td>60</td><td>60</td></tr></tbody></table>\n<p>Final answer: tick bars 40 → 160 → 120, volume bars 40 → 80 → 60, dollar bars 40 → 40 → 60.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correct trades per day and dollar volume in each period"
+            },
+            {
+              "pts": 1,
+              "item": "Tick-bar counts 40, 160, 120"
+            },
+            {
+              "pts": 1,
+              "item": "Volume-bar counts 40, 80, 60"
+            },
+            {
+              "pts": 1,
+              "item": "Dollar-bar counts 40, 40, 60"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Explain which bar type is affected by which event, and why. Then propose a rule for $D$ that keeps the dollar-bar count near 40 per day in P3 without using future data.",
+          "hints": [
+            "Ask what each threshold is measured in: trades, shares or dollars. Which of these units does each event change?"
+          ],
+          "solution": "<p>Tick bars count prints, so they change whenever the trade-size distribution changes. Order slicing (P2) quadruples their count although nothing economic changed. Volume bars count shares, so the split doubles their count because one old share is now two. Dollar bars count notional, which neither the split nor the slicing changes, so they stay at 40 in P2. None of the three is invariant to a real increase in trading activity: in P3 notional volume rose 50%, so dollar bars rise to 60. That is the activity clock working as intended, but it means a fixed $D$ makes the bar count drift over years.</p>\n<p>Rule: set $D_t=\\overline{\\mathrm{ADV}}^{\\mathrm{USD}}_{t-1}/40$, with the average taken over a trailing window that ends the day before. In steady state in P3, $\\overline{\\mathrm{ADV}}=300$M, so $D=7.5$M and the count returns to 40 per day.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Tick bars depend on trade size / fragmentation, volume bars on share count (split)"
+            },
+            {
+              "pts": 1,
+              "item": "Dollar bars invariant to split and slicing but not to genuine activity growth"
+            },
+            {
+              "pts": 1,
+              "item": "Trailing-ADV rule, $D=7.5$M in P3, strictly past data"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Critique the trailing-ADV rule. On one day in P3 the stock has an earnings release and trades three times its normal dollar volume. With a 20-day trailing mean, how many bars do you get that day and on each of the following 20 days? What would you change?",
+          "hints": [
+            "The earnings day enters the trailing mean the next day and stays for 20 days."
+          ],
+          "solution": "<p>On the earnings day $D=7.5$M is still set from the previous 20 days, so that day gives $900/7.5=120$ bars. That is the point of an activity clock. On the next 20 days the trailing mean is $(19\\times300+900)/20=330$M, so $D=8.25$M and a normal 300M day gives $300/8.25\\approx36.4$ bars. One event depresses the sampling rate for a month, and the effect comes back when the day leaves the window. A trailing <em>median</em>, or a mean that winsorises or excludes scheduled-event days, removes the echo. Also report realised bar sizes, because one large print can push a bar well past $D$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "120 bars on the event day and about 36.4 on the following 20 days"
+            },
+            {
+              "pts": 1,
+              "item": "Proposes a robust trailing statistic (median, winsorised mean or event exclusion)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Choose the bar unit that the confounding events do not change: dollar bars are immune to splits and order slicing, and a robust trailing-ADV threshold handles slow growth in activity."
+    },
+    {
+      "id": "fml-data-structures-x2",
+      "title": "Fat tails and volatility clustering from the clock alone",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "Ané & Geman (2000), Order Flow, Transaction Clock, and Normality of Asset Returns, Journal of Finance 55(5)",
+        "url": "https://doi.org/10.1111/0022-1082.00286",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Under the subordination model, the calendar-period return is $r_t=\\sigma\\sqrt{\\Delta\\tau_t}\\,Z_t$, where $Z_t$ is i.i.d. $\\mathcal N(0,1)$ and independent of the business-time increment $\\Delta\\tau_t\\gt 0$. Business time follows a two-state Markov chain: calm with $\\Delta\\tau=0.5$ and stress with $\\Delta\\tau=3$. The probability of switching from calm to stress is $a=0.02$ per period, and from stress to calm $b=0.08$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Show that the kurtosis of $r_t$ is $3\\big(1+\\mathrm{CV}^2(\\Delta\\tau)\\big)$, where CV is the coefficient of variation, and so is at least 3. Evaluate it for this chain.",
+          "hints": [
+            "Condition on $\\Delta\\tau$: $\\mathbb E[r^2\\mid\\Delta\\tau]=\\sigma^2\\Delta\\tau$, $\\mathbb E[r^4\\mid\\Delta\\tau]=3\\sigma^4\\Delta\\tau^2$.",
+            "The stationary probability of stress is $a/(a+b)$."
+          ],
+          "solution": "<p>By the tower property, $\\mathbb E[r^2]=\\sigma^2\\mathbb E[\\Delta\\tau]$ and $\\mathbb E[r^4]=3\\sigma^4\\mathbb E[\\Delta\\tau^2]$. Hence</p>\n$$\\kappa=\\frac{\\mathbb E[r^4]}{\\mathbb E[r^2]^2}=3\\,\\frac{\\mathbb E[\\Delta\\tau^2]}{\\mathbb E[\\Delta\\tau]^2}=3\\big(1+\\mathrm{CV}^2(\\Delta\\tau)\\big)\\ \\ge 3,$$\n<p>with equality only if $\\Delta\\tau$ is constant (Jensen). The stationary probabilities are $\\pi_{\\text{stress}}=0.02/0.10=0.2$ and $\\pi_{\\text{calm}}=0.8$. Then $\\mathbb E[\\Delta\\tau]=0.8(0.5)+0.2(3)=1$ and $\\mathbb E[\\Delta\\tau^2]=0.8(0.25)+0.2(9)=2$, so $\\kappa=3\\times2/1=6$: excess kurtosis 3, although every conditional return is Gaussian.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Conditioning argument for the second and fourth moments"
+            },
+            {
+              "pts": 1,
+              "item": "Kurtosis formula and the inequality via Jensen / CV"
+            },
+            {
+              "pts": 1,
+              "item": "Stationary distribution 0.8 / 0.2"
+            },
+            {
+              "pts": 1,
+              "item": "Moments 1 and 2, kurtosis 6"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Show that $\\operatorname{corr}(r_t,r_{t-1})=0$ but derive $\\operatorname{corr}(r_t^2,r_{t-1}^2)$ in terms of the chain, and evaluate it.",
+          "hints": [
+            "$\\operatorname{Cov}(r_t^2,r_{t-1}^2)=\\sigma^4\\operatorname{Cov}(\\Delta\\tau_t,\\Delta\\tau_{t-1})$. For a two-state chain, the lag-1 autocorrelation of any function of the state equals the second eigenvalue $1-a-b$."
+          ],
+          "solution": "<p>$\\mathbb E[r_tr_{t-1}]=\\sigma^2\\mathbb E[\\sqrt{\\Delta\\tau_t\\Delta\\tau_{t-1}}]\\,\\mathbb E[Z_t]\\mathbb E[Z_{t-1}]=0$. For squares, with the $Z$'s independent of the chain,</p>\n$$\\operatorname{Cov}(r_t^2,r_{t-1}^2)=\\sigma^4\\operatorname{Cov}(\\Delta\\tau_t,\\Delta\\tau_{t-1})=\\sigma^4\\lambda\\operatorname{Var}(\\Delta\\tau),\\qquad \\lambda=1-a-b=0.9,$$\n<p>because a two-state chain's centred state indicator decays by the factor $\\lambda$ each step. Also $\\operatorname{Var}(r^2)=\\mathbb E[r^4]-\\mathbb E[r^2]^2=\\sigma^4\\big(3\\mathbb E[\\Delta\\tau^2]-\\mathbb E[\\Delta\\tau]^2\\big)$. So</p>\n$$\\operatorname{corr}(r_t^2,r_{t-1}^2)=\\frac{\\lambda\\operatorname{Var}(\\Delta\\tau)}{3\\mathbb E[\\Delta\\tau^2]-\\mathbb E[\\Delta\\tau]^2}=\\frac{0.9\\times1}{6-1}=0.18.$$\n<p>A simulation of 2 million periods gives 0.180 and kurtosis 6.04. The returns are uncorrelated but show ARCH-type clustering created by the clock alone.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Zero return autocorrelation shown"
+            },
+            {
+              "pts": 1,
+              "item": "Covariance of squares reduces to the covariance of $\\Delta\\tau$"
+            },
+            {
+              "pts": 1,
+              "item": "Uses $\\lambda=1-a-b$ for the chain"
+            },
+            {
+              "pts": 1,
+              "item": "Denominator $3\\mathbb E[\\Delta\\tau^2]-\\mathbb E[\\Delta\\tau]^2$ and final value 0.18"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 4,
+          "prompt": "(i) What do bars that close every unit of business time deliver in this model? (ii) Critique: suppose dollar volume measures business time with error, so each dollar bar actually contains $\\Delta\\tau=e^{\\eta}$ with $\\eta\\sim\\mathcal N(-s^2/2,s^2)$ i.i.d. Compute the kurtosis of dollar-bar returns for $s=0.5$. (iii) Why must Jarque–Bera comparisons between bar types be made at matched sample sizes?",
+          "hints": [
+            "(ii) is part (a) again with a lognormal clock: $\\mathbb E[e^{2\\eta}]/\\mathbb E[e^\\eta]^2=e^{s^2}$."
+          ],
+          "solution": "<p>(i) With $\\Delta\\tau\\equiv1$ per bar, returns are i.i.d. $\\mathcal N(0,\\sigma^2)$: kurtosis 3 and no autocorrelation of squares. The tails and the clustering of part (b) disappear, because they came from sampling a mixed clock.</p>\n<p>(ii) From (a), $\\kappa=3\\,\\mathbb E[e^{2\\eta}]/\\mathbb E[e^{\\eta}]^2=3e^{s^2}=3e^{0.25}\\approx3.85$ (simulation: 3.87). An imperfect clock leaves a residual variance mixture, so activity bars improve the diagnostics but do not make returns Gaussian. Jumps on news would add more.</p>\n<p>(iii) $\\mathrm{JB}=\\frac n6\\big(S^2+\\frac{(K-3)^2}4\\big)$ grows linearly in $n$ for fixed non-normal moments. With $n=2500$ calendar returns, $S=0$ and $K=6$ give $\\mathrm{JB}=\\frac{2500}{6}\\cdot\\frac94=937.5$. A bar type that produces more bars gets a larger JB for the same shape, so compare at equal $n$ or compare $S$ and $K$ directly.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Business-time bars give i.i.d. Gaussian returns in the model"
+            },
+            {
+              "pts": 2,
+              "item": "Lognormal clock-error kurtosis $3e^{s^2}\\approx3.85$, with the interpretation of a residual mixture"
+            },
+            {
+              "pts": 1,
+              "item": "JB scales with $n$; numerical example or equivalent argument"
+            }
+          ]
+        }
+      ],
+      "takeaway": "In calendar time, kurtosis is $3(1+\\mathrm{CV}^2)$ of the business-time increment, and clustering is its autocorrelation. A good clock removes both, and an imperfect clock leaves an $e^{s^2}$-type remainder."
+    },
+    {
+      "id": "fml-data-structures-x3",
+      "title": "Tick rule and a tick-imbalance bar by hand",
+      "points": 10,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), AFML ch. 2 (information-driven bars); Lee & Ready (1991), Journal of Finance 46(2)",
+        "url": "https://doi.org/10.1111/j.1540-6261.1991.tb02683.x",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Eleven consecutive trade prices (USD) are</p>\n$$10.00,\\ 10.01,\\ 10.01,\\ 10.00,\\ 10.01,\\ 10.02,\\ 10.02,\\ 10.03,\\ 10.02,\\ 10.03,\\ 10.04.$$\n<p>The sign of the first trade (index 0) carried over from before is $b_0=+1$. A tick-imbalance bar starts at trade 1. The current estimates are $\\mathbb E_0[T]=8$ ticks and $2\\hat{\\mathbb P}[b=1]-1=0.5$, and the bar closes at the first $T$ with $|\\theta_T|\\ge \\mathbb E_0[T]\\,|2\\hat{\\mathbb P}[b=1]-1|$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Apply the tick rule to trades 1–10, compute $\\theta_T$, and find the closing trade $T^*$.",
+          "hints": [
+            "Zero-tick trades inherit the previous sign."
+          ],
+          "solution": "<p>Price changes for trades 1–10: $+,0,-,+,+,0,+,-,+,+$. With the carry-forward rule the signs are</p>\n$$b=(+1,+1,-1,+1,+1,+1,+1,-1,+1,+1),\\qquad \\theta_T=(1,2,1,2,3,4,5,4,5,6).$$\n<p>The threshold is $8\\times0.5=4$, so the bar closes at $T^*=6$, the first time $|\\theta_T|\\ge4$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correct tick-rule signs, including the two zero-ticks"
+            },
+            {
+              "pts": 1,
+              "item": "Cumulative imbalance path"
+            },
+            {
+              "pts": 1,
+              "item": "Threshold 4 and $T^*=6$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "The venue's aggressor flags show that trades 2 and 6 (both zero-ticks) were seller-initiated; the other tick-rule signs are correct. Recompute $\\theta_T$. What is the misclassification rate, and does the bar close within these ten trades?",
+          "hints": [
+            "Flip signs 2 and 6 only."
+          ],
+          "solution": "<p>True signs: $(+1,-1,-1,+1,+1,-1,+1,-1,+1,+1)$, so $\\theta_T=(1,0,-1,0,1,0,1,0,1,2)$. Two of ten trades are misclassified (20%), both zero-ticks. $\\max_T|\\theta_T|=2\\lt 4$, so the bar does <em>not</em> close in these ten trades. With the tick rule it closed at trade 6.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correct true imbalance path and 20% error rate"
+            },
+            {
+              "pts": 1,
+              "item": "Concludes no close within ten trades"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "The expected bar length is updated at each close by $E\\leftarrow(1-\\alpha)E+\\alpha T$ with $\\alpha=0.25$. (i) Give the updated $E$ after the bar in (a). (ii) Suppose flow is entirely one-sided, the tick-level imbalance estimate lags and stays at $\\hat e=0.5$, so each bar closes after $T=\\hat e\\,E$ ticks (continuous approximation). Derive $E_n$ after $n$ bars and the number of bars until $E$ halves.",
+          "hints": [
+            "Substitute $T=\\hat eE$ into the update: it is a linear recursion."
+          ],
+          "solution": "<p>(i) $E=0.75\\times8+0.25\\times6=7.5$.</p>\n<p>(ii) $E_{n+1}=(1-\\alpha)E_n+\\alpha\\hat eE_n=\\big(1-\\alpha(1-\\hat e)\\big)E_n$, so</p>\n$$E_n=E_0\\,(1-\\alpha(1-\\hat e))^n=8\\times0.875^n.$$\n<p>Halving requires $0.875^n\\le\\tfrac12$, so $n\\ge\\ln2/\\ln(1/0.875)=5.19$: <strong>6 bars</strong>. Left alone, $E\\to0$ geometrically: bars collapse toward a single tick. With integer bar lengths ($T=\\lceil\\hat eE\\rceil$) the same iteration halves after 7 bars and stalls at 2-tick bars.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Updated $E=7.5$"
+            },
+            {
+              "pts": 1,
+              "item": "Geometric recursion with factor $1-\\alpha(1-\\hat e)$"
+            },
+            {
+              "pts": 1,
+              "item": "Six bars to halve (or seven with integer rounding), with the collapse interpretation"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique the tick rule as input to imbalance bars: explain why its errors are not random noise, and name two safeguards.",
+          "hints": [
+            "What does carry-forward do to the serial correlation of the estimated signs?"
+          ],
+          "solution": "<p>Carry-forward assigns every zero-tick the sign of the last non-zero move, so the estimated sign series has runs that the true flow lacks. Errors concentrate on zero-ticks, which are most common when the spread is wide and in calm regimes, and on midpoint or hidden executions. The bias is systematic: it inflates $|\\theta_T|$ in the direction of the last price move and closes bars early, as in (a) versus (b). Safeguards: use the venue's aggressor flag when it exists, or Lee–Ready or bulk-volume classification; floor and cap both $\\mathbb E_0[T]$ and the imbalance estimate, with a warm-up period; and monitor bars per day over time.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Errors are systematic: runs created by carry-forward, clustered on zero-ticks / wide spreads"
+            },
+            {
+              "pts": 1,
+              "item": "Two concrete safeguards (aggressor flag or Lee–Ready/BVC; floors and caps; monitoring)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Imbalance bars amplify their inputs: tick-rule errors create spurious runs, and the self-referential threshold can shrink the bar length geometrically unless it is floored and capped."
+    },
+    {
+      "id": "fml-data-structures-x4",
+      "title": "Continuous series: back-adjustment, the ETF trick and adjusted closes",
+      "points": 10,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 2 (multi-product series, ETF trick, single-future roll)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p><strong>Futures.</strong> The front contract F1 settles at 100.0 on day 1 and 102.0 on day 2. At the close of day 2 the position rolls into F2, which settles at 110.0 that day, 111.1 on day 3 and 105.6 on day 4. Ignore costs, margin interest and carry.</p>\n<p><strong>Equity.</strong> A stock closes at 5.40 USD on a date A. Later it pays two dividends: 0.30 when the prior close is 6.00, and (two years later) 0.25 when the prior close is 5.00. A data vendor publishes \"adjusted close\" with the multiplicative factor $1-\\text{div}/\\text{prior close}$ applied to all earlier prices at each ex-date.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Build the difference back-adjusted price series for days 1–4 (history shifted by the roll gap). Compute the day-1→2 return and the day-1→4 cumulative return from the adjusted levels, and compare them with the true returns of the rolled position.",
+          "hints": [
+            "The gap at the roll is $110.0-102.0=8$; add it to all F1 prices."
+          ],
+          "solution": "<p>Adjusted series: day 1 $108.0$, day 2 $110.0$, day 3 $111.1$, day 4 $105.6$.</p>\n<p>Day 1→2 from adjusted levels: $2/108=1.852\\%$. The true return of F1 was $2/100=2.000\\%$. The price <em>change</em> is right; the denominator is wrong.</p>\n<p>Day 1→4 from adjusted levels: $105.6/108-1=-2.22\\%$. True: $1.02\\times(105.6/110)-1=-2.08\\%$ (see b).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Adjusted levels 108, 110, 111.1, 105.6"
+            },
+            {
+              "pts": 1,
+              "item": "Adjusted-level returns 1.852% and −2.22%"
+            },
+            {
+              "pts": 1,
+              "item": "Identifies the error: correct price differences, wrong base level"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Apply the ETF trick: track the value $K_t$ of one dollar invested, rolling at the close of day 2. Give $K_1,\\dots,K_4$. Then explain why a difference-adjusted series can become negative, with a numerical example.",
+          "hints": [
+            "Hold $K_t/F_t$ contracts; at the roll, reinvest $K_2$ in F2 at 110."
+          ],
+          "solution": "<p>$K_1=1$; $K_2=102/100=1.02$; after the roll hold $1.02/110$ units of F2, so $K_3=1.02\\times111.1/110=1.0302$ and $K_4=1.02\\times105.6/110=0.9792$. Its returns are the true returns: $+2\\%$, $+1\\%$, $-4.95\\%$.</p>\n<p>Difference adjustment adds the cumulative sum of roll gaps to early prices. If the curve is in backwardation (each new contract about 3 below the old one), forty rolls shift the start of history by $-120$. A contract that traded at 100 then appears at $-20$, and any log return or percentage feature built on it is meaningless. The ETF-trick series is a value index and stays positive.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correct $K_t$ values"
+            },
+            {
+              "pts": 1,
+              "item": "Returns equal true contract returns"
+            },
+            {
+              "pts": 1,
+              "item": "Negative-price mechanism with a numerical example"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Compute the adjusted close for date A as published after the first dividend, and as published after the second. A backtest keeps only stocks with price at least 5 USD. What goes wrong?",
+          "hints": [
+            "Factors $1-0.30/6.00$ and $1-0.25/5.00$."
+          ],
+          "solution": "<p>Both factors equal 0.95. After the first dividend the adjusted close for A is $5.40\\times0.95=5.13$; after the second it is $5.40\\times0.95^2=4.87$. The same historical day passes the 5-USD filter in one download and fails it in the next. The universe on date A depends on dividends paid years later: this is look-ahead, and it makes backtests irreproducible. Returns computed from adjusted closes are unaffected, which is why the bug goes unnoticed.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "5.13 and 4.87"
+            },
+            {
+              "pts": 1,
+              "item": "Identifies retroactive look-ahead in level-based filters/features"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "State which series to use for (i) computing P&amp;L and returns, (ii) price-level filters and dollar-bar thresholds, (iii) fractional differentiation of log price.",
+          "hints": [
+            "Separate \"what was observable at $t$\" from \"what a dollar invested became\"."
+          ],
+          "solution": "<p>(i) Returns: the ETF-trick or total-return index (or unadjusted contract returns accumulated). (ii) Level filters and dollar thresholds: <em>unadjusted</em>, point-in-time prices and volumes as they were at $t$. Only split-type adjustments that leave notional unchanged are harmless here. (iii) FFD: a continuous total-return log-price index such as the log of the ETF-trick $K_t$. A back-adjusted level series can go negative, and an unadjusted one contains roll and split jumps that the long filter would propagate.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Returns from total-return/ETF series; filters from point-in-time unadjusted data"
+            },
+            {
+              "pts": 1,
+              "item": "FFD on a continuous total-return log index, with reason"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Use one series to measure what a dollar became (the ETF trick or a total-return index) and another for what was observable at $t$ (unadjusted, point-in-time prices). Mixing them causes negative prices, wrong returns or look-ahead."
+    },
+    {
+      "id": "fml-data-structures-x5",
+      "title": "How often does the CUSUM filter fire?",
+      "points": 14,
+      "difficulty": 3,
+      "source": {
+        "label": "Page (1954), Continuous inspection schemes, Biometrika 41; AFML ch. 2 (CUSUM filter)",
+        "url": "https://doi.org/10.1093/biomet/41.1-2.100",
+        "relation": "motivated by"
+      },
+      "stem": "<p>The symmetric CUSUM filter on log price with $\\mathbb E_{t-1}[y_t]=y_{t-1}$ is $S^+_t=\\max(0,S^+_{t-1}+r_t)$, $S^-_t=\\min(0,S^-_{t-1}+r_t)$, with an event when $S^+_t\\gt h$ (reset $S^+$) or $S^-_t\\lt -h$ (reset $S^-$).</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "With $h=1.5\\%$ and bar returns (in %) $0.8,\\ 0.7,\\ -0.4,\\ 0.9,\\ -1.2,\\ -0.6,\\ -0.5,\\ 0.3,\\ -0.9,\\ 1.1$, tabulate $S^\\pm_t$ and list the events. Why is there no event at bar 2?",
+          "hints": [
+            "The inequalities are strict."
+          ],
+          "solution": "<table><thead><tr><th>t</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th></tr></thead>\n<tbody><tr><td>$S^+$</td><td>0.8</td><td>1.5</td><td>1.1</td><td>2.0 → 0</td><td>0</td><td>0</td><td>0</td><td>0.3</td><td>0</td><td>1.1</td></tr>\n<tr><td>$S^-$</td><td>0</td><td>0</td><td>−0.4</td><td>0</td><td>−1.2</td><td>−1.8 → 0</td><td>−0.5</td><td>−0.2</td><td>−1.1</td><td>0</td></tr></tbody></table>\n<p>Events: an up event at bar 4 and a down event at bar 6. At bar 2, $S^+=1.5$ equals $h$, and the rule needs strict excess.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Correct recursion values"
+            },
+            {
+              "pts": 1,
+              "item": "Events at 4 (up) and 6 (down); strictness at bar 2"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 5,
+          "prompt": "Let log price be a driftless Brownian motion with volatility $\\sigma$ per bar, monitored continuously. Show that (i) the first event occurs when the running range $\\max-\\min$ of the path first reaches $h$, (ii) after an event the filter is back in its initial state, and (iii) the expected time between events is $h^2/(2\\sigma^2)$.",
+          "hints": [
+            "$S^+_t$ is the draw-up $W_t-\\min_{s\\le t}W_s$ and $S^-_t$ the negative of the draw-down. When the range first hits $h$, the path is at a new extreme.",
+            "Let $g(r)$ be the expected remaining time when the path sits at an extreme with current range $r$. Starting $dr$ from one end of an interval of length $r+dr$, the expected exit time is $r\\,dr/\\sigma^2$, and either exit leaves you at an extreme with range $r+dr$."
+          ],
+          "solution": "<p>(i) Without resets, $S^+_t=W_t-\\min_{s\\le t}W_s$ (draw-up) and $-S^-_t=\\max_{s\\le t}W_s-W_t$ (draw-down). Each is at most the range $M_t-m_t$. The range increases only when $W$ sets a new maximum (then draw-up = range) or a new minimum (then draw-down = range). So the first time either reaches $h$ is the first time the range reaches $h$.</p>\n<p>(ii) At that time the path is at a new extreme. If it is a new maximum, the draw-down is 0, so $S^-=0$, and the triggered side is reset: both sides are 0. Similarly for a minimum. The inter-event times are therefore i.i.d. (a renewal process).</p>\n<p>(iii) Let $g(r)$ be the expected time to range $h$ starting from an extreme with range $r$. From the maximum $M$, the path next exits the interval $(M-r,\\,M+dr)$, started $dr$ below its top. The expected exit time is $(r)(dr)/\\sigma^2$, and at either exit the path is at an extreme with range $r+dr$. Hence $g(r)=r\\,dr/\\sigma^2+g(r+dr)$, so $g'(r)=-r/\\sigma^2$, with $g(h)=0$:</p>\n$$g(r)=\\frac{h^2-r^2}{2\\sigma^2},\\qquad \\mathbb E[\\text{inter-event time}]=g(0)=\\frac{h^2}{2\\sigma^2}.$$\n<p>A fine-grid simulation with $\\sigma=1$, $h=1$ gives 0.536, consistent with 0.5 plus the small discretisation effect quantified in (d).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Identifies $S^\\pm$ with draw-up/draw-down"
+            },
+            {
+              "pts": 1,
+              "item": "First event = range hits $h$"
+            },
+            {
+              "pts": 1,
+              "item": "Reset returns both sides to zero (renewal)"
+            },
+            {
+              "pts": 2,
+              "item": "ODE/recursion for $g$ and result $h^2/(2\\sigma^2)$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Daily bars, $\\sigma=2\\%$. Compare a fixed $h=6\\%$ with $h_t=3\\hat\\sigma_{t-1}$ when volatility doubles to 4%. Give the expected days between events in each case (continuous formula), and explain what this does to the training set.",
+          "hints": [
+            "Plug into $h^2/(2\\sigma^2)$."
+          ],
+          "solution": "<p>Fixed $h=6\\%$: at $\\sigma=2\\%$, $36/8=4.5$ days; at $\\sigma=4\\%$, $36/32=1.125$ days. The event rate quadruples in the volatile regime. With $h=3\\hat\\sigma$: $(3\\sigma)^2/(2\\sigma^2)=4.5$ days in both regimes. A fixed threshold oversamples crises: the training set fills with highly overlapping stress-period events, and the classifier learns the regime. Volatility scaling makes the event rate regime-invariant (exactly so in this model). This is why AFML sets $h$ as a multiple of trailing volatility.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "4.5 vs 1.125 days for the fixed threshold"
+            },
+            {
+              "pts": 1,
+              "item": "4.5 days in both regimes for scaled $h$"
+            },
+            {
+              "pts": 1,
+              "item": "Explains the effect on sample composition/overlap"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique the continuous formula for daily Gaussian bars. Simulation with $h=3\\sigma$ gives a mean gap of about 8.7 bars, not 4.5. Explain the gap and give a corrected formula. Then name one further assumption whose failure changes the event rate in real equity data.",
+          "hints": [
+            "A discretely observed path overshoots the barrier and understates the true extremes: Broadie–Glasserman–Kou shift a discretely monitored barrier by $\\beta\\sigma\\sqrt{\\Delta t}$ with $\\beta\\approx0.5826$. Here both ends of the range are affected."
+          ],
+          "solution": "<p>With daily monitoring, the observed running max and min understate the continuous ones, and an event fires only after an overshoot. Shifting both ends of the range outward by $\\beta\\sigma$ with $\\beta\\approx0.5826$ (the Broadie–Glasserman–Kou continuity correction) gives</p>\n$$\\mathbb E[\\text{gap}]\\approx\\frac{(h+2\\beta\\sigma)^2}{2\\sigma^2}=\\frac{(3+1.165)^2}{2}\\approx8.67\\ \\text{bars},$$\n<p>which matches simulation (8.66; at $h=2\\sigma,4\\sigma,6\\sigma$ simulation gives 5.0, 13.4, 25.7 against 5.0, 13.3, 25.7). The naive formula is badly wrong when $h$ is only a few bar volatilities. Further failures: <em>overnight gaps and earnings jumps</em> produce large overshoots and immediate events; <em>drift</em> makes events one-sided; the scaled threshold uses <em>lagged</em> $\\hat\\sigma_{t-1}$, so at the start of a volatility spike events cluster until the estimate catches up. Any one of these is enough for full marks.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Explains discrete-monitoring overshoot"
+            },
+            {
+              "pts": 1,
+              "item": "Corrected formula $(h+2\\beta\\sigma)^2/(2\\sigma^2)\\approx8.7$"
+            },
+            {
+              "pts": 1,
+              "item": "One further valid failure (jumps, drift, lagged volatility)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "The symmetric CUSUM filter fires when the price range reaches $h$, every $h^2/2\\sigma^2$ on average, so $h\\propto\\hat\\sigma$ gives a regime-invariant event rate. With daily bars, correct for overshoot: $(h+1.17\\sigma)^2/2\\sigma^2$."
+    },
+    {
+      "id": "fml-data-structures-x6",
+      "title": "Which clock gives the best daily realised variance?",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "Ané & Geman (2000), Journal of Finance; Zhang, Mykland & Aït-Sahalia (2005), A Tale of Two Time Scales, JASA 100",
+        "url": "https://doi.org/10.1198/016214505000000169",
+        "relation": "motivated by"
+      },
+      "stem": "<p>You need daily realised variance $\\mathrm{RV}=\\sum_i r_i^2$ as a risk input for a US equity book. In the subordination model a day contains one unit of business time; a sub-interval carrying a share $v_i$ of the day's activity has return $r_i\\sim\\mathcal N(0,\\sigma^2v_i)$, independent across intervals, with $\\sum_iv_i=1$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 5,
+          "prompt": "Show that $\\mathrm{RV}$ is unbiased for $\\sigma^2$ for any partition, that its relative standard error is $\\sqrt{2\\sum_iv_i^2}$, and that among partitions into $n$ intervals it is smallest when all $v_i=1/n$. Evaluate the relative standard error for six time bars with activity shares $(0.30,0.12,0.08,0.08,0.12,0.30)$ and for six equal-activity (dollar) bars. What is the \"effective number of bars\" of the time partition?",
+          "hints": [
+            "$\\operatorname{Var}(X^2)=2s^4$ for $X\\sim\\mathcal N(0,s^2)$.",
+            "Cauchy–Schwarz: $(\\sum v_i)^2\\le n\\sum v_i^2$."
+          ],
+          "solution": "<p>$\\mathbb E[\\mathrm{RV}]=\\sigma^2\\sum v_i=\\sigma^2$. By independence, $\\operatorname{Var}(\\mathrm{RV})=\\sum_i2\\sigma^4v_i^2$, so the relative standard error is $\\sqrt{2\\sum v_i^2}$. By Cauchy–Schwarz, $1=(\\sum v_i)^2\\le n\\sum v_i^2$, so $\\sum v_i^2\\ge1/n$ with equality iff all $v_i=1/n$: equal-activity bars are optimal.</p>\n<p>Time bars: $\\sum v_i^2=2(0.09+0.0144+0.0064)=0.2216$, relative SE $\\sqrt{0.4432}=0.666$. Dollar bars: $\\sqrt{2/6}=0.577$. The effective number of bars is $1/\\sum v_i^2=4.51$: the six time bars are worth 4.5 equal-activity bars (simulation: 0.666 and 0.577).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Unbiasedness"
+            },
+            {
+              "pts": 1,
+              "item": "Variance $2\\sigma^4\\sum v_i^2$"
+            },
+            {
+              "pts": 1,
+              "item": "Cauchy–Schwarz optimality of equal activity"
+            },
+            {
+              "pts": 2,
+              "item": "Numbers 0.666, 0.577 and effective count 4.51"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "You set per-name thresholds $D_{j,t}=\\overline{\\mathrm{ADV}}_{j,t-1}/50$. Give the relative SE of a daily RV and of a 21-day RV, and compare with the usual estimator from 21 daily close-to-close returns. Explain why this matters for a risk model.",
+          "hints": [
+            "Count bars: 50 per day."
+          ],
+          "solution": "<p>Daily: $\\sqrt{2/50}=0.20$. Monthly (1,050 bars): $\\sqrt{2/1050}=0.044$. Close-to-close over 21 days: $\\sqrt{2/21}=0.31$. The intraday estimator is about seven times more precise for the same calendar window. Volatility forecasts can then react quickly without being swamped by estimation noise. That matters for volatility targeting, position limits and the volatility-scaled barriers of the next module. The per-name ADV threshold gives every name the same precision, whatever its liquidity.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "0.20 and 0.044"
+            },
+            {
+              "pts": 1,
+              "item": "0.31 for close-to-close"
+            },
+            {
+              "pts": 1,
+              "item": "Interpretation for risk/vol targeting and cross-name comparability"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 4,
+          "prompt": "Critique: observed log prices carry i.i.d. microstructure noise with standard deviation $\\omega=5$ bp, so each observed bar return is $r_i+e_i-e_{i-1}$. Derive the bias of RV with $n$ bars, and evaluate it relative to $\\sigma^2$ for daily volatility 1.5% with $n=50$ and $n=390$. What does this imply for the \"more bars is better\" conclusion of (a)?",
+          "hints": [
+            "$\\mathbb E[(e_i-e_{i-1})^2]=2\\omega^2$, and the cross terms have zero mean."
+          ],
+          "solution": "<p>$\\mathbb E[\\mathrm{RV}]=\\sigma^2+\\sum_i\\mathbb E[(e_i-e_{i-1})^2]=\\sigma^2+2n\\omega^2$. With $\\omega^2=2.5\\times10^{-7}$ and $\\sigma^2=2.25\\times10^{-4}$: for $n=50$ the bias is $2.5\\times10^{-5}$, or <strong>11%</strong> of $\\sigma^2$; for $n=390$ (1-minute bars) it is $1.95\\times10^{-4}$, or <strong>87%</strong>. Simulation gives 11.0% for $n=50$. Part (a) says more equal-activity bars reduce variance; noise adds a bias that grows linearly in $n$. The bar size is therefore a bias–variance choice. Pick it from a volatility signature plot, or use noise-robust estimators: two-scale RV (Zhang, Mykland &amp; Aït-Sahalia 2005), realised kernels, pre-averaging. Bid–ask bounce is one source of this noise (Roll's negative autocovariance).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Bias formula $2n\\omega^2$"
+            },
+            {
+              "pts": 2,
+              "item": "11% and 87%"
+            },
+            {
+              "pts": 1,
+              "item": "Bias–variance conclusion and a remedy (signature plot, TSRV, kernels)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Equal-activity bars minimise RV variance, $2\\sigma^4\\sum v_i^2\\ge2\\sigma^4/n$, but noise adds a bias of $2n\\omega^2$. Choose a bar size in the 50-bars-a-day range, not the finest available."
+    }
   ]
-});
+}
+);

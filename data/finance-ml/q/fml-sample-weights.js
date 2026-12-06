@@ -300,5 +300,577 @@ LAB.extend("fml-sample-weights", {
         "Replace annual horizons with daily-sampled 20-day labels on an ETF and a persistent feature, and measure the cross-horizon and cross-phase correlation of ML feature importances."
       ]
     }
+  ],
+  "problems": [
+    {
+      "id": "fml-sample-weights-x1",
+      "title": "Concurrency and average uniqueness by hand",
+      "points": 9,
+      "difficulty": 1,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 4 (number of concurrent labels, average uniqueness)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Four labels live on bars 1–6 (inclusive spans): $L_1=[1,3]$, $L_2=[2,4]$, $L_3=[4,6]$, $L_4=[5,5]$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Compute the concurrency $c_t$ for each bar, the average uniqueness $\\bar u_i$ of each label, $\\sum_i\\bar u_i$, and $\\sum_i\\sum_tu_{t,i}$.",
+          "hints": [
+            "$u_{t,i}=\\mathbb 1_{t,i}/c_t$; $\\bar u_i$ is the mean of $1/c_t$ over the label's own bars."
+          ],
+          "solution": "<p>$c=(1,2,2,2,2,1)$ for bars 1–6.</p>\n<ul><li>$\\bar u_1=(1+\\tfrac12+\\tfrac12)/3=2/3$</li><li>$\\bar u_2=(\\tfrac12+\\tfrac12+\\tfrac12)/3=1/2$</li><li>$\\bar u_3=(\\tfrac12+\\tfrac12+1)/3=2/3$</li><li>$\\bar u_4=\\tfrac12$</li></ul>\n<p>$\\sum_i\\bar u_i=7/3\\approx2.33$. $\\sum_i\\sum_tu_{t,i}=6$, the number of covered bars, because each covered bar's unit of uniqueness is split exactly once among the labels alive on it.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Concurrency vector"
+            },
+            {
+              "pts": 2,
+              "item": "Four average uniquenesses"
+            },
+            {
+              "pts": 1,
+              "item": "$\\sum\\bar u=7/3$ and $\\sum\\sum u=6$ with reason"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "Add a fifth label $L_5=[2,4]$, an exact copy of $L_2$. Recompute $\\sum_i\\bar u_i$. Explain the result.",
+          "hints": [
+            "Write $\\sum_i\\bar u_i=\\sum_t\\frac1{c_t}\\sum_{i\\ni t}\\frac1{\\ell_i}$, where $\\ell_i$ is the length of label $i$."
+          ],
+          "solution": "<p>New concurrency $(1,3,3,3,2,1)$, so $\\bar u_1=(1+\\tfrac13+\\tfrac13)/3=5/9$, $\\bar u_2=\\bar u_5=1/3$, $\\bar u_3=(\\tfrac13+\\tfrac12+1)/3=11/18$, $\\bar u_4=1/2$. The sum is $5/9+2/3+11/18+1/2=7/3$, unchanged.</p>\n<p>Reason: $\\sum_i\\bar u_i=\\sum_t\\frac1{c_t}\\sum_{i\\ni t}\\frac1{\\ell_i}$. Bars 2–4 are covered only by labels of length 3, so each contributes $\\frac1{c_t}\\cdot c_t\\cdot\\frac13=\\frac13$, whatever $c_t$ is. A duplicate takes uniqueness from the labels it overlaps but adds no covered bars, so the total does not change. $\\sum\\bar u$ measures how many label-lengths of distinct bars the sample covers, not how many labels it has.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Recomputed values and unchanged total 7/3"
+            },
+            {
+              "pts": 1,
+              "item": "Explanation via the bar-level decomposition (coverage, not count)"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Interpret $\\sum_i\\bar u_i$ as an effective sample size: what does it equal for $N$ fixed-horizon labels of length $h$ sampled every bar, and name two kinds of dependence it does not capture.",
+          "hints": [
+            "Interior labels have $c_t=h$ on every bar."
+          ],
+          "solution": "<p>For interior labels $c_t=h$, so $\\bar u_i=1/h$ and $\\sum\\bar u\\approx N/h$. This matches the effective number of independent $h$-bar returns from the overlap correlation $\\max(0,1-k/h)$. It misses: (1) <em>cross-sectional</em> dependence: labels on different stocks for the same dates share market and industry shocks but get $\\bar u=1$ under per-asset concurrency; (2) dependence that does not come from shared bars, such as persistent features or volatility clustering, which make even non-overlapping labels informationally redundant. It also treats a quiet bar and a crash bar as carrying equal information.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\bar u=1/h$, $\\sum\\bar u\\approx N/h$"
+            },
+            {
+              "pts": 2,
+              "item": "Two valid missing dependences (cross-sectional; feature/volatility persistence; unequal bar information)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Uniqueness divides each covered bar once among the labels alive on it. $\\sum\\bar u$ therefore counts coverage, in label-lengths of distinct bars, so duplicates take weight from neighbours without adding to the total."
+    },
+    {
+      "id": "fml-sample-weights-x2",
+      "title": "Sequential bootstrap by hand",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 4 (bagging classifiers and uniqueness, sequential bootstrap)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Four labels on bars 0–5 have indicator sets $L_1=\\{0,1,2,3\\}$, $L_2=\\{2,3,4\\}$, $L_3=\\{4,5\\}$, $L_4=\\{5\\}$. The sequential bootstrap draws label $j$ with probability $\\delta_j\\propto\\bar u_j$, where $\\bar u_j$ is $j$'s average uniqueness if it were added to the current bag (repeats counted in the concurrency).</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "The first draw is uniform. Suppose it returns $L_2$. Compute the second-draw probabilities.",
+          "hints": [
+            "Bag concurrency is 1 on bars 2, 3, 4. Candidate $j$'s uniqueness on bar $t$ is $1/(1+c_t)$."
+          ],
+          "solution": "<p>With $L_2$ in the bag, $c=(0,0,1,1,1,0)$.</p>\n<ul><li>$L_1$: bars 0, 1 give 1; bars 2, 3 give $\\tfrac12$: $\\bar u=0.75$.</li><li>$L_2$: $\\tfrac12$ on each bar: $0.5$.</li><li>$L_3$: bar 4 gives $\\tfrac12$, bar 5 gives 1: $0.75$.</li><li>$L_4$: $1$.</li></ul>\n<p>The sum is 3, so $\\delta=(0.25,\\ 0.167,\\ 0.25,\\ 0.333)$, against the IID bootstrap's 0.25 each.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Candidate uniquenesses 0.75, 0.5, 0.75, 1"
+            },
+            {
+              "pts": 1,
+              "item": "Normalised probabilities"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "The second draw returns $L_4$. Compute the third-draw probabilities. Which label is favoured, and why?",
+          "hints": [
+            "Now bar 5 also has concurrency 1."
+          ],
+          "solution": "<p>$c=(0,0,1,1,1,1)$. $L_1$: $0.75$. $L_2$: $0.5$. $L_3$: $(\\tfrac12+\\tfrac12)/2=0.5$. $L_4$: $0.5$. The sum is 2.25, so $\\delta=(1/3,\\ 2/9,\\ 2/9,\\ 2/9)$. $L_1$ is favoured because it is the only label that covers bars the bag has not used yet (bars 0 and 1). Every other candidate would only add redundant coverage.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Correct uniquenesses and probabilities (1/3, 2/9, 2/9, 2/9)"
+            },
+            {
+              "pts": 1,
+              "item": "Explains favouring of untouched bars"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Compare the average in-bag uniqueness of the bag $\\{L_2,L_4,L_1\\}$ with that of $\\{L_2,L_2,L_3\\}$, a bag the IID bootstrap draws with the same probability as any other ordered triple. Monte Carlo over bags of size 4 gives mean in-bag uniqueness 0.496 for the IID bootstrap and 0.526 for the sequential one. Interpret.",
+          "hints": [
+            "Recompute concurrency inside each bag, counting repeats."
+          ],
+          "solution": "<p>Bag $\\{L_2,L_4,L_1\\}$: $c=(1,1,2,2,1,1)$. $\\bar u_{L_2}=(\\tfrac12+\\tfrac12+1)/3=2/3$, $\\bar u_{L_4}=1$, $\\bar u_{L_1}=(1+1+\\tfrac12+\\tfrac12)/4=0.75$. Mean $0.806$.</p>\n<p>Bag $\\{L_2,L_2,L_3\\}$: $c=(0,0,2,2,3,1)$. Each copy of $L_2$ has $(\\tfrac12+\\tfrac12+\\tfrac13)/3=0.444$, and $L_3$ has $(\\tfrac13+1)/2=0.667$. Mean $0.519$.</p>\n<p>The sequential scheme makes bags like the first more likely and bags with repeats less likely, so the distribution of in-bag uniqueness shifts up (0.526 against 0.496). Bags then differ more in the bars they use, which lowers the correlation $\\bar\\rho$ between base learners. That correlation is the only part of bagging variance that more trees cannot reduce.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Bag 1 mean ≈ 0.806"
+            },
+            {
+              "pts": 1,
+              "item": "Bag 2 mean ≈ 0.519"
+            },
+            {
+              "pts": 1,
+              "item": "Interpretation via learner correlation $\\bar\\rho$"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: give two reasons not to rely on the sequential bootstrap alone, even when it raises in-bag uniqueness.",
+          "hints": [
+            "Think about cost, and about what out-of-bag observations still share with in-bag ones."
+          ],
+          "solution": "<p>(1) Out-of-bag scores remain contaminated: OOB labels still overlap in-bag labels in time, so OOB accuracy is inflated under either scheme. Use purged CV for model selection. (2) Cost and benefit: the naive algorithm is $O(NT)$ per draw and $O(N^2T)$ per bag. Replications often find that most of the decorrelation comes from simply setting <code>max_samples</code> near $\\bar u$, so benchmark that cheap baseline first. A third valid point: the sampling law tilts bags toward labels in low-concurrency periods, which may be quiet regimes, so it changes the effective training distribution.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "OOB contamination / need for purged CV"
+            },
+            {
+              "pts": 1,
+              "item": "Cost or max_samples baseline or regime tilt"
+            }
+          ]
+        }
+      ],
+      "takeaway": "The sequential bootstrap reweights each draw toward labels that cover bars the bag has not used yet. That raises in-bag uniqueness and lowers learner correlation, but OOB scores stay biased and the cheap max_samples rule often captures most of the gain."
+    },
+    {
+      "id": "fml-sample-weights-x3",
+      "title": "Return-attribution weights and the volatility tilt",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 4 (return attribution)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Bars 1–5 have log returns (%) $r=(+2,\\ -1,\\ +3,\\ -4,\\ +1)$. Three labels have spans $L_1=[1,3]$, $L_2=[2,4]$, $L_3=[4,5]$. Return-attribution weights are $\\tilde w_i=\\big|\\sum_{t\\in i}r_t/c_t\\big|$, normalised to sum to $N=3$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Compute $c_t$, the attributed returns $a_i=\\sum_{t\\in i}r_t/c_t$, the raw span returns $\\sum_{t\\in i}r_t$, and the normalised weights.",
+          "hints": [
+            "$c=(1,2,2,2,1)$."
+          ],
+          "solution": "<p>$c=(1,2,2,2,1)$. $a_1=2+(-1)/2+3/2=3.0$; $a_2=-\\tfrac12+\\tfrac32-2=-1.0$; $a_3=-2+1=-1.0$. Raw span returns: $4,\\ -2,\\ -3$. $\\tilde w=(3,1,1)$, and normalising to sum to 3 gives $w=(1.8,\\ 0.6,\\ 0.6)$.</p>\n<p>$L_3$'s raw $-3\\%$ becomes $-1\\%$ because the $-4\\%$ bar is shared with $L_2$. Each shared bar's return is split between the labels alive on it.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Concurrency"
+            },
+            {
+              "pts": 2,
+              "item": "Attributed returns 3, −1, −1 (with raw returns 4, −2, −3)"
+            },
+            {
+              "pts": 1,
+              "item": "Normalised weights 1.8, 0.6, 0.6"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "Compute the Kish effective sample size of $w$ and compare it with $\\sum_i\\bar u_i$. What do the two numbers measure?",
+          "hints": [
+            "$N_{\\text{eff}}=(\\sum w)^2/\\sum w^2$."
+          ],
+          "solution": "<p>$N_{\\text{eff}}=9/(3.24+0.36+0.36)=2.27$. Uniqueness: $\\bar u=(2/3,\\ 1/2,\\ 3/4)$, $\\sum\\bar u=1.92$. $\\sum\\bar u$ measures redundancy in the labels' time spans. Kish measures how much the weighting itself concentrates the fit: here one label carries 60% of the total weight. They answer different questions and both should be reported.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "2.27 and 1.92"
+            },
+            {
+              "pts": 1,
+              "item": "Distinguishes label redundancy from weight concentration"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Equity application: two stocks have identical standardised paths, but stock B's returns are three times stock A's (volatility 3% vs 1%), and their labels use volatility-scaled barriers. What share of total weight goes to B under return attribution? Propose a fix and say when you might keep the tilt.",
+          "hints": [
+            "$\\tilde w$ is homogeneous of degree 1 in returns."
+          ],
+          "solution": "<p>Attributed returns scale linearly, so B's labels get three times A's weight: B takes $3/4$ of the total. The barriers normalised volatility away from the labels, and the weights put it back. The model will be fit mostly to small-cap or high-volatility names and to crisis periods. Fix: attribute volatility-scaled returns $r_t/\\hat\\sigma_{t-1}$ (ex-ante, per name), or use $\\tilde w^\\gamma$ with $\\gamma\\lt1$ or winsorising. Keep the tilt deliberately if the strategy is sized in dollar P&amp;L without volatility targeting. Then fitting where the P&amp;L is made is the objective.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "B gets 75% of the weight"
+            },
+            {
+              "pts": 1,
+              "item": "Fix: vol-scaled attribution or tempering"
+            },
+            {
+              "pts": 1,
+              "item": "When the tilt is justified (P&amp;L-sized strategy)"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Explain why the absolute value is taken, and why dividing by $c_t$ (rather than using raw span returns) matters.",
+          "hints": [
+            "The sign is already in the label."
+          ],
+          "solution": "<p>The sign of the outcome is the label. The weight should measure how much was at stake, so it uses the magnitude. Dividing by $c_t$ applies the uniqueness discount bar by bar: a large return shared by many labels is counted once in total, not once per label. With raw span returns, the $-4\\%$ bar would count fully in both $L_2$ and $L_3$, and clusters of overlapping labels around big moves would be overweighted.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Absolute value: sign is in $y$, weight is magnitude"
+            },
+            {
+              "pts": 1,
+              "item": "Division by $c_t$ avoids counting shared returns repeatedly"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Return attribution combines a uniqueness discount (division by $c_t$) with an economic-size weight. It is heavy-tailed and tilts toward high-volatility names and periods unless the returns are volatility-scaled first."
+    },
+    {
+      "id": "fml-sample-weights-x4",
+      "title": "Time-decay weights and their effective sample size",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 4 (time decay)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Six labels, ordered by end time, have average uniquenesses $\\bar u=(0.5,\\ 0.25,\\ 0.25,\\ 0.5,\\ 1.0,\\ 0.5)$. AFML's piecewise-linear decay is $d(x)=\\max(0,a+bx)$ on cumulative uniqueness $x_i=\\sum_{j\\le i}\\bar u_j$, with $d(X)=1$ at $X=\\sum_j\\bar u_j$. The slope is $b=(1-c)/X$ for $c\\in[0,1]$ and $b=1/\\big((c+1)X\\big)$ for $c\\in(-1,0)$, and $a=1-bX$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Compute $x_i$, $a$, $b$ and the six weights for $c=0.5$. Why does the oldest label get more than $c$?",
+          "hints": [
+            "$X=3$."
+          ],
+          "solution": "<p>$x=(0.5,\\ 0.75,\\ 1.0,\\ 1.5,\\ 2.5,\\ 3.0)$, $X=3$. For $c=0.5$: $b=0.5/3=1/6$, $a=1-0.5=0.5$. So</p>\n$$d=0.5+x/6=(0.583,\\ 0.625,\\ 0.667,\\ 0.75,\\ 0.917,\\ 1.0).$$\n<p>The oldest label gets $a+b\\bar u_1=0.583\\gt c$, because $d$ is evaluated at the label's cumulative uniqueness, which already includes its own $\\bar u_1$. Only a label with infinitesimal uniqueness would get exactly $c$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Cumulative $x$ and $X=3$"
+            },
+            {
+              "pts": 1,
+              "item": "$a=0.5$, $b=1/6$"
+            },
+            {
+              "pts": 1,
+              "item": "Six weights"
+            },
+            {
+              "pts": 1,
+              "item": "Explains why the oldest weight exceeds $c$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Compute the weights for $c=-0.25$ and verify that the oldest $|c|$ share of uniqueness mass receives zero weight.",
+          "hints": [
+            "$b=1/(0.75\\times3)$."
+          ],
+          "solution": "<p>$b=1/2.25=0.444$, $a=1-0.444\\times3=-0.333$. Then $d=\\max(0,-0.333+0.444x)=(0,\\ 0,\\ 0.111,\\ 0.333,\\ 0.778,\\ 1.0)$. The weight is zero exactly when $x\\le0.75=|c|X$, so the labels whose cumulative uniqueness lies in the oldest 25% of the mass are dropped. This is a soft rolling window.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Correct $a$, $b$ and weights"
+            },
+            {
+              "pts": 1,
+              "item": "Verifies the zero region $x\\le|c|X$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "In the continuum limit (uniqueness mass spread uniformly), derive the Kish efficiency $N_{\\text{eff}}/N$ of the decay weights as a function of $c$, for $c\\ge0$ and for $c\\lt0$. Evaluate at $c=0.5$, $0$, $-0.25$.",
+          "hints": [
+            "For $c\\ge0$, $d$ is uniform on $[c,1]$. For $c\\lt0$, a fraction $1+c$ of the mass has $d\\sim U[0,1]$ and the rest has 0."
+          ],
+          "solution": "<p>Kish efficiency $=\\mathbb E[d]^2/\\mathbb E[d^2]$.</p>\n<p>$c\\ge0$: $\\mathbb E[d]=\\frac{1+c}2$, $\\mathbb E[d^2]=\\frac{1+c+c^2}3$, so</p>\n$$\\frac{N_{\\text{eff}}}{N}=\\frac{3(1+c)^2}{4(1+c+c^2)}.$$\n<p>$c\\lt0$: $\\mathbb E[d]=\\frac{1+c}2$, $\\mathbb E[d^2]=\\frac{1+c}3$, so $\\frac{N_{\\text{eff}}}{N}=\\frac{3(1+c)}4$.</p>\n<p>Values: $c=0.5$: $6.75/7=0.964$; $c=0$: $0.75$; $c=-0.25$: $0.5625$ (numerical integration agrees). Mild decay is almost free in effective sample size, while a soft window with $c=-0.25$ costs 44%.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Set-up of the Kish ratio for each case"
+            },
+            {
+              "pts": 1,
+              "item": "Both closed forms"
+            },
+            {
+              "pts": 1,
+              "item": "Values 0.964, 0.75, 0.5625"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Explain why AFML measures age in cumulative uniqueness rather than calendar time, and give the main caveat in choosing $c$.",
+          "hints": [
+            "Consider ten heavily overlapping events in a one-week burst, each with $\\bar u=0.1$."
+          ],
+          "solution": "<p>A burst of ten overlapping events with $\\bar u=0.1$ advances $x$ by 1, the same as one isolated event. Decay is paid per unit of new information, so a busy period does not age the rest of the sample faster than a quiet one. Caveat: $c$ (or a half-life) is a hyperparameter. Choose it inside purged CV, not after seeing the backtest. Theory on estimation windows under structural breaks (Pesaran–Timmermann) says the best amount of down-weighting depends on how large and how uncertain the break is, so there is no universal $c$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Information-based ageing explanation"
+            },
+            {
+              "pts": 1,
+              "item": "$c$ chosen in purged CV / break-dependent"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Time decay on cumulative uniqueness ages the sample by information, not by event count. Its Kish efficiency is $3(1+c)^2/4(1+c+c^2)$ for $c\\ge0$ and $3(1+c)/4$ for soft windows."
+    },
+    {
+      "id": "fml-sample-weights-x5",
+      "title": "Why max_samples ≈ average uniqueness: a Poisson calculation",
+      "points": 14,
+      "difficulty": 3,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 4 (bagging and uniqueness) and ch. 6 (ensemble methods)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Bars sit on a circle of $T$ bars (no edge effects). There are $N=T$ labels, label $i$ covering bars $i,\\dots,i+h-1$, so every label has $\\bar u=1/h$. A bag draws $M=fN$ labels i.i.d. uniformly with replacement (scikit-learn's <code>max_samples</code> $=f$). Within the bag, concurrency counts repeats, and in-bag average uniqueness is the mean over drawn labels of their $\\bar u$ computed inside the bag. Let $N\\to\\infty$ with $f,h$ fixed.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 5,
+          "prompt": "Show that the expected in-bag average uniqueness is $\\dfrac{1-e^{-\\lambda}}{\\lambda}$ with $\\lambda=fh$. Give two derivations: one from the distribution of the other draws covering a bar, and one from the identity $\\sum_i\\bar u_i=(\\text{covered bars})/h$ for equal-length labels.",
+          "hints": [
+            "Given that a drawn label covers bar $t$, the number of <em>other</em> draws covering $t$ is Binomial$(M-1,h/N)\\to$ Poisson$(\\lambda)$.",
+            "$\\mathbb E[1/(1+K)]$ for $K\\sim$ Poisson$(\\lambda)$: use $\\frac{\\lambda^k}{(k+1)!}=\\frac{\\lambda^{k+1}}{\\lambda(k+1)!}$. A bar is covered by the bag with probability $1-(1-h/N)^M\\to1-e^{-\\lambda}$."
+          ],
+          "solution": "<p><strong>Route 1.</strong> Fix a drawn label and one of its bars $t$. Each of the other $M-1$ draws covers $t$ with probability $h/N$, so the count $K$ is Binomial$(M-1,h/N)\\to$ Poisson$(\\lambda)$, $\\lambda=fh$. The label's uniqueness on $t$ is $1/(1+K)$, and</p>\n$$\\mathbb E\\Big[\\frac1{1+K}\\Big]=\\sum_{k\\ge0}\\frac{e^{-\\lambda}\\lambda^k}{(k+1)!}=\\frac{e^{-\\lambda}}{\\lambda}\\sum_{j\\ge1}\\frac{\\lambda^j}{j!}=\\frac{1-e^{-\\lambda}}{\\lambda}.$$\n<p>The label's $\\bar u$ is an average over its bars of such terms, so its expectation is the same.</p>\n<p><strong>Route 2.</strong> For equal-length labels, $\\sum_{i\\in\\text{bag}}\\bar u_i=\\sum_t\\frac1{c_t}\\cdot c_t\\cdot\\frac1h=\\frac{\\#\\text{covered bars}}{h}$. The expected number of covered bars is $N(1-e^{-\\lambda})$, so the mean over the $M=fN$ draws is $\\frac{N(1-e^{-\\lambda})}{h\\,fN}=\\frac{1-e^{-\\lambda}}{\\lambda}$. Simulation ($N=5000$) agrees within 0.004 for $\\lambda\\in\\{1,4,5,20\\}$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Poisson limit of the covering count"
+            },
+            {
+              "pts": 2,
+              "item": "Computes $\\mathbb E[1/(1+K)]$ correctly"
+            },
+            {
+              "pts": 2,
+              "item": "Second derivation via coverage identity"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Evaluate the formula for (i) $h=20$, $f=1$; (ii) $h=1$, $f=1$; (iii) $h=20$, $f=1/20$. What do the results say about the rule <code>max_samples</code> $\\approx\\bar u$?",
+          "hints": [
+            "(ii) and (iii) have the same $\\lambda$."
+          ],
+          "solution": "<p>(i) $\\lambda=20$: $(1-e^{-20})/20\\approx0.050$. A full-size bag of overlapping labels has in-bag uniqueness equal to the population's $1/h$. (ii) $\\lambda=1$: $1-e^{-1}=0.632$. Even non-overlapping labels lose uniqueness in an IID bootstrap, through repeats. (iii) $\\lambda=1$: 0.632 again.</p>\n<p>Setting <code>max_samples</code> $=\\bar u=1/h$ makes $\\lambda=1$, so bags of overlapping labels become, in uniqueness terms, exactly like standard bootstrap bags of independent (non-overlapping) data. That gives the rule a precise justification: it restores the redundancy level that Breiman's bagging analysis assumes.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Values 0.050, 0.632, 0.632"
+            },
+            {
+              "pts": 2,
+              "item": "Interpretation: $f=\\bar u$ gives $\\lambda=1$, matching the bootstrap of independent data"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Learner correlation is driven by the bars that two bags share. Compute the expected fraction of bars covered by one bag and shared by two independent bags, for $f=1$ and for $f=1/20$ ($h=20$). Also give the Jaccard overlap of the two bags' bar sets for $f=1/20$.",
+          "hints": [
+            "Coverage $=1-e^{-\\lambda}$; independent bags share $(1-e^{-\\lambda})^2$."
+          ],
+          "solution": "<p>$f=1$: coverage $1-e^{-20}\\approx1$ and shared $\\approx1$. Every bag sees essentially every bar, so trees fit the same information and $\\bar\\rho$ is high. $f=1/20$: coverage $0.632$, shared $0.632^2=0.400$, and Jaccard $=0.400/(2\\times0.632-0.400)=0.462$. Two bags now share less than half their bars, so the term $\\bar\\rho\\sigma^2$ that more trees cannot reduce falls substantially (simulation: 0.629 coverage and 0.394 shared).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Coverage and sharing for $f=1$"
+            },
+            {
+              "pts": 1,
+              "item": "0.632 and 0.400 for $f=1/20$"
+            },
+            {
+              "pts": 1,
+              "item": "Jaccard 0.46 and link to $\\bar\\rho$"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique the analysis: give three reasons why real tree correlation may not fall as much as (c) suggests.",
+          "hints": [
+            "Think about what else trees share besides bars, and about the assumptions on labels and bars."
+          ],
+          "solution": "<p>(1) Trees also share <em>features</em>. With persistent features, bags drawn from different bars still contain near-identical feature–label relations, so learners correlate. Low <code>max_features</code> helps. (2) Cross-sectional dependence: in a panel, bags drawn on different stocks but the same dates share common shocks that per-asset bars do not show. (3) Unequal information per bar: a few crisis bars drive most splits, and any bag that contains them fits similar trees. Further valid points: smaller bags raise the variance $\\sigma^2$ of each learner, which offsets part of the gain; real label lengths vary, which breaks the equal-length identity; sequential bootstrap draws are not i.i.d., so the Poisson model no longer applies.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Feature persistence / shared features"
+            },
+            {
+              "pts": 1,
+              "item": "Cross-sectional dependence"
+            },
+            {
+              "pts": 1,
+              "item": "Third valid reason (bar heterogeneity, learner variance trade-off, unequal lengths)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "In-bag uniqueness is $(1-e^{-\\lambda})/\\lambda$ with $\\lambda=f h$. Setting max_samples to $\\bar u$ makes $\\lambda=1$, so bags behave like standard bootstrap bags of independent data and share about 40% of bars instead of almost all of them."
+    },
+    {
+      "id": "fml-sample-weights-x6",
+      "title": "Combining weight layers: class balance and fold normalisation",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 4 (return attribution, class weights)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>A meta-labelling model is trained on an equity signal. One training fold has 9 labels: three successes ($y=1$) with return-attribution weights $2.0,\\ 1.5,\\ 0.5$, and six failures ($y=0$) with weights $0.2,\\ 0.3,\\ 0.4,\\ 0.3,\\ 0.4,\\ 0.4$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Compute class weights with scikit-learn's count-based \"balanced\" rule $w_k=N/(KN_k)$ and the resulting total weight per class after multiplying by the return weights. Then compute weights that balance <em>total sample weight</em> per class and verify the result.",
+          "hints": [
+            "Total return weight per class: $W_1=4.0$, $W_0=2.0$. Weight-balanced: $w_k=W/(KW_k)$."
+          ],
+          "solution": "<p>Count-based: $w_1=9/(2\\times3)=1.5$, $w_0=9/(2\\times6)=0.75$. Totals: class 1 $4.0\\times1.5=6.0$, class 0 $2.0\\times0.75=1.5$, a split of 80/20 <em>in favour of the minority</em>. Count-based balancing over-corrects, because the successes already carry larger return weights.</p>\n<p>Weight-balanced: $W=6$, so $w_1=6/(2\\times4)=0.75$ and $w_0=6/(2\\times2)=1.5$. Totals are $3.0$ and $3.0$, which is balanced.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Count-based weights 1.5 and 0.75"
+            },
+            {
+              "pts": 1,
+              "item": "Totals 6.0 vs 1.5 (80/20) and diagnosis"
+            },
+            {
+              "pts": 1,
+              "item": "Weight-based class weights 0.75 and 1.5"
+            },
+            {
+              "pts": 1,
+              "item": "Verification 3.0 / 3.0"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Two CV folds: fold A (2008-type crisis) has 100 labels with raw return weight 300; fold B (calm) has 100 labels with raw weight 100. Weights are normalised to sum to $N=200$ on the full sample. Model 1 has weighted log-loss 0.70 on A and 0.60 on B; model 2 has 0.66 on both. Compute the pooled weighted CV loss and the average of fold losses for each model. Which model does each criterion choose?",
+          "hints": [
+            "Global normalisation multiplies all weights by $200/400$: fold totals 150 and 50."
+          ],
+          "solution": "<p>After global normalisation, fold A carries total weight 150 and fold B 50. Pooled loss: model 1 $=(150\\times0.70+50\\times0.60)/200=0.675$; model 2 $=0.66$. Fold average: model 1 $=0.65$, model 2 $=0.66$. Pooling chooses model 2 and the fold average chooses model 1. The ranking flips because global normalisation lets the crisis fold count three times as much. Normalise within each fold, report both weighted and unweighted metrics, and decide in advance whether crisis periods <em>should</em> dominate model selection.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Fold totals 150 / 50"
+            },
+            {
+              "pts": 1,
+              "item": "Pooled losses 0.675 and 0.66"
+            },
+            {
+              "pts": 1,
+              "item": "Fold averages 0.65 and 0.66"
+            },
+            {
+              "pts": 1,
+              "item": "Identifies the flip and the fix"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Explain why the same weights must be used in fitting and in scoring. Then critique a default <code>min_weight_fraction_leaf=0.05</code> in this setting: with fold A labels averaging weight 1.5 and fold B labels 0.5 (total 200), how many labels of each type does a leaf need?",
+          "hints": [
+            "The leaf must hold at least $0.05\\times200=10$ weight units."
+          ],
+          "solution": "<p>Fitting with weights minimises a weighted risk, and scoring unweighted measures a different objective, so model selection and training would optimise different things. Leaf threshold: 10 weight units, which is 7 crisis labels ($7\\times1.5=10.5$) or 20 calm labels. A leaf can be \"large\" while holding a handful of heavily overlapping crisis observations, which is exactly the overfitting the parameter was meant to prevent. Re-tune leaf constraints (and, for boosting, <code>min_child_weight</code> and the learning rate) after any change of weighting scheme, or add a count-based minimum.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Fit/score consistency explanation"
+            },
+            {
+              "pts": 1,
+              "item": "7 crisis vs 20 calm labels"
+            },
+            {
+              "pts": 1,
+              "item": "Consequence and remedy (re-tune, count-based floor)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Weight layers interact. Balance classes on total weight rather than counts, normalise within folds, and remember that every weight-denominated hyperparameter changes meaning when the weights change."
+    }
   ]
-});
+}
+);

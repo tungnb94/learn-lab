@@ -24,7 +24,7 @@ function texBraces(s) {
 }
 function checkText(E, label, s) {
   if (dollarsOdd(s)) E(`${label}: odd number of $ delimiters`);
-  if (/[\x08\x0b\x0c]|\t[a-z]/.test(s)) E(`${label}: control character in text (a TeX backslash was lost: write \\\\ in JS strings)`);
+  if (/[\x07\x08\x0b\x0c]|[\t\r][a-z]/.test(s)) E(`${label}: control character in text (a TeX backslash was lost: write \\\\ in JS strings)`);
   texBraces(s).forEach(b => E(`${label}: unbalanced braces in TeX "${b}"`));
   if (/<script|onerror=|onclick=|javascript:/i.test(s)) E(`${label}: script/handlers not allowed`);
 }

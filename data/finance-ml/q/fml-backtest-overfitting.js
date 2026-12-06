@@ -325,5 +325,612 @@ LAB.extend("fml-backtest-overfitting", {
         "Replicate one of the Monte Carlo or extreme-value accuracy checks in the authors' companion test-case study (SSRN 2568435, referenced in Sec. 1 of the paper)."
       ]
     }
+  ],
+  "problems": [
+    {
+      "id": "fml-backtest-overfitting-x1",
+      "title": "PSR and minimum track record for a daily equity book",
+      "points": 9,
+      "difficulty": 1,
+      "source": {
+        "label": "Bailey & López de Prado (2012), The Sharpe Ratio Efficient Frontier, Journal of Risk 15(2)",
+        "url": "https://doi.org/10.21314/JOR.2012.255",
+        "relation": "motivated by"
+      },
+      "stem": "<p>A daily long/short equity strategy has a 3-year live record: $T=756$ daily returns, annualised Sharpe ratio 1.2 (252 days per year), skewness $\\hat\\gamma_3=-0.8$ and (non-excess) kurtosis $\\hat\\gamma_4=8$. Use</p>$$\\widehat{\\mathrm{PSR}}(SR^*)=\\Phi\\left(\\frac{(\\widehat{SR}-SR^*)\\sqrt{T-1}}{\\sqrt{1-\\hat\\gamma_3\\widehat{SR}+\\frac{\\hat\\gamma_4-1}{4}\\widehat{SR}^2}}\\right),\\qquad \\mathrm{MinTRL}=1+\\left(1-\\hat\\gamma_3\\widehat{SR}+\\tfrac{\\hat\\gamma_4-1}{4}\\widehat{SR}^2\\right)\\left(\\frac{z_{1-\\alpha}}{\\widehat{SR}-SR^*}\\right)^2.$$<p>Useful values: $\\Phi(2.01)=0.978$, $\\Phi(1.73)=0.958$, $z_{0.95}=1.645$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Compute $\\widehat{\\mathrm{PSR}}(0)$.",
+          "hints": [
+            "Convert the Sharpe ratio to daily units first."
+          ],
+          "solution": "<p>Daily $\\widehat{SR}=1.2/\\sqrt{252}=0.0756$. Denominator: $\\sqrt{1+0.8(0.0756)+\\tfrac74(0.0756)^2}=\\sqrt{1+0.0605+0.0100}=1.0346$. Numerator: $0.0756\\sqrt{755}=2.077$. So $z=2.008$ and $\\mathrm{PSR}=\\Phi(2.01)\\approx0.978$. Under Gaussian returns it would be 0.981, so at daily frequency the tails cost little.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Daily SR 0.0756"
+            },
+            {
+              "pts": 1,
+              "item": "Denominator 1.035"
+            },
+            {
+              "pts": 1,
+              "item": "$z\\approx2.01$ and PSR $\\approx0.978$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "Compute MinTRL for $SR^*=0$ and $\\alpha=5\\%$, in days and in years.",
+          "hints": [
+            "$(1.645/0.0756)^2\\approx473.6$."
+          ],
+          "solution": "<p>$\\mathrm{MinTRL}=1+1.0705\\times473.6\\approx508$ days, about 2.0 years. Under Gaussian returns it would be 476 days. The 3-year record exceeds it.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Uses the squared denominator 1.0705"
+            },
+            {
+              "pts": 1,
+              "item": "About 508 days, i.e. 2.0 years"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "A colleague plugs the annual Sharpe 1.2 and $T=756$ into PSR. What $z$ do they get, and what is the bug?",
+          "hints": [
+            "Units of SR and of $T$ must match."
+          ],
+          "solution": "<p>Their $z=1.2\\sqrt{755}/\\sqrt{1+0.96+1.75\\times1.44}=32.97/2.117\\approx15.6$, so PSR is about 1. Annual SR combined with $T$ in days inflates the $z$ by about $\\sqrt{252}$ (and distorts the higher-moment terms, which are per-period). Compute everything per period, and annualise only for display.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$z\\approx15.6$ (PSR about 1)"
+            },
+            {
+              "pts": 1,
+              "item": "Diagnoses the unit mismatch, worth a factor of about $\\sqrt{252}$"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: the daily returns have first-order autocorrelation $\\phi=0.15$ (overlapping holdings). Treating them as AR(1), the variance of the mean is inflated by $(1+\\phi)/(1-\\phi)$. Recompute PSR and MinTRL, and comment.",
+          "hints": [
+            "Divide $z$ by $\\sqrt{(1+\\phi)/(1-\\phi)}=1.163$."
+          ],
+          "solution": "<p>The inflation factor is $1.15/0.85=1.353$ (standard error $\\times1.163$). $z=2.008/1.163=1.73$, so PSR $\\approx0.958$. MinTRL becomes $1+1.0705\\times1.353\\times473.6\\approx687$ days, about 2.7 years. The conclusion survives, but with much less margin. The IID formula is a floor on uncertainty: positive autocorrelation, and searching (see DSR), both raise the bar.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "PSR $\\approx0.958$ after the correction"
+            },
+            {
+              "pts": 1,
+              "item": "MinTRL $\\approx687$ days, with the comment that IID understates uncertainty"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Compute PSR in per-period units. Skew and kurtosis matter little at daily frequency, but autocorrelation and unit errors matter a lot."
+    },
+    {
+      "id": "fml-backtest-overfitting-x2",
+      "title": "Deflating the best of 100 backtests",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "Bailey & López de Prado (2014), The Deflated Sharpe Ratio, Journal of Portfolio Management 40(5)",
+        "url": "https://papers.ssrn.com/abstract=2460551",
+        "relation": "motivated by"
+      },
+      "stem": "<p>You ran $N=100$ logged variants of an equity signal on 5 years of daily data ($T=1260$). The best variant has an annualised Sharpe ratio of 1.5, with near-Gaussian returns. The 100 annualised trial Sharpe ratios have standard deviation 0.5. Use</p>$$\\widehat{SR}_0=\\sqrt{\\mathbb V[\\{\\widehat{SR}_n\\}]}\\left((1-\\gamma)\\Phi^{-1}\\left[1-\\tfrac1N\\right]+\\gamma\\Phi^{-1}\\left[1-\\tfrac1{Ne}\\right]\\right),\\quad\\gamma=0.5772,$$<p>and DSR $=\\widehat{\\mathrm{PSR}}(\\widehat{SR}_0)$. Quantiles: $\\Phi^{-1}(0.99)=2.326$, $\\Phi^{-1}(1-\\tfrac{1}{100e})=2.680$, and the bracket equals $1.521$ at $N=9$ and $1.575$ at $N=10$. $\\Phi(0.52)=0.70$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Compute $\\widehat{SR}_0$ in daily and annual units.",
+          "hints": [
+            "The trial standard deviation in daily units is $0.5/\\sqrt{252}$."
+          ],
+          "solution": "<p>Bracket: $0.4228(2.326)+0.5772(2.680)=0.983+1.547=2.531$. Daily trial standard deviation: $0.5/\\sqrt{252}=0.0315$. So $\\widehat{SR}_0=0.0315\\times2.531=0.0797$ daily, which is $1.27$ annualised. Under the null, the best of 100 such trials would show a Sharpe ratio of about 1.27.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Bracket 2.53"
+            },
+            {
+              "pts": 1,
+              "item": "Daily trial standard deviation 0.0315"
+            },
+            {
+              "pts": 1,
+              "item": "$\\widehat{SR}_0\\approx0.080$ daily, 1.27 annual"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Compute the DSR, and contrast it with $\\widehat{\\mathrm{PSR}}(0)$.",
+          "hints": [
+            "Daily $\\widehat{SR}=1.5/\\sqrt{252}=0.0945$, and the Gaussian denominator is $\\sqrt{1+\\widehat{SR}^2/2}$."
+          ],
+          "solution": "<p>Daily $\\widehat{SR}=0.0945$, denominator $1.0045$. $z=(0.0945-0.0797)\\sqrt{1259}/1.0045=0.0148\\times35.48/1.0045=0.523$, so DSR $=\\Phi(0.52)\\approx0.70$. By contrast, $\\widehat{\\mathrm{PSR}}(0)=\\Phi(0.0945\\times35.48/1.0045)=\\Phi(3.34)\\approx0.9996$. Alone, the strategy looks overwhelming; as the best of 100, it falls short of the 0.95 bar.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$z\\approx0.52$"
+            },
+            {
+              "pts": 1,
+              "item": "DSR $\\approx0.70$"
+            },
+            {
+              "pts": 1,
+              "item": "PSR(0) $\\approx0.9996$, with the contrast stated"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Holding everything else fixed, what is the largest number of trials $N$ for which DSR $\\ge0.95$?",
+          "hints": [
+            "Solve for the $\\widehat{SR}_0$ that gives $z=1.645$, then for the bracket."
+          ],
+          "solution": "<p>We need $\\widehat{SR}_0\\le0.0945-1.645\\times1.0045/\\sqrt{1259}=0.0480$ daily (0.76 annual). That means a bracket of at most $0.0480/0.0315=1.525$. The bracket is 1.521 at $N=9$ and 1.575 at $N=10$, so $N\\le9$. With ten or more comparable trials, this backtest is not evidence of skill at the 95% level.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Required $\\widehat{SR}_0\\approx0.048$ daily, i.e. bracket $\\le1.525$"
+            },
+            {
+              "pts": 1,
+              "item": "$N\\le9$"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: give three ways this DSR could be wrong. For each, say in which direction.",
+          "hints": [
+            "What should $\\mathbb V[\\{\\widehat{SR}_n\\}]$ be under the null? Are the trials independent? Is $N$ complete?"
+          ],
+          "solution": "<ul><li><b>Variance input.</b> Under the null with 5 years of data, the annualised trial standard deviation would be about $1/\\sqrt5=0.45$. The empirical 0.5 includes genuine heterogeneity, which raises $\\widehat{SR}_0$ and makes the DSR conservative if some trials have real skill. Conversely, heavy tails or autocorrelation make the true null variance larger than $1/T$.</li>\n<li><b>Correlated trials.</b> Variants of one signal are highly correlated, so the effective $N$ is much smaller than 100 and the bracket too high. DSR is then too pessimistic. Cluster the trials (ONC) and use $K$ and the cluster Sharpe variance.</li>\n<li><b>Incomplete $N$.</b> Unlogged trials, colleagues' trials and literature-inspired choices make the true $N$ larger, so DSR is too optimistic. Report DSR over a range of $N$.</li>\n<li>Also: autocorrelation and non-normality of the selected strategy's returns enter the PSR step.</li></ul>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Variance input: null $\\approx1/y$ versus empirical, with its direction"
+            },
+            {
+              "pts": 1,
+              "item": "Correlated trials: effective $N$, DSR too pessimistic"
+            },
+            {
+              "pts": 1,
+              "item": "Unlogged trials: DSR too optimistic"
+            }
+          ]
+        }
+      ],
+      "takeaway": "A per-strategy PSR of 0.9996 can deflate to 0.70 once you admit it is the best of 100. For a 1.5 Sharpe over 5 years, fewer than ten comparable trials is the budget."
+    },
+    {
+      "id": "fml-backtest-overfitting-x3",
+      "title": "Minimum backtest length for a parameter grid",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "Bailey, Borwein, López de Prado & Zhu (2014), Pseudo-Mathematics and Financial Charlatanism, Notices of the AMS 61(5)",
+        "url": "https://doi.org/10.1090/noti1105",
+        "relation": "motivated by"
+      },
+      "stem": "<p>A researcher tests $N$ independent strategy configurations, all with true Sharpe ratio 0 and IID Gaussian returns, over $y$ years at $f$ periods per year. Let $B(N)=(1-\\gamma)\\Phi^{-1}[1-1/N]+\\gamma\\Phi^{-1}[1-1/(Ne)]$, with $\\gamma=0.5772$. Values: $B(99)=2.527$, $B(100)=2.531$, $B(240)=2.825$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Show that the annualised Sharpe estimate of each null configuration has variance about $1/y$. Derive $\\mathrm{MinBTL}\\approx\\left(B(N)/\\overline{SR}\\right)^2$: the backtest length (in years) below which the expected maximum annualised in-sample Sharpe ratio reaches $\\overline{SR}$.",
+          "hints": [
+            "At $SR=0$, $\\operatorname{Var}(\\widehat{SR}_{\\text{per period}})\\approx1/T$, with $T=yf$."
+          ],
+          "solution": "<p>At $SR=0$, the per-period estimate has variance $(1+SR^2/2)/T\\approx1/T$. Annualising multiplies it by $\\sqrt f$, so $\\operatorname{Var}(\\widehat{SR}_a)\\approx f/T=1/y$. The $N$ estimates are approximately IID $N(0,1/y)$, so $E[\\max_n\\widehat{SR}_{a,n}]\\approx B(N)/\\sqrt y$ (the False Strategy Theorem's approximation to the expected maximum of $N$ standard normals). Requiring this to stay below $\\overline{SR}$ gives</p>$$y\\ \\ge\\ \\left(\\frac{B(N)}{\\overline{SR}}\\right)^2=\\mathrm{MinBTL}.$$",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Per-period variance $1/T$ at $SR=0$"
+            },
+            {
+              "pts": 1,
+              "item": "Annualised variance $1/y$"
+            },
+            {
+              "pts": 1,
+              "item": "Expected maximum $\\approx B(N)/\\sqrt y$"
+            },
+            {
+              "pts": 1,
+              "item": "Solves to the MinBTL formula"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "(i) A grid of 5 lookbacks, 4 universes, 3 neutralisations and 4 rebalancing frequencies is treated as independent. Find MinBTL for $\\overline{SR}=1$. (ii) With 10 years of data, how many independent configurations keep the expected best below an annualised 0.8?",
+          "hints": [
+            "(ii) needs $B(N)\\le0.8\\sqrt{10}=2.530$."
+          ],
+          "solution": "<p>(i) $N=5\\cdot4\\cdot3\\cdot4=240$, so $\\mathrm{MinBTL}=2.825^2\\approx8.0$ years. With less than 8 years of data, the best of this grid is expected to show a Sharpe ratio of 1 by chance. (ii) $B(N)\\le2.530$: $B(99)=2.527$ and $B(100)=2.531$, so $N\\le99$. A simulation with 99 configurations over 10 years gives an average maximum of 0.81.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$N=240$"
+            },
+            {
+              "pts": 1,
+              "item": "MinBTL $\\approx8.0$ years"
+            },
+            {
+              "pts": 1,
+              "item": "$N\\le99$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Interpret: is MinBTL a statement about one strategy's statistical significance? What is it a budget for?",
+          "hints": [
+            "Contrast with MinTRL."
+          ],
+          "solution": "<p>No. MinTRL asks how long one record must be for its own Sharpe ratio to be distinguishable from a benchmark. MinBTL is a budget for the <em>search</em>: for a given history length, it caps how many independent configurations you may try before the best of them looks good purely by luck. Equivalently, given $N$, it tells you how much history you need before a reported $\\overline{SR}$ means anything.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "It concerns the search, not one record (contrast with MinTRL)"
+            },
+            {
+              "pts": 1,
+              "item": "Budget on $N$ given $y$, or on $y$ given $N$"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: state three assumptions behind the formula and the direction in which violating each biases MinBTL for the grid in (b).",
+          "hints": [
+            "Are grid neighbours independent? Are all true Sharpe ratios zero? Are returns IID Gaussian?"
+          ],
+          "solution": "<ul><li><b>Independence.</b> Neighbouring lookbacks and universes are highly correlated, so the effective $N$ is far below 240. MinBTL is overstated (too strict).</li>\n<li><b>All true SRs zero.</b> If some configurations have genuine but heterogeneous Sharpe ratios, the dispersion of estimates exceeds $1/\\sqrt y$. The expected maximum is larger and MinBTL understated (too lenient) as a guard against selecting a lucky one.</li>\n<li><b>IID Gaussian returns.</b> Positive autocorrelation and fat tails make $\\operatorname{Var}(\\widehat{SR}_a)\\gt 1/y$, so MinBTL is understated. The approximation $B(N)$ is itself about 1% above the exact expected maximum at $N=100$ (2.531 versus 2.508), which is negligible.</li></ul>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correlated grid: MinBTL too strict"
+            },
+            {
+              "pts": 1,
+              "item": "Heterogeneous true SRs: MinBTL too lenient"
+            },
+            {
+              "pts": 1,
+              "item": "Non-IID or fat tails: variance above $1/y$, MinBTL too lenient"
+            }
+          ]
+        }
+      ],
+      "takeaway": "The best of $N$ null trials over $y$ years has expected annualised Sharpe ratio $\\approx B(N)/\\sqrt y$. A 240-cell grid needs about 8 years before a Sharpe ratio of 1 is anything more than the grid's own maximum."
+    },
+    {
+      "id": "fml-backtest-overfitting-x4",
+      "title": "PBO by hand with CSCV",
+      "points": 14,
+      "difficulty": 3,
+      "source": {
+        "label": "Bailey, Borwein, López de Prado & Zhu (2017), The Probability of Backtest Overfitting, Journal of Computational Finance 20(4)",
+        "url": "https://papers.ssrn.com/abstract=2326253",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Four strategy variants $S_1,\\dots,S_4$ are evaluated on $S=4$ contiguous blocks of equal length. All variants have the same constant volatility, so ranking by mean return is the same as ranking by Sharpe. Mean daily returns (bp) per block:</p>\n<table><thead><tr><th></th><th>block 1</th><th>block 2</th><th>block 3</th><th>block 4</th></tr></thead><tbody>\n<tr><td>$S_1$</td><td>0</td><td>$-2$</td><td>$-1$</td><td>4</td></tr>\n<tr><td>$S_2$</td><td>1</td><td>4</td><td>1</td><td>0</td></tr>\n<tr><td>$S_3$</td><td>$-2$</td><td>$-2$</td><td>2</td><td>$-2$</td></tr>\n<tr><td>$S_4$</td><td>3</td><td>4</td><td>$-2$</td><td>$-1$</td></tr></tbody></table>\n<p>CSCV: for each of the $\\binom42=6$ choices of two in-sample (IS) blocks, the other two are out-of-sample (OOS). Select $n^*=\\arg\\max$ IS mean. Let rank$^{OOS}(n^*)$ be the number of variants whose OOS mean is $\\le$ that of $n^*$ (so 1 is worst and 4 is best), $\\bar\\omega=\\text{rank}/(N+1)$, and $\\lambda=\\ln\\frac{\\bar\\omega}{1-\\bar\\omega}$. PBO is the fraction of combinations with $\\lambda\\le0$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 6,
+          "prompt": "Work through all six combinations: IS winner, its OOS rank, and $\\lambda$. Give the PBO.",
+          "hints": [
+            "$\\ln(0.2/0.8)=-1.386$, $\\ln(0.4/0.6)=-0.405$.",
+            "$\\lambda\\le0$ exactly when rank $\\le2$."
+          ],
+          "solution": "<table><thead><tr><th>IS blocks</th><th>IS means $(S_1..S_4)$</th><th>winner</th><th>OOS means</th><th>rank</th><th>$\\lambda$</th></tr></thead><tbody>\n<tr><td>{1,2}</td><td>$-1,\\ 2.5,\\ -2,\\ 3.5$</td><td>$S_4$</td><td>$1.5,\\ 0.5,\\ 0,\\ -1.5$</td><td>1</td><td>$-1.386$</td></tr>\n<tr><td>{1,3}</td><td>$-0.5,\\ 1,\\ 0,\\ 0.5$</td><td>$S_2$</td><td>$1,\\ 2,\\ -2,\\ 1.5$</td><td>4</td><td>$+1.386$</td></tr>\n<tr><td>{1,4}</td><td>$2,\\ 0.5,\\ -2,\\ 1$</td><td>$S_1$</td><td>$-1.5,\\ 2.5,\\ 0,\\ 1$</td><td>1</td><td>$-1.386$</td></tr>\n<tr><td>{2,3}</td><td>$-1.5,\\ 2.5,\\ 0,\\ 1$</td><td>$S_2$</td><td>$2,\\ 0.5,\\ -2,\\ 1$</td><td>2</td><td>$-0.405$</td></tr>\n<tr><td>{2,4}</td><td>$1,\\ 2,\\ -2,\\ 1.5$</td><td>$S_2$</td><td>$-0.5,\\ 1,\\ 0,\\ 0.5$</td><td>4</td><td>$+1.386$</td></tr>\n<tr><td>{3,4}</td><td>$1.5,\\ 0.5,\\ 0,\\ -1.5$</td><td>$S_1$</td><td>$-1,\\ 2.5,\\ -2,\\ 3.5$</td><td>2</td><td>$-0.405$</td></tr></tbody></table>\n<p>Four of the six logits are $\\le0$, so $\\mathrm{PBO}=4/6\\approx0.67$.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Correct IS means and winners in all six combinations"
+            },
+            {
+              "pts": 2,
+              "item": "Correct OOS ranks"
+            },
+            {
+              "pts": 1,
+              "item": "Correct logits"
+            },
+            {
+              "pts": 1,
+              "item": "PBO $=4/6$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Under pure noise (IID returns, no skill), derive the expected PBO for $N$ variants, distinguishing odd and even $N$. Evaluate it for $N=3$, 4 and 101. Is $0.67$ here evidence of overfitting?",
+          "hints": [
+            "By exchangeability, the IS winner's OOS rank is uniform on $\\{1,\\dots,N\\}$. When is $\\bar\\omega\\le\\tfrac12$?"
+          ],
+          "solution": "<p>With independent IS and OOS halves and exchangeable variants, the identity of the IS winner tells you nothing about the OOS order, so its OOS rank is uniform on $\\{1,\\dots,N\\}$. $\\lambda\\le0\\iff\\text{rank}\\le(N+1)/2$, so</p>$$E[\\mathrm{PBO}]=\\frac{\\lfloor(N+1)/2\\rfloor}{N}=\\begin{cases}\\tfrac12 & N\\text{ even}\\\\ \\tfrac{N+1}{2N} & N\\text{ odd}\\end{cases}$$<p>That gives $2/3$ for $N=3$, $1/2$ for $N=4$, and $0.505$ for $N=101$: with small odd $N$, the median rank counts as \"overfit\". Here $N=4$ and the null value is 0.5. An observed 0.67 from only 6 (in fact 3 distinct, see (d)) combinations is far too little to distinguish from 0.5. It is suggestive at best.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Uniform OOS rank by exchangeability and independence"
+            },
+            {
+              "pts": 1,
+              "item": "Formula $\\lfloor(N+1)/2\\rfloor/N$, values 0.667, 0.5 and 0.505"
+            },
+            {
+              "pts": 1,
+              "item": "0.67 versus 0.5 with 6 combinations is not conclusive"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Compute the average IS mean and the average OOS mean of the selected variant across the six combinations. What does the gap say?",
+          "hints": [
+            "Read the winner's IS and OOS entries off the table."
+          ],
+          "solution": "<p>IS: $(3.5+1+2+2.5+2+1.5)/6=2.08$ bp. OOS: $(-1.5+2-1.5+0.5+1-1)/6=-0.08$ bp. The selection captures in-sample luck that does not carry over: the \"performance degradation\" signature of overfitting. The negative IS–OOS relation partly reflects the arithmetic of complementary halves: a variant's luck on the IS blocks is, by construction, missing from its OOS blocks.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Averages 2.08 and $-0.08$"
+            },
+            {
+              "pts": 1,
+              "item": "Interpretation as degradation"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: (i) Show that the six combinations are not six independent experiments. (ii) Add $+5$ bp to every entry of every variant. What happens to PBO, and what does this say about what PBO measures? (iii) Name one more limitation of CSCV for daily equity strategies.",
+          "hints": [
+            "Compare combination {1,2} with {3,4}."
+          ],
+          "solution": "<ul><li><b>(i)</b> Combinations come in complementary pairs ({1,2}/{3,4}, {1,3}/{2,4}, {1,4}/{2,3}): IS and OOS swap. So there are only 3 distinct partitions, and the logits within a pair are strongly dependent. The effective number of experiments is much smaller than $\\binom S{S/2}$.</li>\n<li><b>(ii)</b> Ranks are unchanged, so PBO is unchanged (0.67), although every variant now earns $+5$ bp per day. PBO measures the reliability of the <em>selection</em> (does IS rank predict OOS rank?), not the level of OOS performance. A family of uniformly good strategies can have PBO near 0.5.</li>\n<li><b>(iii)</b> Blocks are contiguous but not purged, so overlapping holding periods leak across block edges. Regimes make IS and OOS halves non-exchangeable. And a short history split into $S$ blocks leaves very noisy block statistics.</li></ul>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Complementary pairs: only 3 distinct partitions"
+            },
+            {
+              "pts": 1,
+              "item": "PBO is invariant to a common shift, so it measures selection, not level"
+            },
+            {
+              "pts": 1,
+              "item": "One further valid limitation (no purging at edges, regimes, or noise)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "PBO asks whether the in-sample winner tends to be below the median out of sample. Its null is $\\lfloor(N+1)/2\\rfloor/N$, not always 0.5, and it is silent about whether the family makes money."
+    },
+    {
+      "id": "fml-backtest-overfitting-x5",
+      "title": "Eight factors, three corrections",
+      "points": 10,
+      "difficulty": 2,
+      "source": {
+        "label": "Harvey, Liu & Zhu (2016), …and the Cross-Section of Expected Returns, Review of Financial Studies 29(1)",
+        "url": "https://doi.org/10.1093/rfs/hhv059",
+        "relation": "motivated by"
+      },
+      "stem": "<p>A team tests $M=8$ candidate equity factors at $\\alpha=5\\%$. Sorted two-sided $p$-values:</p>\n<p>$0.0004,\\ 0.003,\\ 0.006,\\ 0.0095,\\ 0.02,\\ 0.04,\\ 0.12,\\ 0.45$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 5,
+          "prompt": "How many factors are declared significant by (i) Bonferroni, (ii) Holm, (iii) BHY with $c(M)=\\sum_{j=1}^M1/j$, and (iv) plain Benjamini–Hochberg? Show the thresholds.",
+          "hints": [
+            "$c(8)=2.718$. BHY thresholds are $k\\alpha/(Mc(M))=0.0023k$."
+          ],
+          "solution": "<p><b>Bonferroni:</b> threshold $\\alpha/M=0.00625$, so 0.0004, 0.003 and 0.006 pass: <b>3</b>.</p>\n<p><b>Holm</b> (step-down, threshold $\\alpha/(M-k+1)$): $k=1$: $0.0004\\le0.00625$ ✓; $k=2$: $0.003\\le0.00714$ ✓; $k=3$: $0.006\\le0.00833$ ✓; $k=4$: $0.0095\\le0.0100$ ✓; $k=5$: $0.02\\le0.0125$ ✗, stop. <b>4</b>.</p>\n<p><b>BHY:</b> thresholds $0.0023,0.0046,0.0069,0.0092,0.0115,0.0138,0.0161,0.0184$. The largest $k$ with $p_{(k)}\\le$ threshold is $k=3$ ($0.006\\le0.0069$; $0.0095\\gt 0.0092$, and no later $p$ qualifies). <b>3</b>.</p>\n<p><b>BH:</b> thresholds $0.00625k$: $p_{(5)}=0.02\\le0.03125$ and $p_{(6)}=0.04\\gt 0.0375$, so $k^*=$ <b>5</b>.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Bonferroni: 3"
+            },
+            {
+              "pts": 2,
+              "item": "Holm: 4, with the step-down shown"
+            },
+            {
+              "pts": 1,
+              "item": "BHY thresholds with $c(8)=2.718$"
+            },
+            {
+              "pts": 1,
+              "item": "BHY: 3 and BH: 5"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "Explain which error rate each method controls, and which you would use (i) to launch a standalone factor product and (ii) to choose signals for a diversified book of 50 weak alphas.",
+          "hints": [
+            "FWER: probability of at least one false discovery. FDR: expected fraction of false discoveries."
+          ],
+          "solution": "<p>Bonferroni and Holm control the FWER, $\\Pr(\\ge1$ false positive$)$; Holm is uniformly more powerful. BH controls the FDR under independence or positive dependence; BHY controls it under arbitrary dependence, at the price of the $c(M)$ factor. (i) A standalone product: one false positive is costly, so use FWER (Holm). (ii) A diversified book: a few false signals are diluted, and missing true ones is costly, so FDR control (BH, or BHY if dependence is a concern) fits.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correct error rates for each method"
+            },
+            {
+              "pts": 1,
+              "item": "FWER for the standalone product, FDR for the diversified book, with reasons"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Critique: give three reasons these corrections can still mislead for equity factors, and note one surprise in (a).",
+          "hints": [
+            "What is $M$, really? Are the $p$-values valid?"
+          ],
+          "solution": "<ul><li><b>$M$ is unknown.</b> The 8 tests sit on top of hundreds of factors already mined by the team and the literature. Correcting for 8 understates the multiplicity, which is the HLZ point behind $t\\gt 3$. Here only 0.0004 ($t=3.54$) clears $t\\ge3$ ($p\\le0.0027$).</li>\n<li><b>Invalid $p$-values.</b> Overlapping holding periods, autocorrelation and cross-sectional dependence make naive OLS $p$-values too small. Use HAC or clustered errors before any correction.</li>\n<li><b>Dependence.</b> The factors share exposures (value variants, momentum variants). BHY is valid but conservative, while Bonferroni and Holm ignore the correlation and lose power. A bootstrap of the joint null (e.g. resampling factor returns) is sharper.</li></ul>\n<p><b>Surprise:</b> for small $M$, BHY (3) is stricter than Holm (4), because $c(8)=2.72$ more than offsets FDR's leniency. FDR is not automatically the more permissive choice.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Unknown or undercounted $M$, linked to the HLZ $t\\gt 3$ hurdle"
+            },
+            {
+              "pts": 1,
+              "item": "$p$-values invalid under overlap or dependence: use HAC / clustering"
+            },
+            {
+              "pts": 1,
+              "item": "Dependence across factors, plus the BHY-stricter-than-Holm surprise"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Holm dominates Bonferroni. BH and BHY trade false positives for power, but for small $M$, BHY can be the strictest of all. The real problem is that $M$ is never just the tests in front of you."
+    },
+    {
+      "id": "fml-backtest-overfitting-x6",
+      "title": "The standard error of a Sharpe ratio: delta method and autocorrelation",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "Lo (2002), The Statistics of Sharpe Ratios, Financial Analysts Journal 58(4)",
+        "url": "https://doi.org/10.2469/faj.v58.n4.2453",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Returns $r_1,\\dots,r_T$ have mean $\\mu$, variance $\\sigma^2$, skewness $\\gamma_3$ and non-excess kurtosis $\\gamma_4$. $\\widehat{SR}=\\hat\\mu/\\hat\\sigma$. For IID data, $\\operatorname{Var}(\\hat\\mu)=\\sigma^2/T$, $\\operatorname{Var}(\\hat\\sigma^2)\\approx(\\gamma_4-1)\\sigma^4/T$ and $\\operatorname{Cov}(\\hat\\mu,\\hat\\sigma^2)\\approx\\gamma_3\\sigma^3/T$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 5,
+          "prompt": "Use the delta method on $g(\\mu,\\sigma^2)=\\mu/\\sqrt{\\sigma^2}$ to derive $\\operatorname{Var}(\\widehat{SR})\\approx\\frac1T\\left(1-\\gamma_3SR+\\frac{\\gamma_4-1}{4}SR^2\\right)$. Specialise to Gaussian returns.",
+          "hints": [
+            "$\\partial g/\\partial\\mu=1/\\sigma$ and $\\partial g/\\partial\\sigma^2=-\\mu/(2\\sigma^3)$."
+          ],
+          "solution": "<p>With gradient $\\nabla g=(1/\\sigma,\\ -\\mu/(2\\sigma^3))$:</p>$$\\operatorname{Var}(\\widehat{SR})\\approx\\frac{1}{\\sigma^2}\\frac{\\sigma^2}{T}+\\frac{\\mu^2}{4\\sigma^6}\\frac{(\\gamma_4-1)\\sigma^4}{T}-2\\cdot\\frac1\\sigma\\cdot\\frac{\\mu}{2\\sigma^3}\\cdot\\frac{\\gamma_3\\sigma^3}{T}=\\frac1T\\left(1+\\frac{\\gamma_4-1}{4}SR^2-\\gamma_3SR\\right).$$<p>Gaussian ($\\gamma_3=0$, $\\gamma_4=3$): $(1+SR^2/2)/T$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correct gradient"
+            },
+            {
+              "pts": 1,
+              "item": "Variance term $1/T$"
+            },
+            {
+              "pts": 1,
+              "item": "Kurtosis term $\\frac{\\gamma_4-1}{4}SR^2/T$"
+            },
+            {
+              "pts": 1,
+              "item": "Covariance term $-\\gamma_3SR/T$, with the sign"
+            },
+            {
+              "pts": 1,
+              "item": "Gaussian special case"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "A monthly short-volatility-flavoured equity strategy: annualised SR 1.0, $\\gamma_3=-1.5$, $\\gamma_4=9$, $T=120$ months. Compute the standard error of the annualised SR under the general formula and under the Gaussian formula.",
+          "hints": [
+            "Monthly $SR=1/\\sqrt{12}=0.289$. Annualised standard error $=\\sqrt{12}\\times$ the monthly one."
+          ],
+          "solution": "<p>Monthly SR $=0.289$. General factor: $1+1.5(0.289)+2(0.0833)=1.600$. Gaussian: $1.042$. Annualised standard errors: $\\sqrt{1.600/120}\\cdot\\sqrt{12}=0.40$ versus $\\sqrt{1.042/120}\\cdot\\sqrt{12}=0.32$. Negative skew and fat tails add 24% to the standard error at monthly frequency.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Factors 1.60 and 1.04"
+            },
+            {
+              "pts": 1,
+              "item": "Standard errors 0.40 and 0.32"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Returns follow an AR(1) with coefficient $\\phi$ (e.g. overlapping holdings), and $SR\\approx0$. Derive the inflation of $\\operatorname{Var}(\\hat\\mu)$, and hence of $\\operatorname{Var}(\\widehat{SR})$, relative to IID. Evaluate it for $\\phi=0.2$.",
+          "hints": [
+            "$\\operatorname{Var}(\\bar r)\\approx\\frac{\\sigma^2}{T}\\sum_{k=-\\infty}^{\\infty}\\phi^{|k|}$."
+          ],
+          "solution": "<p>$\\operatorname{Var}(\\bar r)\\approx\\frac{\\sigma^2}{T}\\left(1+2\\sum_{k\\ge1}\\phi^k\\right)=\\frac{\\sigma^2}{T}\\cdot\\frac{1+\\phi}{1-\\phi}$. At $SR\\approx0$ the $\\hat\\sigma$ term is second order, so $\\operatorname{Var}(\\widehat{SR})\\approx\\frac1T\\cdot\\frac{1+\\phi}{1-\\phi}$. For $\\phi=0.2$: factor $1.5$, so the standard error is multiplied by $1.22$ (a simulation with $T=1000$ gives $1.50$).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Sum of autocorrelations giving $\\frac{1+\\phi}{1-\\phi}$"
+            },
+            {
+              "pts": 1,
+              "item": "Carries over to $\\widehat{SR}$ at $SR\\approx0$"
+            },
+            {
+              "pts": 1,
+              "item": "Factor 1.5, standard error $\\times1.22$"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: when is the formula in (a) unreliable even for IID returns?",
+          "hints": [
+            "Which moments must exist, and how fast does the asymptotics kick in?"
+          ],
+          "solution": "<p>The delta method needs a finite fourth moment. With power-law tails of index $\\le4$ (plausible for some option-selling or event strategies), $\\gamma_4$ is infinite and $\\hat\\gamma_4$ is unstable, and plugging it in gives a misleadingly precise standard error. Even with finite moments, convergence is slow when the tails are heavy. For a monthly mixture with $\\gamma_3\\approx-2$ and $\\gamma_4\\approx9$, a simulation at $T=120$ gave a variance of $\\widehat{SR}$ about 10% above the asymptotic formula (it converges by $T\\approx1200$). Use a bootstrap (block bootstrap if dependent) as a check.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Needs a finite fourth moment; $\\hat\\gamma_4$ unstable under heavy tails"
+            },
+            {
+              "pts": 1,
+              "item": "Slow convergence in small $T$; recommends a (block) bootstrap"
+            }
+          ]
+        }
+      ],
+      "takeaway": "$\\operatorname{Var}(\\widehat{SR})\\approx(1-\\gamma_3SR+\\frac{\\gamma_4-1}4SR^2)/T$, inflated by $(1+\\phi)/(1-\\phi)$ under AR(1). At monthly frequency, tails and autocorrelation each move the standard error by 20% or more."
+    }
   ]
-});
+}
+);

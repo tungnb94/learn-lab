@@ -298,5 +298,626 @@ LAB.extend("fml-portfolio-ml", {
         "Compare your ablation results with the analytical noise predictions of Antonov, Lipton & López de Prado (2024)."
       ]
     }
+  ],
+  "problems": [
+    {
+      "id": "fml-portfolio-ml-x1",
+      "title": "Counting signal eigenvalues with Marchenko–Pastur",
+      "points": 9,
+      "difficulty": 1,
+      "source": {
+        "label": "López de Prado (2020), Machine Learning for Asset Managers, ch. 2 (denoising)",
+        "url": "https://doi.org/10.1017/9781108883658",
+        "relation": "motivated by"
+      },
+      "stem": "<p>An empirical correlation matrix of $N=400$ stocks is estimated from $T=1000$ daily returns. Its largest eigenvalues are $60,\\ 12,\\ 6,\\ 3.2,\\ 2.4,\\ 2.0$; all others are below 2.0. Fitting the Marchenko–Pastur density to a KDE of the eigenvalues gives $\\hat\\sigma^2=0.80$. Use $\\lambda_\\pm=\\sigma^2(1\\pm\\sqrt{1/q})^2$ with $q=T/N$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Compute the MP band for $\\sigma^2=1$ and for $\\sigma^2=0.80$, and the number of signal eigenvalues $K$ in each case.",
+          "hints": [
+            "$q=2.5$, $\\sqrt{1/q}=0.632$."
+          ],
+          "solution": "<p>$q=2.5$ and $\\sqrt{0.4}=0.632$. For $\\sigma^2=1$: $\\lambda_-=0.135$ and $\\lambda_+=2.665$, so $K=4$ (3.2 is in, 2.4 is out). For $\\sigma^2=0.8$: $\\lambda_-=0.108$ and $\\lambda_+=2.132$, so $K=5$ (2.4 is now above the edge).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Band for $\\sigma^2=1$: $[0.135, 2.665]$"
+            },
+            {
+              "pts": 1,
+              "item": "Band for $\\sigma^2=0.8$: $[0.108, 2.132]$"
+            },
+            {
+              "pts": 1,
+              "item": "$K=4$ versus $K=5$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "Why is the fitted noise variance below 1 for a correlation matrix? Check that 0.80 is self-consistent.",
+          "hints": [
+            "The trace of a correlation matrix is $N$."
+          ],
+          "solution": "<p>The eigenvalues sum to $\\operatorname{tr}C=N=400$. The signal eigenvalues absorb part of that trace, so the noise bulk must average less than 1. Check: $(400-83.6)/395=0.801$, where 83.6 is the sum of the 5 signal eigenvalues. That matches $\\hat\\sigma^2=0.80$. Using $\\sigma^2=1$ would put the edge too high and undercount factors.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Trace argument"
+            },
+            {
+              "pts": 1,
+              "item": "Residual mean $0.801$ is consistent"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Apply constant-residual denoising. What value replaces the noise eigenvalues? Compare the condition number before (take $\\lambda_{\\min}\\approx\\lambda_-$) and after, and say why a minimum-variance optimiser cares.",
+          "hints": [
+            "$\\Sigma^{-1}=\\sum_i\\lambda_i^{-1}w_iw_i'$."
+          ],
+          "solution": "<p>The 395 noise eigenvalues are replaced by their mean, $0.801$, which preserves the trace (then rescale to unit diagonal). Condition number: about $60/0.108\\approx555$ before, versus $60/0.801\\approx75$ after. Since $\\Sigma^{-1}=\\sum\\lambda_i^{-1}w_iw_i'$, the optimiser loads most heavily on the smallest eigenvalues, which are the noisiest and are biased low. Flattening them removes these spurious \"cheap\" directions.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Replacement value 0.801 (trace-preserving)"
+            },
+            {
+              "pts": 1,
+              "item": "Condition numbers about 555 and 75, with the $\\lambda^{-1}$ weighting argument"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Name two implementation mistakes that would invalidate this denoising in a backtest.",
+          "hints": [
+            "What do you denoise, and with what data?"
+          ],
+          "solution": "<ul><li>Denoising the covariance rather than the correlation matrix, so high-volatility names dominate the spectrum. Denoise $C$, then form $\\tilde\\Sigma=D\\tilde CD$.</li>\n<li>Fitting $\\sigma^2$ or $K$ with look-ahead, e.g. choosing $K$ by the out-of-sample portfolio variance or using the full-sample matrix. Fit on the estimation window only.</li></ul>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correlation versus covariance"
+            },
+            {
+              "pts": 1,
+              "item": "Look-ahead in choosing $\\sigma^2$ or $K$"
+            }
+          ]
+        }
+      ],
+      "takeaway": "The MP edge uses the fitted bulk variance, which is below 1 because signals absorb trace. Flattening the bulk cuts the condition number by nearly an order of magnitude."
+    },
+    {
+      "id": "fml-portfolio-ml-x2",
+      "title": "Why minimum variance amplifies correlation errors",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2020), Machine Learning for Asset Managers, ch. 2 and ch. 7 (Markowitz's curse)",
+        "url": "https://doi.org/10.1017/9781108883658",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Two stocks in the same industry have volatilities $\\sigma_1=20\\%$ and $\\sigma_2=25\\%$ and true correlation $\\rho=0.90$. A researcher estimates the correlation as $\\hat\\rho=0.95$ (volatilities are known) and forms the fully invested global minimum-variance (GMV) portfolio, shorts allowed.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Derive the GMV weight $w_1(\\rho)$ for two assets, and evaluate it at $\\rho=0.90$ and $\\rho=0.95$.",
+          "hints": [
+            "Minimise $w^2\\sigma_1^2+(1-w)^2\\sigma_2^2+2w(1-w)\\rho\\sigma_1\\sigma_2$."
+          ],
+          "solution": "<p>Setting the derivative to zero gives</p>$$w_1=\\frac{\\sigma_2^2-\\rho\\sigma_1\\sigma_2}{\\sigma_1^2+\\sigma_2^2-2\\rho\\sigma_1\\sigma_2}.$$<p>At $\\rho=0.90$: $(0.0625-0.045)/(0.1025-0.09)=0.0175/0.0125=1.4$, so $w=(1.4,-0.4)$. At $\\rho=0.95$: $0.015/0.0075=2.0$, so $w=(2,-1)$. A 0.05 error in correlation moves gross exposure from 1.8 to 3.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Formula for $w_1$"
+            },
+            {
+              "pts": 1,
+              "item": "$(1.4,-0.4)$"
+            },
+            {
+              "pts": 1,
+              "item": "$(2,-1)$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Show that $\\dfrac{dw_1}{d\\rho}=\\dfrac{\\sigma_1\\sigma_2(\\sigma_2^2-\\sigma_1^2)}{D^2}$, with $D=\\sigma_1^2+\\sigma_2^2-2\\rho\\sigma_1\\sigma_2$. Evaluate it at 0.90, and interpret $D$ in terms of the covariance matrix's eigenvalues.",
+          "hints": [
+            "Quotient rule: the numerator simplifies to $\\sigma_1\\sigma_2(2N-D)$, with $N$ the numerator of $w_1$."
+          ],
+          "solution": "<p>With $N=\\sigma_2^2-\\rho\\sigma_1\\sigma_2$: $N'=-\\sigma_1\\sigma_2$ and $D'=-2\\sigma_1\\sigma_2$, so $w_1'=(N'D-ND')/D^2=\\sigma_1\\sigma_2(2N-D)/D^2$, and $2N-D=\\sigma_2^2-\\sigma_1^2$. At $\\rho=0.9$: $0.05\\times0.0225/0.0125^2=7.2$. $D=\\operatorname{Var}(r_1-r_2)$ is the variance of the long/short spread, close to the smallest eigenvalue direction. The smallest eigenvalue of $\\Sigma$ is $0.00487$ at $\\rho=0.90$ and $0.00244$ at $0.95$: it halves, while the largest moves only from $0.0976$ to $0.1001$. The sensitivity scales like $1/D^2$, so the instability is a small-eigenvalue phenomenon.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Derivative derived"
+            },
+            {
+              "pts": 1,
+              "item": "Value 7.2"
+            },
+            {
+              "pts": 1,
+              "item": "$D$ is the spread variance (small eigenvalue), which halves while $\\lambda_{\\max}$ barely moves"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Compute the true variance (under $\\rho=0.90$) of the estimated portfolio $(2,-1)$, of the true GMV, and of inverse-variance weights. Also give the variance the researcher <em>predicts</em> for $(2,-1)$ using $\\hat\\rho$. Interpret.",
+          "hints": [
+            "IVP weights are proportional to $(1/0.04,\\ 1/0.0625)$, i.e. $(0.610, 0.390)$."
+          ],
+          "solution": "<p>True variances: $(2,-1)$: $4(0.04)+0.0625-4(0.045)=0.0425$ (vol 20.6%). True GMV $(1.4,-0.4)$: $0.0380$ (19.5%). IVP $(0.610,0.390)$: $0.0458$ (21.4%). The researcher's prediction for $(2,-1)$ under $\\hat\\rho$: $0.16+0.0625-4(0.0475)=0.0325$ (18.0%). The estimated optimum is about 12% worse in variance than the truth, and its risk is under-predicted by 24% in variance, because the optimiser exploits the error. In this case it still beats IVP: estimation error hurts, but it does not automatically make heuristics superior.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "True variances 0.0425, 0.0380 and 0.0458"
+            },
+            {
+              "pts": 1,
+              "item": "Predicted 0.0325, under-predicting risk"
+            },
+            {
+              "pts": 1,
+              "item": "Interpretation: optimiser exploits the error, yet still beats IVP here"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: (i) what happens when $\\sigma_1=\\sigma_2$? (ii) With $T=500$ daily observations, the standard error of $\\hat\\rho$ is about $(1-\\rho^2)/\\sqrt T$. How much does $w_1$ move per standard error?",
+          "hints": [
+            "Plug $\\sigma_1=\\sigma_2$ into the derivative."
+          ],
+          "solution": "<p>(i) With equal volatilities, $dw_1/d\\rho=0$ and $w=(\\tfrac12,\\tfrac12)$ for every $\\rho$: correlation errors are harmless. The instability needs heterogeneity combined with a near-singular spread. (ii) The standard error is $0.19/\\sqrt{500}=0.0085$, so $w_1$ moves by about $7.2\\times0.0085\\approx0.06$ per standard error, and a 2-SE error moves it by about 0.12. For two stocks this is tolerable; with hundreds of names and many near-collinear pairs, the errors compound. That is the case for denoising, shrinkage or clustering.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Equal volatilities: no sensitivity"
+            },
+            {
+              "pts": 1,
+              "item": "About 0.06 per SE, with the scaling comment"
+            }
+          ]
+        }
+      ],
+      "takeaway": "GMV weight sensitivity to correlation scales like $1/(\\text{spread variance})^2$. Errors in the smallest eigenvalue direction drive leverage and under-predicted risk."
+    },
+    {
+      "id": "fml-portfolio-ml-x3",
+      "title": "HRP by hand: bisection versus the tree",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2016), Building Diversified Portfolios that Outperform Out-of-Sample, Journal of Portfolio Management 42(4)",
+        "url": "https://papers.ssrn.com/abstract=2708678",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Four assets with volatilities $(\\sigma_A,\\sigma_B,\\sigma_C,\\sigma_D)=(10\\%,15\\%,20\\%,25\\%)$ and correlations $\\rho_{AB}=0.8$, $\\rho_{AC}=0.7$, $\\rho_{BC}=0.75$, and $0.1$ between $D$ and each of the others. Use the distance $d_{ij}=\\sqrt{\\tfrac12(1-\\rho_{ij})}$, single linkage, inverse-variance weights within each sub-list, and the split rule $\\alpha=1-V_1/(V_1+V_2)$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 2,
+          "prompt": "Compute the distances and the single-linkage merge sequence. Give a quasi-diagonal order.",
+          "hints": [
+            "$\\sqrt{0.1}=0.316$, $\\sqrt{0.125}=0.354$, $\\sqrt{0.15}=0.387$, $\\sqrt{0.45}=0.671$."
+          ],
+          "solution": "<p>$d_{AB}=0.316$, $d_{BC}=0.354$, $d_{AC}=0.387$, and $d_{\\cdot D}=0.671$. Merges: $A$–$B$ at 0.316, then $C$ at 0.354 (its nearest member is $B$), then $D$ at 0.671. The tree is $(((A,B),C),D)$, with quasi-diagonal order $A,B,C,D$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Distances correct"
+            },
+            {
+              "pts": 1,
+              "item": "Merge sequence and order $A,B,C,D$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Run HRP's recursive bisection on the order $A,B,C,D$ (split the list in halves). Give the cluster variances, the $\\alpha$'s and the final weights.",
+          "hints": [
+            "Inside $\\{A,B\\}$ the IVP weights are $(0.692,0.308)$; inside $\\{C,D\\}$ they are $(0.610,0.390)$."
+          ],
+          "solution": "<p>Top split $\\{A,B\\}|\\{C,D\\}$. $V_{AB}=0.692^2(0.01)+0.308^2(0.0225)+2(0.692)(0.308)(0.012)=0.01204$. $V_{CD}=0.610^2(0.04)+0.390^2(0.0625)+2(0.610)(0.390)(0.005)=0.02677$. So $\\alpha=1-0.01204/0.03881=0.690$. Next level: $\\{A\\}|\\{B\\}$ gives $\\alpha=1-0.01/0.0325=0.692$, and $\\{C\\}|\\{D\\}$ gives $\\alpha=1-0.04/0.1025=0.610$.</p>\n<p>Weights: $A=0.690\\times0.692=0.478$, $B=0.212$, $C=0.310\\times0.610=0.189$, $D=0.121$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$V_{AB}=0.0120$ and $V_{CD}=0.0268$"
+            },
+            {
+              "pts": 1,
+              "item": "Top $\\alpha=0.690$"
+            },
+            {
+              "pts": 1,
+              "item": "Lower-level splits 0.692 and 0.610"
+            },
+            {
+              "pts": 1,
+              "item": "Weights $(0.478,0.212,0.189,0.121)$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Now split along the dendrogram instead: $\\{A,B,C\\}|\\{D\\}$, then $\\{A,B\\}|\\{C\\}$, then $\\{A\\}|\\{B\\}$, with the same rules. Give the weights.",
+          "hints": [
+            "IVP inside $\\{A,B,C\\}$: weights proportional to $(100,44.4,25)$."
+          ],
+          "solution": "<p>IVP inside $\\{A,B,C\\}$: $(0.590,0.262,0.148)$, giving $V_{ABC}=0.01380$. $V_D=0.0625$, so $\\alpha=1-0.0138/0.0763=0.819$. Then $\\{A,B\\}|\\{C\\}$: $\\alpha=1-0.01204/0.05204=0.769$. Then $\\{A\\}|\\{B\\}$: 0.692.</p>\n<p>Weights: $A=0.819\\times0.769\\times0.692=0.436$, $B=0.194$, $C=0.819\\times0.231=0.190$, $D=0.181$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$V_{ABC}=0.0138$ and $\\alpha=0.819$"
+            },
+            {
+              "pts": 1,
+              "item": "$\\alpha=0.769$ at the second level"
+            },
+            {
+              "pts": 1,
+              "item": "Weights $(0.436,0.194,0.190,0.181)$"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "The true portfolio volatilities are: HRP-bisection 11.45%, HRP-tree 11.50%, IVP 11.17%, GMV 9.17% (GMV weights $(1.15,-0.12,-0.14,0.11)$). Interpret: what did bisection do to the cluster structure, why does neither HRP variant beat IVP here, and what is HRP's actual case?",
+          "hints": [
+            "Compare $D$'s weight across methods."
+          ],
+          "solution": "<p>Bisection cut the $\\{A,B,C\\}$ cluster and paired $C$ with the unrelated $D$, because it splits list positions, not tree nodes. Here that happened to matter little. Both HRP variants give the diversifier $D$ more weight (0.12 or 0.18) than IVP (0.086) and GMV (0.107): cluster-level risk parity over-allocates to an isolated high-volatility asset. With the <em>true</em> covariance there is no estimation error to protect against, so the optimiser wins (9.2%), and even IVP beats HRP. HRP's case is robustness: it never inverts $\\Sigma$, keeps weights positive and stable, and confines estimation error within branches. Its advantage appears out of sample, under noisy estimates, not in-sample with known $\\Sigma$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Bisection cuts the cluster (splits positions, not nodes)"
+            },
+            {
+              "pts": 1,
+              "item": "$D$ over-allocated relative to IVP and GMV; with true $\\Sigma$, optimisation wins"
+            },
+            {
+              "pts": 1,
+              "item": "HRP's real benefit is robustness to estimation error"
+            }
+          ]
+        }
+      ],
+      "takeaway": "HRP is cluster-level inverse-variance allocation. With a known covariance it is neither optimal nor necessarily better than IVP; it earns its keep only when estimation noise is large."
+    },
+    {
+      "id": "fml-portfolio-ml-x4",
+      "title": "Ledoit–Wolf intensity from first principles, and what it does to the market mode",
+      "points": 12,
+      "difficulty": 3,
+      "source": {
+        "label": "Ledoit & Wolf (2004), A Well-Conditioned Estimator for Large-Dimensional Covariance Matrices, Journal of Multivariate Analysis 88(2)",
+        "url": "https://doi.org/10.1016/S0047-259X(03)00096-4",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Returns $x_t\\sim N(0,\\Sigma)$ IID with known zero mean, $t=1,\\dots,T$, and $S=\\frac1T\\sum_tx_tx_t'$. Consider $\\hat\\Sigma_\\delta=\\delta\\mu I+(1-\\delta)S$ with $\\mu=\\operatorname{tr}\\Sigma/N$ treated as known, and Frobenius loss $\\lVert\\hat\\Sigma_\\delta-\\Sigma\\rVert_F^2$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Show that the expected loss is minimised at $\\delta^*=\\dfrac{a}{a+b}$, with $a=E\\lVert S-\\Sigma\\rVert_F^2$ and $b=\\lVert\\Sigma-\\mu I\\rVert_F^2$.",
+          "hints": [
+            "Write $\\hat\\Sigma_\\delta-\\Sigma=(1-\\delta)(S-\\Sigma)+\\delta(\\mu I-\\Sigma)$."
+          ],
+          "solution": "<p>$\\hat\\Sigma_\\delta-\\Sigma=(1-\\delta)(S-\\Sigma)+\\delta(\\mu I-\\Sigma)$. Since $E[S]=\\Sigma$, the cross term $2\\delta(1-\\delta)\\langle E[S-\\Sigma],\\mu I-\\Sigma\\rangle$ vanishes, so</p>$$E\\lVert\\hat\\Sigma_\\delta-\\Sigma\\rVert^2=(1-\\delta)^2a+\\delta^2b.$$<p>Its derivative is $-2(1-\\delta)a+2\\delta b=0$, so $\\delta^*=a/(a+b)$. It is a minimum because the loss is convex in $\\delta$. This is a bias–variance trade-off: $a$ is the estimation variance and $b$ is the target's bias.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Decomposition into the two terms"
+            },
+            {
+              "pts": 1,
+              "item": "Cross term vanishes because $E[S]=\\Sigma$"
+            },
+            {
+              "pts": 1,
+              "item": "$(1-\\delta)^2a+\\delta^2b$"
+            },
+            {
+              "pts": 1,
+              "item": "$\\delta^*=a/(a+b)$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Show that $a=\\frac1T\\left(\\operatorname{tr}\\Sigma^2+(\\operatorname{tr}\\Sigma)^2\\right)$. Check it against the MP second moment when $\\Sigma=I$.",
+          "hints": [
+            "Isserlis: $E[x_ix_jx_kx_l]=\\Sigma_{ij}\\Sigma_{kl}+\\Sigma_{ik}\\Sigma_{jl}+\\Sigma_{il}\\Sigma_{jk}$."
+          ],
+          "solution": "<p>$\\operatorname{Var}(x_ix_j)=E[x_i^2x_j^2]-\\Sigma_{ij}^2=\\Sigma_{ii}\\Sigma_{jj}+2\\Sigma_{ij}^2-\\Sigma_{ij}^2=\\Sigma_{ii}\\Sigma_{jj}+\\Sigma_{ij}^2$. Averaging $T$ IID terms gives $\\operatorname{Var}(S_{ij})=(\\Sigma_{ii}\\Sigma_{jj}+\\Sigma_{ij}^2)/T$. Summing over $i,j$: $a=\\frac1T\\left((\\operatorname{tr}\\Sigma)^2+\\operatorname{tr}\\Sigma^2\\right)$.</p>\n<p>Check with $\\Sigma=I$: $\\frac1NE\\operatorname{tr}S^2=\\frac1N(\\lVert I\\rVert^2+a)=1+\\frac{N+1}T\\approx1+\\frac1q$, which is the second moment of the MP law with $\\sigma^2=1$ and $q=T/N$ (its variance is $1/q$).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Isserlis gives $\\operatorname{Var}(x_ix_j)$"
+            },
+            {
+              "pts": 1,
+              "item": "Sum gives $a$"
+            },
+            {
+              "pts": 1,
+              "item": "MP check $1+(N+1)/T\\approx1+1/q$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Evaluate $\\delta^*$ for $N=100$, $T=250$ and $\\Sigma=0.8I+0.2\\,\\mathbf{1}\\mathbf{1}'$ (an equicorrelated market with $\\rho=0.2$).",
+          "hints": [
+            "$\\operatorname{tr}\\Sigma^2=\\sum_{ij}\\Sigma_{ij}^2$."
+          ],
+          "solution": "<p>$\\operatorname{tr}\\Sigma=100$, so $\\mu=1$. $\\operatorname{tr}\\Sigma^2=100(1)+9900(0.04)=496$. $a=(496+10000)/250=41.98$ and $b=496-100^2/100=396$. So $\\delta^*=41.98/437.98=0.096$. A simulation (400 draws, grid search over $\\delta$) gives a minimiser of $0.095$ and $a=42.0$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$a=41.98$ and $b=396$"
+            },
+            {
+              "pts": 1,
+              "item": "$\\delta^*\\approx0.096$"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: the true spectrum is $\\{20.8,0.8,\\dots,0.8\\}$. The sample top eigenvalue averages about 21.1, and the sample bulk spans about $[0.12,2.05]$. Where does linear shrinkage send each, and how does constant-residual MP denoising compare? What does this say about using Ledoit–Wolf for equity risk?",
+          "hints": [
+            "Linear shrinkage maps every eigenvalue by $\\lambda\\mapsto\\delta\\mu+(1-\\delta)\\lambda$."
+          ],
+          "solution": "<p>Linear shrinkage maps $\\lambda\\mapsto0.096+0.904\\lambda$. The market mode goes $21.1\\to19.2$, below the truth of 20.8 (about $-8\\%$): the signal is shrunk. The bulk goes $[0.12,2.05]\\to[0.20,1.95]$, still wildly dispersed around the true 0.8. One global intensity cannot both preserve a large signal eigenvalue and collapse the noise. Constant-residual denoising keeps $\\hat\\lambda_1$ and replaces the bulk by its mean, $(100-21.1)/99\\approx0.80$, which is nearly the truth. For equity books with a dominant market mode and a few sector modes, prefer targeted, nonlinear eigenvalue maps (MP clipping, nonlinear shrinkage) or a factor model. In practice LW also estimates $\\mu$, $a$ and $b$ from data, adding noise, and none of these methods fix the eigenvectors.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Market mode shrunk to about 19.2 (biased down)"
+            },
+            {
+              "pts": 1,
+              "item": "Bulk only mildly compressed: one intensity cannot fit both"
+            },
+            {
+              "pts": 1,
+              "item": "Denoising restores the bulk near 0.8; prefers nonlinear or targeted methods for equities"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Ledoit–Wolf's $\\delta^*$ is a variance/bias ratio. With a dominant market eigenvalue, the one linear intensity under-shrinks the noise and over-shrinks the signal, which is the motivation for nonlinear, eigenvalue-specific estimators."
+    },
+    {
+      "id": "fml-portfolio-ml-x5",
+      "title": "Detoning: when it changes the clusters and when it cannot",
+      "points": 10,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2020), Machine Learning for Asset Managers, ch. 2 (detoning) and ch. 4 (clustering)",
+        "url": "https://doi.org/10.1017/9781108883658",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Detoning removes the top eigen-component of a correlation matrix and rescales to unit diagonal: $C_{\\text{det}}\\propto C-\\lambda_1u_1u_1'$. Sectors are $\\{1,2\\}$ and $\\{3,4\\}$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Let $C$ have within-sector correlation 0.7 and cross-sector correlation 0.4. Find its eigenvalues and top eigenvector, and the detoned, rescaled correlations.",
+          "hints": [
+            "Try the vectors $(1,1,1,1)/2$, $(1,1,-1,-1)/2$, $(1,-1,0,0)/\\sqrt2$."
+          ],
+          "solution": "<p>Eigenvalues: $1+0.7+2(0.4)=2.5$ with $u_1=(1,1,1,1)/2$; $1+0.7-0.8=0.9$ with $(1,1,-1,-1)/2$; and $1-0.7=0.3$ twice. $\\lambda_1u_1u_1'$ has every entry equal to $2.5/4=0.625$. Subtracting it gives diagonal $0.375$, within-sector $0.075$, cross-sector $-0.225$. Rescaled: within $0.2$, cross $-0.6$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Eigenvalues 2.5, 0.9, 0.3, 0.3"
+            },
+            {
+              "pts": 1,
+              "item": "Subtracts 0.625 from every entry"
+            },
+            {
+              "pts": 1,
+              "item": "Detoned correlations 0.2 and $-0.6$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Prove that whenever $u_1=\\mathbf 1/\\sqrt N$, detoning multiplies every $1-\\rho_{ij}$ by the same factor. Deduce what it does to the correlation distances $d_{ij}=\\sqrt{\\tfrac12(1-\\rho_{ij})}$ and to single- or average-linkage dendrograms. Verify with (a).",
+          "hints": [
+            "$\\tilde\\rho_{ij}=(\\rho_{ij}-\\lambda_1/N)/(1-\\lambda_1/N)$."
+          ],
+          "solution": "<p>With $u_1=\\mathbf 1/\\sqrt N$, $\\lambda_1u_1u_1'=(\\lambda_1/N)\\mathbf{11}'$, so every entry, including the diagonal, drops by $\\lambda_1/N$. Rescaling gives $\\tilde\\rho_{ij}=(\\rho_{ij}-\\lambda_1/N)/(1-\\lambda_1/N)$, hence</p>$$1-\\tilde\\rho_{ij}=\\frac{1-\\rho_{ij}}{1-\\lambda_1/N}.$$<p>So every distance is multiplied by the same constant $(1-\\lambda_1/N)^{-1/2}$. Single linkage depends only on the order of distances, and average linkage is invariant to a common scaling, so the dendrogram topology is unchanged. In (a): the distance ratio cross/within is $\\sqrt{0.6/0.3}=\\sqrt2$ before and $\\sqrt{1.6/0.8}=\\sqrt2$ after.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\tilde\\rho$ formula"
+            },
+            {
+              "pts": 1,
+              "item": "$1-\\tilde\\rho$ scales uniformly, so distances scale by a constant"
+            },
+            {
+              "pts": 1,
+              "item": "Dendrogram unchanged, verified with the $\\sqrt2$ ratio"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Now make betas heterogeneous: $\\rho_{ij}=b_ib_j+0.3\\cdot\\mathbb 1[\\text{same sector}]$ with $b=(0.9,0.5,0.9,0.5)$. Compute the raw correlations and the first pair single linkage merges. The detoned, rescaled matrix (computed numerically) has $\\tilde\\rho_{12}=\\tilde\\rho_{34}=0.29$, $\\tilde\\rho_{13}=-0.25$, $\\tilde\\rho_{24}=-0.61$ and $\\tilde\\rho_{14}=\\tilde\\rho_{23}=-0.83$. Which pairs merge first now?",
+          "hints": [
+            "Which pair has the largest raw correlation?"
+          ],
+          "solution": "<p>Raw: $\\rho_{12}=\\rho_{34}=0.45+0.3=0.75$, $\\rho_{13}=0.81$, $\\rho_{14}=\\rho_{23}=0.45$, $\\rho_{24}=0.25$. Single linkage first merges $\\{1,3\\}$, the two high-beta stocks from <em>different</em> sectors: the market tone masks the sectors. After detoning, the largest correlations are $\\tilde\\rho_{12}=\\tilde\\rho_{34}=0.29$, so $\\{1,2\\}$ and $\\{3,4\\}$ merge first. The sectors are recovered.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Raw correlations, with $\\{1,3\\}$ merged first (wrong)"
+            },
+            {
+              "pts": 1,
+              "item": "After detoning, $\\{1,2\\}$ and $\\{3,4\\}$ merge first"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: give two limitations of detoning in this example or in general.",
+          "hints": [
+            "Compare $u_1$ with $b/\\lVert b\\rVert$. What is the rank of $C_{\\text{det}}$?"
+          ],
+          "solution": "<ul><li>The top eigenvector, $\\approx(0.55,0.44,0.55,0.44)$, is not the true loading direction $b/\\lVert b\\rVert=(0.62,0.34,0.62,0.34)$, because sector structure leaks into PC1. Detoning removes the market only partly and creates artificial negative correlations (down to $-0.83$). Regressing on an explicit market factor gives residual correlations of 0.79 within and 0 across sectors, a cleaner picture.</li>\n<li>$C-\\lambda_1u_1u_1'$ has rank $N-1$, so the detoned matrix is singular. It is for clustering, not for inversion in an optimiser. Also, with a flat market mode (part b), detoning is useless for clustering.</li></ul>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "PC1 differs from the factor loadings: partial removal and artificial negative correlations"
+            },
+            {
+              "pts": 1,
+              "item": "Singular (rank $N-1$): clustering only, not optimisation"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Detoning matters only when the market mode is not flat, that is, when beta dispersion makes high-beta names look alike across sectors. Then it can turn a wrong dendrogram into the right one, but the result is singular and only approximately \"market-free\"."
+    },
+    {
+      "id": "fml-portfolio-ml-x6",
+      "title": "In-sample and out-of-sample risk of the sample GMV portfolio",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2020), Machine Learning for Asset Managers, ch. 2 (random matrix theory and covariance noise)",
+        "url": "https://doi.org/10.1017/9781108883658",
+        "relation": "motivated by"
+      },
+      "stem": "<p>$N$ assets, $T$ IID Gaussian observations, sample covariance $S$ (known zero mean), ratio $c=N/T\\lt 1$. The sample GMV portfolio is $\\hat w=S^{-1}\\mathbf1/(\\mathbf1'S^{-1}\\mathbf1)$, and $\\sigma^2_{\\min}=1/(\\mathbf1'\\Sigma^{-1}\\mathbf1)$ is the true minimum variance. You may use the MP inverse moments for $\\Sigma=I$: $\\frac1N\\mathbf1'S^{-1}\\mathbf1\\to\\frac1{1-c}$ and $\\frac1N\\mathbf1'S^{-2}\\mathbf1\\to\\frac1{(1-c)^3}$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Write the in-sample (predicted) variance $\\hat w'S\\hat w$ and the out-of-sample variance $\\hat w'\\Sigma\\hat w$ in terms of $S$ and $\\Sigma$. For $\\Sigma=I$, derive their limits relative to $\\sigma^2_{\\min}$. Argue that the ratios do not depend on $\\Sigma$.",
+          "hints": [
+            "For general $\\Sigma$, write $S=\\Sigma^{1/2}W\\Sigma^{1/2}$ with $W$ Wishart around $I$, and use the rotation invariance of $W$."
+          ],
+          "solution": "<p>$\\hat w'S\\hat w=1/(\\mathbf1'S^{-1}\\mathbf1)$ and $\\hat w'\\Sigma\\hat w=\\mathbf1'S^{-1}\\Sigma S^{-1}\\mathbf1/(\\mathbf1'S^{-1}\\mathbf1)^2$. For $\\Sigma=I$: $\\sigma^2_{\\min}=1/N$, the in-sample variance is $\\to(1-c)/N$, and the out-of-sample variance is $\\to N(1-c)^{-3}/(N^2(1-c)^{-2})=1/(N(1-c))$. So</p>$$\\frac{\\text{IS}}{\\sigma^2_{\\min}}\\to1-c,\\qquad\\frac{\\text{OOS}}{\\sigma^2_{\\min}}\\to\\frac{1}{1-c}.$$<p>For general $\\Sigma$, with $a=\\Sigma^{-1/2}\\mathbf1$, both expressions become $a'W^{-1}a$ and $a'W^{-2}a/(a'W^{-1}a)^2$. By rotation invariance these depend on $a$ only through $\\lVert a\\rVert^2=1/\\sigma^2_{\\min}$, so the same ratios hold. (A simulation with a one-factor $\\Sigma$, $N=250$, $T=500$ gives 0.498 and 1.99.)</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "IS and OOS expressions"
+            },
+            {
+              "pts": 1,
+              "item": "IS ratio $1-c$"
+            },
+            {
+              "pts": 1,
+              "item": "OOS ratio $1/(1-c)$"
+            },
+            {
+              "pts": 1,
+              "item": "Rotation-invariance argument for general $\\Sigma$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "A PM builds a GMV book on $N=250$ stocks from two years of daily data ($T=500$). The optimiser predicts 8% annualised volatility. What realised volatility should they expect, relative to the true minimum? How many years of data would bring the OOS variance within 10% of $\\sigma^2_{\\min}$?",
+          "hints": [
+            "$c=0.5$. Realised over predicted variance is $1/(1-c)^2$."
+          ],
+          "solution": "<p>$c=0.5$: IS $=0.5\\sigma^2_{\\min}$ and OOS $=2\\sigma^2_{\\min}$, so realised/predicted variance is 4 and volatility doubles: about 16%, against a true minimum of $8\\%\\times\\sqrt2\\approx11.3\\%$. Within 10%: $1/(1-c)\\le1.1$ requires $c\\le1/11$, i.e. $T\\ge11N=2750$ days, about 10.9 years. That is far longer than the relevant covariance stays stable.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Realised volatility $\\approx16\\%$ (variance ratio 4)"
+            },
+            {
+              "pts": 1,
+              "item": "True minimum $\\approx11.3\\%$"
+            },
+            {
+              "pts": 1,
+              "item": "$T\\ge2750$ days, $\\approx11$ years"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Explain the mechanism behind the in-sample/out-of-sample gap in one paragraph.",
+          "hints": [
+            "Which sample eigenvalues are biased, and where does the optimiser put weight?"
+          ],
+          "solution": "<p>Sample eigenvalues spread out around the truth (MP), and the smallest are biased toward zero. The optimiser loads on the directions that <em>look</em> least risky, which are exactly the ones whose variance was underestimated. In sample it therefore reports a variance lower than the true minimum; out of sample those directions revert to their true variance, and the portfolio pays for the noise it bought.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Smallest sample eigenvalues are biased low"
+            },
+            {
+              "pts": 1,
+              "item": "Optimiser selects those directions: under-prediction in sample, excess risk out of sample"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: name three reasons the $1/(1-c)$ result is either optimistic or not the whole story for a real equity book, and give a remedy for each.",
+          "hints": [
+            "Stationarity, tails, constraints and structure."
+          ],
+          "solution": "<ul><li><b>Non-stationarity.</b> Lengthening $T$ to shrink $c$ brings in stale correlations, so the real trade-off is worse than $1/(1-c)$. Remedies: shrinkage or denoising instead of more data, factor models with shorter half-lives.</li>\n<li><b>Heavy tails and volatility clustering.</b> The effective sample size is lower, so the inflation exceeds $1/(1-c)$. Remedies: vol-standardise returns, use robust estimators.</li>\n<li><b>Structure and constraints are ignored.</b> A factor model has $O(NK)$ parameters, not $N^2/2$. Long-only or gross constraints act as shrinkage (Jagannathan–Ma). Linear or nonlinear shrinkage and MP denoising all reduce the gap. The result is the cost of using the raw sample covariance, not of optimisation itself.</li></ul>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Non-stationarity, with a remedy"
+            },
+            {
+              "pts": 1,
+              "item": "Tails / clustering, with a remedy"
+            },
+            {
+              "pts": 1,
+              "item": "Structure or constraints act as regularisation; the raw-$S$ caveat"
+            }
+          ]
+        }
+      ],
+      "takeaway": "With raw sample covariance, the GMV portfolio's predicted variance is $(1-c)\\sigma^2_{\\min}$ and its realised variance is $\\sigma^2_{\\min}/(1-c)$. At $N/T=\\tfrac12$ the risk model is off by a factor of 2 in volatility."
+    }
   ]
-});
+}
+);

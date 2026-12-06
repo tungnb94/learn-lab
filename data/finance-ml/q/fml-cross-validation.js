@@ -296,5 +296,596 @@ LAB.extend("fml-cross-validation", {
         "Test the paper's remark that results would not change much with other learners, by swapping the MLP for gradient-boosted trees."
       ]
     }
+  ],
+  "problems": [
+    {
+      "id": "fml-cross-validation-x1",
+      "title": "Purging and embargo by hand with irregular label ends",
+      "points": 8,
+      "difficulty": 1,
+      "source": {
+        "label": "López de Prado (2018), AFML ch. 7 (purged K-fold, embargo)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Twelve events are sampled at irregular trading days. Each label is attached to the interval $[t_{i,0},t_{i,1}]$ (closed at both ends):</p>\n<table><thead><tr><th>event</th><th>e1</th><th>e2</th><th>e3</th><th>e4</th><th>e5</th><th>e6</th><th>e7</th><th>e8</th><th>e9</th><th>e10</th><th>e11</th><th>e12</th></tr></thead>\n<tbody><tr><td>$t_0$</td><td>1</td><td>2</td><td>4</td><td>5</td><td>7</td><td>8</td><td>10</td><td>11</td><td>13</td><td>14</td><td>16</td><td>18</td></tr>\n<tr><td>$t_1$</td><td>3</td><td>8</td><td>5</td><td>9</td><td>8</td><td>12</td><td>11</td><td>15</td><td>14</td><td>17</td><td>19</td><td>20</td></tr></tbody></table>\n<p>The test fold is the contiguous block $\\{e5,e6,e7\\}$. After the test block, an embargo of $h_e=2$ trading days is applied: drop training events with $t_{i,0}\\in(b,\\,b+h_e]$, where $b$ is the last test label end.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Find $a$ (first test start) and $b$ (last test end). List the training events removed by purging, saying how each overlaps, then the events removed by the embargo, and the final training set. A colleague's splitter \"purges one row on each side of the test block\". What does it get wrong here?",
+          "hints": [
+            "$b$ is the maximum of $t_1$ over the test events, which need not be the $t_1$ of the last test row.",
+            "For a contiguous block the rule is: drop $i$ if $t_{i,0}\\le b$ and $t_{i,1}\\ge a$."
+          ],
+          "solution": "<p>$a=t_{5,0}=7$. $b=\\max(8,12,11)=12$. It comes from e6, not from the last test row e7 (whose label ends at 11).</p>\n<p><b>Purge</b> ($t_{i,0}\\le 12$ and $t_{i,1}\\ge 7$):</p>\n<ul><li>e2 $[2,8]$ ends inside the test labels: it overlaps e5 $[7,8]$ and e6 $[8,12]$.</li>\n<li>e4 $[5,9]$ ends inside the test labels.</li>\n<li>e8 $[11,15]$ starts inside e6's interval, since $11\\le 12$.</li></ul>\n<p>e1 and e3 end at 3 and 5, before $a=7$, so they are kept. e9 starts at $13\\gt 12$, so it is not purged.</p>\n<p><b>Embargo</b>, $t_{i,0}\\in(12,14]$: e9 ($t_0=13$) and e10 ($t_0=14$).</p>\n<p><b>Training set</b>: $\\{e1,e3,e11,e12\\}$, 4 of the 9 non-test events.</p>\n<p>The row-based splitter drops only e4 and e8 (the rows adjacent to the block). It keeps e2, whose label covers days 2–8 and so shares returns with the test labels of e5 and e6. A long label two rows away is invisible to a row count. With irregular events you need the $t_1$ series, not row positions. The splitter also applies no embargo, so it keeps e9 and e10.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$a=7$ and $b=12$, with $b$ taken as the max of test $t_1$ (from e6)"
+            },
+            {
+              "pts": 1,
+              "item": "Purged set $\\{e2,e4,e8\\}$ with the correct overlap reasons"
+            },
+            {
+              "pts": 1,
+              "item": "Embargoed $\\{e9,e10\\}$; final training set $\\{e1,e3,e11,e12\\}$"
+            },
+            {
+              "pts": 1,
+              "item": "Row-based purge misses e2, the long label two rows away, and does no embargo"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "Now take regular daily sampling with $h=5$-day labels and shuffled 4-fold CV. Find the probability that a test row has no overlapping label in the training set, and interpret it.",
+          "hints": [
+            "A label overlaps with how many neighbours? Each lands in the test fold with probability about $1/K$."
+          ],
+          "solution": "<p>Each label overlaps the $h-1=4$ labels before it and the 4 after it: $2(h-1)=8$ neighbours. Each neighbour is in the same (test) fold with probability about $1/K$, roughly independently. So</p>$$\\Pr(\\text{clean})\\approx K^{-2(h-1)}=4^{-8}\\approx1.5\\times10^{-5}.$$<p>Practically every test row has a near-duplicate label in training. A flexible learner can score well by lookup, so shuffled K-fold measures memorisation, not generalisation.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Counts $2(h-1)=8$ overlapping neighbours, each in the test fold with probability $1/K$"
+            },
+            {
+              "pts": 1,
+              "item": "$4^{-8}\\approx1.5\\times10^{-5}$, interpreted as near-certain leakage"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Why does the embargo apply only after the test block? Why does e1 need no embargo, and how should $h_e$ be sized?",
+          "hints": [
+            "Look at which data each training row's <em>features</em> are computed from."
+          ],
+          "solution": "<p>A training event that ends before the test block has features computed from data before its own $t_0\\lt a$, so they contain nothing from the test period. If its label reached into the test period, purging has already removed it. A training event that starts just after $b$ has backward-looking features (rolling volatility, EWMA of returns, momentum) computed over windows that contain the test period's returns. Those returns are exactly what the test labels are built from, so the model can link those feature values to outcomes it should not have seen. The embargo removes these events. It should cover the longest feature lookback (AFML's $h_e\\approx0.01T$ is a default, not a derivation), and it is one-sided.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Events before the block: features predate the test period, and their labels are handled by purging"
+            },
+            {
+              "pts": 1,
+              "item": "Events after the block: lookback features contain test-period data, so the embargo should be sized by the longest lookback"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Purging needs the label-end series $t_1$, not row positions. Take $b$ as the maximum test $t_1$, and embargo only after the block, by at least the longest feature lookback."
+    },
+    {
+      "id": "fml-cross-validation-x2",
+      "title": "Overlapping labels: how many independent observations?",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), AFML ch. 4 (sample uniqueness) and ch. 7",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Daily log returns $r_t$ are IID with mean 0 and variance $\\sigma^2$. Labels are sampled every day: $y_t=r_{t+1}+\\dots+r_{t+h}$, for $t=1,\\dots,T$ with $T\\gg h$. The researcher treats the $T$ rows as independent.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Derive $\\operatorname{Corr}(y_t,y_{t+\\ell})$ and $\\operatorname{Var}(\\bar y)$ to leading order in $h/T$. Define the effective sample size $T_{\\text{eff}}$ by $\\operatorname{Var}(\\bar y)=\\operatorname{Var}(y_t)/T_{\\text{eff}}$ and find it. Show it equals $\\bar u\\,T$, where $\\bar u$ is the average label uniqueness.",
+          "hints": [
+            "Two labels $\\ell\\lt h$ apart share $h-\\ell$ daily returns.",
+            "$\\sum_{\\ell=-(h-1)}^{h-1}(h-|\\ell|)=h^2$."
+          ],
+          "solution": "<p>For $0\\le\\ell\\lt h$ the two windows share $h-\\ell$ returns, so $\\operatorname{Cov}(y_t,y_{t+\\ell})=(h-\\ell)\\sigma^2$ and, with $\\operatorname{Var}(y_t)=h\\sigma^2$,</p>$$\\rho_\\ell=\\max\\left(0,1-\\ell/h\\right).$$<p>Then, ignoring $O(h/T)$ edge terms,</p>$$\\operatorname{Var}(\\bar y)=\\frac{1}{T^2}\\sum_{s,t}\\operatorname{Cov}(y_s,y_t)\\approx\\frac1T\\sum_{\\ell=-(h-1)}^{h-1}(h-|\\ell|)\\sigma^2=\\frac{h^2\\sigma^2}{T}=\\frac{\\operatorname{Var}(y_t)}{T/h}.$$<p>So $T_{\\text{eff}}=T/h$. Uniqueness: away from the edges every day is covered by $c_t=h$ labels, so each label's uniqueness (the average of $1/c_t$ over its span) is $1/h$, and $\\bar u\\,T=T/h$. The two notions agree.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Covariance $(h-\\ell)\\sigma^2$, so $\\rho_\\ell=1-\\ell/h$"
+            },
+            {
+              "pts": 1,
+              "item": "Sums the autocovariances, using $\\sum(h-|\\ell|)=h^2$"
+            },
+            {
+              "pts": 1,
+              "item": "$T_{\\text{eff}}=T/h$"
+            },
+            {
+              "pts": 1,
+              "item": "Shows uniqueness is $1/h$, so $\\bar uT=T/h$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Now the label is the sign $s_t=\\operatorname{sign}(y_t)$. For a centred bivariate normal pair with correlation $\\rho$, $\\Pr(\\text{same sign})=\\tfrac12+\\tfrac1\\pi\\arcsin\\rho$ (Sheppard). Find $\\operatorname{Corr}(s_t,s_{t+\\ell})$ and an approximation $T_{\\text{eff}}\\approx T/(\\kappa h)$, with $\\kappa$ a constant. Evaluate for $h=20$ and $T=2520$ (ten years).",
+          "hints": [
+            "$E[s_ts_{t+\\ell}]=2\\Pr(\\text{same})-1$.",
+            "Replace the sum over $\\ell$ by $h\\int_{-1}^{1}(\\cdot)\\,du$, and use $\\int_0^1\\arcsin v\\,dv=\\pi/2-1$."
+          ],
+          "solution": "<p>$\\operatorname{Corr}(s_t,s_{t+\\ell})=E[s_ts_{t+\\ell}]=2\\Pr(\\text{same})-1=\\tfrac2\\pi\\arcsin\\rho_\\ell$. Signs are less correlated than the sums: at $\\rho=0.5$ the sign correlation is $1/3$. Then</p>$$T\\operatorname{Var}(\\bar s)\\approx\\sum_{|\\ell|\\lt h}\\tfrac2\\pi\\arcsin\\left(1-\\tfrac{|\\ell|}{h}\\right)\\approx h\\cdot\\tfrac4\\pi\\int_0^1\\arcsin v\\,dv=h\\cdot\\tfrac4\\pi\\left(\\tfrac\\pi2-1\\right)\\approx0.727\\,h.$$<p>So $\\kappa\\approx0.727$. For $h=20$ the exact sum is $14.61$ (the integral gives $14.54$), so $T_{\\text{eff}}\\approx2520/14.61\\approx172$. Compare 126 for the summed returns and 2,520 naive. A simulation of $T\\operatorname{Var}(\\bar s)$ gives $14.7$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Sign correlation $\\tfrac2\\pi\\arcsin\\rho_\\ell$"
+            },
+            {
+              "pts": 1,
+              "item": "Sum or integral giving $\\approx0.727h$ (14.6 for $h=20$)"
+            },
+            {
+              "pts": 1,
+              "item": "$T_{\\text{eff}}\\approx172$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "A slow-moving signal (its sign changes rarely compared with $h$) hits 52.5% of these 2,520 overlapping 20-day sign labels. Compute the naive $z$-statistic against 50%, and the corrected one. State the assumption you need.",
+          "hints": [
+            "If the prediction is nearly constant over $h$ days, the hit indicators inherit the labels' autocorrelation."
+          ],
+          "solution": "<p>Naive: $z=(0.525-0.5)/(0.5/\\sqrt{2520})=2.51$. If predictions persist over the label horizon, the hit indicator $\\mathbb 1\\{\\hat s_t=s_t\\}$ is an affine function of $s_t$ over each stretch of constant prediction, so it has the same autocorrelation. Its variance of the mean is inflated by $14.61$, so</p>$$z_{\\text{corr}}=2.51/\\sqrt{14.61}\\approx0.66.$$<p>Nothing is significant. (A rapidly switching signal would decorrelate the hits and need a direct HAC estimate instead.)</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Naive $z\\approx2.51$"
+            },
+            {
+              "pts": 1,
+              "item": "Corrected $z\\approx0.66$, with the persistence assumption stated"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: give three distinct reasons why the $T/h$ (or $T/(0.73h)$) correction can still be wrong for a real equity signal. Give the direction of each error.",
+          "hints": [
+            "Think about cross-sectional panels, return dependence beyond $h$, and irregular label horizons."
+          ],
+          "solution": "<ul><li><b>Cross-sectional dependence.</b> In a panel of $N$ stocks, same-date labels share the market and industry components, so the panel has far fewer than $N\\,T/h$ independent labels. The correction is too optimistic. Cluster by date, or use Fama–MacBeth / HAC standard errors.</li>\n<li><b>Return dependence beyond $h$</b> (momentum or reversal autocorrelation, slow regimes) extends the label correlation beyond lag $h$. The correction is too optimistic for positive autocorrelation and too conservative for negative.</li>\n<li><b>Irregular horizons.</b> With triple-barrier labels the realised horizons vary and events are irregularly spaced. Uniqueness must come from the actual $t_1$ series, and a fixed $h$ can err either way.</li>\n<li><b>Non-Gaussian, heteroskedastic returns.</b> Sheppard's formula assumes joint normality. Under volatility clustering the sums are scale mixtures, so the sign correlation (and $\\kappa$) shifts.</li></ul>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "First valid caveat with its direction (e.g. cross-sectional dependence, too optimistic)"
+            },
+            {
+              "pts": 1,
+              "item": "Second valid caveat with its direction"
+            },
+            {
+              "pts": 1,
+              "item": "Third valid caveat with its direction"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Daily-sampled $h$-day labels carry about $T/h$ independent observations ($\\bar u T$). Sign labels carry a bit more, about $T/(0.73h)$, because $\\tfrac2\\pi\\arcsin\\rho\\lt \\rho$. Every $t$-statistic computed on overlapping rows must be deflated by roughly $\\sqrt{h}$."
+    },
+    {
+      "id": "fml-cross-validation-x3",
+      "title": "CPCV by hand: splits, paths and what their dispersion means",
+      "points": 10,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), AFML ch. 12 (combinatorial purged CV)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Partition a sample into $N=4$ equal contiguous groups $G_1,\\dots,G_4$ and run CPCV with $k=2$ test groups per split. The splits are numbered in lexicographic order: $s_1=\\{1,2\\}$, $s_2=\\{1,3\\}$, $s_3=\\{1,4\\}$, $s_4=\\{2,3\\}$, $s_5=\\{2,4\\}$, $s_6=\\{3,4\\}$. For every split and every group it tests, the table gives the mean daily P&amp;L (bp) of that group's out-of-sample forecasts:</p>\n<table><thead><tr><th></th><th>$s_1$</th><th>$s_2$</th><th>$s_3$</th><th>$s_4$</th><th>$s_5$</th><th>$s_6$</th></tr></thead>\n<tbody><tr><td>$G_1$</td><td>4</td><td>2</td><td>3</td><td></td><td></td><td></td></tr>\n<tr><td>$G_2$</td><td>1</td><td></td><td></td><td>5</td><td>0</td><td></td></tr>\n<tr><td>$G_3$</td><td></td><td>6</td><td></td><td>2</td><td></td><td>4</td></tr>\n<tr><td>$G_4$</td><td></td><td></td><td>$-1$</td><td></td><td>3</td><td>1</td></tr></tbody></table>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "How many paths $\\varphi$ are there? Assemble them with the rule \"path $p$ takes, for each group, the forecast from the $p$-th split (in numbering order) that tested that group\". Give each path's mean daily P&amp;L and the average across paths.",
+          "hints": [
+            "$\\varphi=\\binom{N-1}{k-1}$. List, for each group, the splits that test it."
+          ],
+          "solution": "<p>$\\varphi=\\binom{3}{1}=3$. Splits testing each group: $G_1:(s_1,s_2,s_3)$, $G_2:(s_1,s_4,s_5)$, $G_3:(s_2,s_4,s_6)$, $G_4:(s_3,s_5,s_6)$.</p>\n<ul><li>Path 1: $G_1{:}s_1=4$, $G_2{:}s_1=1$, $G_3{:}s_2=6$, $G_4{:}s_3=-1$. Mean $2.5$.</li>\n<li>Path 2: $2,\\ 5,\\ 2,\\ 3$. Mean $3.0$.</li>\n<li>Path 3: $3,\\ 0,\\ 4,\\ 1$. Mean $2.0$.</li></ul>\n<p>Average across paths: $2.5$ bp/day. Sample standard deviation of the path means: $0.5$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\varphi=3$"
+            },
+            {
+              "pts": 1,
+              "item": "Correct list of testing splits per group"
+            },
+            {
+              "pts": 1,
+              "item": "Correct three paths"
+            },
+            {
+              "pts": 1,
+              "item": "Path means 2.5, 3.0, 2.0 and average 2.5"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "For general $N,k$, prove that every group is tested in exactly $\\binom{N-1}{k-1}$ splits, and that this equals $\\frac kN\\binom Nk$. What is the nominal training fraction, and what is it here?",
+          "hints": [
+            "Fix a group, then count the ways to choose the other $k-1$ test groups."
+          ],
+          "solution": "<p>Fix group $g$. A split tests $g$ exactly when its test set is $\\{g\\}$ plus $k-1$ of the other $N-1$ groups, so there are $\\binom{N-1}{k-1}$ such splits. Double counting: the $\\binom Nk$ splits produce $k\\binom Nk$ (group, split) test pairs, spread equally over $N$ groups, so each group is tested $\\frac kN\\binom Nk$ times. Hence $\\binom{N-1}{k-1}=\\frac kN\\binom Nk$. Each complete path needs one forecast per group, so there are $\\varphi=\\binom{N-1}{k-1}$ paths. The training fraction before purging is $1-k/N$, which is $0.5$ here, so every model is trained on half the data. That biases performance down for data-hungry learners.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Counting argument $\\binom{N-1}{k-1}$"
+            },
+            {
+              "pts": 1,
+              "item": "Double-counting identity with $\\frac kN\\binom Nk$"
+            },
+            {
+              "pts": 1,
+              "item": "Training fraction $1-k/N=0.5$, noting the pessimistic bias"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Reassemble the paths with $G_3$'s splits listed in the order $(s_4,s_2,s_6)$ and everything else unchanged. Recompute the path means and their dispersion. What is invariant, what is not, and what does the dispersion of path Sharpe ratios therefore measure?",
+          "hints": [
+            "Every path covers every date exactly once. Which returns differ between paths?"
+          ],
+          "solution": "<p>New paths: $(4,1,2,-1)\\to1.5$, $(2,5,6,3)\\to4.0$, $(3,0,4,1)\\to2.0$. The mean is still $2.5$, but the sample standard deviation rises from $0.5$ to $1.32$.</p>\n<p><b>Invariant:</b> the average of the path means equals the average over all $k\\binom Nk$ group-forecasts, however you assemble them. <b>Not invariant:</b> the dispersion, which depends on an arbitrary labelling. More fundamentally, every path covers the same dates and the same market returns. Paths differ only in which model produced the position, so their spread reflects estimation variability across training sets, not the sampling variability of history. Treat $\\operatorname{sd}(\\widehat{SR}_p)$ as a lower bound on the uncertainty, not as a confidence band.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Recomputed means 1.5, 4.0, 2.0 and the larger dispersion"
+            },
+            {
+              "pts": 1,
+              "item": "Average invariant to assembly, with the reason"
+            },
+            {
+              "pts": 1,
+              "item": "Dispersion reflects model variation on the same history, not sampling uncertainty (a lower bound)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "CPCV gives $\\binom{N-1}{k-1}$ paths that all replay the same history. Their mean is well defined, but their spread is partly a bookkeeping artefact and never a full measure of the uncertainty."
+    },
+    {
+      "id": "fml-cross-validation-x4",
+      "title": "Scoring a signal: accuracy, log-loss and P&L disagree",
+      "points": 10,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), AFML ch. 9 (scoring and hyper-parameter tuning) and ch. 10 (bet sizing)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Two classifiers forecast the direction of six events. $y=1$ means the realised return $r$ (in %) was positive. Positions are sized from the probability, $m=2p-1$, so the P&amp;L is $\\sum_i m_ir_i$.</p>\n<table><thead><tr><th>event</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th></tr></thead>\n<tbody><tr><td>$y$</td><td>1</td><td>1</td><td>0</td><td>1</td><td>0</td><td>0</td></tr>\n<tr><td>$r$</td><td>+1</td><td>+2</td><td>$-1$</td><td>+3</td><td>$-2$</td><td>$-1$</td></tr>\n<tr><td>$p_A$</td><td>0.55</td><td>0.55</td><td>0.45</td><td>0.55</td><td>0.95</td><td>0.45</td></tr>\n<tr><td>$p_B$</td><td>0.80</td><td>0.75</td><td>0.55</td><td>0.85</td><td>0.40</td><td>0.60</td></tr></tbody></table>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "For each model compute the accuracy (threshold 0.5), the mean negative log-loss, and the P&amp;L. Which model does each criterion pick?",
+          "hints": [
+            "$-\\log0.55=0.598$, $-\\log0.05=2.996$, $-\\log0.8=0.223$, $-\\log0.75=0.288$."
+          ],
+          "solution": "<p><b>A:</b> correct on 1, 2, 3, 4, 6 and wrong on 5, so accuracy is $5/6$. Log-losses: five of $0.598$ and one of $-\\log0.05=2.996$, mean $0.998$. Positions $m=(0.1,0.1,-0.1,0.1,0.9,-0.1)$, P&amp;L $=0.1+0.2+0.1+0.3-1.8+0.1=-1.0$.</p>\n<p><b>B:</b> wrong on 3 and 6, so accuracy is $4/6$. Log-losses: $0.223,0.288,0.799,0.163,0.511,0.916$, mean $0.483$. Positions $m=(0.6,0.5,0.1,0.7,-0.2,0.2)$, P&amp;L $=0.6+1.0-0.1+2.1+0.4-0.2=+3.8$.</p>\n<p>Accuracy picks A. Log-loss and P&amp;L both pick B, because A's single confident mistake (0.95 on a $-2\\%$ event) dominates. Weighting the log-loss by $|r|$ widens the gap: A 1.077, B 0.402.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Accuracies 5/6 and 4/6"
+            },
+            {
+              "pts": 1,
+              "item": "Mean log-losses $\\approx0.998$ and $0.483$"
+            },
+            {
+              "pts": 1,
+              "item": "P&amp;L $-1.0$ and $+3.8$"
+            },
+            {
+              "pts": 1,
+              "item": "States that accuracy disagrees with log-loss and P&amp;L, and why (confidence on the error)"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Show that log-loss is a strictly proper scoring rule for a binary outcome with true probability $q$, and that accuracy is proper but not strictly proper. Why does that matter for hyper-parameter search?",
+          "hints": [
+            "Minimise $-q\\log p-(1-q)\\log(1-p)$ over $p$."
+          ],
+          "solution": "<p>The expected log-loss is $\\ell(p)=-q\\log p-(1-q)\\log(1-p)$, with $\\ell'(p)=-q/p+(1-q)/(1-p)=0\\iff p=q$ and $\\ell''(p)=q/p^2+(1-q)/(1-p)^2\\gt 0$. So $p=q$ is the unique minimiser: a strictly proper rule. Expected accuracy is $q\\,\\mathbb 1\\{p\\gt \\tfrac12\\}+(1-q)\\mathbb 1\\{p\\lt \\tfrac12\\}$. It is maximised by any $p$ on the correct side of $\\tfrac12$, so it is proper but not strictly proper: it cannot tell $0.51$ from $0.95$. In a search, accuracy is flat around the optimum and blind to calibration. Bet sizes come from $p$, so log-loss ranks models closer to their P&amp;L.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "First-order condition giving $p=q$, with second-order check"
+            },
+            {
+              "pts": 1,
+              "item": "Accuracy is maximised by any $p$ on the correct side of $\\tfrac12$"
+            },
+            {
+              "pts": 1,
+              "item": "Consequence for tuning: flatness and calibration matter for bet sizing"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Critique: give three situations where negative log-loss is the wrong tuning score, or must be modified, in a trading pipeline.",
+          "hints": [
+            "Think meta-labeling, unbounded penalties, and labels that ignore magnitudes."
+          ],
+          "solution": "<ul><li><b>Meta-labeling with imbalance.</b> The secondary model decides whether to act on a side already chosen. What matters is precision and recall on the \"act\" class, so F1 or precision at fixed recall fits better. Log-loss can be dominated by the easy majority class.</li>\n<li><b>Unbounded penalty.</b> One $p\\approx0.999$ error can dominate a fold, so clip probabilities. If positions are capped (so the 0.95 bet is not really 0.9 of capital), the log-loss overstates the economic damage.</li>\n<li><b>Labels ignore magnitude.</b> Unweighted log-loss treats a $+0.1\\%$ and a $+5\\%$ event equally. Weight by $|r|$ or return attribution, as in the weighted log-loss, or score the P&amp;L of the sized bets directly. If bets are side-only with fixed size, return-weighted accuracy is a defensible proxy.</li></ul>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Meta-labeling / imbalance: F1 or precision is more relevant"
+            },
+            {
+              "pts": 1,
+              "item": "Unbounded penalty: clipping, or mismatch with capped positions"
+            },
+            {
+              "pts": 1,
+              "item": "Magnitude: weight by $|r|$, or use return-weighted accuracy for fixed-size bets"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Bet size comes from the probability, so tune on a calibrated, strictly proper score (weighted log-loss). Accuracy can prefer a model that loses money."
+    },
+    {
+      "id": "fml-cross-validation-x5",
+      "title": "Tuning honestly: search priors and the winner's optimism",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), AFML ch. 9 (hyper-parameter tuning with cross-validation)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>You tune an SVM's $C$ (and later 50 configurations of a booster) with purged 5-fold CV on a daily equity signal. The score is the negative log-loss.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "$C$ is believed to lie in $[10^{-2},10^{2}]$, and you draw 20 random configurations. Under a uniform prior and under a log-uniform prior, compute (i) the probability that a draw exceeds 1 and (ii) the probability that at least one of the 20 draws falls in $[10^{-2},10^{-1}]$.",
+          "hints": [
+            "Log-uniform: $\\log_{10}C\\sim U(-2,2)$."
+          ],
+          "solution": "<p><b>Uniform:</b> (i) $\\Pr(C\\gt 1)=99/99.99=0.990$. (ii) $\\Pr(C\\in[0.01,0.1])=0.09/99.99=9.0\\times10^{-4}$ per draw, so $1-(1-9\\times10^{-4})^{20}=0.018$.</p>\n<p><b>Log-uniform:</b> (i) $0.5$. (ii) $1/4$ per draw, so $1-0.75^{20}=0.997$.</p>\n<p>A uniform search on a scale parameter almost never explores the small decades.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Uniform: 0.990 and 0.018"
+            },
+            {
+              "pts": 1,
+              "item": "Log-uniform: 0.5 and 0.997"
+            },
+            {
+              "pts": 1,
+              "item": "Conclusion: search scale parameters on a log scale"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Fifty booster configurations have identical true score. Their CV scores are $S_i=\\mu+e_i$ with $e_i=s(\\sqrt\\rho Z_0+\\sqrt{1-\\rho}Z_i)$, where the $Z$'s are IID $N(0,1)$, $s=0.004$ and $\\rho=0.75$ (shared folds make the errors correlated). Derive the expected optimism $E[\\max_iS_i]-\\mu$, using $E[\\max_{i\\le50}Z_i]\\approx2.249$. Then suppose one configuration is truly better by $0.003$. Write the probability that it is selected as a one-dimensional integral, and interpret the value $0.25$.",
+          "hints": [
+            "The common factor $Z_0$ moves all scores together. Does it change which one is the max?"
+          ],
+          "solution": "<p>$\\max_ie_i=s\\sqrt\\rho Z_0+s\\sqrt{1-\\rho}\\max_iZ_i$ and $E[Z_0]=0$, so</p>$$E[\\max_iS_i]-\\mu=s\\sqrt{1-\\rho}\\,E[\\max_{i\\le50}Z_i]=0.004\\times0.5\\times2.249\\approx0.0045.$$<p>The idiosyncratic noise has standard deviation $s\\sqrt{1-\\rho}=0.002$, so the better configuration is ahead by $0.003/0.002=1.5$ noise units. It wins with probability</p>$$\\Pr(\\text{select})=\\int\\phi(z)\\,\\Phi(z+1.5)^{49}\\,dz\\approx0.25.$$<p>That is well above $1/50$ but far from certain. The optimism of the reported best score ($0.0045$) is larger than the genuine improvement ($0.003$). Both numbers were checked by simulation.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Common factor drops out of the selection"
+            },
+            {
+              "pts": 1,
+              "item": "Optimism $s\\sqrt{1-\\rho}E[\\max Z]\\approx0.0045$"
+            },
+            {
+              "pts": 1,
+              "item": "Integral $\\int\\phi(z)\\Phi(z+1.5)^{49}dz$"
+            },
+            {
+              "pts": 1,
+              "item": "Interpretation: the winner's score is inflated by more than the true edge, and the best configuration is chosen only about a quarter of the time"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Describe a nested evaluation that removes this optimism. What exactly is reported, and what must the inner splitter receive?",
+          "hints": [
+            "The inner search must never see the outer test fold."
+          ],
+          "solution": "<p>Outer purged CV (or CPCV): for each outer fold, run the entire search (all 50 configurations) with an inner purged, embargoed CV on the outer training data only. Refit the winner on that training data and score it once on the outer test fold. Report the average of these outer scores, which estimates the performance of the <em>procedure</em> \"search then fit\". The inner splitter must receive the $t_1$ series restricted to (and aligned with) the outer training subset, plus the sample weights, so that inner purging is correct.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Search runs inside each outer training set; report the outer test scores of the refitted winners"
+            },
+            {
+              "pts": 1,
+              "item": "Inner splitter gets the $t_1$ (and weights) aligned to the training subset"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: give three ways the nested estimate is still optimistic in practice.",
+          "hints": [
+            "What happens when the researcher looks at the outer score and changes something?"
+          ],
+          "solution": "<ul><li><b>Outer reuse.</b> Iterating \"change the feature set or label horizon, rerun, check the outer score\" turns the outer folds into another inner loop. Every rerun is a trial.</li>\n<li><b>Untracked trials.</b> Label definitions, universes and feature sets tried before the logged search are selection too. Log every trial and deflate the final statistic (DSR, or PBO via CSCV).</li>\n<li><b>Leaky inner folds.</b> If the inner splitter does not purge against outer-training labels and embargo after inner test blocks, the inner search rewards memorisation and picks overly flexible models. The outer score then reveals only part of the damage.</li></ul>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Adaptive reuse of the outer score"
+            },
+            {
+              "pts": 1,
+              "item": "Unlogged trials, needing DSR/PBO"
+            },
+            {
+              "pts": 1,
+              "item": "Inner leakage when inner folds are not purged and embargoed"
+            }
+          ]
+        }
+      ],
+      "takeaway": "The best of many noisy CV scores overstates the winner by about $s\\sqrt{1-\\rho}\\sqrt{2\\ln n}$. Only an evaluation the search never touched, plus an honest trial count, removes that bias."
+    },
+    {
+      "id": "fml-cross-validation-x6",
+      "title": "How much does a memoriser gain from leaky folds?",
+      "points": 14,
+      "difficulty": 3,
+      "source": {
+        "label": "López de Prado (2018), AFML ch. 7 (why K-fold CV fails in finance)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Daily returns are IID Gaussian. The label is $y_t=\\operatorname{sign}(r_{t+1}+\\dots+r_{t+h})$ for $t=1,\\dots,T$, with $h=10$, $T=2500$ and $K=5$ folds. The features are smooth functions of time (think of very persistent indicators), and the learner is a pure memoriser. For a test row $t$ it predicts the label of the training row closest to $t$ in time; if two are equally close, either one. There is no signal: $y_t$ is unpredictable from the past. Use Sheppard's formula: for a centred bivariate normal pair with correlation $\\rho$, $\\Pr(\\text{same sign})=\\tfrac12+\\tfrac1\\pi\\arcsin\\rho$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Let $A(\\ell)$ be the expected accuracy when the nearest training row is $\\ell$ days away. Derive $A(\\ell)$ and evaluate $A(1)$, $A(2)$ and $A(3)$.",
+          "hints": [
+            "The underlying $h$-day sums $\\ell$ days apart have correlation $\\max(0,1-\\ell/h)$."
+          ],
+          "solution": "<p>The two $h$-day sums share $h-\\ell$ returns, so they are bivariate normal with $\\rho_\\ell=\\max(0,1-\\ell/h)$. The prediction is correct exactly when the signs agree:</p>$$A(\\ell)=\\tfrac12+\\tfrac1\\pi\\arcsin\\left(\\max(0,1-\\ell/h)\\right).$$<p>For $h=10$: $A(1)=\\tfrac12+\\arcsin(0.9)/\\pi=0.856$, $A(2)=0.795$, $A(3)=0.747$, and $A(\\ell)=\\tfrac12$ for $\\ell\\ge h$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correlation $1-\\ell/h$ of the underlying sums"
+            },
+            {
+              "pts": 1,
+              "item": "Formula for $A(\\ell)$"
+            },
+            {
+              "pts": 1,
+              "item": "Values 0.856, 0.795, 0.747"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Shuffled 5-fold CV: each other row is in training independently with probability $1-1/K$. Derive the distribution of the lag $L$ to the nearest training row and the expected CV accuracy.",
+          "hints": [
+            "$L\\gt \\ell$ means all $2\\ell$ rows within $\\ell$ days are in the test fold."
+          ],
+          "solution": "<p>$\\Pr(L\\gt \\ell)=K^{-2\\ell}$ (both neighbours at every lag up to $\\ell$ are test rows). So $\\Pr(L=\\ell)=K^{-2(\\ell-1)}-K^{-2\\ell}$, and</p>$$E[\\text{acc}]=\\sum_{\\ell\\ge1}\\left(K^{-2(\\ell-1)}-K^{-2\\ell}\\right)A(\\ell)=0.96(0.856)+0.0384(0.795)+0.0015(0.747)+\\dots\\approx0.854.$$<p>On a signal-free problem, shuffled CV reports 85% accuracy. A simulation of this exact setup gives $0.855\\pm0.001$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\Pr(L\\gt \\ell)=K^{-2\\ell}$"
+            },
+            {
+              "pts": 1,
+              "item": "Probability mass function of $L$"
+            },
+            {
+              "pts": 1,
+              "item": "Weighted sum set up correctly"
+            },
+            {
+              "pts": 1,
+              "item": "Numerical value $\\approx0.854$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 4,
+          "prompt": "Contiguous, unpurged 5-fold CV: derive the accuracy inflation $E[\\text{acc}]-\\tfrac12$ in terms of $K,T,h$ and evaluate it. Then show that purging plus embargo (drop every training row within $h$ days of the test block) gives exactly $\\tfrac12$.",
+          "hints": [
+            "Only test rows within $h-1$ days of a fold boundary are affected. How many boundary sides are there?"
+          ],
+          "solution": "<p>A test row at distance $d$ from the nearest fold boundary has its nearest training row at lag $d$ (blocks of 500 rows are far longer than $h$). Only $d\\le h-1$ contributes. There are $K-1$ internal boundaries, and over the $K$ folds each is crossed twice: once when the fold on its left is the test fold, once when the fold on its right is. That gives $2(K-1)$ boundary sides, each with $h-1$ affected test rows. Averaging over all $T$ predictions:</p>$$E[\\text{acc}]-\\tfrac12=\\frac{2(K-1)}{T}\\sum_{d=1}^{h-1}\\frac{\\arcsin(1-d/h)}{\\pi}=\\frac{8}{2500}\\times1.594\\approx0.0051.$$<p>So the reported accuracy is about $0.505$ (simulation: $0.506\\pm0.002$). With purging and embargo, the nearest training row is more than $h$ days away, so $\\rho=0$ and $A=\\tfrac12$ exactly (simulation: $0.499\\pm0.002$).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Only boundary rows with $d\\lt h$ leak"
+            },
+            {
+              "pts": 1,
+              "item": "Counts $2(K-1)$ boundary sides"
+            },
+            {
+              "pts": 1,
+              "item": "Inflation formula and value $\\approx0.005$"
+            },
+            {
+              "pts": 1,
+              "item": "Purged plus embargo gives $\\rho=0$, so accuracy $\\tfrac12$"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: is a 0.5-percentage-point inflation negligible for an equity signal? Then name two realistic mechanisms that leak even after time purging and embargo in a stock panel.",
+          "hints": [
+            "Compare with the size of genuine edges. Think about same-date rows of other stocks, and about features."
+          ],
+          "solution": "<p><b>Not negligible.</b> Genuine daily-signal hit rates are often 50.5–52%, so a 0.5 pp leak can be a large fraction of the apparent edge. It also grows with $h$ and $K$ and shrinks with $T$. The shuffled result is not a small bias; it is a different estimand.</p>\n<p><b>Residual leaks:</b></p>\n<ul><li><b>Cross-sectional leakage.</b> If a panel is split by asset rather than by date, training rows of other stocks on the same dates share market and industry returns with the test labels.</li>\n<li><b>Feature-side leakage.</b> Features built with full-sample normalisation, or lookbacks longer than the embargo, carry test-period information. Also, label horizons that vary (triple barrier) make a fixed $h$ purge too short for some rows.</li></ul>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Compares 0.5 pp with realistic edges and concludes it is material"
+            },
+            {
+              "pts": 1,
+              "item": "Cross-sectional (same-date) leakage in panels"
+            },
+            {
+              "pts": 1,
+              "item": "Feature-side leakage (normalisation or lookback beyond the embargo) or varying horizons"
+            }
+          ]
+        }
+      ],
+      "takeaway": "A memoriser on overlapping labels turns zero signal into 85% shuffled-CV accuracy and about 50.5% contiguous-CV accuracy. Purging and embargo restore exactly 50%, but only along the time dimension."
+    }
   ]
-});
+}
+);

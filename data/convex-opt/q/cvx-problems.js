@@ -288,6 +288,626 @@ LAB.extend("cvx-problems", {
         "Add the Tu & Zhou (2011) combination rule and check whether it dominates the convex variants."
       ]
     }
+  ],
+  "problems": [
+    {
+      "id": "cvx-problems-x1",
+      "title": "ℓ∞ and ℓ1 fits as LPs: worst-day versus average-day tracking",
+      "points": 8,
+      "difficulty": 1,
+      "source": {
+        "label": "B&V exercise 4.11 (a)–(b) (adapted)",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "adapted from"
+      },
+      "stem": "<p>You approximate a target return series $b\\in\\mathbb R^m$ by $Ax$ (a tracking portfolio $x\\in\\mathbb R^k$ with asset returns $A\\in\\mathbb R^{m\\times k}$). Two criteria: worst-day error $\\|Ax-b\\|_\\infty$ and total absolute error $\\|Ax-b\\|_1$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Write both problems as LPs. For each, state the number of extra variables and inequality constraints, and explain why the LP optimum gives the original optimum.",
+          "hints": [
+            "Epigraph trick: $|z_i|\\le t\\iff -t\\le z_i\\le t$."
+          ],
+          "solution": "<p><b>$\\ell_\\infty$:</b> $\\min_{x,t}\\ t$ s.t. $-t\\mathbf 1\\preceq Ax-b\\preceq t\\mathbf 1$. One extra variable, $2m$ inequalities. For fixed $x$ the smallest feasible $t$ is $\\max_i|(Ax-b)_i|$, so minimising over $(x,t)$ equals minimising $\\|Ax-b\\|_\\infty$ over $x$.</p><p><b>$\\ell_1$:</b> $\\min_{x,s}\\ \\mathbf 1^Ts$ s.t. $-s\\preceq Ax-b\\preceq s$. $m$ extra variables, $2m$ inequalities. For fixed $x$ the optimal $s_i=|(Ax-b)_i|$ (any larger $s_i$ only raises the objective), so the optimal values coincide and the $x$-parts of LP solutions are exactly the $\\ell_1$ minimisers.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\ell_\\infty$ LP with 1 extra variable and $2m$ inequalities"
+            },
+            {
+              "pts": 1,
+              "item": "$\\ell_1$ LP with $m$ extra variables and $2m$ inequalities"
+            },
+            {
+              "pts": 1,
+              "item": "Argument that partial minimisation over $t$ or $s$ recovers the norm"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Take $k=1$, $A=\\mathbf 1$ (fit a constant) and $b=(1,2,6)$. Solve both problems by hand: optimal $x$, optimal value, and the set of minimisers.",
+          "hints": [
+            "$\\ell_\\infty$: midrange. $\\ell_1$: median."
+          ],
+          "solution": "<p>$\\ell_\\infty$: minimise $\\max(|x-1|,|x-2|,|x-6|)=\\max(|x-1|,|x-6|)$, minimised where $x-1=6-x$: $x^\\star=3.5$, value $2.5$, unique.</p><p>$\\ell_1$: $f(x)=|x-1|+|x-2|+|x-6|$ has slope $-3,-1,+1,+3$ on the successive intervals, so the minimum is at the median $x^\\star=2$, value $1+0+4=5$, unique (an odd number of points).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\ell_\\infty$: $x=3.5$, value 2.5"
+            },
+            {
+              "pts": 1,
+              "item": "$\\ell_1$: $x=2$, value 5"
+            },
+            {
+              "pts": 1,
+              "item": "Justification (slopes / balancing) and uniqueness"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Interpret: which fit is pulled by the outlier day $b_3=6$, and how is that visible in the LP solution? Which criterion would you use to monitor a tracking portfolio and why?",
+          "hints": [
+            "At an LP vertex, how many residuals are zero in the $\\ell_1$ fit?"
+          ],
+          "solution": "<p>The $\\ell_\\infty$ fit is the midrange: it moves halfway toward the outlier ($3.5$ instead of $2$), because it only looks at the two extreme residuals, which are active (equal to $t$) at the optimum. The $\\ell_1$ fit is the median: some optimal solution (a vertex of the LP) makes at least $k$ residuals zero\n (here $x=2$ interpolates $b_2$), and the outlier only enters through the sign of its residual, not its size.</p><p>For monitoring, $\\ell_1$ (mean absolute tracking error) is robust to a single bad print or event day; $\\ell_\\infty$ is the right criterion only if the mandate is about worst-day deviation, and then data cleaning matters a lot because one outlier sets the answer.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Midrange pulled by the outlier vs median insensitive; vertex/zero-residual structure"
+            },
+            {
+              "pts": 1,
+              "item": "Sensible choice with the robustness reason"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Anything convex and piecewise linear is an LP after the epigraph trick; $\\ell_1$ fits are medians (robust), $\\ell_\\infty$ fits are midranges (set by the extremes)."
+    },
+    {
+      "id": "cvx-problems-x2",
+      "title": "Linear-fractional programming by homogenisation",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "B&V §4.3.2 (linear-fractional programming)",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>A desk allocates capital $x_1,x_2\\ge0$ (in millions) to two strategies with expected P&amp;L $3x_1+4x_2$. Capital consumed is $1+x_1+2x_2$ (a fixed overhead of 1 plus margin; strategy 2 uses twice the margin). Limits: $x_1+x_2\\le4$, $x_1\\le3$. The desk maximises return on capital consumed:</p>$$\\max_x\\ \\frac{3x_1+4x_2}{x_1+2x_2+1}\\quad\\text{s.t.}\\quad x_1+x_2\\le4,\\ x_1\\le3,\\ x\\succeq0.$$",
+      "parts": [
+        {
+          "label": "a",
+          "points": 2,
+          "prompt": "Show the objective is quasilinear (both quasiconvex and quasiconcave) on the feasible set. What does this imply about where an optimum can be found?",
+          "hints": [
+            "Write the superlevel set $\\{f\\ge\\gamma\\}$ using positivity of the denominator."
+          ],
+          "solution": "<p>The denominator is $\\ge1\\gt0$ on the feasible set. For any $\\gamma$, $f(x)\\ge\\gamma\\iff3x_1+4x_2-\\gamma(x_1+2x_2+1)\\ge0$, a halfspace; similarly $\\{f\\le\\gamma\\}$ is a halfspace. All super- and sublevel sets are convex, so $f$ is quasilinear. Consequently the level sets are lines, and a maximum over a polytope (if it exists) is attained at a vertex, as for an LP.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Level sets are halfspaces using denominator $\\gt0$"
+            },
+            {
+              "pts": 1,
+              "item": "Quasilinear, optimum at a vertex"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Apply the Charnes–Cooper change of variables $y=x/(x_1+2x_2+1)$, $z=1/(x_1+2x_2+1)$ to obtain an LP. Prove the two problems are equivalent here, paying attention to the case $z=0$.",
+          "hints": [
+            "Multiply each constraint by $z\\gt0$; the denominator becomes the normalisation $y_1+2y_2+z=1$.",
+            "If $z=0$ were feasible, what would the constraints force on $y$?"
+          ],
+          "solution": "<p>Multiplying constraints by $z\\gt0$:</p>$$\\max_{y,z}\\ 3y_1+4y_2\\quad\\text{s.t.}\\quad y_1+y_2\\le4z,\\ \\ y_1\\le3z,\\ \\ y_1+2y_2+z=1,\\ \\ y\\succeq0,\\ z\\ge0.$$<p><b>Primal to LP:</b> any feasible $x$ maps to a feasible $(y,z)$ with $z\\gt0$ and the same objective value.</p><p><b>LP to primal:</b> if $(y,z)$ is feasible with $z\\gt0$, then $x=y/z$ is feasible (divide each constraint by $z$) and $f(y/z)=\\dfrac{3y_1+4y_2}{y_1+2y_2+z}=3y_1+4y_2$, using the normalisation $y_1+2y_2+z=1$.</p><p><b>$z=0$ is impossible:</b> then $y_1+y_2\\le0$ and $y\\succeq0$ force $y=0$, contradicting $y_1+2y_2+z=1$. (In general this is where boundedness of the original feasible set is used.) So optimal values and solutions correspond one-to-one.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correct LP"
+            },
+            {
+              "pts": 1,
+              "item": "Feasible $x$ maps to feasible $(y,z)$ with equal objective"
+            },
+            {
+              "pts": 1,
+              "item": "Converse map $x=y/z$ for $z\\gt0$"
+            },
+            {
+              "pts": 1,
+              "item": "Rules out $z=0$ using the constraints"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Solve the LP (or the original problem via its vertices), recover $x^\\star$, and state the optimal ratio. Relate the transformation to the max-Sharpe reformulation used in portfolio construction.",
+          "hints": [
+            "Vertices of the original polytope: $(0,0),(3,0),(3,1),(0,4)$."
+          ],
+          "solution": "<p>Values at the vertices: $(0,0)$: 0; $(3,0)$: $9/4=2.25$; $(3,1)$: $13/6\\approx2.167$; $(0,4)$: $16/9\\approx1.78$. Optimum $x^\\star=(3,0)$, ratio $2.25$. In LP variables: $z^\\star=1/4$, $y^\\star=(3/4,0)$, objective $3\\cdot\\tfrac34=2.25$, and $y^\\star/z^\\star=(3,0)$.</p><p>Intuition: the marginal P&amp;L per unit of capital consumed is $3/1=3$ for strategy 1 and $4/2=2$ for strategy 2. Capital goes to strategy 1 up to its cap; at $(3,0)$ the ratio is already $2.25\\gt2$, so adding strategy 2 would lower it.</p><p>Max-Sharpe uses the same homogenisation: maximise $(\\mu-r_f\\mathbf 1)^Tw/\\sqrt{w^T\\Sigma w}$ by scaling $y=w\\cdot\\kappa$ so that the numerator is fixed to 1, then minimise $y^T\\Sigma y$; constraints are multiplied by the scale variable $t$, exactly as $z$ multiplies $b$ here.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Vertex values and $x^\\star=(3,0)$, ratio 2.25"
+            },
+            {
+              "pts": 1,
+              "item": "LP solution $(y,z)=((3/4,0),1/4)$ consistent"
+            },
+            {
+              "pts": 1,
+              "item": "Connection to max-Sharpe homogenisation"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: drop the limits $x_1+x_2\\le4$ and $x_1\\le3$ (keep $x\\succeq0$). What is the supremum of the ratio, is it attained, and what does the LP return? What breaks in the equivalence?",
+          "hints": [
+            "Let $x_1\\to\\infty$."
+          ],
+          "solution": "<p>With only $x\\succeq0$: as $x_1\\to\\infty$ (with $x_2=0$), $f\\to3$; with $x_2\\to\\infty$, $f\\to2$; and $f\\lt3$ everywhere since $3x_1+4x_2\\lt3(x_1+2x_2+1)$ for $x\\succeq0$. So $\\sup f=3$, not attained.</p><p>The LP $\\max 3y_1+4y_2$ s.t. $y_1+2y_2+z=1$, $y,z\\succeq0$ has optimum $3$ at $y=(1,0)$, $z=0$. Since $z=0$, there is no $x=y/z$: the LP solution is a direction of recession (\"infinitely large position in strategy 1\") rather than a portfolio. The equivalence requires that $z\\gt0$ at the optimum, which holds when the original feasible set is bounded; otherwise the LP value equals the supremum but the optimiser must be interpreted as a limit. In practice this is a sign that a capacity or capital constraint is missing.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Supremum 3, not attained"
+            },
+            {
+              "pts": 1,
+              "item": "LP returns $z=0$, $y=(1,0)$"
+            },
+            {
+              "pts": 1,
+              "item": "Explains failure of the back-substitution and the role of boundedness / missing constraint"
+            }
+          ]
+        }
+      ],
+      "takeaway": "A ratio of affine functions becomes an LP once you fix the denominator to 1 and scale every constraint; check $z\\gt0$, or the LP answer is a direction, not a portfolio."
+    },
+    {
+      "id": "cvx-problems-x3",
+      "title": "Loss-probability constraints: SOC when cautious, nonconvex when greedy",
+      "points": 13,
+      "difficulty": 2,
+      "source": {
+        "label": "B&V Example 4.8 (portfolio optimization with loss risk constraints), §4.4.2",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Portfolio returns are $r^Tw$ with $r\\sim N(\\mu,\\Sigma)$, $\\Sigma=LL^T\\succ0$. A loss-probability constraint requires $\\Pr(r^Tw\\le-\\ell)\\le\\varepsilon$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Show the constraint is equivalent to $\\mu^Tw+\\Phi^{-1}(\\varepsilon)\\|L^Tw\\|_2\\ge-\\ell$, and that it is a second-order cone constraint when $\\varepsilon\\le\\tfrac12$.",
+          "hints": [
+            "Standardise $r^Tw$; $\\Phi$ is increasing."
+          ],
+          "solution": "<p>$r^Tw\\sim N(\\mu^Tw,\\ \\|L^Tw\\|_2^2)$. For $w\\ne0$:</p>$$\\Pr(r^Tw\\le-\\ell)=\\Phi\\Big(\\frac{-\\ell-\\mu^Tw}{\\|L^Tw\\|_2}\\Big)\\le\\varepsilon\\iff\\frac{-\\ell-\\mu^Tw}{\\|L^Tw\\|_2}\\le\\Phi^{-1}(\\varepsilon)\\iff\\mu^Tw+\\Phi^{-1}(\\varepsilon)\\|L^Tw\\|_2\\ge-\\ell.$$<p>(At $w=0$ both sides reduce to $0\\ge-\\ell$.) If $\\varepsilon\\le\\tfrac12$ then $\\Phi^{-1}(\\varepsilon)=-\\kappa$ with $\\kappa\\ge0$, and the constraint is $\\kappa\\|L^Tw\\|_2\\le\\mu^Tw+\\ell$: a norm bounded by an affine function, i.e. an SOC constraint.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Distribution of $r^Tw$"
+            },
+            {
+              "pts": 1,
+              "item": "Inversion through $\\Phi^{-1}$ (monotone)"
+            },
+            {
+              "pts": 1,
+              "item": "Final inequality"
+            },
+            {
+              "pts": 1,
+              "item": "SOC form for $\\varepsilon\\le1/2$ (coefficient $\\le0$)"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "One risky asset with $\\mu=5\\%$, $\\sigma=20\\%$, plus cash at 0%; position $w\\in\\mathbb R$ (short allowed). With $\\ell=10\\%$ and $\\varepsilon=5\\%$, find the feasible set of $w$ and the maximum expected return.",
+          "hints": [
+            "$\\Phi^{-1}(0.05)\\approx-1.645$. Split into $w\\ge0$ and $w\\lt0$."
+          ],
+          "solution": "<p>Constraint: $0.05w-1.645\\cdot0.2|w|\\ge-0.1$, i.e. $0.05w-0.329|w|\\ge-0.1$.</p><p>$w\\ge0$: $0.279w\\le0.1\\Rightarrow w\\le0.358$. $w\\lt0$: $0.379w\\ge-0.1\\Rightarrow w\\ge-0.264$. Feasible set $[-0.264,\\ 0.358]$, an interval (convex, as predicted). Maximum expected return $0.05\\times0.358\\approx1.79\\%$, at $w=0.358$ where $\\Pr(\\text{loss}\\ge10\\%)=5\\%$ exactly.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correct scalar inequality with $\\Phi^{-1}(0.05)$"
+            },
+            {
+              "pts": 1,
+              "item": "Interval $[-0.264,0.358]$"
+            },
+            {
+              "pts": 1,
+              "item": "Maximum expected return $\\approx1.79\\%$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Now a \"greedy\" constraint: two zero-mean assets, $\\Sigma=0.04I$, and the requirement $\\Pr(r^Tw\\le0.02)\\le0.6$ (at least a 40% chance of beating +2%). Write it in the form of (a), show the feasible set is not convex with explicit points, and explain the shape.",
+          "hints": [
+            "Here $-\\ell=0.02$ and $\\Phi^{-1}(0.6)\\approx0.253\\gt0$."
+          ],
+          "solution": "<p>With $\\mu=0$, $L=0.2I$, $-\\ell=0.02$ and $\\Phi^{-1}(0.6)=0.253$: $0.253\\cdot0.2\\|w\\|_2\\ge0.02\\iff\\|w\\|_2\\ge0.395$. The feasible set is the complement of an open disc: $w=(0.5,0)$ and $(-0.5,0)$ are feasible (each has $\\Pr(r^Tw\\gt0.02)=0.42\\ge0.4$), but their midpoint $0$ is not (probability 0).</p><p>Shape: when $\\varepsilon\\gt\\tfrac12$ the coefficient of the norm is positive, so the constraint is a superlevel set of a convex function. With zero mean the only way to raise the chance of beating a positive target is to take more risk: the constraint rewards variance, which is a nonconvex requirement.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Constraint $\\|w\\|\\ge0.395$"
+            },
+            {
+              "pts": 1,
+              "item": "Explicit nonconvexity with two points and midpoint"
+            },
+            {
+              "pts": 1,
+              "item": "Explanation: positive coefficient, superlevel set, risk-seeking"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: returns are fat-tailed. Using Cantelli's inequality $\\Pr(X\\le\\mathbb EX-k\\sigma_X)\\le1/(1+k^2)$, write a distribution-free version of the constraint in (b) (valid for any distribution with the given mean and variance), compute the new maximum $w$, and comment.",
+          "hints": [
+            "Choose $k$ with $1/(1+k^2)=\\varepsilon$."
+          ],
+          "solution": "<p>Choose $k=\\sqrt{(1-\\varepsilon)/\\varepsilon}=\\sqrt{19}\\approx4.359$. If $\\mu w-k\\sigma|w|\\ge-\\ell$, then $-\\ell\\le\\mathbb E-k\\,\\mathrm{sd}$ and Cantelli gives $\\Pr(rw\\le-\\ell)\\le1/(1+k^2)=5\\%$ for every distribution with these two moments. The constraint has the same SOC shape with $k$ in place of $1.645$.</p><p>For $w\\ge0$: $(4.359\\cdot0.2-0.05)w\\le0.1\\Rightarrow w\\le0.122$, about a third of the Gaussian answer $0.358$.</p><p>Comment: the Gaussian SOC constraint can badly understate tail risk when returns are skewed or fat-tailed; the moment-only bound is safe but very conservative. Middle grounds: a Student-$t$ quantile (still SOC, since the family is elliptical) or a scenario-based CVaR constraint (an LP), which uses the empirical tail.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$k=\\sqrt{19}$ and why the constraint is distribution-free"
+            },
+            {
+              "pts": 1,
+              "item": "New maximum $w\\approx0.122$"
+            },
+            {
+              "pts": 1,
+              "item": "Comment on Gaussian understatement and alternatives (t quantile, CVaR)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "A Gaussian loss-probability limit is an SOC with coefficient $\\Phi^{-1}(\\varepsilon)$: convex for cautious $\\varepsilon\\le\\tfrac12$, nonconvex for greedy targets; distribution-free versions keep the shape but change the multiplier."
+    },
+    {
+      "id": "cvx-problems-x4",
+      "title": "Risk parity as a convex problem in disguise",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "Maillard, Roncalli & Teïletche (2010), The properties of equally weighted risk contribution portfolios, J. Portfolio Management 36(4); B&V §4.2.3",
+        "url": "https://doi.org/10.3905/jpm.2010.36.4.060",
+        "relation": "motivated by"
+      },
+      "stem": "<p>The risk contribution of asset $i$ is $\\mathrm{RC}_i(w)=w_i(\\Sigma w)_i$, so that $\\sum_i\\mathrm{RC}_i=w^T\\Sigma w$. An equal-risk-contribution (ERC) portfolio has all $\\mathrm{RC}_i$ equal. Solving \"$\\mathrm{RC}_i=\\mathrm{RC}_j$ for all $i,j$\" directly is a nonconvex system. Consider instead, for $c\\gt0$ and $\\Sigma\\succ0$,</p>$$\\min_{w\\succ0}\\ \\ \\phi(w)=\\tfrac12w^T\\Sigma w-c\\sum_{i=1}^n\\log w_i.$$",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Show that $\\phi$ is strictly convex, that a minimiser exists and is unique, and that its optimality condition makes all risk contributions equal to $c$. Why does normalising $w/\\mathbf 1^Tw$ give the long-only ERC portfolio?",
+          "hints": [
+            "Unconstrained optimality on an open domain: $\\nabla\\phi(w)=0$.",
+            "Existence: what happens to $\\phi$ as some $w_i\\to0^+$ or $\\|w\\|\\to\\infty$?"
+          ],
+          "solution": "<p>$\\tfrac12w^T\\Sigma w$ is strictly convex ($\\Sigma\\succ0$) and $-\\log w_i$ is convex, so $\\phi$ is strictly convex on $\\mathbb R^n_{++}$. As $w_i\\to0^+$, $-c\\log w_i\\to+\\infty$; as $\\|w\\|\\to\\infty$, the quadratic term $\\ge\\tfrac12\\lambda_{\\min}\\|w\\|^2$ dominates the logarithms. So the sublevel sets are compact subsets of $\\mathbb R^n_{++}$ and a minimiser exists; strict convexity makes it unique.</p><p>The domain is open, so the minimiser satisfies $\\nabla\\phi(w)=\\Sigma w-c/w=0$ (elementwise), i.e.</p>$$w_i(\\Sigma w)_i=c\\quad\\text{for all }i.$$<p>Risk contributions are homogeneous of degree 2, so $\\tilde w=w/\\mathbf 1^Tw$ has $\\mathrm{RC}_i(\\tilde w)=c/(\\mathbf 1^Tw)^2$, still all equal, with $\\tilde w\\succ0$ and $\\mathbf 1^T\\tilde w=1$: the long-only ERC portfolio (unique, since any ERC $\\tilde w\\succ0$ scaled appropriately satisfies the stationarity condition).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Strict convexity"
+            },
+            {
+              "pts": 1,
+              "item": "Existence via barrier and coercivity; uniqueness"
+            },
+            {
+              "pts": 1,
+              "item": "Stationarity gives $w_i(\\Sigma w)_i=c$"
+            },
+            {
+              "pts": 1,
+              "item": "Normalisation preserves equality of RCs"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "For two assets with volatilities $\\sigma_1,\\sigma_2$ and correlation $\\rho$, derive the ERC weights. Evaluate for $\\sigma=(10\\%,20\\%)$, $\\rho=0.3$, and comment on the role of $\\rho$.",
+          "hints": [
+            "Write $\\mathrm{RC}_1=\\mathrm{RC}_2$; the cross terms are identical."
+          ],
+          "solution": "<p>$\\mathrm{RC}_1=\\sigma_1^2w_1^2+\\rho\\sigma_1\\sigma_2w_1w_2$ and $\\mathrm{RC}_2=\\sigma_2^2w_2^2+\\rho\\sigma_1\\sigma_2w_1w_2$. Equality gives $\\sigma_1^2w_1^2=\\sigma_2^2w_2^2$, and for $w\\succ0$, $\\sigma_1w_1=\\sigma_2w_2$:</p>$$w_i=\\frac{1/\\sigma_i}{1/\\sigma_1+1/\\sigma_2}.$$<p>For $\\sigma=(0.1,0.2)$: $w=(2/3,\\ 1/3)$, whatever $\\rho$ is (a numerical solve of the barrier problem with $\\rho=0.3$ gives $(0.6667,0.3333)$ with equal RCs). With two assets the correlation term is shared equally, so ERC is inverse-volatility; with three or more assets and unequal correlations ERC differs from inverse-volatility.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Cancels the common cross term"
+            },
+            {
+              "pts": 1,
+              "item": "Inverse-volatility formula"
+            },
+            {
+              "pts": 1,
+              "item": "Numbers $(2/3,1/3)$ and independence of $\\rho$ for $n=2$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Explain in two or three sentences why the log-barrier problem is a convex reformulation of a nonconvex-looking problem, and connect it to the \"log coordinates\" idea of geometric programming.",
+          "hints": [
+            "Which constraint does the barrier encode, and in which variables is the problem natural?"
+          ],
+          "solution": "<p>ERC is a fixed-point condition, not an obvious optimisation problem; the barrier formulation is equivalent (via its KKT/stationarity condition) to minimising variance subject to $\\sum_i\\log w_i\\ge\\kappa$, a convex constraint that forces diversification, with $c$ the multiplier. As in GP, the structure appears through logarithms of positive variables: $\\sum\\log w_i$ is the log of the product $\\prod w_i$, a \"volume\" constraint, and positivity of $w$ is what makes the reformulation possible.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Equivalent constrained form (variance s.t. $\\sum\\log w_i\\ge\\kappa$) with $c$ as multiplier"
+            },
+            {
+              "pts": 1,
+              "item": "Link to log of a product of positive variables / positivity"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: with long/short weights allowed, show that $w\\propto(1/\\sigma_1,\\ -1/\\sigma_2)$ also equalises the two risk contributions, and explain why the convex formulation cannot find such portfolios.",
+          "hints": [
+            "Compute $\\mathrm{RC}_i$ at $w=(1/\\sigma_1,-1/\\sigma_2)$."
+          ],
+          "solution": "<p>At $w=(1/\\sigma_1,-1/\\sigma_2)$: $(\\Sigma w)_1=\\sigma_1-\\rho\\sigma_1=\\sigma_1(1-\\rho)$, so $\\mathrm{RC}_1=1-\\rho$; $(\\Sigma w)_2=\\rho\\sigma_2-\\sigma_2$, so $\\mathrm{RC}_2=(-1/\\sigma_2)\\cdot\\sigma_2(\\rho-1)=1-\\rho$. Equal (with $\\rho=0.3$ both are $0.7$).</p><p>The barrier lives on $\\mathbb R^n_{++}$, so it selects the unique long-only solution. Once signs are free, the set of ERC portfolios has many components (one per sign pattern, up to $2^{n-1}$), the equal-RC set is not convex, and there is no single convex program that enumerates them; one solves one barrier problem per sign orthant (substituting $w_i=s_iv_i$, $v\\succ0$) or uses nonconvex methods.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Verifies equal RCs $1-\\rho$ for the long/short vector"
+            },
+            {
+              "pts": 1,
+              "item": "Explains that convexity holds only within a sign orthant; multiple solutions"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Long-only risk parity is the stationarity condition of a strictly convex barrier problem, so it exists, is unique and is easy to compute; with free signs that convexity is lost."
+    },
+    {
+      "id": "cvx-problems-x5",
+      "title": "Worst-case variance with incomplete correlation information",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "B&V §4.6.3 (bounding portfolio risk with incomplete covariance information)",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Three stocks each have volatility 20%. The correlations $\\rho_{12}=\\rho_{23}=0.9$ are well estimated; $\\rho_{13}$ is unknown (the two names have little overlapping history). You hold the pair trade $w=(1,0,-1)$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Find the set of $\\rho_{13}$ for which the correlation matrix is PSD. Explain why it is an interval, and give it numerically.",
+          "hints": [
+            "All $2\\times2$ principal minors are fine; the binding condition is $\\det C\\ge0$."
+          ],
+          "solution": "<p>The set $\\{\\rho_{13}:\\ C(\\rho_{13})\\succeq0\\}$ is the preimage of the convex cone $\\mathbb S^3_+$ under an affine map of a scalar, so it is convex: an interval. The $2\\times2$ minors require $|\\rho_{13}|\\le1$. The determinant is</p>$$\\det C=1-\\rho_{12}^2-\\rho_{23}^2-\\rho_{13}^2+2\\rho_{12}\\rho_{23}\\rho_{13}\\ge0,$$<p>a concave quadratic in $\\rho_{13}$ with roots $\\rho_{12}\\rho_{23}\\pm\\sqrt{(1-\\rho_{12}^2)(1-\\rho_{23}^2)}=0.81\\pm0.19$. So</p>$$\\rho_{13}\\in[0.62,\\ 1.00].$$<p>(Check: the smallest eigenvalue of $C$ is $0$ at both endpoints and $0.066$ at $\\rho_{13}=0.8$.)</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Convexity argument (affine preimage of PSD cone), hence interval"
+            },
+            {
+              "pts": 1,
+              "item": "Determinant condition"
+            },
+            {
+              "pts": 1,
+              "item": "Roots $0.81\\pm0.19$"
+            },
+            {
+              "pts": 1,
+              "item": "Interval $[0.62,1]$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Compute the worst-case and best-case variance (and volatility) of $w=(1,0,-1)$ over all PSD-consistent $\\rho_{13}$. Compare with the worst case if you ignored PSD and only used $|\\rho_{13}|\\le1$.",
+          "hints": [
+            "$w^T\\Sigma w=\\sigma^2(2-2\\rho_{13})$."
+          ],
+          "solution": "<p>$w^T\\Sigma w=0.04\\,(2-2\\rho_{13})$, decreasing in $\\rho_{13}$. Worst case at $\\rho_{13}=0.62$: $0.04\\times0.76=0.0304$, volatility $17.4\\%$. Best case at $\\rho_{13}=1$: variance $0$. Ignoring PSD, the worst case is $\\rho_{13}=-1$: variance $0.16$, volatility $40\\%$. The PSD cone alone cuts the worst-case volatility from 40% to 17.4%: two strong correlations through stock 2 force $\\rho_{13}$ to be high.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Variance formula in $\\rho_{13}$"
+            },
+            {
+              "pts": 1,
+              "item": "Worst case 0.0304 (17.4% vol), best case 0"
+            },
+            {
+              "pts": 1,
+              "item": "Comparison with 40% vol without PSD"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Write the general problem \"worst-case variance of a fixed $w$ given some known entries of $\\Sigma$\" as an SDP. What is the decision variable, and why is the worst-case variance a convex function of $w$?",
+          "hints": [
+            "The objective $w^T\\Sigma w=\\operatorname{tr}(\\Sigma ww^T)$ is linear in $\\Sigma$."
+          ],
+          "solution": "<p>$$\\max_{\\Sigma}\\ \\operatorname{tr}(ww^T\\Sigma)\\quad\\text{s.t.}\\quad\\Sigma\\succeq0,\\ \\ \\Sigma_{ij}=s_{ij}\\ \\ ((i,j)\\in\\mathcal K),\\ \\ (\\text{optionally } L_{ij}\\le\\Sigma_{ij}\\le U_{ij}).$$</p><p>The variable is the covariance matrix $\\Sigma$, not $w$; objective and constraints are linear plus an LMI, so it is an SDP. As a function of $w$, the value is $\\sup_{\\Sigma\\in\\mathcal U}w^T\\Sigma w$, a supremum of convex quadratics, hence convex: one can minimise worst-case risk over $w$ as a robust problem (by dualising the inner SDP).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "SDP with variable $\\Sigma$, linear objective, PSD and equality constraints"
+            },
+            {
+              "pts": 1,
+              "item": "Convexity in $w$ as a supremum of convex functions"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: show the worst-case correlation matrix (at $\\rho_{13}=0.62$) is singular and find the portfolio it calls riskless. What goes wrong if this matrix is fed to an optimiser as a point estimate?",
+          "hints": [
+            "Look for a null vector of the form $(1,a,1)$."
+          ],
+          "solution": "<p>At $\\rho_{13}=0.62$, $\\det C=0$. Try $v=(1,a,1)$: first row $1+0.9a+0.62=0\\Rightarrow a=-1.8$; second row $0.9-1.8+0.9=0$; third row symmetric. So $v=(1,-1.8,1)$ has zero predicted variance.</p><p>The worst case for one portfolio is a boundary point of the PSD cone, so it is degenerate for others: an optimiser using it would treat $(1,-1.8,1)$ as riskless and lever it. Worst-case matrices are for bounding the risk of a given book, not for estimating the covariance used to build one.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Null vector $(1,-1.8,1)$"
+            },
+            {
+              "pts": 1,
+              "item": "Explains degenerate boundary point and the leverage danger"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Partial covariance information plus the PSD cone pins down unknown correlations to an interval; worst-case risk is an SDP in $\\Sigma$, and its solution sits on the boundary of the cone."
+    },
+    {
+      "id": "cvx-problems-x6",
+      "title": "First-order optimality on the simplex: long-only minimum variance",
+      "points": 13,
+      "difficulty": 3,
+      "source": {
+        "label": "B&V §4.2.3 (optimality criterion for differentiable objectives)",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Let $f$ be convex and differentiable and $\\Delta=\\{w\\in\\mathbb R^n:\\ w\\succeq0,\\ \\mathbf 1^Tw=1\\}$. Three stocks have volatilities $\\sigma=(15\\%,20\\%,25\\%)$ and correlations $\\rho_{12}=0.2$, $\\rho_{13}=0.8$, $\\rho_{23}=0.3$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Starting from the criterion $\\nabla f(w)^T(y-w)\\ge0$ for all $y\\in\\Delta$, prove: $w\\in\\Delta$ is optimal iff there is a scalar $\\nu$ with $\\nabla_if(w)=\\nu$ for every $i$ with $w_i\\gt0$ and $\\nabla_if(w)\\ge\\nu$ for every $i$ with $w_i=0$.",
+          "hints": [
+            "$\\min_{y\\in\\Delta}g^Ty=\\min_jg_j$."
+          ],
+          "solution": "<p>Let $g=\\nabla f(w)$. The criterion says $g^Tw\\le g^Ty$ for all $y\\in\\Delta$, i.e. $g^Tw=\\min_{y\\in\\Delta}g^Ty=\\min_jg_j=:\\nu$ (minimise a linear function over the simplex by putting all weight on a smallest coordinate).</p><p>Since $g^Tw=\\sum_iw_ig_i$ is a weighted average of the $g_i$ with weights $w_i\\ge0$ summing to 1, it equals $\\min_jg_j$ iff every $i$ with $w_i\\gt0$ has $g_i=\\nu$. The remaining coordinates satisfy $g_i\\ge\\nu$ by definition of the minimum. Conversely, if the stated conditions hold, $g^Tw=\\nu=\\min_jg_j\\le g^Ty$ for all $y\\in\\Delta$, so $w$ is optimal by the criterion (sufficient for convex $f$).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Reduces to $g^Tw=\\min_j g_j$"
+            },
+            {
+              "pts": 1,
+              "item": "Weighted-average argument for the support"
+            },
+            {
+              "pts": 1,
+              "item": "Inequality for zero weights"
+            },
+            {
+              "pts": 1,
+              "item": "Converse / sufficiency for convex $f$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "Apply this to $f(w)=w^T\\Sigma w$ and interpret the condition in terms of marginal risk. What is $\\nu$?",
+          "hints": [
+            "$\\sum_iw_i(\\Sigma w)_i=w^T\\Sigma w$."
+          ],
+          "solution": "<p>$\\nabla f=2\\Sigma w$. The condition: $(\\Sigma w)_i$ is equal across held names and at least as large for excluded names. Since $\\sum_iw_i(\\Sigma w)_i=w^T\\Sigma w$, the common value is the portfolio variance: $(\\Sigma w)_i=w^T\\Sigma w$ on the support, so $\\nu=2w^T\\Sigma w$. Interpretation: every held name has the same marginal contribution to risk (the covariance of the asset with the portfolio equals the portfolio variance, i.e. beta to the portfolio is 1); a name is excluded when its covariance with the portfolio exceeds the portfolio variance, so adding a little of it would raise risk.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Equal $(\\Sigma w)_i$ on support, larger off support"
+            },
+            {
+              "pts": 1,
+              "item": "Common value equals the portfolio variance; beta-to-portfolio interpretation"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 4,
+          "prompt": "For the three stocks, guess that stock 3 is excluded, solve the two-asset problem for stocks 1 and 2, and verify optimality on the full simplex. Report $w^\\star$, the portfolio variance and $(\\Sigma w^\\star)_3$. Compare with the unconstrained (shorting allowed) GMV portfolio.",
+          "hints": [
+            "$\\Sigma_{11}=0.0225$, $\\Sigma_{22}=0.04$, $\\Sigma_{12}=0.006$, $\\Sigma_{13}=0.03$, $\\Sigma_{23}=0.015$.",
+            "Two-asset GMV: $w_1=(\\Sigma_{22}-\\Sigma_{12})/(\\Sigma_{11}+\\Sigma_{22}-2\\Sigma_{12})$."
+          ],
+          "solution": "<p>$\\Sigma_{11}=0.0225$, $\\Sigma_{22}=0.04$, $\\Sigma_{33}=0.0625$, $\\Sigma_{12}=0.2\\cdot0.15\\cdot0.2=0.006$, $\\Sigma_{13}=0.8\\cdot0.15\\cdot0.25=0.03$, $\\Sigma_{23}=0.3\\cdot0.2\\cdot0.25=0.015$.</p><p>Two-asset GMV: $w_1=\\dfrac{0.04-0.006}{0.0225+0.04-0.012}=\\dfrac{0.034}{0.0505}=0.6733$, $w_2=0.3267$, $w_3=0$. Portfolio variance $0.6733^2(0.0225)+0.3267^2(0.04)+2(0.6733)(0.3267)(0.006)=0.01711$ (vol 13.1%).</p><p>Check: $(\\Sigma w)_1=0.0225(0.6733)+0.006(0.3267)=0.01711$, $(\\Sigma w)_2=0.006(0.6733)+0.04(0.3267)=0.01711$: equal to the variance. $(\\Sigma w)_3=0.03(0.6733)+0.015(0.3267)=0.02510\\gt0.01711$: the condition for the excluded name holds, so</p>$$w^\\star=(0.673,\\ 0.327,\\ 0),\\qquad w^{\\star T}\\Sigma w^\\star=0.01711.$$<p>The multiplier of $w_3\\ge0$ is $2(0.02510-0.01711)=0.0160$. Unconstrained GMV ($\\Sigma^{-1}\\mathbf 1$ normalised) is $(0.984,\\ 0.336,\\ -0.320)$ with variance $0.01455$: it shorts stock 3 as a hedge for stock 1 (correlation 0.8), reducing variance by about 15% in-sample.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Covariance entries and two-asset solution"
+            },
+            {
+              "pts": 1,
+              "item": "Portfolio variance 0.01711"
+            },
+            {
+              "pts": 1,
+              "item": "Verification: equal marginal risk on support, $(\\Sigma w)_3=0.0251$ larger"
+            },
+            {
+              "pts": 1,
+              "item": "Unconstrained GMV with the short in stock 3"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Holding the other inputs fixed, find the threshold $\\rho_{13}^\\ast$ below which stock 3 enters the long-only portfolio. Then critique: what does this threshold behaviour imply about the stability of long-only optimal weights when correlations are estimated with error?",
+          "hints": [
+            "Stock 3 enters when $(\\Sigma w)_3$ falls to the portfolio variance at the current two-asset solution."
+          ],
+          "solution": "<p>The two-asset solution does not depend on $\\rho_{13}$, so stock 3 stays out as long as $\\Sigma_{13}w_1+\\Sigma_{23}w_2\\ge0.01711$, i.e. $\\Sigma_{13}\\ge(0.01711-0.015\\cdot0.3267)/0.6733=0.01813$, i.e.</p>$$\\rho_{13}\\ge\\rho_{13}^\\ast=0.01813/(0.15\\cdot0.25)\\approx0.484.$$<p>(Numerically, at $\\rho_{13}=0.49$ the optimum still has $w_3=0$; at $0.48$ it has $w_3\\approx0.002$.)</p><p>Critique: the support of the solution changes at a threshold of an estimated parameter. Near the threshold, weights move continuously but the set of held names flips; far from it, the solution is insensitive to $\\rho_{13}$ altogether (a flat region: the constraint \"absorbs\" estimation error). So long-only solutions are piecewise smooth in the inputs: stable within an active set, with kinks where names enter or leave. Turnover from re-estimation concentrates in names near their thresholds; reporting the multipliers of $w_i\\ge0$ shows how close each excluded name is to entering.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Threshold condition derived from the excluded-name inequality"
+            },
+            {
+              "pts": 1,
+              "item": "$\\rho_{13}^\\ast\\approx0.484$"
+            },
+            {
+              "pts": 1,
+              "item": "Critique: active-set changes, piecewise behaviour, turnover near thresholds / use of multipliers"
+            }
+          ]
+        }
+      ],
+      "takeaway": "On the simplex, optimality means equal marginal cost on the support and higher marginal cost off it; for minimum variance that is \"every held name has beta 1 to the portfolio\", and names enter or leave at sharp thresholds."
+    }
   ]
 }
 );

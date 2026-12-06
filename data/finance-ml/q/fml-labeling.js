@@ -305,5 +305,586 @@ LAB.extend("fml-labeling", {
         "Replace the fixed threshold with a volatility-scaled one and test whether the premium survives."
       ]
     }
+  ],
+  "problems": [
+    {
+      "id": "fml-labeling-x1",
+      "title": "Triple-barrier and meta-labels by hand",
+      "points": 9,
+      "difficulty": 1,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 3 (triple-barrier method; meta-labeling)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Closing prices on bars 0–12 are</p>\n$$100.0,\\ 101.0,\\ 102.5,\\ 101.2,\\ 99.0,\\ 97.6,\\ 98.9,\\ 100.6,\\ 102.4,\\ 101.6,\\ 103.1,\\ 102.0,\\ 101.9.$$\n<p>Events fire at bars 0, 3, 5 and 8. Use horizontal barriers at log returns $\\pm2\\%$ (that is, $u=\\ell=2$ with $\\hat\\sigma=1\\%$), a vertical barrier 4 bars after the event, and close-only touch checks. For reference, log returns (in %) from each event start to the next four bars are: event 0: $0.995,\\ 2.469,\\ 1.193,\\ -1.005$; event 3: $-2.198,\\ -3.622,\\ -2.299,\\ -0.595$; event 5: $1.323,\\ 3.027,\\ 4.801,\\ 4.017$; event 8: $-0.784,\\ 0.681,\\ -0.391,\\ -0.489$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Give the triple-barrier label $y_i$ and end time $t_{i,1}$ for each event, using the sign of the return when the vertical barrier is hit first.",
+          "hints": [
+            "Scan each path forward and stop at the first bar where the cumulative log return is $\\ge2\\%$ or $\\le-2\\%$."
+          ],
+          "solution": "<ul><li>Event 0: $+2.469\\%$ at bar 2 hits the upper barrier: $y=+1$, $t_1=2$.</li><li>Event 3: $-2.198\\%$ at bar 4 hits the lower barrier: $y=-1$, $t_1=4$.</li><li>Event 5: $+3.027\\%$ at bar 7 hits the upper barrier: $y=+1$, $t_1=7$.</li><li>Event 8: no touch in bars 9–12; vertical barrier at bar 12 with return $-0.489\\%$: $y=-1$ (or 0 under the \"no conviction\" convention), $t_1=12$.</li></ul>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Event 0: +1 at bar 2"
+            },
+            {
+              "pts": 1,
+              "item": "Event 3: −1 at bar 4"
+            },
+            {
+              "pts": 1,
+              "item": "Event 5: +1 at bar 7"
+            },
+            {
+              "pts": 1,
+              "item": "Event 8: vertical at bar 12, label −1 (or 0 with stated convention)"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "Give the fixed-horizon labels with $h=4$ bars and threshold $\\tau=1\\%$. For which events do the two schemes disagree, and what does each disagreement show?",
+          "hints": [
+            "Use the last entry of each path."
+          ],
+          "solution": "<p>Four-bar returns: $-1.005\\%$, $-0.595\\%$, $+4.017\\%$, $-0.489\\%$, so the fixed-horizon labels are $-1,\\ 0,\\ +1,\\ 0$. Event 0: fixed horizon says $-1$, but a profit-take would have been hit at bar 2. Event 3: fixed horizon says 0, but the path fell 3.6% on the way and any stop would have triggered. The fixed-horizon label ignores the path, so it does not describe a trade that is managed with exits. (Event 8 agrees under the 0 convention.)</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Correct fixed-horizon labels"
+            },
+            {
+              "pts": 1,
+              "item": "Identifies events 0 and 3 and explains path-dependence"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "A primary model supplies sides $s=(+1,+1,-1,-1)$ for events 0, 3, 5, 8. Compute the side-adjusted triple-barrier outcome and the meta-label $z_i\\in\\{0,1\\}$ for each event, and the primary model's precision. What exactly will a secondary model trained on $z$ learn, and what can it not change?",
+          "hints": [
+            "Multiply each path by $s_i$; the lower barrier is now a stop-loss for that position."
+          ],
+          "solution": "<p>Event 0 (long): upper at bar 2, $z=1$. Event 3 (long): stop at bar 4 ($-2.198\\%$), $z=0$. Event 5 (short): side-adjusted path $-1.323\\%,-3.027\\%$, so the stop is hit at bar 7 and $z=0$. Event 8 (short): no touch; side-adjusted vertical return $+0.489\\%\\gt0$, so $z=1$, $t_1=12$. Precision $=2/4=0.5$.</p>\n<p>The secondary model estimates $\\mathbb P[z=1\\mid X]$: the probability that the primary bet in the given direction reaches its profit-take before its stop or deadline. It can only abstain or scale the bet. It cannot flip the side. Its probability becomes the bet size.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Meta-labels 1, 0, 0, 1 with correct side adjustment for shorts"
+            },
+            {
+              "pts": 1,
+              "item": "Precision 0.5"
+            },
+            {
+              "pts": 1,
+              "item": "Secondary model filters/sizes but cannot change direction"
+            }
+          ]
+        }
+      ],
+      "takeaway": "A triple-barrier label is a function of the path and records $t_1$; a side turns it into a profit-or-not meta-label. Fixed-horizon labels can contradict what a stop or target would have done."
+    },
+    {
+      "id": "fml-labeling-x2",
+      "title": "Constant thresholds turn labels into a volatility proxy",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 3 (fixed-horizon method, dynamic thresholds)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Five-day returns are $r\\sim\\mathcal N(0,s^2)$, where $s=1\\%$ in a calm regime and $s=4\\%$ in a stress regime, each regime holding half the sample. Labels are $y=\\operatorname{sign}(r)$ if $|r|\\gt\\tau$ and $0$ otherwise. Scheme A uses a constant $\\tau=2\\%$; scheme B uses $\\tau=1\\cdot\\hat s$ with a perfect volatility forecast $\\hat s=s$. Use $\\Phi(2)=0.97725$, $\\Phi(1)=0.84134$, $\\Phi(0.5)=0.69146$, $\\Phi(0.667)=0.74751$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Compute the label distribution $(\\mathbb P[-1],\\mathbb P[0],\\mathbb P[+1])$ in each regime under A and under B, and the pooled distribution under A.",
+          "hints": [
+            "$\\mathbb P[y=+1]=1-\\Phi(\\tau/s)$."
+          ],
+          "solution": "<p>Scheme A: calm $\\tau/s=2$: $(0.0228,\\ 0.9545,\\ 0.0228)$. Stress $\\tau/s=0.5$: $(0.3085,\\ 0.3829,\\ 0.3085)$. Pooled: $(0.1656,\\ 0.6687,\\ 0.1656)$.</p>\n<p>Scheme B: $\\tau/s=1$ in both regimes, so $(0.1587,\\ 0.6827,\\ 0.1587)$ in each.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Scheme A per-regime distributions"
+            },
+            {
+              "pts": 1,
+              "item": "Pooled A distribution"
+            },
+            {
+              "pts": 1,
+              "item": "Scheme B identical across regimes"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Quantify how much a model that knows only the regime (and nothing about direction) can learn about the label under A. Give (i) the accuracy of the best regime-only predictor of $|y|$ (move vs no move) against the best constant predictor, and (ii) the mutual information $I(y;\\text{regime})$ in bits relative to $H(y)$. What are both under B?",
+          "hints": [
+            "Predict \"no move\" in calm and \"move\" in stress.",
+            "$I=H(\\text{pooled})-\\tfrac12\\big(H(\\text{calm})+H(\\text{stress})\\big)$."
+          ],
+          "solution": "<p>(i) Regime-only: predict \"no move\" in calm (correct 0.9545) and \"move\" in stress (correct 0.617). Accuracy $=\\tfrac12(0.9545+0.617)=0.786$. The best constant predictor (\"no move\") scores 0.669. That is a gain of 11.7 points with zero directional skill.</p>\n<p>(ii) Entropies in bits: $H(\\text{pooled})=1.248$, $H(\\text{calm})=0.312$, $H(\\text{stress})=1.577$, so $I=1.248-0.945=0.303$ bits, or 24% of the label entropy, explained by the regime alone. Under B the conditional label distribution does not depend on the regime, so $I=0$ and the regime-only predictor has no edge.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Accuracy 0.786 vs 0.669"
+            },
+            {
+              "pts": 2,
+              "item": "Mutual information ≈ 0.30 bits (≈ 24% of $H$)"
+            },
+            {
+              "pts": 1,
+              "item": "Both vanish under scheme B"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Critique scheme B as used in practice. (i) In a volatility spike, realised five-day volatility is 1.5 times the trailing EWMA forecast. What share of labels is non-zero instead of the intended 31.7%? (ii) Apply the argument to a cross-section of stocks with constant thresholds, and say what the classifier learns.",
+          "hints": [
+            "Now $\\tau/s_{\\text{true}}=1/1.5$."
+          ],
+          "solution": "<p>(i) $\\mathbb P[|r|\\gt\\hat s]=2\\big(1-\\Phi(1/1.5)\\big)=2(1-0.7475)=0.505$: half the labels are non-zero instead of 31.7%. Since EWMA forecasts lag, regime transitions still leak into class balance. Features that detect a volatility spike sooner than the EWMA (implied vol, intraday range) will look predictive. Remedies: forecast volatility with faster or implied measures, check class shares by period, and purge such features or test them separately.</p>\n<p>(ii) In a cross-section with a constant $\\tau$, high-volatility names (small caps, biotech, recent IPOs) are mostly labelled $\\pm1$ and utilities mostly 0. The classifier learns \"is this stock volatile\", a known risk characteristic, not an alpha signal. Scale thresholds by each name's ex-ante idiosyncratic volatility, or use residual-return labels.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "50.5% non-zero"
+            },
+            {
+              "pts": 1,
+              "item": "Interprets the leak via lagging forecasts and the features that exploit it"
+            },
+            {
+              "pts": 1,
+              "item": "Cross-sectional analogue: classifier learns volatility; fix with name-level scaling"
+            }
+          ]
+        }
+      ],
+      "takeaway": "With a constant threshold, class balance becomes a function of volatility, so a regime-only model explains about a quarter of label entropy here. Volatility scaling removes that leak only to the extent that the volatility forecast is right."
+    },
+    {
+      "id": "fml-labeling-x3",
+      "title": "Choosing the meta-label threshold: F1, Sharpe or P&L?",
+      "points": 13,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 3 (meta-labeling, precision/recall, Sharpe as a function of precision)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>A primary equity signal produces 1,000 bets a year with symmetric payoffs $\\pm\\pi$. In the same period there are 650 profitable opportunities of this kind (the denominator for recall). A secondary model sorts the primary's bets into four score buckets:</p>\n<table><thead><tr><th>Bucket</th><th>A (top)</th><th>B</th><th>C</th><th>D</th></tr></thead>\n<tbody><tr><td>Bets</td><td>150</td><td>250</td><td>300</td><td>300</td></tr><tr><td>Successes</td><td>87</td><td>135</td><td>153</td><td>141</td></tr></tbody></table>\n<p>Trading the top $k$ buckets gives four policies: A, A+B, A+B+C, all. Use $\\theta(p,n)=\\frac{2p-1}{2\\sqrt{p(1-p)}}\\sqrt n$ for the Sharpe ratio of independent bets.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "For each policy compute precision, recall and $F_1$.",
+          "hints": [
+            "Cumulate bets and successes from the top."
+          ],
+          "solution": "<table><thead><tr><th>Policy</th><th>$n$</th><th>Successes</th><th>Precision</th><th>Recall</th><th>$F_1$</th></tr></thead>\n<tbody><tr><td>A</td><td>150</td><td>87</td><td>0.580</td><td>0.134</td><td>0.218</td></tr>\n<tr><td>A+B</td><td>400</td><td>222</td><td>0.555</td><td>0.342</td><td>0.423</td></tr>\n<tr><td>A+B+C</td><td>700</td><td>375</td><td>0.536</td><td>0.577</td><td>0.556</td></tr>\n<tr><td>All</td><td>1000</td><td>516</td><td>0.516</td><td>0.794</td><td>0.626</td></tr></tbody></table>\n<p>$F_1$ is maximised by trading everything.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Correct precision and recall for all four"
+            },
+            {
+              "pts": 1,
+              "item": "Correct $F_1$ values"
+            },
+            {
+              "pts": 1,
+              "item": "Identifies the $F_1$-optimal policy (all)"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "For each policy compute $\\theta$ and the expected annual P&amp;L in units of $\\pi$. Which policy maximises each?",
+          "hints": [
+            "Expected P&amp;L $=(\\text{successes}-\\text{failures})\\pi=(2s-n)\\pi$."
+          ],
+          "solution": "<p>$\\theta$: A $=\\frac{0.16}{2\\sqrt{0.2436}}\\sqrt{150}=1.99$; A+B $=\\frac{0.11}{2\\sqrt{0.2470}}\\sqrt{400}=2.21$; A+B+C $=1.90$; all $=1.01$.</p>\n<p>P&amp;L: A $24\\pi$; A+B $44\\pi$; A+B+C $50\\pi$; all $32\\pi$.</p>\n<p>Sharpe is maximised by A+B and P&amp;L by A+B+C, while $F_1$ chose all. Three objectives give three answers.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Sharpe values (2.21 max at A+B)"
+            },
+            {
+              "pts": 1,
+              "item": "P&amp;L values (50π max at A+B+C)"
+            },
+            {
+              "pts": 1,
+              "item": "States the three different optima"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Explain why $F_1$, accuracy and ROC AUC are poor objectives for choosing this threshold, and which quantity a PM should optimise.",
+          "hints": [
+            "Which of these metrics depends on the payoff, the bet count or costs?"
+          ],
+          "solution": "<p>$F_1$ weights recall equally with precision, but missed opportunities cost nothing while losing bets cost $\\pi$. It rewards trading marginal bets with $p$ near or below 0.5 (bucket D has $p=0.47$ and still raises $F_1$). Accuracy and AUC are threshold-free or symmetric, and neither depends on payoffs, bet count or costs. The PM should optimise a risk-adjusted economic objective: the net Sharpe or utility after costs and capacity, at the portfolio level, so that the trade-off between precision and $n$ is priced explicitly.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Explains the mismatch (recall/symmetry vs payoff asymmetry of errors)"
+            },
+            {
+              "pts": 1,
+              "item": "Names net-of-cost Sharpe/utility as the objective"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique the choice. (i) Each bet costs $0.1\\pi$ round trip: recompute net P&amp;L and the new optimum. (ii) Compute the standard error of bucket A's precision under $p=0.5$ and comment. (iii) Which assumption of $\\theta$ is most suspect for a cross-sectional equity signal?",
+          "hints": [
+            "Net P&amp;L $=(2s-n-0.1n)\\pi$. SE $=\\sqrt{0.25/n}$."
+          ],
+          "solution": "<p>(i) Net P&amp;L: A $9\\pi$, A+B $4\\pi$, A+B+C $-20\\pi$, all $-68\\pi$. With costs, only bucket A is worth trading.</p>\n<p>(ii) SE $=\\sqrt{0.25/150}=0.041$, so bucket A's 0.58 is about 2 standard errors above 0.5, and the bucket boundaries were chosen on the same data. The ranking of policies is fragile: choose the threshold in purged CV and count the configurations tried.</p>\n<p>(iii) Independence. Bets on the same date share market and factor shocks, and overlapping holding periods share returns, so the effective $n$ is far below the bet count and $\\theta$ overstates the Sharpe ratio by roughly $\\sqrt{n/n_{\\text{eff}}}$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Net P&amp;L 9, 4, −20, −68; optimum A"
+            },
+            {
+              "pts": 1,
+              "item": "SE 0.041 and fragility/selection comment"
+            },
+            {
+              "pts": 1,
+              "item": "Independence assumption and its effect on $\\theta$"
+            }
+          ]
+        }
+      ],
+      "takeaway": "The meta-label threshold is an economic decision: $F_1$ favours trading everything, Sharpe favours high precision with fewer bets, P&amp;L sits between, and costs push towards the most selective bucket."
+    },
+    {
+      "id": "fml-labeling-x4",
+      "title": "From probabilities to positions: CDF sizing, averaging, discretisation, limit prices",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "López de Prado (2018), Advances in Financial Machine Learning, ch. 10 (bet sizing from probabilities, averaging active bets, discretisation, dynamic sizes and limit prices)",
+        "url": "",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Three meta-labelled bets are active over bars 0–8 (the interval includes $t_0$ and excludes $t_1$):</p>\n<table><thead><tr><th>Bet</th><th>Side</th><th>$\\hat p$</th><th>Active bars</th></tr></thead>\n<tbody><tr><td>1</td><td>+1</td><td>0.55</td><td>0–4</td></tr><tr><td>2</td><td>+1</td><td>0.65</td><td>2–7</td></tr><tr><td>3</td><td>−1</td><td>0.70</td><td>4–8</td></tr></tbody></table>\n<p>Sizes are $m=s\\,(2\\Phi(z)-1)$ with $z=(p-1/K)/\\sqrt{p(1-p)}$. Use $\\Phi(0.1005)=0.5400$, $\\Phi(0.3145)=0.6234$, $\\Phi(0.4364)=0.6687$, $\\Phi(1/3)=0.6306$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Compute $z$ and $m$ for each bet ($K=2$). For a three-class model with top-class probability $\\tilde p=0.5$, compute $z$ and $m$.",
+          "hints": [
+            "$z_1=0.05/\\sqrt{0.2475}$."
+          ],
+          "solution": "<p>Bet 1: $z=0.05/0.4975=0.1005$, $m=+0.080$. Bet 2: $z=0.15/0.4770=0.3145$, $m=+0.247$. Bet 3: $z=0.20/0.4583=0.4364$, $m=-0.337$. Three classes: $z=(0.5-1/3)/0.5=0.333$, $m=0.261$. A 50% top-class probability is a real signal when the base rate is 1/3, while a binary 0.5 would give size 0.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Three binary sizes"
+            },
+            {
+              "pts": 1,
+              "item": "Three-class $z=1/3$, $m=0.261$ with interpretation"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Compute the averaged position $m_t$ on each bar, and the discretised position with step $d=0.1$.",
+          "hints": [
+            "Average over the bets active on each bar; round $m_t/d$ to the nearest integer."
+          ],
+          "solution": "<table><thead><tr><th>Bars</th><th>Active</th><th>$m_t$</th><th>$m^*_t$</th></tr></thead>\n<tbody><tr><td>0–1</td><td>1</td><td>0.080</td><td>0.1</td></tr><tr><td>2–3</td><td>1, 2</td><td>0.164</td><td>0.2</td></tr><tr><td>4</td><td>1, 2, 3</td><td>−0.004</td><td>0.0</td></tr><tr><td>5–7</td><td>2, 3</td><td>−0.045</td><td>0.0</td></tr><tr><td>8</td><td>3</td><td>−0.337</td><td>−0.3</td></tr></tbody></table>\n<p>Discretisation removes the trade at bar 5 (from $-0.004$ to $-0.045$), which would otherwise cost money for a tiny change of target.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Correct averaged positions"
+            },
+            {
+              "pts": 1,
+              "item": "Correct discretised positions"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Dynamic sizing uses $m(\\omega,x)=x/\\sqrt{\\omega+x^2}$, where $x$ is the forecast price minus the current price. Calibrate $\\omega$ so that a divergence of 10 maps to $m=0.95$. With a forecast of 110, at what price does the function prescribe a position of 0.5?",
+          "hints": [
+            "Invert: $\\omega=x^2(1/m^2-1)$ and $x=m\\sqrt{\\omega/(1-m^2)}$."
+          ],
+          "solution": "<p>$\\omega=100\\,(1/0.9025-1)=10.80$. For $m=0.5$: $x=0.5\\sqrt{10.80/0.75}=1.898$, so the price is $110-1.898=108.10$. Check: $1.898/\\sqrt{10.80+3.60}=0.5$. Limit orders for successive size increments are placed at the prices obtained by inverting $m$, so the book scales in as price diverges from the forecast.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\omega\\approx10.80$"
+            },
+            {
+              "pts": 1,
+              "item": "Inversion formula"
+            },
+            {
+              "pts": 1,
+              "item": "Price ≈ 108.10"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Explain why the CDF map is flat near $p=1/2$ and why that is desirable. Then critique: if bet 2's model is overconfident and the true success probability is 0.55, by what factor is the bet oversized, and what is the systematic consequence across a book of such bets?",
+          "hints": [
+            "$dm/dp$ at $p=1/2$ is finite and the map is S-shaped. Compare $m(0.65)$ with $m(0.55)$."
+          ],
+          "solution": "<p>Near $p=1/2$, $z\\approx2(p-\\tfrac12)$, and $m=2\\Phi(z)-1$ is smooth and nearly linear there with slope about 1.6. Small probability edges, which are mostly estimation noise, map to small positions. The map saturates near 1, which limits the damage from extreme scores. With true $p=0.55$, the correct size is 0.080 but the model gives 0.247, about <strong>3.1 times</strong> too large. Overconfidence comes from in-sample probabilities, trees fit on overlapping samples, and class re-weighting. It inflates every size, so realised volatility exceeds target and losses cluster. Calibrate on purged out-of-fold predictions (isotonic or Platt), check reliability diagrams by year, and scale the book to a risk target rather than to raw sizes.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Flatness/near-linearity near 1/2 and why it is desirable"
+            },
+            {
+              "pts": 1,
+              "item": "Oversizing factor ≈ 3.1"
+            },
+            {
+              "pts": 1,
+              "item": "Consequence and remedy (calibration on purged OOF, risk targeting)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Bet sizing is calibration followed by a monotone map, then averaging and discretisation to control turnover. If the probabilities are overconfident, every size is too large and the book's risk is too high."
+    },
+    {
+      "id": "fml-labeling-x5",
+      "title": "Trend scanning picks a window twice the length of the trend",
+      "points": 13,
+      "difficulty": 3,
+      "source": {
+        "label": "López de Prado (2020), Machine Learning for Asset Managers, ch. 5 (trend-scanning labels)",
+        "url": "https://doi.org/10.1017/9781108883658",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Trend scanning fits $x_{t+l}=\\beta_0+\\beta_1l+\\varepsilon_{t+l}$ for $l=0,\\dots,L-1$, computes the slope $t$-statistic, and keeps $L^*=\\arg\\max_L|\\hat t_{\\beta_1}(L)|$. Assume i.i.d. noise with variance $\\sigma^2$, and that $\\sigma$ is known (or the noise dominates the residual).</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Show that $\\operatorname{Var}(\\hat\\beta_1)=12\\sigma^2/\\big(L(L^2-1)\\big)$. For a trend that persists through the whole window ($x_{t+l}=\\beta l+\\varepsilon$), give the noise-free $t$-statistic as a function of $L$ and its growth rate.",
+          "hints": [
+            "$\\operatorname{Var}(\\hat\\beta_1)=\\sigma^2/S_{xx}$ with $S_{xx}=\\sum_l(l-\\bar l)^2$; use $\\sum_{l=0}^{L-1}l^2$."
+          ],
+          "solution": "<p>$S_{xx}=\\sum_{l=0}^{L-1}l^2-L\\bar l^2=\\frac{(L-1)L(2L-1)}{6}-\\frac{L(L-1)^2}{4}=\\frac{L(L^2-1)}{12}$, so $\\operatorname{Var}(\\hat\\beta_1)=12\\sigma^2/(L(L^2-1))$. With a persistent trend, $\\hat\\beta_1$ is unbiased for $\\beta$ and</p>\n$$t(L)=\\frac{\\beta}{\\sigma}\\sqrt{\\frac{L(L^2-1)}{12}}\\sim\\frac{\\beta}{\\sigma}\\frac{L^{3/2}}{\\sqrt{12}},$$\n<p>which increases without bound. If the trend never ends, the scan always picks the longest window in the grid.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Computes $S_{xx}=L(L^2-1)/12$"
+            },
+            {
+              "pts": 1,
+              "item": "Variance formula"
+            },
+            {
+              "pts": 1,
+              "item": "$t\\propto L^{3/2}$ and the implication"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 5,
+          "prompt": "Now the trend lasts $K$ bars and then stops: $x_{t+l}=\\beta\\min(l,K)+\\varepsilon$. Treating $l$ as continuous on $[0,L]$, show that for $L\\ge K$ the noise-free statistic is $t(L)=\\frac{\\beta K^2}{\\sqrt{12}\\,\\sigma}\\,\\frac{3-2K/L}{\\sqrt L}$, and that it is maximised at $L^*=2K$. By how much does $t(2K)$ exceed $t(K)$?",
+          "hints": [
+            "$t=\\hat\\beta_1/\\mathrm{se}$ with $\\hat\\beta_1=\\operatorname{Cov}(l,f)/\\operatorname{Var}(l)$, $\\operatorname{Var}(l)=L^2/12$, $\\mathrm{se}=\\sigma\\sqrt{12/L^3}$. This gives $t=\\sqrt{12}\\operatorname{Cov}(l,f)/(\\sigma\\sqrt L)$.",
+            "For uniform $l$ on $[0,L]$ with $f=\\min(l,K)$: $\\mathbb E[f]=K-K^2/(2L)$ and $\\mathbb E[lf]=KL/2-K^3/(6L)$."
+          ],
+          "solution": "<p>With $l\\sim U[0,L]$: $\\hat\\beta_1=\\operatorname{Cov}(l,f)/\\operatorname{Var}(l)$, $\\operatorname{Var}(l)=L^2/12$, and $\\mathrm{se}=\\sigma/\\sqrt{S_{xx}}=\\sigma\\sqrt{12/L^3}$. So $t=\\frac{12\\operatorname{Cov}}{L^2}\\cdot\\frac{L^{3/2}}{\\sqrt{12}\\sigma}=\\frac{\\sqrt{12}\\operatorname{Cov}(l,f)}{\\sigma\\sqrt L}$.</p>\n<p>For $f=\\beta\\min(l,K)$ and $L\\ge K$: $\\mathbb E[f]/\\beta=K-\\frac{K^2}{2L}$ and $\\mathbb E[lf]/\\beta=\\frac1L\\big(\\frac{K^3}{3}+\\frac{K(L^2-K^2)}2\\big)=\\frac{KL}2-\\frac{K^3}{6L}$. Hence</p>\n$$\\frac{\\operatorname{Cov}(l,f)}{\\beta}=\\frac{KL}2-\\frac{K^3}{6L}-\\frac L2\\Big(K-\\frac{K^2}{2L}\\Big)=\\frac{K^2}{4}-\\frac{K^3}{6L}=\\frac{K^2}{12}\\Big(3-\\frac{2K}L\\Big),$$\n$$t(L)=\\frac{\\beta K^2}{\\sqrt{12}\\,\\sigma}\\cdot\\frac{3-2K/L}{\\sqrt L}.$$\n<p>Let $g(L)=3L^{-1/2}-2KL^{-3/2}$. Then $g'(L)=-\\tfrac32L^{-3/2}+3KL^{-5/2}=0$ gives $L^*=2K$. Compare: $t(K)=\\frac{\\beta K^{3/2}}{\\sqrt{12}\\sigma}$ (also the $L\\le K$ formula at $L=K$) and $t(2K)=\\frac{\\beta K^2}{\\sqrt{12}\\sigma}\\cdot\\frac{2}{\\sqrt{2K}}=\\sqrt2\\,t(K)$. The scan prefers a window twice the trend's length, with a $t$-statistic about 41% larger. Discrete check: for $K=20$ the exact maximiser is $L=41$, and $t(41)/t(20)=1.47$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Expresses $t$ through $\\operatorname{Cov}(l,f)/\\sqrt L$"
+            },
+            {
+              "pts": 2,
+              "item": "Covariance $\\frac{K^2}{12}(3-2K/L)$"
+            },
+            {
+              "pts": 1,
+              "item": "Optimisation giving $L^*=2K$"
+            },
+            {
+              "pts": 1,
+              "item": "Ratio $\\sqrt2$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Interpret for labelling: with $K=20$ bars, what end time $t_1$ does the scan report, and what does that do to the label's meaning and to the downstream sample-weighting and purging machinery?",
+          "hints": [
+            "$t_1=t+L^*-1$."
+          ],
+          "solution": "<p>The scan reports $t_1\\approx t+39$: the label claims a 40-bar trend when the actual move lasted 20 bars. The extra 20 bars are flat, so the label's span overstates the holding period that captured the move. Overlap between labels then doubles, average uniqueness halves, and purging removes twice as many training observations around each test fold. The weight $|t^*|$ is also inflated by $\\sqrt2$ relative to the true trend window.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$t_1\\approx t+39$ and the overstated horizon"
+            },
+            {
+              "pts": 1,
+              "item": "Consequences for uniqueness/overlap and purging"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique the derivation. Simulations with $K=20$ give median $L^*=40$ when $\\beta/\\sigma=0.1$, but 25 when $\\beta/\\sigma=0.5$ and 20 when $\\beta/\\sigma=2$ (grid in steps of 5, estimated standard errors). Explain the shift, and name one more reason the scan's $t$-values should not be read as test statistics.",
+          "hints": [
+            "What happens to the residual variance when the fitted line misses a kink that is large relative to the noise?"
+          ],
+          "solution": "<p>The derivation fixed the standard error at its noise level. In practice OLS estimates it from residuals, which include the misfit of a straight line through a kinked path. When $\\beta K/\\sigma$ is large, the misfit for $L\\gt K$ dominates the residual variance, inflates the standard error, and pulls $L^*$ back toward $K$. In the noise-dominated case ($\\beta/\\sigma=0.1$) the misfit is negligible and $L^*\\approx2K$ as derived. Further reasons the $t$-values are not tests: residuals are autocorrelated (the regression is on price levels, and the noise around a trend is not i.i.d.), so OLS standard errors are wrong; and the maximum over a grid of overlapping windows is a selection, whose null distribution is not Student's $t$.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Misfit in residual variance explains the shift with SNR"
+            },
+            {
+              "pts": 1,
+              "item": "Autocorrelation and/or max-over-grid selection bias"
+            }
+          ]
+        }
+      ],
+      "takeaway": "When the residual is noise-dominated, trend scanning maximises $t$ at a window twice the true trend length, $\\sqrt2$ stronger than the right window. Label end times and $|t|$ weights inherit this bias."
+    },
+    {
+      "id": "fml-labeling-x6",
+      "title": "Barriers cannot create edge: Wald and the meta-label base rate",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "Wald (1944), On cumulative sums of random variables, Ann. Math. Statist. 15; AFML ch. 3",
+        "url": "https://doi.org/10.1214/aoms/1177731235",
+        "relation": "motivated by"
+      },
+      "stem": "<p>A long position is opened at an event and log price follows $X_t=\\mu t+\\sigma W_t$ (time in days, $X_0=0$), with $\\mu=0.04\\%$ per day and $\\sigma=1\\%$ per day. The profit-take is at $+b=+1\\%$ and the stop at $-a=-2\\%$ (so $[u,\\ell]=[1,2]$ with $\\hat\\sigma=1\\%$). There is no vertical barrier and monitoring is continuous.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Derive $\\mathbb P[\\text{profit-take first}]$ for general $\\mu,a,b$, check the driftless limit, and evaluate it.",
+          "hints": [
+            "$e^{-\\theta X_t}$ with $\\theta=2\\mu/\\sigma^2$ is a martingale (the scale function)."
+          ],
+          "solution": "<p>Let $\\theta=2\\mu/\\sigma^2$. Then $M_t=e^{-\\theta X_t}$ is a martingale, since $\\mathbb E[e^{-\\theta X_t}]=e^{-\\theta\\mu t+\\theta^2\\sigma^2t/2}=1$. Optional stopping at the exit time $\\tau$ with $P=\\mathbb P[X_\\tau=b]$:</p>\n$$1=Pe^{-\\theta b}+(1-P)e^{\\theta a}\\ \\Rightarrow\\ P=\\frac{e^{\\theta a}-1}{e^{\\theta a}-e^{-\\theta b}}.$$\n<p>As $\\mu\\to0$, $P\\to\\frac{a}{a+b}$. Here $\\theta=2(0.0004)/0.0001=8$, $\\theta a=0.16$, $\\theta b=0.08$: $P=\\frac{1.17351-1}{1.17351-0.92312}=0.6929$. Driftless: $2/3$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Exponential martingale"
+            },
+            {
+              "pts": 1,
+              "item": "Optional stopping to the closed form"
+            },
+            {
+              "pts": 1,
+              "item": "Driftless limit $a/(a+b)$"
+            },
+            {
+              "pts": 1,
+              "item": "Value ≈ 0.693"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Use Wald's identity to show that $\\mathbb E[X_\\tau]=\\mu\\,\\mathbb E[\\tau]$. Compute the expected P&amp;L per bet and $\\mathbb E[\\tau]$, and compare with $ab/\\sigma^2$ at $\\mu=0$.",
+          "hints": [
+            "$X_\\tau-\\mu\\tau=\\sigma W_\\tau$ and $\\mathbb E[W_\\tau]=0$ when $\\mathbb E[\\tau]\\lt\\infty$."
+          ],
+          "solution": "<p>$\\mathbb E[X_\\tau]=\\mu\\mathbb E[\\tau]+\\sigma\\mathbb E[W_\\tau]=\\mu\\mathbb E[\\tau]$ (Wald). Expected P&amp;L $=bP-a(1-P)=0.01(0.6929)-0.02(0.3071)=0.0789\\%$ per bet, so $\\mathbb E[\\tau]=0.000788/0.0004=1.97$ days. At $\\mu=0$, $\\mathbb E[\\tau]=ab/\\sigma^2=2$ days and the expected P&amp;L is 0.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Wald identity argument"
+            },
+            {
+              "pts": 1,
+              "item": "Expected P&amp;L ≈ 0.079%"
+            },
+            {
+              "pts": 1,
+              "item": "$\\mathbb E[\\tau]\\approx1.97$ days vs 2"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "A colleague reports that this rule \"wins 69% of the time, so the meta-label base rate shows strong edge\". Explain what the 69% and the expected P&amp;L actually measure.",
+          "hints": [
+            "Separate geometry from drift."
+          ],
+          "solution": "<p>Two thirds of the 69% is geometry: with a stop twice as far as the target, a driftless walk hits the target first with probability $2/3$. The drift adds only 2.6 points. Wald's identity shows the edge per unit of holding time is exactly $\\mu$, the same as buy-and-hold. Barriers change the hit rate and the holding time, not the drift earned per day. A meta-label's precision must be compared with the base rate $a/(a+b)$, not with 0.5, and edge must be judged per unit time and risk.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Base rate 2/3 from barrier geometry"
+            },
+            {
+              "pts": 1,
+              "item": "Edge per unit time equals $\\mu$ regardless of barriers"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Critique: name the assumptions under which barrier choice <em>can</em> change expected P&amp;L per unit time, and compute the net expected return per day if each round trip costs 5 bp.",
+          "hints": [
+            "Net per day $=\\mu-c/\\mathbb E[\\tau]$."
+          ],
+          "solution": "<p>Optional stopping relies on a constant drift plus a martingale, continuous paths and no costs. Barrier choice matters when (i) returns are predictable from the path (mean reversion or momentum make $\\mu$ state-dependent, so exits can select favourable states); (ii) there are gaps or jumps, so stops fill beyond $-a$ (overshoot) and the realised payoff is not $\\{b,-a\\}$; (iii) costs exist: shorter holding times mean more round trips. Net: $0.04\\%-0.05\\%/1.97=0.0146\\%$ per day, about 1.5 bp instead of 4 bp. The tight barriers spend about 63% of the drift on costs.</p>",
+          "rubric": [
+            {
+              "pts": 2,
+              "item": "Valid conditions: state-dependent drift, jumps/overshoot, costs (at least two)"
+            },
+            {
+              "pts": 1,
+              "item": "Net ≈ 1.46 bp/day"
+            }
+          ]
+        }
+      ],
+      "takeaway": "For a drift-plus-martingale price, barriers only trade hit rate against holding time: $\\mathbb E[\\text{PnL}]=\\mu\\,\\mathbb E[\\tau]$. Compare meta-label precision with $a/(a+b)$, and remember that tighter exits mean more trading costs."
+    }
   ]
-});
+}
+);

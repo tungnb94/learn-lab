@@ -377,6 +377,505 @@ LAB.extend("cvx-first-order", {
         }
       ],
       "takeaway": "Volume of a basin is $\\propto(\\det H)^{-1/2}$: flatness is a log-determinant, it links to description length and Bayesian evidence, and it is only meaningful in a parametrisation you have justified (Dinh et al. 2017). SAM (Foret et al. 2021) is the optimiser built on this idea."
+    },
+    {
+      "id": "cvx-first-order-x2",
+      "title": "Subgradients of a worst-scenario loss",
+      "points": 8,
+      "difficulty": 1,
+      "source": {
+        "label": "EE364b notes: Subgradients (pointwise maximum rule)",
+        "url": "https://web.stanford.edu/class/ee364b/lectures/subgradients_notes.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>A two-asset portfolio $w=(w_1,w_2)$ with $w_1+w_2=1$ is evaluated on three stress scenarios with asset returns (in %)</p>$$r_1=(2,-1),\\qquad r_2=(-1,1),\\qquad r_3=(-3,3).$$<p>The worst-scenario loss is $f(w)=\\max_{s=1,2,3}\\ \\ell_s(w)$, $\\ell_s(w)=-r_s^\\top w$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Compute $\\partial f(w)$ at $w=(0.5,0.5)$, and give the single subgradient a subgradient method would use.",
+          "hints": [
+            "Evaluate the three losses; only active ones enter. $\\partial f=\\operatorname{conv}\\{\\nabla\\ell_s:\\ s\\text{ active}\\}$."
+          ],
+          "solution": "<p>Losses at $(0.5,0.5)$: $\\ell_1=-(1-0.5)=-0.5$, $\\ell_2=-(-0.5+0.5)=0$, $\\ell_3=-(-1.5+1.5)=0$. Active: scenarios 2 and 3, so</p>$$\\partial f(0.5,0.5)=\\operatorname{conv}\\{-r_2,-r_3\\}=\\{(a,-a):\\ a\\in[1,3]\\}.$$<p>An algorithm needs just one element, e.g. $-r_2=(1,-1)$ (weak calculus: gradient of any active piece).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Identifies active scenarios 2 and 3"
+            },
+            {
+              "pts": 1,
+              "item": "$\\partial f$ as the convex hull $\\{(a,-a):a\\in[1,3]\\}$"
+            },
+            {
+              "pts": 1,
+              "item": "Any one active gradient suffices for the method"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Is $(0.5,0.5)$ optimal for $\\min f(w)$ s.t. $\\mathbf 1^\\top w=1$? Find the minimiser and verify it with the optimality condition $0\\in\\partial f(w)+\\{\\nu\\mathbf 1\\}$.",
+          "hints": [
+            "On the budget line $w=(\\theta,1-\\theta)$ the losses are $1-3\\theta$, $2\\theta-1$, $6\\theta-3$.",
+            "At the optimum you need a convex combination of active gradients that is a multiple of $\\mathbf 1$."
+          ],
+          "solution": "<p>At $(0.5,0.5)$, elements of $\\partial f$ have the form $(a,-a)$ with $a\\ge1$, never a multiple of $\\mathbf 1$; so $0\\notin\\partial f+\\operatorname{span}\\{\\mathbf 1\\}$ and the point is not optimal.</p><p>On $w=(\\theta,1-\\theta)$: $f(\\theta)=\\max(1-3\\theta,\\ 2\\theta-1,\\ 6\\theta-3)$. The decreasing piece $1-3\\theta$ meets $2\\theta-1$ at $\\theta=0.4$ (value $-0.2$), where $6\\theta-3=-0.6$ is inactive. So $w^\\star=(0.4,0.6)$, $f^\\star=-0.2$: the worst scenario gains 0.2%.</p><p>Certificate: active scenarios 1 and 2, $\\partial f(w^\\star)=\\operatorname{conv}\\{(-2,1),(1,-1)\\}$. With weights $(0.4,0.6)$: $0.4(-2,1)+0.6(1,-1)=(-0.2,-0.2)=-0.2\\cdot\\mathbf 1$. So $0=g+\\nu\\mathbf 1$ with $\\nu=0.2$: optimal.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Shows $(0.5,0.5)$ fails the condition"
+            },
+            {
+              "pts": 1,
+              "item": "Finds $w^\\star=(0.4,0.6)$, $f^\\star=-0.2$"
+            },
+            {
+              "pts": 1,
+              "item": "Explicit convex combination $(0.4,0.6)$ giving a multiple of $\\mathbf 1$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Interpret the weights $(0.4,0.6,0)$ in the certificate, and explain the difference between the \"weak\" and \"strong\" subgradient calculus in this example.",
+          "hints": [
+            "Write $\\min_w\\max_s\\ell_s(w)$ as $\\min_w\\max_{p\\in\\Delta}\\sum_sp_s\\ell_s(w)$."
+          ],
+          "solution": "<p>$\\max_s\\ell_s(w)=\\max_{p\\in\\Delta}\\sum_sp_s\\ell_s(w)$, so the problem is a game against an adversary who mixes scenarios. The certificate weights are the adversary's optimal mixed strategy (the dual variables): probability 0.4 on scenario 1 and 0.6 on scenario 2, none on the irrelevant scenario 3. At $w^\\star$ the portfolio is indifferent between the two active scenarios, and under that mixture every budget-feasible portfolio has the same expected loss, so no reallocation helps. Weak calculus (one subgradient) is all the subgradient method needs to make progress; strong calculus (the whole set) is what you need to <em>certify</em> optimality, as in (b).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Weights = worst-case scenario probabilities / dual variables"
+            },
+            {
+              "pts": 1,
+              "item": "Weak calculus for algorithms vs strong calculus for certificates"
+            }
+          ]
+        }
+      ],
+      "takeaway": "For a max of losses, the subdifferential is the convex hull of the active gradients, and the certificate's weights are the adversary's worst-case scenario probabilities."
+    },
+    {
+      "id": "cvx-first-order-x3",
+      "title": "Mirror descent on the simplex: exponentiated gradient vs projection",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "Beck & Teboulle (2003), Mirror descent and nonlinear projected subgradient methods, Oper. Res. Lett. 31(3); EE364b mirror descent slides",
+        "url": "https://doi.org/10.1016/S0167-6377(02)00231-6",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Minimise a convex function over the probability simplex $\\Delta_n=\\{x\\ge0,\\ \\mathbf 1^\\top x=1\\}$ (e.g. long-only weights) using subgradients $g_k$ with $\\|g_k\\|_\\infty\\le G_\\infty$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Derive the mirror-descent step with the negative-entropy mirror map $h(x)=\\sum_ix_i\\log x_i$: $x^{k+1}=\\arg\\min_{x\\in\\Delta}\\ \\alpha g_k^\\top x+D_h(x\\|x^k)$. Show that it gives $x^{k+1}_i\\propto x^k_i\\,e^{-\\alpha g_{k,i}}$.",
+          "hints": [
+            "$D_h(x\\|y)=\\sum_ix_i\\log(x_i/y_i)-\\mathbf 1^\\top x+\\mathbf 1^\\top y$, the KL divergence on the simplex.",
+            "Lagrangian with a multiplier for $\\mathbf 1^\\top x=1$; positivity is automatic."
+          ],
+          "solution": "<p>On $\\Delta$, $D_h(x\\|x^k)=\\sum_ix_i\\log(x_i/x^k_i)$. Lagrangian $\\alpha g^\\top x+\\sum_ix_i\\log(x_i/x^k_i)+\\nu(\\mathbf 1^\\top x-1)$; stationarity gives $\\alpha g_i+\\log(x_i/x^k_i)+1+\\nu=0$, so $x_i=x^k_ie^{-\\alpha g_i}e^{-1-\\nu}$. The budget fixes the constant:</p>$$x^{k+1}_i=\\frac{x^k_ie^{-\\alpha g_{k,i}}}{\\sum_jx^k_je^{-\\alpha g_{k,j}}}.$$<p>The entropy acts as a barrier at $x_i=0$, so the iterates stay strictly positive and no projection is needed.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "KL form of the Bregman divergence"
+            },
+            {
+              "pts": 1,
+              "item": "Stationarity condition"
+            },
+            {
+              "pts": 1,
+              "item": "Normalised multiplicative update; positivity automatic"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "From $x^0=(1/3,1/3,1/3)$ with $g=(1,0,-1)$ and $\\alpha=0.5$, compute one exponentiated-gradient step and one Euclidean projected-subgradient step $\\Pi_\\Delta(x^0-\\alpha g)$.",
+          "hints": [
+            "Projection onto the simplex: $\\Pi_\\Delta(v)=(v-\\tau\\mathbf 1)_+$ with $\\tau$ chosen so the result sums to one."
+          ],
+          "solution": "<p>EG: weights $\\propto(e^{-0.5},1,e^{0.5})=(0.6065,1,1.6487)$, sum $3.2552$: $x^1=(0.186,\\ 0.307,\\ 0.506)$.</p><p>Projected: $v=x^0-\\alpha g=(-0.1667,\\ 0.3333,\\ 0.8333)$. Try two positive entries: $(0.3333-\\tau)+(0.8333-\\tau)=1\\Rightarrow\\tau=0.0833$; check $-0.1667<\\tau$, so the first entry is clipped. $x^1=(0,\\ 0.25,\\ 0.75)$.</p><p>The projected step hits a vertex face (sets a weight to zero); EG moves multiplicatively and keeps all weights positive.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "EG step $(0.186,0.307,0.506)$"
+            },
+            {
+              "pts": 1,
+              "item": "Projection threshold $\\tau=1/12$"
+            },
+            {
+              "pts": 1,
+              "item": "Projected step $(0,0.25,0.75)$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "With optimally tuned constant steps, mirror descent gives $f_{\\text{best}}-f^\\star\\le G_\\infty\\sqrt{2\\log n/k}$ (entropy is 1-strongly convex in $\\|\\cdot\\|_1$, $D_h(x^\\star\\|x^0)\\le\\log n$ from the uniform start), while projected subgradient gives $RG_2/\\sqrt k$. Using worst-case relations between $G_2$ and $G_\\infty$ and $R=\\|x^0-x^\\star\\|_2\\le\\sqrt{1-1/n}$, compute the ratio of the two bounds for $n=500$ and the corresponding ratio of iteration counts.",
+          "hints": [
+            "$G_2\\le\\sqrt n\\,G_\\infty$, tight for dense gradients."
+          ],
+          "solution": "<p>Euclidean: $RG_2/\\sqrt k\\le\\sqrt{1-1/n}\\,\\sqrt n\\,G_\\infty/\\sqrt k=\\sqrt{n-1}\\,G_\\infty/\\sqrt k$. Ratio to mirror descent:</p>$$\\frac{\\sqrt{n-1}}{\\sqrt{2\\log n}}=\\sqrt{\\frac{499}{2\\cdot6.215}}=\\sqrt{40.1}\\approx6.3.$$<p>Since both bounds scale as $1/\\sqrt k$, reaching the same accuracy takes about $40$ times as many Euclidean iterations in the worst case. The gain grows like $\\sqrt{n/\\log n}$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Uses $G_2\\le\\sqrt nG_\\infty$ and $R\\le\\sqrt{1-1/n}$"
+            },
+            {
+              "pts": 1,
+              "item": "Bound ratio $\\approx6.3$"
+            },
+            {
+              "pts": 1,
+              "item": "Iteration ratio $\\approx40$ (square of the bound ratio)"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: give two situations where the advantage computed in (c) disappears or reverses.",
+          "hints": [
+            "When is $G_2\\approx G_\\infty$? What if you start near a vertex, or want exact zeros?"
+          ],
+          "solution": "<p>(1) Sparse gradients: if each subgradient has only a few large entries (one stock jumps), $G_2\\approx G_\\infty$ and the Euclidean bound is $\\approx G_\\infty/\\sqrt k$, better than mirror descent by $\\sqrt{2\\log n}$. (2) Starting point and target: the $\\log n$ comes from the uniform start; warm-starting from a concentrated portfolio makes $D_h(x^\\star\\|x^0)$ large (unbounded as a starting weight approaches zero while $x^\\star$ needs it), whereas the Euclidean distance stays $\\le\\sqrt2$. Also, EG never produces exact zeros, so when the solution is sparse (few names) projected methods identify the support in finite time and EG only shrinks weights geometrically.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Sparse/heavy-tailed gradient case"
+            },
+            {
+              "pts": 1,
+              "item": "Warm start / KL blow-up or no exact sparsity"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Mirror descent picks the geometry: entropy on the simplex turns the dimension factor $\\sqrt n$ into $\\sqrt{\\log n}$ for dense gradients, at the price of never producing exact zeros."
+    },
+    {
+      "id": "cvx-first-order-x4",
+      "title": "Prox operators: soft thresholding, Moreau and one ISTA step",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "Parikh & Boyd (2014), Proximal Algorithms, §2.5 and §6",
+        "url": "https://web.stanford.edu/~boyd/papers/pdf/prox_algs.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>$\\operatorname{prox}_{\\lambda f}(v)=\\arg\\min_x\\ f(x)+\\frac1{2\\lambda}\\|x-v\\|_2^2$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Derive $\\operatorname{prox}_{\\lambda|\\cdot|}(v)=\\operatorname{sign}(v)\\max(|v|-\\lambda,0)$. Then use the Moreau decomposition $v=\\operatorname{prox}_{\\lambda f}(v)+\\lambda\\operatorname{prox}_{f^*/\\lambda}(v/\\lambda)$ to show $\\operatorname{prox}_{\\lambda\\|\\cdot\\|_\\infty}(v)=v-\\Pi_{\\{\\|z\\|_1\\le\\lambda\\}}(v)$.",
+          "hints": [
+            "Optimality: $0\\in\\partial|x|+(x-v)/\\lambda$.",
+            "The conjugate of $\\|\\cdot\\|_\\infty$ is the indicator of the unit $\\ell_1$ ball; the prox of an indicator is a projection."
+          ],
+          "solution": "<p>Optimality: $v-x\\in\\lambda\\partial|x|$. If $|v|\\le\\lambda$, $x=0$ works. If $v>\\lambda$, $x=v-\\lambda>0$; if $v<-\\lambda$, $x=v+\\lambda$. Together: soft thresholding.</p><p>For $f=\\|\\cdot\\|_\\infty$, $f^*=I_{B_1}$ (indicator of $\\{\\|z\\|_1\\le1\\}$), and the prox of an indicator (any scaling) is the projection, so $\\lambda\\operatorname{prox}_{f^*/\\lambda}(v/\\lambda)=\\lambda\\Pi_{B_1}(v/\\lambda)=\\Pi_{\\lambda B_1}(v)$. Moreau then gives</p>$$\\operatorname{prox}_{\\lambda\\|\\cdot\\|_\\infty}(v)=v-\\Pi_{\\{\\|z\\|_1\\le\\lambda\\}}(v).$$",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Soft-thresholding derivation"
+            },
+            {
+              "pts": 1,
+              "item": "Conjugate of $\\ell_\\infty$ is the $\\ell_1$-ball indicator"
+            },
+            {
+              "pts": 1,
+              "item": "Moreau gives $v-\\Pi_{\\lambda B_1}(v)$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Compute $\\operatorname{prox}_{2\\|\\cdot\\|_\\infty}(v)$ for $v=(3,-1,0.5)$ and describe in words what the prox of $\\lambda\\|\\cdot\\|_\\infty$ does.",
+          "hints": [
+            "$\\Pi_{\\lambda B_1}(v)$ soft-thresholds $v$ at the level $\\tau$ with $\\sum_i(|v_i|-\\tau)_+=\\lambda$."
+          ],
+          "solution": "<p>$\\|v\\|_1=4.5>2$, so project: find $\\tau$ with $\\sum(|v_i|-\\tau)_+=2$. Try two active entries: $(3-\\tau)+(1-\\tau)=2\\Rightarrow\\tau=1$; $0.5<1$ is consistent. Projection $=(2,0,0)$. So</p>$$\\operatorname{prox}_{2\\|\\cdot\\|_\\infty}(v)=(3,-1,0.5)-(2,0,0)=(1,-1,0.5).$$<p>It clips the largest-magnitude entries down to a common level $\\tau=1$ (the $\\ell_1$ threshold) and leaves small entries alone: the opposite of soft thresholding, which zeroes small entries. In portfolio terms, a penalty on the largest position trims the biggest bets to a common cap.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Threshold $\\tau=1$ and projection $(2,0,0)$"
+            },
+            {
+              "pts": 1,
+              "item": "Answer $(1,-1,0.5)$"
+            },
+            {
+              "pts": 1,
+              "item": "Interpretation: clips the largest entries to a common level"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Lasso combination of two signals: $\\min_\\beta\\ \\tfrac12\\|X\\beta-y\\|^2+\\|\\beta\\|_1$ with $X^\\top X=\\begin{pmatrix}2&1\\\\1&2\\end{pmatrix}$, $X^\\top y=(3,\\,0.5)$. Take one ISTA step from $\\beta^0=0$ with step $1/L$, $L=\\lambda_{\\max}(X^\\top X)$. Then find $\\beta^\\star$, verify it with the KKT conditions, and show that once the support is identified ISTA converges linearly with factor $1/3$.",
+          "hints": [
+            "$L=3$. ISTA: $\\beta^+=\\operatorname{soft}_{1/L}(\\beta-\\frac1L(X^\\top X\\beta-X^\\top y))$.",
+            "Guess $\\beta_2^\\star=0$ and solve for $\\beta_1$; then check $|X_2^\\top(y-X\\beta)|\\le1$."
+          ],
+          "solution": "<p>$L=3$. At $\\beta^0=0$ the gradient is $-X^\\top y=(-3,-0.5)$; the gradient step gives $(1,\\ 0.1667)$; soft-thresholding at $1/3$ gives</p>$$\\beta^1=(0.6667,\\ 0).$$<p>KKT: $X^\\top(y-X\\beta)\\in\\partial\\|\\beta\\|_1$. Guess $\\beta_2=0$, $\\beta_1>0$: $3-2\\beta_1=1\\Rightarrow\\beta_1=1$. Check coordinate 2: $0.5-1\\cdot1=-0.5$, and $|-0.5|\\le1$. So $\\beta^\\star=(1,0)$. On the support, ISTA iterates $\\beta_1^+=\\beta_1-\\frac13(2\\beta_1-3)-\\frac13=\\frac13\\beta_1+\\frac23$, so $\\beta_1^k-1=\\frac13(\\beta_1^{k-1}-1)$: iterates $0.667,0.889,0.963,\\dots$, error factor $1-2/3=1/3$ (the curvature on the support is 2, not the global $\\lambda_{\\min}=1$).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$L=3$ and $\\beta^1=(2/3,0)$"
+            },
+            {
+              "pts": 1,
+              "item": "$\\beta^\\star=(1,0)$ with KKT check on coordinate 2"
+            },
+            {
+              "pts": 1,
+              "item": "Linear rate $1/3$ on the identified support"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Explain why \"$\\beta$ is a fixed point of the ISTA map\" is equivalent to optimality, and why this makes prox-gradient preferable to subgradient descent on the lasso.",
+          "hints": [
+            "$\\beta=\\operatorname{prox}_{tg}(\\beta-t\\nabla f(\\beta))\\iff\\beta-t\\nabla f(\\beta)-\\beta\\in t\\,\\partial g(\\beta)$."
+          ],
+          "solution": "<p>$\\beta=\\operatorname{prox}_{tg}(\\beta-t\\nabla f(\\beta))$ iff $(\\beta-t\\nabla f(\\beta))-\\beta\\in t\\partial g(\\beta)$, i.e. $0\\in\\nabla f(\\beta)+\\partial g(\\beta)$, the optimality condition. So the method's fixed points are exactly the minimisers, with any step $t>0$. Prox-gradient treats the nonsmooth part exactly (backward step), keeps the $O(1/k)$ rate of smooth gradient descent ($O(1/k^2)$ with FISTA, linear on a strongly convex support), and produces exact zeros. The subgradient method only reaches $O(1/\\sqrt k)$, needs diminishing steps, and its iterates are almost never exactly sparse.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Fixed point equivalence with $0\\in\\nabla f+\\partial g$"
+            },
+            {
+              "pts": 1,
+              "item": "Rates and exact sparsity vs subgradient method"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Proxes of norms are thresholding rules linked by Moreau: $\\ell_1$ zeroes small entries, $\\ell_\\infty$ clips large ones. ISTA's fixed points are exactly the lasso optima, and once the support is found it converges linearly at the restricted curvature."
+    },
+    {
+      "id": "cvx-first-order-x5",
+      "title": "Smoothing the absolute value: Moreau envelope, Huber and complexity",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "Nesterov (2005), Smooth minimization of non-smooth functions, Math. Program. 103; Parikh & Boyd (2014) §3.1",
+        "url": "https://doi.org/10.1007/s10107-004-0552-5",
+        "relation": "motivated by"
+      },
+      "stem": "<p>The Moreau envelope of a closed convex $f$ with parameter $\\mu>0$ is $M_\\mu f(x)=\\min_z\\ f(z)+\\frac1{2\\mu}(x-z)^2$. You want to minimise the mean absolute tracking error $F(w)=\\sum_{t=1}^m|a_t^\\top w-b_t|$ over a set of diameter $R$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Compute $M_\\mu|\\cdot|$ in closed form and its derivative. Show that it is differentiable with $1/\\mu$-Lipschitz derivative and that $0\\le|x|-M_\\mu|x|\\le\\mu/2$.",
+          "hints": [
+            "The minimiser is $\\operatorname{prox}_{\\mu|\\cdot|}(x)$, soft thresholding at $\\mu$.",
+            "$\\nabla M_\\mu f(x)=(x-\\operatorname{prox}_{\\mu f}(x))/\\mu$."
+          ],
+          "solution": "<p>The minimiser is $z=\\operatorname{soft}_\\mu(x)$. If $|x|\\le\\mu$, $z=0$ and $M_\\mu|x|=x^2/(2\\mu)$. If $|x|>\\mu$, $z=x-\\mu\\,\\mathrm{sign}(x)$ and $M_\\mu|x|=|x|-\\mu+\\mu/2=|x|-\\mu/2$. So</p>$$M_\\mu|x|=\\begin{cases}x^2/(2\\mu)&|x|\\le\\mu\\\\|x|-\\mu/2&|x|>\\mu\\end{cases},\\qquad (M_\\mu|\\cdot|)'(x)=\\operatorname{clip}(x/\\mu,-1,1).$$<p>This is the Huber function (scaled). The derivative is piecewise linear with slope at most $1/\\mu$, so it is $1/\\mu$-Lipschitz. The gap $|x|-M_\\mu|x|$ equals $|x|-x^2/(2\\mu)\\in[0,\\mu/2]$ on $|x|\\le\\mu$ (maximum $\\mu/2$ at $|x|=\\mu$) and exactly $\\mu/2$ outside.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Closed form (Huber)"
+            },
+            {
+              "pts": 1,
+              "item": "Derivative $\\operatorname{clip}(x/\\mu,\\pm1)$ and Lipschitz constant $1/\\mu$"
+            },
+            {
+              "pts": 1,
+              "item": "Approximation gap in $[0,\\mu/2]$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Smooth each term: $F_\\mu(w)=\\sum_tM_\\mu|a_t^\\top w-b_t|$. Show $\\nabla F_\\mu$ is $\\|A\\|_2^2/\\mu$-Lipschitz and $F-m\\mu/2\\le F_\\mu\\le F$. Choose $\\mu$ and an iteration count for an accelerated gradient method (error $\\le2LR^2/(k+1)^2$) to get $F(w)-F^\\star\\le\\epsilon$, and compare with the subgradient method's $k\\approx(RG/\\epsilon)^2$ where $G=\\|A\\|_2\\sqrt m$. Evaluate for $R=1$, $\\|A\\|_2=2$, $m=100$, $\\epsilon=0.01$.",
+          "hints": [
+            "Split the error budget: $m\\mu/2=\\epsilon/2$ and the optimisation error $\\epsilon/2$.",
+            "$\\nabla F_\\mu(w)=A^\\top\\psi(Aw-b)$ with $\\psi$ $1/\\mu$-Lipschitz."
+          ],
+          "solution": "<p>$\\nabla F_\\mu(w)=A^\\top\\psi_\\mu(Aw-b)$ with $\\psi_\\mu$ coordinatewise $1/\\mu$-Lipschitz, so $\\|\\nabla F_\\mu(w)-\\nabla F_\\mu(w')\\|\\le\\|A\\|\\cdot\\frac1\\mu\\|A(w-w')\\|\\le\\frac{\\|A\\|^2}\\mu\\|w-w'\\|$. Summing (a) over $m$ terms: $F-m\\mu/2\\le F_\\mu\\le F$.</p><p>Choose $\\mu=\\epsilon/m$ (smoothing error $\\epsilon/2$) and run until $2LR^2/(k+1)^2\\le\\epsilon/2$ with $L=\\|A\\|^2m/\\epsilon$: $k\\approx2R\\sqrt{L/\\epsilon}=\\frac{2R\\|A\\|\\sqrt m}{\\epsilon}$. Then $F(w_k)-F^\\star\\le F_\\mu(w_k)+\\frac{m\\mu}2-F_\\mu^\\star\\le\\epsilon$.</p><p>Numbers: smoothed accelerated $k\\approx2\\cdot1\\cdot2\\cdot10/0.01=4{,}000$; subgradient $k\\approx(1\\cdot2\\cdot10/0.01)^2=4{,}000{,}000$. The complexity improves from $O(1/\\epsilon^2)$ to $O(1/\\epsilon)$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Lipschitz constant $\\|A\\|^2/\\mu$"
+            },
+            {
+              "pts": 1,
+              "item": "Sandwich $F-m\\mu/2\\le F_\\mu\\le F$"
+            },
+            {
+              "pts": 1,
+              "item": "Choice $\\mu=\\epsilon/m$ and $k\\approx2R\\|A\\|\\sqrt m/\\epsilon$"
+            },
+            {
+              "pts": 1,
+              "item": "Numbers 4,000 vs 4,000,000"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Interpret $M_\\mu f$ as an infimal convolution, and explain why one does not simply use proximal gradient on $F$ directly.",
+          "hints": [
+            "What is $\\operatorname{prox}$ of $w\\mapsto\\|Aw-b\\|_1$ for a general $A$?"
+          ],
+          "solution": "<p>$M_\\mu f=f\\,\\square\\,\\frac1{2\\mu}\\|\\cdot\\|^2$: an infimal convolution with a quadratic, which replaces the kink by a parabola of curvature $1/\\mu$ while keeping the same minimisers (for the envelope of $f$ itself). Proximal gradient needs the prox of the nonsmooth term: $\\operatorname{prox}$ of $|\\cdot|$ is trivial, but $\\operatorname{prox}$ of $w\\mapsto\\|Aw-b\\|_1$ for general $A$ is itself an optimisation problem as hard as the original. Smoothing avoids that and needs only matrix-vector products with $A$ and $A^\\top$. (ADMM with the splitting $z=Aw-b$ is the other way out.)</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Infimal convolution with a quadratic"
+            },
+            {
+              "pts": 1,
+              "item": "Prox of $\\|Aw-b\\|_1$ not simple for general $A$; smoothing needs only mat-vecs"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: what are the costs of the smoothing approach compared to solving the LP formulation, and what does the smoothed solution lose?",
+          "hints": [
+            "$\\mu$ must be fixed in advance, and the Huber loss has no kinks."
+          ],
+          "solution": "<p>$\\mu$ depends on the target accuracy $\\epsilon$ chosen in advance; to refine the solution you must decrease $\\mu$ (continuation) and the condition number $L\\propto1/\\mu$ worsens. The smoothed minimiser does not reproduce the exact structure of the $\\ell_1$ solution: LAD fits interpolate some observations exactly (zero residuals at vertices), whereas the Huber solution has residuals inside $[-\\mu,\\mu]$ that are small but not zero. For moderate $m$ and $n$ an interior-point LP solver gets $10^{-8}$ accuracy in a few dozen iterations, so smoothing pays off only at large scale where factorisations are too expensive.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\mu$ tied to target accuracy / conditioning worsens"
+            },
+            {
+              "pts": 1,
+              "item": "Loses exact interpolation/kink structure; IPM better at moderate scale"
+            }
+          ]
+        }
+      ],
+      "takeaway": "The Moreau envelope of $|x|$ is the Huber function: smoothing at level $\\mu=\\epsilon/m$ plus acceleration solves nonsmooth problems in $O(1/\\epsilon)$ iterations instead of $O(1/\\epsilon^2)$."
+    },
+    {
+      "id": "cvx-first-order-x6",
+      "title": "ADMM on a box-constrained QP: the step size and the linear rate",
+      "points": 13,
+      "difficulty": 3,
+      "source": {
+        "label": "Stellato et al. (2020), OSQP: an operator splitting solver for quadratic programs, Math. Prog. Comp. 12; Ghadimi et al. (2015), IEEE TAC 60(3)",
+        "url": "https://doi.org/10.1007/s12532-020-00179-2",
+        "relation": "motivated by"
+      },
+      "stem": "<p>OSQP-style splitting for a separable QP with position limits:</p>$$\\min_x\\ \\sum_i\\big(\\tfrac12q_ix_i^2+c_ix_i\\big)\\quad\\text{s.t.}\\quad l\\le x\\le u,$$<p>written as $\\min f(x)+g(z)$ s.t. $x=z$, with $f$ the quadratic and $g$ the indicator of the box. Scaled ADMM with parameter $\\rho>0$: $x^{k+1}=\\arg\\min_x f(x)+\\frac\\rho2\\|x-z^k+y^k\\|^2$, $z^{k+1}=\\Pi_{[l,u]}(x^{k+1}+y^k)$, $y^{k+1}=y^k+x^{k+1}-z^{k+1}$. The problem is separable, so analyse one coordinate with curvature $q>0$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 5,
+          "prompt": "Write the $x$-update in closed form. Then analyse the two local regimes, assuming the active set has been identified: (i) the solution is interior ($l<x^\\star<u$) and (ii) the bound is active ($x^\\star=u$, $-c/q>u$). Show that the errors contract by the factors $\\rho/(q+\\rho)$ and $q/(q+\\rho)$ respectively.",
+          "hints": [
+            "$x^{k+1}=(\\rho(z^k-y^k)-c)/(q+\\rho)$.",
+            "(i) If the projection is inactive, $z^{k+1}=x^{k+1}+y^k$, so $y^{k+1}=0$. (ii) If $z\\equiv u$, track $e^k=y^k-y^\\star$ with $y^\\star=(-c-qu)/\\rho$."
+          ],
+          "solution": "<p>$x$-update: $qx+c+\\rho(x-z+y)=0\\Rightarrow x^{k+1}=\\frac{\\rho(z^k-y^k)-c}{q+\\rho}$.</p><p>(i) Interior: the projection is inactive, so $z^{k+1}=x^{k+1}+y^k$ and $y^{k+1}=0$; from then on $z^{k+1}=x^{k+1}=\\frac{\\rho z^k-c}{q+\\rho}$. With $x^\\star=-c/q$: $z^{k+1}-x^\\star=\\frac{\\rho z^k+qx^\\star-(q+\\rho)x^\\star}{q+\\rho}=\\frac{\\rho}{q+\\rho}(z^k-x^\\star)$.</p><p>(ii) Active: $z^k=u$. The fixed point has $x^\\star=u$ and $y^\\star=(-c-qu)/\\rho>0$ (check: $\\frac{\\rho(u-y^\\star)-c}{q+\\rho}=\\frac{\\rho u+qu}{q+\\rho}=u$). Then $x^{k+1}-u=-\\frac{\\rho}{q+\\rho}e^k$ and $e^{k+1}=e^k+(x^{k+1}-u)=\\frac{q}{q+\\rho}e^k$.</p>$$\\text{interior: }\\ \\frac{\\rho}{q+\\rho},\\qquad\\text{active: }\\ \\frac{q}{q+\\rho}.$$",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Closed-form $x$-update"
+            },
+            {
+              "pts": 2,
+              "item": "Interior regime: $y=0$ and contraction $\\rho/(q+\\rho)$"
+            },
+            {
+              "pts": 2,
+              "item": "Active regime: fixed point $y^\\star$ and contraction $q/(q+\\rho)$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 2,
+          "prompt": "Check with $q=2$, $c=-6$, box $[0,1]$ (active at $u=1$) for $\\rho=1,2,8$, and with $c=-1$ (interior solution $x^\\star=0.5$) for the same $\\rho$. Which $\\rho$ is best in each case?",
+          "hints": [
+            "Just plug into the factors from (a)."
+          ],
+          "solution": "<p>Active case ($-c/q=3>1$, $x^\\star=1$, $y^\\star=4/\\rho$): factors $q/(q+\\rho)=2/3,\\ 1/2,\\ 1/5$ for $\\rho=1,2,8$. Larger $\\rho$ is faster. Interior case ($x^\\star=0.5$): factors $\\rho/(q+\\rho)=1/3,\\ 1/2,\\ 4/5$. Smaller $\\rho$ is faster. (Simulating the iteration from $z=y=0$ reproduces these ratios exactly after a few transient steps.) The two regimes pull $\\rho$ in opposite directions; $\\rho=q$ gives $1/2$ in both.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Active factors $2/3,1/2,1/5$"
+            },
+            {
+              "pts": 1,
+              "item": "Interior factors $1/3,1/2,4/5$ and the opposite preferences"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Now the curvatures $q_i$ range over $[m,M]$ (e.g. idiosyncratic variances), and any coordinate may be active or inactive. Find the $\\rho$ minimising the worst-case local factor, the optimal factor in terms of $\\kappa=M/m$, and evaluate for $m=0.01$, $M=1$: factor and iterations for a $10^{-6}$ error reduction.",
+          "hints": [
+            "The worst case is $\\max\\{\\rho/(m+\\rho),\\ M/(M+\\rho)\\}$: the first increases in $\\rho$, the second decreases."
+          ],
+          "solution": "<p>Worst interior factor is at the smallest curvature, $\\rho/(m+\\rho)$; worst active factor at the largest, $M/(M+\\rho)$. The first increases and the second decreases in $\\rho$, so the minimax is where they are equal: $\\rho(M+\\rho)=M(m+\\rho)\\Rightarrow\\rho^2=mM$,</p>$$\\rho^\\star=\\sqrt{mM},\\qquad\\text{factor}=\\frac{\\sqrt M}{\\sqrt M+\\sqrt m}=\\frac{\\sqrt\\kappa}{\\sqrt\\kappa+1}.$$<p>For $m=0.01$, $M=1$: $\\rho^\\star=0.1$, factor $=1/1.1=0.909$, iterations $\\lceil\\ln10^6/\\ln1.1\\rceil=\\lceil145.0\\rceil=145$ (a simulation with one interior coordinate at $q=0.01$ and one active coordinate at $q=1$ gives the ratio $0.9091$).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Identifies the two worst cases"
+            },
+            {
+              "pts": 1,
+              "item": "$\\rho^\\star=\\sqrt{mM}$, factor $\\sqrt\\kappa/(\\sqrt\\kappa+1)$"
+            },
+            {
+              "pts": 1,
+              "item": "Numbers: $\\rho=0.1$, $0.909$, 145 iterations"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 3,
+          "prompt": "Interpret: how do OSQP's adaptive-$\\rho$ rule and its diagonal scaling (Ruiz equilibration) relate to (a) and (c)? Then critique: name two assumptions of this analysis that fail for a real factor-model portfolio QP.",
+          "hints": [
+            "What do the primal residual $x-z$ and dual residual $\\rho(z^{k+1}-z^k)$ look like in each regime?"
+          ],
+          "solution": "<p>Large $\\rho$ forces $x\\approx z$ (small primal residual) but slows the dual; small $\\rho$ does the reverse, mirroring the active/interior factors. OSQP adapts $\\rho$ to balance the normalised primal and dual residual norms, which pushes toward the balanced choice found in (c). Equilibration rescales the problem to shrink the spread $\\kappa$ of curvatures, which directly improves $\\sqrt\\kappa/(\\sqrt\\kappa+1)$. (Ghadimi et al. 2015 derive optimal ADMM parameters for quadratic problems in a similar spirit.)</p><p>Critique: (1) the analysis is local and assumes the active set is already identified; the transient before that can be long and is not covered. (2) Separability: with a factor model $P=F\\Sigma_fF^\\top+D$ the coordinates couple, the iteration matrix is not diagonal, and the rate depends on the eigenvalues of $P$ restricted to the free coordinates, not on individual $q_i$. Also, real problems have equality constraints (budget, neutrality) and solver-level relaxation ($\\alpha\\approx1.6$), which change the constants.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Adaptive $\\rho$ balances primal/dual residuals; equilibration reduces $\\kappa$"
+            },
+            {
+              "pts": 1,
+              "item": "Local / active-set-identified assumption"
+            },
+            {
+              "pts": 1,
+              "item": "Coupling through a non-diagonal $P$ (factor model) or equality constraints changes the rate"
+            }
+          ]
+        }
+      ],
+      "takeaway": "On a box-constrained QP, ADMM's local rate is $\\rho/(q+\\rho)$ on free coordinates and $q/(q+\\rho)$ on active ones. The best compromise $\\rho=\\sqrt{mM}$ gives $\\sqrt\\kappa/(\\sqrt\\kappa+1)$, which is why OSQP balances residuals and equilibrates the data."
     }
   ]
 }

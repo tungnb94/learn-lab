@@ -284,6 +284,604 @@ LAB.extend("cvx-portfolio", {
         "Replace the synthetic forecasts with a genuine public signal and see whether the SPO frontier keeps its shape."
       ]
     }
+  ],
+  "problems": [
+    {
+      "id": "cvx-portfolio-x1",
+      "title": "Two-asset Markowitz: minimum variance and the affine frontier",
+      "points": 9,
+      "difficulty": 1,
+      "source": {
+        "label": "B&V §4.4.1 (Markowitz QP) and §4.7.6 (risk-return trade-off)",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Two assets with annual expected returns $\\mu=(8\\%,\\ 4\\%)$, vols $20\\%$ and $10\\%$, correlation $0.25$:</p>$$\\Sigma=\\begin{pmatrix}0.04&0.005\\\\0.005&0.01\\end{pmatrix}.$$<p>Fully invested: $\\mathbf 1^\\top w=1$, shorting allowed.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Find the minimum-variance portfolio, its variance and vol.",
+          "hints": [
+            "With two assets, $w_1=(\\sigma_2^2-\\sigma_{12})/(\\sigma_1^2+\\sigma_2^2-2\\sigma_{12})$."
+          ],
+          "solution": "<p>Minimise $w^\\top\\Sigma w$ with $w=(\\theta,1-\\theta)$: derivative $2\\theta\\sigma_1^2-2(1-\\theta)\\sigma_2^2+2(1-2\\theta)\\sigma_{12}=0$ gives $\\theta=\\frac{\\sigma_2^2-\\sigma_{12}}{\\sigma_1^2+\\sigma_2^2-2\\sigma_{12}}=\\frac{0.005}{0.04}=0.125$. So $w_{mv}=(0.125,\\ 0.875)$, variance $0.125^2(0.04)+2(0.125)(0.875)(0.005)+0.875^2(0.01)=0.009375$, vol $9.68\\%$, below the 10% of the less volatile asset.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Formula or KKT derivation"
+            },
+            {
+              "pts": 1,
+              "item": "$w_{mv}=(0.125,0.875)$"
+            },
+            {
+              "pts": 1,
+              "item": "Variance $0.009375$, vol $9.68\\%$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Solve $\\max_w\\ \\mu^\\top w-\\gamma w^\\top\\Sigma w$ s.t. $\\mathbf 1^\\top w=1$ in closed form, show that $w(\\gamma)=w_{mv}+\\frac1{2\\gamma}\\Sigma^{-1}(\\mu-\\nu\\mathbf 1)$ with $\\nu=\\frac{\\mathbf 1^\\top\\Sigma^{-1}\\mu}{\\mathbf 1^\\top\\Sigma^{-1}\\mathbf 1}$, and evaluate at $\\gamma=2$ and $\\gamma=0.5$.",
+          "hints": [
+            "$\\Sigma^{-1}=\\frac{1}{0.000375}\\begin{pmatrix}0.01&-0.005\\\\-0.005&0.04\\end{pmatrix}$.",
+            "KKT: $\\mu-2\\gamma\\Sigma w=\\eta\\mathbf 1$; solve for $w$ and impose the budget."
+          ],
+          "solution": "<p>KKT: $\\mu-2\\gamma\\Sigma w-\\eta\\mathbf 1=0$, so $w=\\frac1{2\\gamma}\\Sigma^{-1}(\\mu-\\eta\\mathbf 1)$. The budget gives $\\eta=\\nu-\\frac{2\\gamma}{\\mathbf 1^\\top\\Sigma^{-1}\\mathbf 1}$, and substituting yields $w(\\gamma)=w_{mv}+\\frac1{2\\gamma}\\Sigma^{-1}(\\mu-\\nu\\mathbf 1)$: affine in $1/\\gamma$. Numbers: $\\Sigma^{-1}=\\begin{pmatrix}26.67&-13.33\\\\-13.33&106.67\\end{pmatrix}$, $\\Sigma^{-1}\\mathbf 1=(13.33,93.33)$, $\\Sigma^{-1}\\mu=(1.6,3.2)$, $\\nu=4.8/106.67=0.045$, $\\Sigma^{-1}(\\mu-\\nu\\mathbf 1)=(1,-1)$. So</p>$$w(\\gamma)=(0.125,0.875)+\\tfrac1{2\\gamma}(1,-1).$$<p>$\\gamma=2$: $w=(0.375,0.625)$, return $5.5\\%$, vol $10.9\\%$. $\\gamma=0.5$: $w=(1.125,-0.125)$, return $8.5\\%$, vol $22.2\\%$ (short the low-vol asset).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "KKT and elimination of the multiplier"
+            },
+            {
+              "pts": 1,
+              "item": "Affine-in-$1/\\gamma$ form"
+            },
+            {
+              "pts": 1,
+              "item": "$\\nu=0.045$ and direction $(1,-1)$"
+            },
+            {
+              "pts": 1,
+              "item": "$w(2)=(0.375,0.625)$ and $w(0.5)=(1.125,-0.125)$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Interpret the direction $\\Sigma^{-1}(\\mu-\\nu\\mathbf 1)$: what kind of portfolio is it, and what changes once a long-only constraint is added?",
+          "hints": [
+            "Its weights sum to zero."
+          ],
+          "solution": "<p>$\\mathbf 1^\\top\\Sigma^{-1}(\\mu-\\nu\\mathbf 1)=0$ by the choice of $\\nu$: it is a self-financing long-short portfolio (here long asset 1, short asset 2). Every frontier portfolio is the minimum-variance portfolio plus $\\frac1{2\\gamma}$ units of this zero-cost tilt (two-fund separation). With $w\\ge0$ the solution is only piecewise affine in $1/\\gamma$: once $w_2$ hits zero (at $1/(2\\gamma)=0.875$, i.e. $\\gamma\\approx0.57$) the portfolio stays at $(1,0)$, the maximum-return asset, for all smaller $\\gamma$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Zero-cost tilt / two-fund separation"
+            },
+            {
+              "pts": 1,
+              "item": "Long-only gives a piecewise-affine path ending at $(1,0)$ when $\\gamma\\lesssim0.57$"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Without inequality constraints, the Markowitz solution is the minimum-variance portfolio plus $1/(2\\gamma)$ times a fixed zero-cost tilt; inequality constraints make the path piecewise affine."
+    },
+    {
+      "id": "cvx-portfolio-x2",
+      "title": "Loss-risk constraint as a second-order cone",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "B&V Example 4.8 (§4.4.2, portfolio optimization with loss risk constraints)",
+        "url": "https://web.stanford.edu/~boyd/cvxbook/bv_cvxbook.pdf",
+        "relation": "adapted from"
+      },
+      "stem": "<p>Same two assets as before: $\\mu=(0.08,0.04)$, $\\Sigma=\\begin{pmatrix}0.04&0.005\\\\0.005&0.01\\end{pmatrix}$, $w=(\\theta,1-\\theta)$. The investor requires $\\operatorname{prob}(r\\le\\alpha)\\le\\beta$ for the portfolio return $r=w^\\top x$, with loss level $\\alpha=-15\\%$ and $\\beta=5\\%$, and otherwise maximises $\\mu^\\top w$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Assuming $x\\sim\\mathcal N(\\mu,\\Sigma)$, show that the constraint is $\\mu^\\top w+\\Phi^{-1}(\\beta)\\|\\Sigma^{1/2}w\\|_2\\ge\\alpha$, and that it is a convex (second-order cone) constraint iff $\\beta\\le1/2$.",
+          "hints": [
+            "$r\\sim\\mathcal N(\\mu^\\top w,\\ w^\\top\\Sigma w)$; standardise."
+          ],
+          "solution": "<p>$r\\sim\\mathcal N(\\bar r,\\sigma_r^2)$ with $\\bar r=\\mu^\\top w$, $\\sigma_r=\\|\\Sigma^{1/2}w\\|_2$. Then $\\operatorname{prob}(r\\le\\alpha)=\\Phi\\big((\\alpha-\\bar r)/\\sigma_r\\big)\\le\\beta\\iff(\\alpha-\\bar r)/\\sigma_r\\le\\Phi^{-1}(\\beta)\\iff\\bar r+\\Phi^{-1}(\\beta)\\sigma_r\\ge\\alpha$. For $\\beta\\le1/2$, $\\Phi^{-1}(\\beta)\\le0$ and the constraint reads $-\\Phi^{-1}(\\beta)\\|\\Sigma^{1/2}w\\|_2\\le\\mu^\\top w-\\alpha$: a norm bounded by an affine function, an SOC constraint. For $\\beta>1/2$ the coefficient is positive, and the set $\\{\\|\\Sigma^{1/2}w\\|\\ge(\\alpha-\\mu^\\top w)/\\Phi^{-1}(\\beta)\\}$ is the outside of a cone, which is nonconvex.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Standardisation to the quantile form"
+            },
+            {
+              "pts": 1,
+              "item": "SOC form for $\\beta\\le1/2$"
+            },
+            {
+              "pts": 1,
+              "item": "Nonconvex for $\\beta>1/2$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Solve the problem on the budget line. Give $\\theta^\\star$, the expected return and the vol of the optimal portfolio.",
+          "hints": [
+            "$w^\\top\\Sigma w=0.04\\theta^2-0.01\\theta+0.01$, $\\mu^\\top w=0.04+0.04\\theta$, $\\Phi^{-1}(0.05)=-1.645$.",
+            "The return increases with $\\theta$, so push $\\theta$ up until the constraint binds: solve $(0.19+0.04\\theta)^2=1.645^2(0.04\\theta^2-0.01\\theta+0.01)$."
+          ],
+          "solution": "<p>$\\mu^\\top w=0.04+0.04\\theta$ increases in $\\theta$, so the optimum is the largest $\\theta$ with $0.04+0.04\\theta+0.15\\ge1.645\\sqrt{0.04\\theta^2-0.01\\theta+0.01}$. At $\\theta=0$: $0.19\\ge0.1645$, feasible. Squaring at equality with $k^2=1.645^2=2.7055$:</p>$$(0.0016-0.04k^2)\\theta^2+(0.0152+0.01k^2)\\theta+(0.0361-0.01k^2)=0\\iff-0.10662\\theta^2+0.04226\\theta+0.00905=0,$$<p>positive root $\\theta^\\star=0.550$. So $w^\\star=(0.550,\\ 0.450)$, expected return $6.20\\%$, vol $12.89\\%$. Check: $6.20\\%-1.645\\times12.89\\%=-15.0\\%$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Monotone objective: constraint binds at the optimum"
+            },
+            {
+              "pts": 1,
+              "item": "Correct quadratic"
+            },
+            {
+              "pts": 1,
+              "item": "$\\theta^\\star\\approx0.550$, return $6.2\\%$, vol $12.9\\%$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Critique the Gaussian assumption. The distribution-free (one-sided Chebyshev/Cantelli) version requires $\\mu^\\top w-\\alpha\\ge\\sqrt{(1-\\beta)/\\beta}\\,\\sigma_r$. Show it is infeasible here for $\\beta=5\\%$, and find the smallest $\\beta$ for which it becomes feasible.",
+          "hints": [
+            "$\\sqrt{0.95/0.05}=4.36$. Feasibility needs $\\max_\\theta(\\mu^\\top w-\\alpha)/\\sigma_r\\ge4.36$.",
+            "That maximum is a tangency (maximum \"Sharpe ratio\" with risk-free rate $\\alpha$) problem; it is attained near $\\theta\\approx0.17$."
+          ],
+          "solution": "<p>Cantelli multiplier $\\sqrt{19}=4.36$ versus $1.645$. Feasibility requires $\\max_\\theta\\frac{0.19+0.04\\theta}{\\sqrt{0.04\\theta^2-0.01\\theta+0.01}}\\ge4.36$. This ratio is maximised at the tangency portfolio for \"risk-free rate\" $\\alpha=-15\\%$: $w\\propto\\Sigma^{-1}(\\mu-\\alpha\\mathbf 1)=\\Sigma^{-1}(0.23,0.19)=(3.6,17.2)$, normalised $\\theta=0.173$, with ratio $2.024$. Since $2.024<4.36$ the constraint is infeasible for every portfolio (even the minimum-variance one has $0.195/0.0968=2.01$). Feasible iff $\\sqrt{(1-\\beta)/\\beta}\\le2.024$, i.e. $\\beta\\ge1/(1+2.024^2)=0.196$. A distribution-free guarantee at this loss level can only be made at about 20% probability, not 5%. Fat tails matter in between: a Student-$t$ with 4 degrees of freedom has a 5% quantile (scaled to unit variance) of about $-1.51$ (less extreme than the Gaussian $-1.645$), but its 1% quantile is $-2.65$ versus $-2.33$: the Gaussian understates risk only deeper in the tail, so the choice of $\\beta$ matters.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Cantelli multiplier $4.36$ vs $1.645$"
+            },
+            {
+              "pts": 1,
+              "item": "Maximum ratio $\\approx2.02$ via tangency, hence infeasible"
+            },
+            {
+              "pts": 1,
+              "item": "Smallest feasible $\\beta\\approx0.196$"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Interpret: in what sense is this constraint a VaR constraint, and what does it leave out that CVaR would capture?",
+          "hints": [
+            "$\\operatorname{prob}(r\\le\\alpha)\\le\\beta$ says the $\\beta$-quantile of $r$ is at least $\\alpha$."
+          ],
+          "solution": "<p>The constraint says the $\\beta$-quantile of the return is at least $\\alpha$, i.e. $\\mathrm{VaR}_{\\beta}\\le-\\alpha$ (15% at 95% confidence). Under normality VaR is convex in $w$ (a norm plus a linear term). VaR says nothing about how large losses are beyond the quantile, and for non-elliptical (e.g. scenario-based, skewed) returns it is not convex. CVaR, the expected loss in the worst $\\beta$ tail, bounds the tail size, is convex for any distribution, and has an LP formulation on scenarios (Rockafellar–Uryasev).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Quantile/VaR reading of the constraint"
+            },
+            {
+              "pts": 1,
+              "item": "CVaR: tail magnitude and convexity for general distributions"
+            }
+          ]
+        }
+      ],
+      "takeaway": "A Gaussian loss-probability limit is a second-order cone constraint when $\\beta\\le1/2$. The distribution-free version multiplies the vol by $\\sqrt{(1-\\beta)/\\beta}$ and can be infeasible where the Gaussian one is comfortable."
+    },
+    {
+      "id": "cvx-portfolio-x3",
+      "title": "Beta-neutral minimum variance with a one-factor model",
+      "points": 11,
+      "difficulty": 2,
+      "source": {
+        "label": "Boyd et al. (2017), Multi-Period Trading via Convex Optimization (factor risk model)",
+        "url": "https://doi.org/10.1561/2400000023",
+        "relation": "motivated by"
+      },
+      "stem": "<p>One-factor model for three stocks: $\\Sigma=\\sigma_f^2\\,bb^\\top+D$ with market betas $b=(1.2,\\ 1.0,\\ 0.6)$, factor variance $\\sigma_f^2=0.04$ (20% market vol), idiosyncratic variances $D=\\operatorname{diag}(0.04,\\ 0.02,\\ 0.01)$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 2,
+          "prompt": "Compute the variance of the equal-weight portfolio using the exposure $y=b^\\top w$, and split it into factor and idiosyncratic parts.",
+          "hints": [
+            "$w^\\top\\Sigma w=\\sigma_f^2y^2+w^\\top Dw$."
+          ],
+          "solution": "<p>$y=b^\\top w=(1.2+1.0+0.6)/3=0.9333$. Factor variance $0.04\\times0.9333^2=0.03484$; idiosyncratic $\\frac19(0.04+0.02+0.01)=0.00778$. Total $0.04262$ (vol $20.6\\%$), about $82\\%$ from the factor. The computation never forms $\\Sigma$: $O(nk)$ instead of $O(n^2)$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Exposure $0.933$"
+            },
+            {
+              "pts": 1,
+              "item": "Variance $0.0426$ with the factor/idio split"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Find the minimum-variance portfolio subject to $\\mathbf 1^\\top w=1$ and $b^\\top w=0$ (fully invested, beta-neutral). Show that $w=D^{-1}(a\\mathbf 1+cb)$ for scalars $a,c$, compute them, and show that the minimum variance equals $a$.",
+          "hints": [
+            "With $b^\\top w=0$ the factor term vanishes, so you minimise $w^\\top Dw$ subject to two linear constraints.",
+            "The $2\\times2$ system has entries $\\sum1/D_i=175$, $\\sum b_i/D_i=140$, $\\sum b_i^2/D_i=122$."
+          ],
+          "solution": "<p>On $b^\\top w=0$, $w^\\top\\Sigma w=w^\\top Dw$. KKT: $2Dw=a'\\mathbf 1+c'b$, so $w=D^{-1}(a\\mathbf 1+cb)$. The constraints give</p>$$\\begin{pmatrix}175&140\\\\140&122\\end{pmatrix}\\begin{pmatrix}a\\\\c\\end{pmatrix}=\\begin{pmatrix}1\\\\0\\end{pmatrix}\\Rightarrow\\begin{pmatrix}a\\\\c\\end{pmatrix}=\\frac1{1750}\\begin{pmatrix}122\\\\-140\\end{pmatrix}=\\begin{pmatrix}0.06971\\\\-0.08\\end{pmatrix}.$$<p>$w_i=(a+cb_i)/D_i$: $w=(-0.657,\\ -0.514,\\ 2.171)$. Check: sum $1$, beta $-0.789-0.514+1.303=0$. Variance $w^\\top Dw=w^\\top(a\\mathbf 1+cb)=a\\cdot1+c\\cdot0=a=0.0697$, vol $26.4\\%$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Factor term vanishes; reduces to minimising $w^\\top Dw$"
+            },
+            {
+              "pts": 1,
+              "item": "Form $w=D^{-1}(a\\mathbf 1+cb)$ and the $2\\times2$ system"
+            },
+            {
+              "pts": 1,
+              "item": "$w=(-0.657,-0.514,2.171)$"
+            },
+            {
+              "pts": 1,
+              "item": "Variance $=a=0.0697$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "Compute the Euler risk contributions $RC_i=w_i(\\Sigma w)_i/\\sigma_p$ and interpret them. Why is the portfolio so levered?",
+          "hints": [
+            "With $b^\\top w=0$, $\\Sigma w=Dw$."
+          ],
+          "solution": "<p>$\\Sigma w=Dw+\\sigma_f^2b(b^\\top w)=Dw$, so $RC_i=w_i^2D_i/\\sigma_p$: $(0.0654,\\ 0.0200,\\ 0.1786)$, summing to $\\sigma_p=0.264$, i.e. $25\\%,\\ 8\\%,\\ 68\\%$. All risk is idiosyncratic, concentrated in the low-beta stock. To be fully invested and beta-neutral with all betas positive, the portfolio must be long the low-beta name (217%) and short the high-beta names. With betas this close, neutralising a unit of net long exposure needs large gross positions (gross leverage $3.34$).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Contributions $(0.065,0.020,0.179)$ summing to $\\sigma_p$"
+            },
+            {
+              "pts": 1,
+              "item": "All idiosyncratic, dominated by stock 3"
+            },
+            {
+              "pts": 1,
+              "item": "Leverage explained by positive betas and the budget"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: betas are estimated. If each true beta can differ from the estimate by up to $\\pm0.1$, what is the worst-case factor exposure and vol of this portfolio? What does that suggest for the formulation?",
+          "hints": [
+            "Worst-case $|(b+\\delta)^\\top w|=0.1\\|w\\|_1$ since $b^\\top w=0$."
+          ],
+          "solution": "<p>$(b+\\delta)^\\top w=\\delta^\\top w$, maximised in absolute value at $0.1\\|w\\|_1=0.1\\times3.343=0.334$. That adds factor variance $0.04\\times0.334^2=0.00447$: total vol $\\sqrt{0.0697+0.0045}=27.2\\%$, with a market exposure of a third of NAV in the worst case. Exact neutrality to a noisy beta is fragile, and the error scales with gross leverage. Better: a robust exposure constraint ($|b^\\top w|+0.1\\|w\\|_1\\le\\epsilon$, which penalises leverage), a soft penalty on exposure, or shrunk/Bayesian betas.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Worst exposure $0.1\\|w\\|_1=0.334$ and vol $27.2\\%$"
+            },
+            {
+              "pts": 1,
+              "item": "Robust or soft neutrality / leverage penalty as remedy"
+            }
+          ]
+        }
+      ],
+      "takeaway": "With a factor model, neutralising the factor kills the factor term and leaves a diagonal QP with closed form $w=D^{-1}(a\\mathbf 1+cb)$. The leverage this needs makes the neutrality only as good as the beta estimates."
+    },
+    {
+      "id": "cvx-portfolio-x4",
+      "title": "No-trade bands and the 3/2-power impact trade",
+      "points": 10,
+      "difficulty": 2,
+      "source": {
+        "label": "Boyd et al. (2017), Multi-Period Trading via Convex Optimization (transaction cost model)",
+        "url": "https://doi.org/10.1561/2400000023",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Single-name, single-period trade decision. Current holding $h$ (fraction of NAV), trade $z$, post-trade holding $h+z$. Daily alpha $\\alpha=20$ bp, daily variance $\\sigma^2=0.0004$ (2% vol), risk aversion $\\gamma=50$, half-spread $a=5$ bp. Objective: $\\max_z\\ \\alpha(h+z)-\\gamma\\sigma^2(h+z)^2-a|z|$ (part a), and the impact model $c|z|^{3/2}$ (part b).</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Show that the optimal post-trade holding is the projection of $h$ onto the band $\\big[\\frac{\\alpha-a}{2\\gamma\\sigma^2},\\frac{\\alpha+a}{2\\gamma\\sigma^2}\\big]$. Compute the band and the trade for $h=2\\%$.",
+          "hints": [
+            "Optimality: $\\alpha-2\\gamma\\sigma^2(h+z)\\in a\\,\\partial|z|$."
+          ],
+          "solution": "<p>Let $x=h+z$. Optimality: $\\alpha-2\\gamma\\sigma^2x\\in a\\,\\partial|z|$. If $z>0$: $x=\\frac{\\alpha-a}{2\\gamma\\sigma^2}$; if $z<0$: $x=\\frac{\\alpha+a}{2\\gamma\\sigma^2}$; if $z=0$: need $|\\alpha-2\\gamma\\sigma^2h|\\le a$, i.e. $h$ inside the band. So $x^\\star=\\Pi_{[L,U]}(h)$ with $L,U=\\frac{\\alpha\\mp a}{2\\gamma\\sigma^2}$. Numbers: $2\\gamma\\sigma^2=0.04$; target (no costs) $0.002/0.04=5\\%$; band $[0.0015/0.04,\\ 0.0025/0.04]=[3.75\\%,\\ 6.25\\%]$. From $h=2\\%$, buy $z=1.75\\%$ of NAV to reach the lower edge $3.75\\%$, not the 5% target.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Subgradient optimality condition"
+            },
+            {
+              "pts": 1,
+              "item": "Projection onto the band"
+            },
+            {
+              "pts": 1,
+              "item": "Band $[3.75\\%,6.25\\%]$, trade $1.75\\%$"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Ignore risk and consider $\\max_z\\ \\alpha z-a|z|-c|z|^{3/2}$ with $c=0.02$. Derive $z^\\star$ in closed form and compute it, the net profit, and the fraction of gross alpha kept.",
+          "hints": [
+            "For $\\alpha>a$, $z>0$ and $\\alpha-a=\\tfrac32cz^{1/2}$."
+          ],
+          "solution": "<p>If $|\\alpha|\\le a$, $z^\\star=0$. For $\\alpha>a$: $\\alpha-a-\\tfrac32cz^{1/2}=0\\Rightarrow z^\\star=\\Big(\\frac{2(\\alpha-a)}{3c}\\Big)^2$. With $\\alpha-a=0.0015$: $z^\\star=(0.003/0.06)^2=0.05^2=0.0025$ (25 bp of NAV). Gross alpha $\\alpha z=5\\times10^{-6}$, spread $1.25\\times10^{-6}$, impact $c z^{3/2}=0.02\\times1.25\\times10^{-4}=2.5\\times10^{-6}$, net $1.25\\times10^{-6}$, i.e. 25% of the gross alpha. At the optimum, impact cost is two thirds of $(\\alpha-a)z$: the general rule for a $3/2$-power cost is that marginal impact $\\tfrac32cz^{1/2}$ equals $\\tfrac32$ times average impact.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Closed form $z^\\star=(2(\\alpha-a)/(3c))^2$"
+            },
+            {
+              "pts": 1,
+              "item": "$z^\\star=25$ bp"
+            },
+            {
+              "pts": 1,
+              "item": "Net profit and the 2/3 impact share (25% of gross kept)"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Interpret: how does the band width depend on volatility and risk aversion, and why do practitioners multiply $a$ by a tuned $\\gamma_{\\text{trade}}>1$ in single-period optimisation?",
+          "hints": [
+            "Width $=a/(\\gamma\\sigma^2)$. What does a single-period model ignore about tomorrow?"
+          ],
+          "solution": "<p>The band width is $\\frac{a}{\\gamma\\sigma^2}$: wider for high spreads, narrower for volatile names or high risk aversion, where deviating from target is expensive in risk. Single-period optimisation charges the cost once but credits only one period of alpha, while a position, once bought, earns alpha for several periods and may need to be traded back. It also uses noisy alphas that would cause churn. Scaling costs by $\\gamma_{\\text{trade}}$ (tuned in back-tests, often well above 1) widens the band to approximate the multi-period trade-off and to suppress noise trading.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Band width $a/(\\gamma\\sigma^2)$ and its comparative statics"
+            },
+            {
+              "pts": 1,
+              "item": "$\\gamma_{\\text{trade}}$ compensates for single-period myopia / forecast noise"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique the $3/2$-power model in (b) as used inside a daily optimiser: name two features of real impact it misses.",
+          "hints": [
+            "Is impact instantaneous and independent of yesterday's trading?"
+          ],
+          "solution": "<p>(1) Impact is transient and decays over time (propagator models): trading the same name on consecutive days costs more than two independent trades, which a per-period separable cost ignores. (2) The coefficient depends on participation (trade size relative to traded volume), and volume varies with time of day, events and the trading of others; a fixed $c$ misprices large trades on low-volume days. Also: the model is in expectation and ignores the variance of execution cost, and permanent impact means your own trades move the prices that feed tomorrow's signal.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Transient/decaying impact across periods"
+            },
+            {
+              "pts": 1,
+              "item": "Volume/participation dependence or cost variance / permanent impact"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Linear costs create a no-trade band of width $a/(\\gamma\\sigma^2)$ around the target; a $3/2$-power cost gives a closed-form trade where impact eats two thirds of the spread-adjusted alpha."
+    },
+    {
+      "id": "cvx-portfolio-x5",
+      "title": "Worst-case covariance in a Frobenius ball is ridge shrinkage",
+      "points": 10,
+      "difficulty": 2,
+      "source": {
+        "label": "Boyd et al. (2017), Multi-Period Trading via Convex Optimization (covariance forecast error)",
+        "url": "https://doi.org/10.1561/2400000023",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Your covariance forecast is $\\hat\\Sigma$, and you only trust it up to a symmetric perturbation $\\Delta$ with $\\|\\Delta\\|_F\\le\\rho$. You minimise the worst-case variance $\\sup_{\\|\\Delta\\|_F\\le\\rho}w^\\top(\\hat\\Sigma+\\Delta)w$ subject to $\\mathbf 1^\\top w=1$. Two assets with vols 20% and 10%, correlation 0.9:</p>$$\\hat\\Sigma=\\begin{pmatrix}0.04&0.018\\\\0.018&0.01\\end{pmatrix}.$$",
+      "parts": [
+        {
+          "label": "a",
+          "points": 3,
+          "prompt": "Show that $\\sup_{\\|\\Delta\\|_F\\le\\rho}w^\\top\\Delta w=\\rho\\|w\\|_2^2$, so the robust problem is $\\min w^\\top(\\hat\\Sigma+\\rho I)w$ s.t. $\\mathbf 1^\\top w=1$.",
+          "hints": [
+            "$w^\\top\\Delta w=\\langle\\Delta,ww^\\top\\rangle_F$; apply Cauchy–Schwarz in the Frobenius inner product."
+          ],
+          "solution": "<p>$w^\\top\\Delta w=\\operatorname{tr}(\\Delta ww^\\top)=\\langle\\Delta,ww^\\top\\rangle_F\\le\\|\\Delta\\|_F\\|ww^\\top\\|_F=\\rho\\|w\\|_2^2$, since $\\|ww^\\top\\|_F=\\|w\\|_2^2$. Equality at $\\Delta=\\rho\\,ww^\\top/\\|w\\|_2^2$, which is symmetric (and PSD, so $\\hat\\Sigma+\\Delta$ stays a valid covariance). Hence the worst-case variance is $w^\\top(\\hat\\Sigma+\\rho I)w$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Frobenius Cauchy–Schwarz"
+            },
+            {
+              "pts": 1,
+              "item": "Maximiser $\\rho ww^\\top/\\|w\\|^2$ is admissible"
+            },
+            {
+              "pts": 1,
+              "item": "Robust problem $=$ ridge-shrunk covariance"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Compute the minimum-variance portfolio for $\\rho=0$ and $\\rho=0.005$. Report weights, gross leverage, nominal variance $w^\\top\\hat\\Sigma w$ and worst-case variance.",
+          "hints": [
+            "Two-asset formula: $w_1=(\\Sigma_{22}-\\Sigma_{12})/(\\Sigma_{11}+\\Sigma_{22}-2\\Sigma_{12})$."
+          ],
+          "solution": "<p>$\\rho=0$: $w_1=(0.01-0.018)/(0.05-0.036)=-0.571$, $w=(-0.571,\\ 1.571)$, gross $2.14$, variance $0.00543$ (vol 7.4%).</p><p>$\\rho=0.005$: $\\hat\\Sigma+\\rho I$ has diagonal $(0.045,0.015)$, so $w_1=(0.015-0.018)/(0.06-0.036)=-0.125$, $w=(-0.125,\\ 1.125)$, gross $1.25$. Nominal variance $0.00822$ (vol 9.1%), worst-case $0.00822+0.005\\times1.281=0.01463$. For comparison, the $\\rho=0$ portfolio has worst-case variance $0.00543+0.005\\times2.796=0.01941$, so the robust portfolio is much better in the worst case and pays about 1.7 vol points nominally.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$\\rho=0$: $(-0.571,1.571)$, variance $0.0054$"
+            },
+            {
+              "pts": 1,
+              "item": "$\\rho=0.005$: $(-0.125,1.125)$"
+            },
+            {
+              "pts": 1,
+              "item": "Nominal vs worst-case variances, comparison with the non-robust portfolio"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Interpret $\\hat\\Sigma+\\rho I$ spectrally and explain why it reduces leverage, relating it to linear shrinkage (Ledoit–Wolf).",
+          "hints": [
+            "Eigenvalues of $\\hat\\Sigma$ are about $0.0484$ and $0.00157$."
+          ],
+          "solution": "<p>Adding $\\rho I$ adds $\\rho$ to every eigenvalue: $0.0484\\to0.0534$, $0.00157\\to0.00657$, so the condition number drops from 31 to 8. The min-variance portfolio loads on $\\Sigma^{-1}\\mathbf 1$, heavily on the small-eigenvalue direction (the long-short spread between the two correlated assets). Raising that eigenvalue makes the spread look riskier, which cuts the hedge ratio and the gross leverage. This is linear shrinkage toward a multiple of the identity, as in Ledoit–Wolf ($(1-\\delta)\\hat\\Sigma+\\delta\\bar\\lambda I$), up to a rescaling that does not change the min-variance weights. It is also an $\\ell_2$ penalty on weights: $\\min w^\\top\\hat\\Sigma w+\\rho\\|w\\|^2$.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Eigenvalue shift and lower condition number"
+            },
+            {
+              "pts": 1,
+              "item": "Link to small-eigenvalue spread bets, Ledoit–Wolf and $\\ell_2$ weight penalty"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: what is wrong with a Frobenius ball as the uncertainty model for an equity covariance matrix, and what would you use instead?",
+          "hints": [
+            "Is the estimation error the same size in every direction and for every asset?"
+          ],
+          "solution": "<p>The Frobenius ball is rotation invariant and in absolute variance units: it assumes the same error size in every direction and for every asset, so a 10%-vol utility and a 60%-vol biotech get the same absolute penalty. Real estimation error is relative (proportional to $\\sqrt{\\Sigma_{ii}\\Sigma_{jj}}$) and largest in the small-eigenvalue directions. Better: the elementwise relative box of Boyd et al. (2017)/Markowitz++ (which yields a penalty $(\\sum_i\\sigma_i|w_i|)^2$), a factor-structured uncertainty set (errors in loadings and factor covariance), or nonlinear shrinkage that targets the small eigenvalues.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Isotropic, absolute-scale error assumption is unrealistic"
+            },
+            {
+              "pts": 1,
+              "item": "Names a structured alternative (relative box, factor-structured set, nonlinear shrinkage)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Robustness to a Frobenius-ball error in the covariance is exactly ridge shrinkage $\\hat\\Sigma+\\rho I$: it de-levers the small-eigenvalue spread bets, but treats every asset and direction as equally uncertain."
+    },
+    {
+      "id": "cvx-portfolio-x6",
+      "title": "Trade partially toward the target: multi-period vs single-period",
+      "points": 12,
+      "difficulty": 3,
+      "source": {
+        "label": "Gârleanu & Pedersen (2013), Dynamic Trading with Predictable Returns and Transaction Costs, J. Finance 68(6); Boyd et al. (2017) ch. 5",
+        "url": "https://doi.org/10.1111/jofi.12080",
+        "relation": "motivated by"
+      },
+      "stem": "<p>One asset, constant target holding $h^\\star$ (e.g. $\\alpha/(\\gamma\\sigma^2)$). Each period you choose $h_t$ and pay tracking and quadratic trading costs:</p>$$\\min_{h_1,h_2,\\dots}\\ \\sum_{t\\ge1}\\Big[\\tfrac k2(h_t-h^\\star)^2+\\tfrac\\lambda2(h_t-h_{t-1})^2\\Big],\\qquad h_0\\ \\text{given},$$<p>with $k=1$, $\\lambda=12$ (no discounting). Write $x_t=h_t-h^\\star$.</p>",
+      "parts": [
+        {
+          "label": "a",
+          "points": 4,
+          "prompt": "Using a value function $V(x)=\\tfrac P2x^2$, derive the Bellman equation and show that the optimal policy is $x_t=(1-a)x_{t-1}$ with $P=\\frac{-k+\\sqrt{k^2+4k\\lambda}}{2}$ and $1-a=\\frac{\\lambda}{k+\\lambda+P}$.",
+          "hints": [
+            "$V(x_0)=\\min_x\\ \\tfrac k2x^2+\\tfrac\\lambda2(x-x_0)^2+V(x)$.",
+            "The minimiser is $x=\\lambda x_0/(k+\\lambda+P)$; substituting gives $P=\\lambda(k+P)/(k+\\lambda+P)$."
+          ],
+          "solution": "<p>The problem is stationary, so $V(x_0)=\\min_x\\ \\tfrac k2x^2+\\tfrac\\lambda2(x-x_0)^2+\\tfrac P2x^2$. FOC: $(k+P)x+\\lambda(x-x_0)=0\\Rightarrow x=\\frac{\\lambda}{k+\\lambda+P}x_0$. Let $S=k+\\lambda+P$. Substituting, $\\tfrac{k+P}2\\frac{\\lambda^2}{S^2}x_0^2+\\tfrac\\lambda2\\frac{(k+P)^2}{S^2}x_0^2=\\frac{\\lambda(k+P)}{2S}x_0^2$, so</p>$$P=\\frac{\\lambda(k+P)}{k+\\lambda+P}\\iff P^2+kP-k\\lambda=0\\iff P=\\frac{-k+\\sqrt{k^2+4k\\lambda}}2,$$<p>the positive root ($V\\ge0$). The policy is $x_t=(1-a)x_{t-1}$ with $1-a=\\lambda/(k+\\lambda+P)$, i.e. trade a fraction $a=\\frac{k+P}{k+\\lambda+P}$ of the way to the target each period.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Bellman equation with quadratic value function"
+            },
+            {
+              "pts": 1,
+              "item": "FOC and the linear policy"
+            },
+            {
+              "pts": 2,
+              "item": "Riccati equation $P^2+kP-k\\lambda=0$ and positive root"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 3,
+          "prompt": "Compute $P$, $a$, the path $h_t$ from $h_0=0$ for $t=1,2,3$ (in units of $h^\\star$), and the half-life of the gap.",
+          "hints": [
+            "$\\sqrt{1+48}=7$."
+          ],
+          "solution": "<p>$P=(-1+7)/2=3$, $1-a=12/(1+12+3)=0.75$, $a=0.25$. Path: $h_t/h^\\star=1-0.75^t$: $0.25,\\ 0.4375,\\ 0.578$. Half-life $\\ln2/\\ln(4/3)=2.41$ periods. (A numerical solution of the finite-horizon problem with 200 periods reproduces these values.)</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "$P=3$, $a=0.25$"
+            },
+            {
+              "pts": 1,
+              "item": "Path $0.25,0.4375,0.578$"
+            },
+            {
+              "pts": 1,
+              "item": "Half-life $2.41$"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 3,
+          "prompt": "A single-period optimiser (SPO) solves $\\min_x\\tfrac k2x^2+\\tfrac{\\lambda'}2(x-x_0)^2$ each period. With the true cost $\\lambda'=\\lambda$, what fraction does it trade? Find the cost multiplier $\\gamma_{\\text{trade}}=\\lambda'/\\lambda$ that makes SPO reproduce the optimal multi-period policy exactly, and explain why it is below 1.",
+          "hints": [
+            "SPO trades fraction $k/(k+\\lambda')$."
+          ],
+          "solution": "<p>SPO: $x=\\frac{\\lambda'}{k+\\lambda'}x_0$, so it trades a fraction $\\frac{k}{k+\\lambda'}$. With $\\lambda'=12$: $1/13=0.077$, less than a third of the optimal $0.25$: the myopic optimiser trades too slowly. Matching $\\frac{\\lambda'}{k+\\lambda'}=0.75$ gives $\\lambda'=3k=3$, so $\\gamma_{\\text{trade}}=3/12=1/4$. (Indeed $\\lambda'=P$ in this example: in general $1-a=\\lambda/(k+\\lambda+P)$, so $\\lambda'=k\\lambda/(k+P)$.) It is below 1 because SPO counts only one period of tracking benefit, while a trade reduces the tracking error in all future periods. Being near the target has value $\\tfrac P2x^2$ beyond today, so the effective cost of trading per unit of benefit is lower than it appears.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "SPO fraction $1/13$"
+            },
+            {
+              "pts": 1,
+              "item": "$\\lambda'=3$, $\\gamma_{\\text{trade}}=1/4$"
+            },
+            {
+              "pts": 1,
+              "item": "Explanation: future tracking benefit ignored by SPO"
+            }
+          ]
+        },
+        {
+          "label": "d",
+          "points": 2,
+          "prompt": "Critique: in practice $\\gamma_{\\text{trade}}$ is often tuned well above 1. Reconcile this with (c) by naming two features of real problems that the model here leaves out.",
+          "hints": [
+            "Here the target is constant and known. What if alpha decays and is noisy, and costs are linear?"
+          ],
+          "solution": "<p>(1) Alpha decays and is noisy: with a mean-reverting signal, Gârleanu–Pedersen show the aim portfolio is a weighted average of current and expected future targets, so you should trade less toward today's target, and noise in the forecast makes trading on it costly churn. Both push the effective cost multiplier up. (2) Costs have linear (spread) and $3/2$-power components, not quadratic: linear costs create no-trade bands rather than partial adjustment, and a multiplier above 1 widens the band to avoid round trips. Also, back-test tuning absorbs model error in the risk and cost forecasts. The equivalence in (c) is specific to a constant target and quadratic costs; with a time-varying target, no single constant multiplier reproduces the multi-period policy.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Alpha decay/noise: aim portfolio, trade less"
+            },
+            {
+              "pts": 1,
+              "item": "Linear/nonquadratic costs (bands) or model-error absorption; equivalence is special to constant target"
+            }
+          ]
+        }
+      ],
+      "takeaway": "With quadratic costs and a constant target, the optimal multi-period policy trades a fixed fraction $a$ toward the target. Single-period optimisation with a correctly chosen cost multiplier reproduces it, but that multiplier depends on the alpha dynamics, which is why it has to be tuned."
+    }
   ]
 }
 );
