@@ -40,6 +40,7 @@ If the document is longer than ~120 pages, such as a whole book or a long set of
      - Include a `debate` if the related-work search found a real disagreement. Both sides must cite verified refs.
      - `source.label` points into the document, for example "Sec. 3.2, eq. (7)" with relation "motivated by", or to the verified external reference.
      - 2–3 tiered hints, 3–6 keyPoints and 1–3 followUps per question.
+   - `problems`: 4–6 exam-style problems on the document's core results, following "Problem sets" in `tools/SCHEMA.md` (multi-part, points, full worked solution, rubric; e.g. "derive eq. (7) under assumption A2", "compute X for this 3-asset example", "which assumption fails if…"). Verify every computation numerically before writing the solution. `source.label` points into the document (e.g. "Sec. 3.2, eq. (7)").
    - `flashcards`: 8–15, **only** definitions, notation and formulas.
    - `connections`, `related`, `openQuestions` (4–6), `brainstorm` (4–6). Brainstorm prompts should help the learner design a test on public data.
    - `file`: the relative path of the source (for example `local/inbox/x.pdf`). `addedOn`: today's date, YYYY-MM-DD.

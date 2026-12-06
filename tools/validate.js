@@ -54,6 +54,30 @@ function checkQuestion(E, q, i, needExternal) {
   [q.prompt, q.whyItMatters, ...(q.hints || []), ...(q.keyPoints || []), ...(q.followUps || [])].forEach(t => checkText(E, L, t));
 }
 
+function checkProblem(E, p, i) {
+  const L = `problem ${i} (${p.id || '?'})`;
+  if (!isStr(p.id)) E(`${L}: id required`); else { if (ids.has(p.id)) E('duplicate problem id ' + p.id); ids.add(p.id); }
+  for (const k of ['title', 'stem']) if (!isStr(p[k])) E(`${L}: ${k} required`);
+  if (![1, 2, 3].includes(p.difficulty)) E(`${L}: difficulty 1..3`);
+  const s = p.source || {};
+  if (!isStr(s.label) || !RELS.includes(s.relation)) E(`${L}: source {label, url, relation}`);
+  if (!arr(p.parts, 2)) E(`${L}: at least 2 parts`);
+  let sum = 0;
+  (p.parts || []).forEach((pt, j) => {
+    const PL = `${L} part ${pt.label || j}`;
+    if (!isStr(pt.label) || !isStr(pt.prompt) || !isStr(pt.solution)) E(`${PL}: label/prompt/solution required`);
+    if (typeof pt.points !== 'number' || pt.points <= 0) E(`${PL}: points > 0`);
+    if (!arr(pt.hints, 1)) E(`${PL}: at least 1 hint`);
+    if (!arr(pt.rubric, 2)) E(`${PL}: rubric needs at least 2 items`);
+    const rs = (pt.rubric || []).reduce((a, r) => { if (typeof r.pts !== 'number' || !isStr(r.item)) E(`${PL}: rubric items {pts, item}`); return a + (r.pts || 0); }, 0);
+    if (rs !== pt.points) E(`${PL}: rubric points ${rs} != part points ${pt.points}`);
+    sum += pt.points || 0;
+    [pt.prompt, pt.solution, ...(pt.hints || []), ...(pt.rubric || []).map(r => r.item)].forEach(t => checkText(E, PL, t));
+  });
+  if (sum !== p.points) E(`${L}: parts sum to ${sum} but points = ${p.points}`);
+  [p.stem, p.takeaway || ''].forEach(t => checkText(E, L, t));
+}
+
 for (const f of files) {
   if (['subject.js', 'index.js'].includes(path.basename(f))) continue;
   if (/[\\/]feed[\\/]weeks[\\/]/.test(f)) { // weekly digests exported by feeds/export_learnlab.py
@@ -107,6 +131,7 @@ for (const f of files) {
     const types = new Set((m.questions || []).map(q => q.type));
     if (types.size < 4) E(`questions: use at least 4 different types (have ${[...types].join(',')})`);
     (m.projects || []).forEach((p, i) => checkProject(E, p, i));
+    (m.problems || []).forEach((p, i) => checkProblem(E, p, i));
   }
 
   if (kind === 'material') {
@@ -117,6 +142,7 @@ for (const f of files) {
     (m.outline || []).forEach((o, i) => { if (!isStr(o.id) || !isStr(o.title) || !isStr(o.gist)) E(`outline ${i}: id/title/gist required`); checkText(E, `outline ${i}`, [o.gist, ...(o.keyIdeas || []), ...(o.equations || []).map(x => '$' + x + '$')].join(' ')); });
     if (!arr(m.questions, 5)) E('material.questions: at least 5');
     (m.questions || []).forEach((q, i) => checkQuestion(E, q, i, false));
+    (m.problems || []).forEach((p, i) => checkProblem(E, p, i));
     (m.flashcards || []).forEach((c, i) => { if (!isStr(c.q) || !isStr(c.a)) E(`flashcard ${i}: q/a required`); });
     (m.connections || []).forEach((c, i) => { if (!isStr(c.moduleId) || !isStr(c.why)) E(`connection ${i}: moduleId/why required`); });
     (m.related || []).forEach((r, i) => { if (!isStr(r.label) || !['builds on', 'challenges', 'extends', 'applies'].includes(r.relation)) E(`related ${i}: label + relation builds on|challenges|extends|applies`); });

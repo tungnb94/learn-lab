@@ -9,6 +9,7 @@
     preds: {},     // labId -> [{params, guess, actual, note, date}]
     hyps: {},      // hypothesisId -> {a, b, hypothesis, why, test, kill, result, status, date}
     matRead: {},   // materialId -> {sectionId: date}
+    probs: {},     // problemId -> {ans, hints, shown, got: {part: [bool]}, score, rating, ratedOn}
     feed: {},      // feedItemId -> {item, week, topic, type, read, saved, note}
     quiz: {}       // legacy (retired multiple-choice)
   });

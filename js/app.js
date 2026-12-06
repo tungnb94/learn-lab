@@ -63,15 +63,17 @@
   function unitProgress(u) {
     const st = Store.load();
     const Q = (u.questions || []).length, qs = (u.questions || []).filter(q => (st.answers[q.id] || {}).rating === 2).length;
+    const PR = (u.problems || []).length, ps = (u.problems || []).filter(p => (st.probs[p.id] || {}).rating === 2).length;
+    const qf = PR ? 0.5 * (Q ? qs / Q : 0) + 0.5 * (ps / PR) : (Q ? qs / Q : 0);
     const C = (u.flashcards || []).length, cm = (u.flashcards || []).filter((_, i) => Store.mastered(cardKey(u, i))).length;
     if (u.isMaterial) {
       const O = u.outline.length, orr = u.outline.filter(o => (st.matRead[u.id] || {})[o.id]).length;
-      return { O, orr, Q, qs, C, cm, total: 0.4 * (O ? orr / O : 0) + 0.45 * (Q ? qs / Q : 0) + 0.15 * (C ? cm / C : 0) };
+      return { O, orr, Q, qs, PR, ps, C, cm, total: 0.4 * (O ? orr / O : 0) + 0.45 * qf + 0.15 * (C ? cm / C : 0) };
     }
     const L = u.lessons.length, lr = u.lessons.filter(l => st.lessons[l.id]).length;
     const P = u.projects.length, pd = u.projects.filter(p => (st.projects[p.id] || {}).status === "done").length;
-    const total = 0.25 * (lr / L) + 0.3 * (Q ? qs / Q : 0) + 0.15 * (C ? cm / C : 0) + 0.3 * (P ? pd / P : 0);
-    return { L, lr, Q, qs, C, cm, P, pd, total };
+    const total = 0.25 * (lr / L) + 0.3 * qf + 0.15 * (C ? cm / C : 0) + 0.3 * (P ? pd / P : 0);
+    return { L, lr, Q, qs, PR, ps, C, cm, P, pd, total };
   }
   function dueItems() {
     const st = Store.load(), out = [];
@@ -81,6 +83,7 @@
       const on = started(u);
       (u.flashcards || []).forEach((_, i) => { const k = cardKey(u, i); if (on ? Store.isDue(k) : Store.isScheduledDue(k)) out.push({ kind: "card", u, i }); });
       (u.questions || []).forEach(q => { if (Store.isScheduledDue("Q:" + q.id)) out.push({ kind: "q", u, q }); });
+      (u.problems || []).forEach(p => { if (Store.isScheduledDue("P:" + p.id)) out.push({ kind: "prob", u, p }); });
     });
     Object.entries(st.mis).forEach(([id, m]) => { if (Store.isScheduledDue("M:" + id)) out.push({ kind: "mis", id, m }); });
     return out;
@@ -151,7 +154,7 @@
   /* ---------- module ---------- */
   const labsFor = id => (window.LABS || []).filter(l => l.module === id);
   function modTabs(m) {
-    return [["learn", "Lessons"], ["cheatsheet", "Cheatsheet"], ["questions", "Deep Questions"]]
+    return [["learn", "Lessons"], ["cheatsheet", "Cheatsheet"]].concat((m.problems || []).length ? [["problems", "Problems"]] : []).concat([["questions", "Deep Questions"]])
       .concat(labsFor(m.id).length ? [["lab", "Lab"]] : [])
       .concat([["teach", "Teach it"], ["cards", "Flashcards"], ["projects", "Projects"], ["frontier", "Frontier"]]);
   }
@@ -168,7 +171,7 @@
       <section id="pane" class="pane"></section>
       <nav class="pager">${prev ? `<a href="#/m/${prev.id}/learn">← ${esc(prev.title)}</a>` : "<span></span>"}${next ? `<a href="#/m/${next.id}/learn">${esc(next.title)} →</a>` : "<span></span>"}</nav>`;
     const pane = $("#pane");
-    ({ learn: paneLearn, cheatsheet: paneCheat, questions: paneQuestions, lab: paneModuleLab, teach: paneTeach, cards: paneCards, projects: paneProjects, frontier: paneFrontier })[tab](pane, m, arg);
+    ({ learn: paneLearn, cheatsheet: paneCheat, problems: paneProblems, questions: paneQuestions, lab: paneModuleLab, teach: paneTeach, cards: paneCards, projects: paneProjects, frontier: paneFrontier })[tab](pane, m, arg);
   }
 
   function paneLearn(pane, m, arg) {
@@ -280,6 +283,69 @@
     draw();
   }
 
+  /* ---------- problem sets: exam-style, multi-part, worked solutions, point rubric ---------- */
+  const probScore = (p, r) => p.parts.reduce((a, pt) => a + pt.rubric.reduce((b, x, k) => b + (((r.got || {})[pt.label] || [])[k] ? x.pts : 0), 0), 0);
+  const probRating = (p, r) => { const f = probScore(p, r) / p.points; return f >= 0.8 ? 2 : f >= 0.4 ? 1 : 0; };
+  function paneProblems(pane, u, arg) {
+    const all = u.problems || [];
+    if (!all.length) { pane.innerHTML = `<div class="done-box"><h3>Problem set in preparation</h3><p>Exam-style problems for this module are not available yet.</p></div>`; return; }
+    const st = Store.load();
+    let i = Math.max(0, Math.min(all.length - 1, parseInt(arg, 10) || 0));
+    const draw = () => {
+      const p = all[i], r = st.probs[p.id] = st.probs[p.id] || { ans: {}, hints: {}, shown: {}, got: {} };
+      const sc = probScore(p, r), done = p.parts.every(pt => r.shown[pt.label]);
+      pane.innerHTML = `
+        <p class="meta">Exam-style problems: answer on paper or below, then open the worked solution and score yourself against the rubric. Under 80% brings the problem back in review.</p>
+        <div class="qnav">${all.map((x, k) => { const rx = st.probs[x.id]; const rt = rx && rx.rating; return `<button type="button" data-go="${k}" class="dot${k === i ? " on" : ""}${rt === 2 ? " solid" : rt === 1 ? " partial" : rt === 0 ? " missed" : ""}" aria-label="Problem ${k + 1}">${k + 1}</button>`; }).join("")}</div>
+        <article class="dq prob">
+          <header><span class="badge pts">${p.points} points</span><span class="diff" title="Difficulty">${"●".repeat(p.difficulty)}${"○".repeat(3 - p.difficulty)}</span>${srcLine(p.source)}</header>
+          <h3 class="prob-t">${esc(p.title)}</h3>
+          <div class="dq-prompt">${p.stem}</div>
+          ${p.parts.map(pt => { const h = r.hints[pt.label] || 0, got = r.got[pt.label] || [];
+            return `<section class="part" data-part="${esc(pt.label)}">
+              <div class="part-q"><b>${esc(pt.label)})</b> <span class="meta">[${pt.points} pts]</span> ${pt.prompt}</div>
+              <label class="notes">Your answer<textarea rows="5" data-ans>${esc(r.ans[pt.label] || "")}</textarea></label>
+              <div class="hints">${(pt.hints || []).slice(0, h).map((x, k) => `<div class="hint"><b>Hint ${k + 1}.</b> ${x}</div>`).join("")}</div>
+              <div class="row">${h < (pt.hints || []).length ? `<button class="btn small" type="button" data-hint>Hint ${h + 1} of ${pt.hints.length}</button>` : ""}
+                ${r.shown[pt.label] ? "" : `<button class="btn small primary" type="button" data-show>Show worked solution</button>`}</div>
+              ${r.shown[pt.label] ? `<div class="sol"><h4>Worked solution</h4>${pt.solution}
+                <h4>Score yourself</h4><ul class="rubric">${pt.rubric.map((x, k) => `<li><label><input type="checkbox" data-rub="${k}"${got[k] ? " checked" : ""}> <span class="meta">[${x.pts}]</span> ${x.item}</label></li>`).join("")}</ul></div>` : ""}
+            </section>`; }).join("")}
+          ${done ? `<div class="prob-foot"><p><b>Score: <span id="pscore">${sc}</span> / ${p.points}</b> <span class="meta">${r.ratedOn ? "· recorded " + r.ratedOn : ""}</span></p>
+            ${p.takeaway ? `<p class="why-m"><b>Takeaway.</b> ${p.takeaway}</p>` : ""}
+            <div class="row"><button class="btn primary" type="button" id="record">Record score and schedule review</button><button class="btn" type="button" id="socratic">Ask Socratically (copy prompt)</button></div>
+            <div id="misBox" hidden><label class="notes">Where did my thinking go wrong? (goes to the misconception log)<textarea id="misText" rows="3"></textarea></label><button class="btn" type="button" id="misSave">Save to misconception log</button></div></div>` : ""}
+        </article>
+        <div class="pager inner">${i > 0 ? `<button class="btn small" data-go="${i - 1}" type="button">← Previous</button>` : "<span></span>"}${i < all.length - 1 ? `<button class="btn small" data-go="${i + 1}" type="button">Next →</button>` : "<span></span>"}</div>`;
+      renderMath(pane);
+      const save = () => { Store.save(); };
+      $$(".part", pane).forEach(sec => {
+        const L = sec.dataset.part;
+        $("[data-ans]", sec).addEventListener("input", e => { r.ans[L] = e.target.value; r.date = Store.today(); save(); });
+        const hb = $("[data-hint]", sec); if (hb) hb.addEventListener("click", () => { r.hints[L] = (r.hints[L] || 0) + 1; save(); draw(); });
+        const sb = $("[data-show]", sec); if (sb) sb.addEventListener("click", () => { if (!(r.ans[L] || "").trim() && !confirm("Open the solution without writing an attempt? Attempting first is where the learning happens.")) return; r.shown[L] = true; Store.touch(); save(); draw(); });
+        $$("[data-rub]", sec).forEach(cb => cb.addEventListener("change", () => { const g = r.got[L] = r.got[L] || []; g[+cb.dataset.rub] = cb.checked; save(); const el = $("#pscore"); if (el) el.textContent = probScore(p, r); }));
+      });
+      const rec = $("#record");
+      if (rec) {
+        rec.addEventListener("click", () => {
+          const rt = probRating(p, r); r.rating = rt; r.score = probScore(p, r); r.ratedOn = Store.today(); save(); Store.gradeQ("P:" + p.id, rt); updateDue();
+          rec.textContent = ["Recorded: back tomorrow", "Recorded: partial, back soon", "Recorded: solid"][rt];
+          $$(".dot", pane)[i].className = "dot on " + ["missed", "partial", "solid"][rt];
+          $("#misBox").hidden = rt === 2;
+        });
+        $("#socratic").addEventListener("click", e => copyText(`/socratic-tutor I am working this exam-style problem from "${u.title}". Do not give me the solution; ask one probing question at a time until I can derive each part myself.\n\n${strip(p.stem)}\n${p.parts.map(pt => `${pt.label}) ${strip(pt.prompt)}`).join("\n")}`, e.currentTarget));
+        $("#misSave").addEventListener("click", () => {
+          const t = $("#misText").value.trim(); if (!t) { $("#misText").focus(); return; }
+          const id = Store.uid("m"); st.mis[id] = { qid: p.id, unit: u.id, prompt: (p.title + ": " + strip(p.stem)).slice(0, 300), text: t, date: Store.today() }; Store.save(); Store.schedule("M:" + id, 1);
+          $("#misBox").innerHTML = `<p class="meta">Saved to the <a href="#/mistakes">misconception log</a>.</p>`;
+        });
+      }
+    };
+    pane.onclick = e => { const go = e.target.closest("[data-go]"); if (go) { i = +go.dataset.go; draw(); pane.scrollIntoView({ behavior: "smooth", block: "start" }); } };
+    draw();
+  }
+
   /* ---------- teach it back ---------- */
   function paneTeach(pane, u) {
     const st = Store.load(), text = st.teach[u.id] || "";
@@ -317,6 +383,11 @@
           <div class="fa" hidden><h4>Key points</h4><ul class="kp">${it.q.keyPoints.map(x => `<li>${x}</li>`).join("")}</ul>${a.text ? `<h4>Your earlier answer</h4><div class="idea-note">${esc(a.text).replace(/\n/g, "<br>")}</div>` : ""}</div></div>
           <div class="fbtns"><button class="btn primary" data-act="show" type="button">Think, then show key points <kbd>Space</kbd></button>
           <button class="btn bad" data-act="no" type="button" hidden>Missed <kbd>1</kbd></button><button class="btn" data-act="mid" type="button" hidden>Partial</button><button class="btn good" data-act="yes" type="button" hidden>Solid <kbd>2</kbd></button></div></div>`;
+      } else if (it.kind === "prob") {
+        pane.innerHTML = `<div class="flash">${head}<div class="fcard"><span class="badge pts">Problem · ${it.p.points} pts</span><h3 class="prob-t">${esc(it.p.title)}</h3><div class="fq">${it.p.stem}<ol class="parts-l" type="a">${it.p.parts.map(pt => `<li>${pt.prompt}</li>`).join("")}</ol></div>
+          <div class="fa" hidden>${it.p.parts.map(pt => `<h4>${esc(pt.label)}) worked solution</h4>${pt.solution}`).join("")}</div></div>
+          <div class="fbtns"><button class="btn primary" data-act="show" type="button">Solve on paper, then show solutions <kbd>Space</kbd></button>
+          <button class="btn bad" data-act="no" type="button" hidden>Missed <kbd>1</kbd></button><button class="btn" data-act="mid" type="button" hidden>Partial</button><button class="btn good" data-act="yes" type="button" hidden>Solid <kbd>2</kbd></button></div></div>`;
       } else {
         pane.innerHTML = `<div class="flash">${head}<div class="fcard"><span class="badge stretch">Misconception</span><div class="fq">${esc(it.m.prompt)}</div>
           <div class="fa" hidden><h4>What I got wrong before</h4><p>${esc(it.m.text)}</p></div></div>
@@ -329,6 +400,7 @@
         const ok = act === "yes";
         if (it.kind === "card") Store.grade(cardKey(it.u, it.i), ok);
         else if (it.kind === "q") { const r = act === "yes" ? 2 : act === "mid" ? 1 : 0; Store.gradeQ("Q:" + it.q.id, r); const s = Store.load(); s.answers[it.q.id] = Object.assign(s.answers[it.q.id] || {}, { rating: r, ratedOn: Store.today() }); Store.save(); }
+        else if (it.kind === "prob") { const r = act === "yes" ? 2 : act === "mid" ? 1 : 0; Store.gradeQ("P:" + it.p.id, r); const s = Store.load(); s.probs[it.p.id] = Object.assign(s.probs[it.p.id] || { ans: {}, hints: {}, shown: {}, got: {} }, { rating: r, ratedOn: Store.today() }); Store.save(); }
         else Store.grade("M:" + it.id, ok);
         if (ok) right++; k++; draw();
       };
@@ -352,8 +424,8 @@
     session($("#sess"), shuffle(arg === "all" ? all : due), { after: `<a class="btn" href="${unitHref(u, "questions")}">Deep questions →</a>` });
   }
   function viewReview() {
-    const items = shuffle(dueItems()).slice(0, 40), n = { card: 0, q: 0, mis: 0 }; items.forEach(x => n[x.kind]++);
-    main().innerHTML = `<header class="mod-h"><h1>Mixed review</h1><p class="lede">Interleaved across every module and material: ${n.q} deep question(s), ${n.mis} misconception(s), ${n.card} flashcard(s). Mixing topics forces you to recognise which idea applies, not just recall it.</p></header><section class="pane" id="pane"></section>`;
+    const items = shuffle(dueItems()).slice(0, 40), n = { card: 0, q: 0, mis: 0, prob: 0 }; items.forEach(x => n[x.kind]++);
+    main().innerHTML = `<header class="mod-h"><h1>Mixed review</h1><p class="lede">Interleaved across every module and material: ${n.prob} problem(s), ${n.q} deep question(s), ${n.mis} misconception(s), ${n.card} flashcard(s). Mixing topics forces you to recognise which idea applies, not just recall it.</p></header><section class="pane" id="pane"></section>`;
     session($("#pane"), items, { label: true, after: `<a class="btn" href="#/mistakes">Misconception log</a> <a class="btn" href="#/">Home</a>` });
   }
 
@@ -529,7 +601,7 @@
   }
 
   /* ---------- materials ---------- */
-  const MAT_TABS = [["overview", "Overview"], ["outline", "Outline"], ["questions", "Deep Questions"], ["teach", "Teach it"], ["cards", "Flashcards"], ["connections", "Connections"], ["notes", "Notes & ideas"]];
+  const MAT_TABS = [["overview", "Overview"], ["outline", "Outline"], ["problems", "Problems"], ["questions", "Deep Questions"], ["teach", "Teach it"], ["cards", "Flashcards"], ["connections", "Connections"], ["notes", "Notes & ideas"]];
   function viewMaterials() {
     const mats = allMats(), st = Store.load(), localMode = location.protocol === "file:" || /^(localhost|127\.)/.test(location.hostname);
     main().innerHTML = `<header class="mod-h"><h1>My Materials</h1><p class="lede">Papers, lecture notes and chapters you bring yourself. They stay on your computer (the <code>local/</code> folder is never committed) and get the same deep-question treatment as the built-in modules.</p></header>
@@ -561,6 +633,7 @@
       renderMath(pane);
       pane.addEventListener("change", e => { const s = e.target.dataset.sec; if (!s) return; if (e.target.checked) rd[s] = Store.today(); else delete rd[s]; Store.touch(); Store.save(); });
     } else if (tab === "questions") paneQuestions(pane, m, arg);
+    else if (tab === "problems") paneProblems(pane, m, arg);
     else if (tab === "teach") paneTeach(pane, m);
     else if (tab === "cards") paneCards(pane, m, arg);
     else if (tab === "connections") {
@@ -686,8 +759,8 @@
     Object.values(st.cards).forEach(c => boxes[c.box || 0]++);
     const answered = Object.values(st.answers).filter(a => a.rating != null).length;
     main().innerHTML = `<header class="mod-h"><h1>Progress</h1><p class="lede">Streak ${Store.streak()} day(s) · ${Object.keys(st.days).length} day(s) studied · ${answered} deep question(s) rated · ${Object.keys(st.mis).length} misconception(s) · ${Object.values(st.preds).reduce((a, h) => a + h.length, 0)} prediction(s) · ${Object.keys(st.hyps).length} hypothesis card(s).</p></header>
-      ${S.subjects.map(s => `<h2 class="section-h">${esc(s.title)}</h2><div class="tbl"><table><thead><tr><th>Module</th><th>Lessons</th><th>Deep Qs solid</th><th>Cards mastered</th><th>Projects done</th><th>Overall</th></tr></thead><tbody>
-        ${modsOf(s).map(m => { const p = unitProgress(m); return `<tr><td><a href="#/m/${m.id}/learn">${esc(m.title)}</a></td><td>${p.lr}/${p.L}</td><td>${p.qs}/${p.Q}</td><td>${p.cm}/${p.C}</td><td>${p.pd}/${p.P}</td><td>${pct(p.total)}%</td></tr>`; }).join("")}
+      ${S.subjects.map(s => `<h2 class="section-h">${esc(s.title)}</h2><div class="tbl"><table><thead><tr><th>Module</th><th>Lessons</th><th>Problems ≥80%</th><th>Deep Qs solid</th><th>Cards mastered</th><th>Projects done</th><th>Overall</th></tr></thead><tbody>
+        ${modsOf(s).map(m => { const p = unitProgress(m); return `<tr><td><a href="#/m/${m.id}/learn">${esc(m.title)}</a></td><td>${p.lr}/${p.L}</td><td>${p.ps}/${p.PR}</td><td>${p.qs}/${p.Q}</td><td>${p.cm}/${p.C}</td><td>${p.pd}/${p.P}</td><td>${pct(p.total)}%</td></tr>`; }).join("")}
       </tbody></table></div>`).join("")}
       <h2 class="section-h">Backup</h2>
       <div class="card backup"><p>Everything you write — answers, explanations, hypotheses — lives in this browser. Export regularly; import on another device.</p>
@@ -713,6 +786,7 @@
       m.lessons.forEach((l, i) => index.push({ t: l.title, k: "Lesson · " + m.title, h: `#/m/${m.id}/learn/${i}`, x: l.title + " " + strip(l.html || l.focus || "") }));
       m.cheatsheet.forEach(c => index.push({ t: c.term, k: "Cheatsheet · " + m.title, h: `#/m/${m.id}/cheatsheet`, x: c.term + " " + (c.note || "") }));
       (m.questions || []).forEach((q, i) => index.push({ t: strip(q.prompt).slice(0, 90), k: TYPE_LABEL[q.type] + " question · " + m.title, h: `#/m/${m.id}/questions/${i}`, x: strip(q.prompt) }));
+      (m.problems || []).forEach((p, i) => index.push({ t: p.title, k: "Problem · " + m.title, h: `#/m/${m.id}/problems/${i}`, x: p.title + " " + strip(p.stem) }));
       m.frontier.threads.forEach(t => index.push({ t: t.title, k: "Frontier · " + m.title, h: `#/m/${m.id}/frontier`, x: t.title + " " + strip(t.why) }));
     });
     allMats().forEach(m => {
@@ -776,7 +850,7 @@
     await loadScript("data/feed/index.js", true);
     for (const f of (window.LAB_FILES || [])) await loadScript("data/" + f, true);
     if (await loadScript("local/index.js", true)) for (const f of (window.LAB_LOCAL || [])) await loadScript("local/" + f, true);
-    Object.entries(S.ext).forEach(([id, x]) => { const u = S.mods[id]; if (!u) return; u.questions = x.questions || []; if (x.projects) u.projects = u.projects.concat(x.projects); });
+    Object.entries(S.ext).forEach(([id, x]) => { const u = S.mods[id]; if (!u) return; u.questions = x.questions || []; if (x.problems) u.problems = x.problems; if (x.projects) u.projects = u.projects.concat(x.projects); });
     S.subjects.forEach(s => s.modules.sort((x, y) => ((S.mods[x] || {}).order || 99) - ((S.mods[y] || {}).order || 99)));
     window.addEventListener("hashchange", route);
     document.addEventListener("keydown", e => {

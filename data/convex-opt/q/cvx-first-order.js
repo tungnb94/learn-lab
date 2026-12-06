@@ -282,6 +282,102 @@ LAB.extend("cvx-first-order", {
         "Replace OSQP by a GPU QP solver and compare scaling in k."
       ]
     }
+  ],
+  "problems": [
+    {
+      "id": "cvx-first-order-x1",
+      "title": "Flat minima: volume of the low-loss region",
+      "points": 12,
+      "difficulty": 2,
+      "source": {
+        "label": "Hochreiter & Schmidhuber (1997), Flat Minima, Neural Computation 9(1)",
+        "url": "https://doi.org/10.1162/neco.1997.9.1.1",
+        "relation": "motivated by"
+      },
+      "stem": "<p>Flat minima of a training loss are often observed to generalise better than sharp ones (Hochreiter &amp; Schmidhuber 1997; Keskar et al. 2017). Let $L:\\mathbb{R}^d\\to\\mathbb{R}$ be twice differentiable with a strict local minimum $\\theta^*$ and Hessian $H=\\nabla^2 L(\\theta^*)\\succ 0$, eigenvalues $\\lambda_1,\\dots,\\lambda_d$. For a small tolerance $\\epsilon>0$ define the low-loss region</p>$$R_\\epsilon=\\{\\theta:\\ L(\\theta)\\le L(\\theta^*)+\\epsilon\\}.$$",
+      "parts": [
+        {
+          "label": "a",
+          "points": 6,
+          "prompt": "Approximate the volume of (the connected component around $\\theta^*$ of) $R_\\epsilon$ and express it through $H$. What are the semi-axes, and what happens as some $\\lambda_i\\to 0$?",
+          "hints": [
+            "Expand $L$ to second order around $\\theta^*$. What is the gradient there?",
+            "The set $\\{\\delta:\\delta^\\top A\\delta\\le 1\\}$ is an ellipsoid. Map it to a ball with $\\delta=H^{-1/2}u$ and track the Jacobian."
+          ],
+          "solution": "<p>Since $\\nabla L(\\theta^*)=0$, with $\\delta=\\theta-\\theta^*$: $L(\\theta)\\approx L(\\theta^*)+\\tfrac12\\delta^\\top H\\delta$. So for small $\\epsilon$</p>$$R_\\epsilon\\approx\\{\\theta^*+\\delta:\\ \\delta^\\top H\\delta\\le 2\\epsilon\\},$$<p>an ellipsoid. Substitute $\\delta=H^{-1/2}u$: the condition becomes $\\|u\\|_2^2\\le 2\\epsilon$, a ball of radius $\\sqrt{2\\epsilon}$, and $d\\delta=\\det(H^{-1/2})\\,du=(\\det H)^{-1/2}du$. Hence</p>$$\\operatorname{vol}(R_\\epsilon)\\approx \\frac{V_d\\,(2\\epsilon)^{d/2}}{\\sqrt{\\det H}}=V_d\\,(2\\epsilon)^{d/2}\\prod_{i=1}^d\\lambda_i^{-1/2},\\qquad V_d=\\frac{\\pi^{d/2}}{\\Gamma(d/2+1)}.$$<p>Semi-axes lie along the eigenvectors of $H$ with lengths $\\sqrt{2\\epsilon/\\lambda_i}$. In logs: $\\log\\operatorname{vol}=\\text{const}+\\tfrac d2\\log(2\\epsilon)-\\tfrac12\\sum_i\\log\\lambda_i$, so volume is governed by $\\log\\det H$, not by $\\lambda_{\\max}$ alone. As $\\lambda_i\\to0$ the axis length diverges and the quadratic approximation stops being valid in that direction: the region is then controlled by higher-order terms (or is genuinely a flat valley, as with the symmetries of neural nets), and the formula overstates volume.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Second-order Taylor expansion with zero gradient at the minimum"
+            },
+            {
+              "pts": 1,
+              "item": "Identifies the region as the ellipsoid $\\delta^\\top H\\delta\\le 2\\epsilon$"
+            },
+            {
+              "pts": 2,
+              "item": "Change of variables giving the factor $(\\det H)^{-1/2}$ (or equivalent via semi-axes $\\sqrt{2\\epsilon/\\lambda_i}$)"
+            },
+            {
+              "pts": 1,
+              "item": "Final formula including the unit-ball volume $V_d$ and $(2\\epsilon)^{d/2}$"
+            },
+            {
+              "pts": 1,
+              "item": "Discusses $\\lambda_i\\to0$: approximation breaks down / flat valley, higher-order terms matter"
+            }
+          ]
+        },
+        {
+          "label": "b",
+          "points": 4,
+          "prompt": "Give two distinct arguments for why a larger low-loss volume might correspond to better generalisation.",
+          "hints": [
+            "Think of the test loss as a slightly shifted or perturbed copy of the training loss.",
+            "How many bits do you need to write down $\\theta$ to the precision at which the loss is still low? Equivalently, what does the Laplace approximation say about the marginal likelihood?"
+          ],
+          "solution": "<p><b>Robustness to a shifted landscape.</b> If the test loss behaves like the training loss evaluated at a perturbed point, $L_{\\text{test}}(\\theta)\\approx L(\\theta+\\Delta)$ with random $\\Delta$ of covariance $\\Sigma$, then the expected excess loss at $\\theta^*$ is $\\approx\\tfrac12\\mathbb{E}[\\Delta^\\top H\\Delta]=\\tfrac12\\operatorname{tr}(H\\Sigma)$: small curvature means the same sampling noise costs less.</p><p><b>Description length / Occam.</b> To specify a solution you only need $\\theta$ to the precision of the low-loss region; the number of bits is about $-\\log_2\\big(\\operatorname{vol}(R_\\epsilon)/\\operatorname{vol}(\\text{prior region})\\big)=\\tfrac12\\log_2\\det H+\\text{const}$. Fewer bits means a simpler hypothesis, and MDL / Occam bounds then give a smaller generalisation gap (the original Hochreiter–Schmidhuber argument).</p><p><b>Bayesian evidence and PAC-Bayes (equivalent view).</b> The Laplace approximation gives $\\log p(D)\\approx -NL(\\theta^*)+\\log p(\\theta^*)+\\tfrac d2\\log 2\\pi-\\tfrac12\\log\\det(NH)$: the Occam factor rewards small $\\det H$. In PAC-Bayes, a Gaussian posterior can be wide along flat directions while keeping the training loss low, so its KL to the prior is small and the bound is tighter (Dziugaite &amp; Roy 2017 made such bounds non-vacuous for neural nets).</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Perturbation / shift argument with the expected excess loss $\\approx\\tfrac12\\operatorname{tr}(H\\Sigma)$ or an equivalent quantitative statement"
+            },
+            {
+              "pts": 1,
+              "item": "Description-length argument: bits $\\approx\\tfrac12\\log\\det H$, fewer bits = simpler model"
+            },
+            {
+              "pts": 1,
+              "item": "Bayesian Occam factor or PAC-Bayes KL argument"
+            },
+            {
+              "pts": 1,
+              "item": "States the mechanism explicitly: volume acts as a complexity measure that enters a generalisation bound"
+            }
+          ]
+        },
+        {
+          "label": "c",
+          "points": 2,
+          "prompt": "Critique: show that the volume in (a) is not a property of the function the model computes, using a two-layer ReLU network $f(x)=W_2\\,\\mathrm{relu}(W_1x)$. What would a better flatness measure need?",
+          "hints": [
+            "$\\mathrm{relu}(\\alpha z)=\\alpha\\,\\mathrm{relu}(z)$ for $\\alpha>0$. Compare $(\\alpha W_1, W_2/\\alpha)$ with $(W_1,W_2)$."
+          ],
+          "solution": "<p>For any $\\alpha>0$, $(\\alpha W_1,\\,W_2/\\alpha)$ computes exactly the same function, so it has the same training and test loss. But in the new coordinates the Hessian is $DHD$ with $D=\\operatorname{diag}(\\alpha^{-1}I,\\ \\alpha I)$: the $W_1$ block scales by $\\alpha^{-2}$ and the $W_2$ block by $\\alpha^{2}$, so letting $\\alpha$ grow makes the largest eigenvalue arbitrarily large. Same function and same generalisation, very different \"sharpness\". (Note also that $H$ is singular along the rescaling orbit, so the assumption $H\\succ0$ in (a) already fails for such networks.) Dinh, Pascanu, Bengio &amp; Bengio (2017) show that with more general reparametrisations, volume-based flatness can be manipulated too. A useful measure must be invariant to such reparametrisations: e.g. measure curvature in function space or with the Fisher metric, normalise by parameter scale (scale-invariant / relative sharpness), or use PAC-Bayes with a posterior whose scale adapts to the parametrisation.</p>",
+          "rubric": [
+            {
+              "pts": 1,
+              "item": "Constructs the rescaling $(\\alpha W_1, W_2/\\alpha)$ and shows same function but different Hessian"
+            },
+            {
+              "pts": 1,
+              "item": "Names a reparametrisation-invariant alternative (function-space / Fisher / normalised sharpness / PAC-Bayes)"
+            }
+          ]
+        }
+      ],
+      "takeaway": "Volume of a basin is $\\propto(\\det H)^{-1/2}$: flatness is a log-determinant, it links to description length and Bayesian evidence, and it is only meaningful in a parametrisation you have justified (Dinh et al. 2017). SAM (Foret et al. 2021) is the optimiser built on this idea."
+    }
   ]
 }
 );

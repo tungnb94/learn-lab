@@ -109,3 +109,27 @@ When a strong external course exists (e.g. Stanford EE364a, CS285, Karpathy), **
 - Lessons follow the course's lecture/chapter order, one lesson per lecture or coherent group:
   `{ "id": "…", "title": "…", "minutes": 80, "links": [ { "label": "EE364a lecture 3 slides", "url": "…" }, { "label": "B&V §3.1–3.2", "url": "" } ], "focus": "<p>HTML, original: what to watch for, 2–3 questions to predict before watching, the one idea to leave with</p>" }`
 - Everything else stays mandatory and original: cheatsheet, flashcards, deep questions (q/ file), projects incl. replication, frontier, labs where a simulation teaches something.
+
+## Problem sets: exam-style problems (added 2026-12-06)
+Deep Questions are open and research-flavoured. **Problems** are the complement: graduate-exam-style, multi-part, with a definite answer, a full worked solution and a point rubric. Calibration example (from the learner): *"Flatter minima generalise better. Define the low-loss region $L(\theta)\le L(\theta^*)+\epsilon$. (a) Approximate its volume and relate it to the Hessian at $\theta^*$. (b) Explain why a larger volume might mean better generalisation."* (12 points). The implemented version is `cvx-first-order-x1` in `data/convex-opt/q/cvx-first-order.js`. Read it before writing problems.
+
+They go in the module's extension file (`q/<module-id>.js`, key `problems`) or in a material file:
+```json
+"problems": [ {
+  "id": "cvx-duality-x1", "title": "Short name", "points": 12, "difficulty": 2,
+  "source": { "label": "B&V exercise 5.13 (adapted)", "url": "", "relation": "adapted from" },
+  "stem": "<p>Setup shared by all parts (HTML + KaTeX).</p>",
+  "parts": [
+    { "label": "a", "points": 6, "prompt": "…", "hints": ["…"],
+      "solution": "<p>Complete worked solution: every step, final answer stated.</p>",
+      "rubric": [ { "pts": 2, "item": "what earns these points" }, … ] }
+  ],
+  "takeaway": "one or two sentences: the idea to keep"
+} ]
+```
+Rules:
+- 5–7 problems per module, ids `<module-id>-x<n>`. Each 8–15 points, 2–4 parts. Part points = sum of its rubric points; problem points = sum of parts (the validator checks).
+- Mix the parts: one *derive/compute* part (closed form, short proof or hand calculation with small numbers), one *explain/interpret* part with a crisp expected answer, and often a *critique/caveat* part (when the result breaks, which assumption fails). Difficulty: mostly ●● (a strong graduate student solves it in 20–40 minutes), at least one ●●●.
+- The solution must be correct and complete: verify every computation or closed form numerically (small Python/NumPy check) before writing it. Never leave "left to the reader".
+- Sources: textbook exercises (B&V, ESL, Bishop, AFML chapter content), course problem sets, or classic papers; verify exercise numbers, paraphrase, and write your own solution. Use `"motivated by"` when it is inspired rather than adapted.
+- Do not duplicate the module's Deep Questions; problems test the core results the lessons cover.
