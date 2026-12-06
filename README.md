@@ -11,6 +11,7 @@ A personal, zero-build study site for quantitative finance, ML and systems. Each
 - **Idea Lab**: collides two concepts from different modules, then turns the collision into a hypothesis card. The card has a mechanism, the quickest test and a kill criterion, and exports to the research-ledger format.
 - **Projects**: core, stretch and replication. Replication projects reproduce a table or figure from a key paper.
 - **Frontier**: active research threads with verified references, open questions and brainstorm prompts.
+- **Weekly feed** (`#/feed`): the digest from the local feed pipeline (`Olympiad_Research/New_paper_update/feeds/run_weekly.ps1`, Sundays 10:00) is exported to `data/feed/` and pushed automatically. Save, mark read, add notes, jump to related modules, or copy a `/study-material` command for a paper.
 - **My Materials**: your own papers and lecture notes get the same treatment through `/study-material` in Claude Code. Materials stay on your computer.
 - **Mixed review**: flashcards, deep questions and misconceptions from every module, interleaved.
 
@@ -33,6 +34,7 @@ data/<subject>/subject.js           LAB.subject({...})
 data/<subject>/<module>.js          LAB.module("<subject>", {...})   lessons, cheatsheet, flashcards, projects, frontier
 data/<subject>/q/<module>.js        LAB.extend("<module>", {...})    deep questions (+ replication projects)
 js/labs/<subject>.js                prediction labs (window.LABS)
+data/feed/                         weekly digests (generated; do not edit by hand)
 local/index.js, local/materials/    personal materials (git-ignored)
 tools/SCHEMA.md                     content schema
 tools/validate.js                   node tools/validate.js   → schema + TeX checks
