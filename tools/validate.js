@@ -56,6 +56,13 @@ function checkQuestion(E, q, i, needExternal) {
 
 for (const f of files) {
   if (['subject.js', 'index.js'].includes(path.basename(f))) continue;
+  if (/[\\/]feed[\\/]weeks[\\/]/.test(f)) { // weekly digests exported by feeds/export_learnlab.py
+    let w = null;
+    try { vm.runInNewContext(fs.readFileSync(f, 'utf8'), { LAB: { feed: x => { w = x; } } }, { filename: f }); } catch (e) { err(f, 'syntax/runtime: ' + e.message); continue; }
+    if (!w || !/^\d{4}-W\d\d$/.test(w.week) || path.basename(f) !== w.week + '.js' || !arr(w.topics)) { err(f, 'feed week needs week (= file name), topics[]'); continue; }
+    w.topics.forEach(t => (t.sections || []).forEach(s => (s.items || []).forEach(it => { if (!isStr(it.id) || !isStr(it.t) || (it.u && !/^https?:\/\//.test(it.u)) || !Array.isArray(it.kw)) err(f, `bad item ${it.id || '?'}`); })));
+    counts.feed = (counts.feed || 0) + 1; continue;
+  }
   const calls = [];
   const sandbox = { LAB: { module: (s, m) => calls.push(['module', s, m]), extend: (id, x) => calls.push(['extend', id, x]), material: m => calls.push(['material', null, m]), subject: () => { } }, window: {} };
   try { vm.runInNewContext(fs.readFileSync(f, 'utf8'), sandbox, { filename: f }); }

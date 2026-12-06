@@ -1,12 +1,13 @@
 /* Quant Study Lab — app shell (no build step). */
 (function () {
   "use strict";
-  const S = { subjects: [], mods: {}, ext: {}, mats: {} };
+  const S = { subjects: [], mods: {}, ext: {}, mats: {}, feeds: {} };
   window.LAB = {
     subject(o) { S.subjects.push(o); },
     module(sid, m) { m.subject = sid; S.mods[m.id] = m; },
     extend(id, x) { S.ext[id] = x; },
-    material(m) { m.isMaterial = true; S.mats[m.id] = m; }
+    material(m) { m.isMaterial = true; S.mats[m.id] = m; },
+    feed(w) { S.feeds[w.week] = w; }
   };
 
   /* ---------- helpers ---------- */
@@ -121,6 +122,7 @@
           <p>Reinforcement learning, convex optimization, GPU / CUDA performance, AI systems &amp; agents — added one at a time in the same format.</p></div>
       </div>
       <div class="grid two">
+        ${feedWeeks().length ? `<a class="card linkcard" href="#/feed"><h3>Weekly feed · ${esc(feedWeeks()[0])}</h3><p>This week's papers, blogs and podcasts ranked by your keywords, linked to the modules they touch. ${savedFeed().length} saved so far.</p></a>` : ""}
         <a class="card linkcard" href="#/lab"><h3>Prediction Lab</h3><p>Commit to a number, then run the simulation. Being wrong on record is the point.</p></a>
         <a class="card linkcard" href="#/ideas"><h3>Idea Lab</h3><p>Collide concepts from different modules and turn the good collisions into falsifiable hypotheses.</p></a>
         <a class="card linkcard" href="#/mistakes"><h3>Misconception log</h3><p>${nMis} recorded. Knowing how you go wrong is worth more than knowing what you got right.</p></a>
@@ -473,6 +475,7 @@
     const notes = allUnits().filter(u => (st.ideas[u.id] || "").trim());
     const solid = allUnits().flatMap(u => (u.questions || []).filter(q => (st.answers[q.id] || {}).rating === 2).map(q => ({ u, q })));
     const hyps = Object.entries(st.hyps).sort((a, b) => String(b[1].date).localeCompare(String(a[1].date)));
+    const fsaved = savedFeed();
     main().innerHTML = `<header class="mod-h"><h1>Idea Lab</h1><p class="lede">Creativity is mostly recombination. Collide two concepts from different modules, keep the collisions that survive a minute of thought, and write them as hypotheses with a kill criterion.</p></header>
       <section class="card collide"><div class="pane-h"><h3>Concept collision</h3><button class="btn primary" type="button" id="spin">Collide two concepts</button></div><div id="pair"><p class="meta">${pool.length} concepts available from ${allUnits().length} modules/materials.</p></div></section>
       <h2 class="section-h">Hypothesis cards <span class="meta">(${hyps.length})</span></h2>
@@ -483,6 +486,7 @@
         <div class="card"><h3>Starred frontier threads</h3>${starred.length ? `<ul>${starred.map(x => `<li><a href="#/m/${x.m.id}/frontier">${esc(x.t.title)}</a> <span class="meta">· ${esc(x.m.title)}</span></li>`).join("")}</ul>` : `<p class="meta">Star threads in any Frontier tab.</p>`}</div>
         <div class="card"><h3>Follow-ups from questions you answered solidly</h3>${solid.length ? `<ul>${solid.flatMap(x => x.q.followUps.slice(0, 1).map(f => `<li>${f} <span class="meta">· ${esc(x.u.title)}</span></li>`)).join("")}</ul>` : `<p class="meta">Rate a deep question "Solid" and its follow-up appears here.</p>`}</div>
       </div>
+      ${fsaved.length ? `<h2 class="section-h">Saved from the weekly feed <span class="meta">(${fsaved.length})</span></h2><div class="card"><ul class="refs">${fsaved.map(([, r]) => `<li>${r.item.u ? `<a href="${esc(r.item.u)}" target="_blank" rel="noopener">${esc(r.item.t)}</a>` : esc(r.item.t)} <span class="meta">· ${esc(r.item.src)} · <a href="#/feed/${esc(r.week)}">${esc(r.week)}</a></span>${r.note ? `<br>${esc(r.note).replace(/\n/g, "<br>")}` : ""}</li>`).join("")}</ul></div>` : ""}
       ${notes.length ? `<h2 class="section-h">Deep-dive notes</h2>${notes.map(u => `<article class="card idea"><h3><a href="${unitHref(u, u.isMaterial ? "notes" : "frontier")}">${esc(u.title)}</a></h3><div class="idea-note">${esc(st.ideas[u.id]).replace(/\n/g, "<br>")}</div></article>`).join("")}` : ""}
       <div class="row"><button class="btn small" type="button" id="mdAll">Export everything as Markdown</button></div>`;
     renderMath(main());
@@ -502,7 +506,7 @@
     const mdH = () => "| Date | Hypothesis | Dataset | Quick test | Kill criterion | Result | Status |\n|---|---|---|---|---|---|---|\n" + Object.values(st.hyps).map(h => `| ${h.date || ""} | ${[h.hypothesis, h.a && h.b ? `(${h.a} × ${h.b})` : ""].filter(Boolean).join(" ").replace(/\|/g, "/").replace(/\n/g, " ")} | ${(h.dataset || "").replace(/\n/g, " ")} | ${(h.test || "").replace(/\n/g, " ")} | ${(h.kill || "").replace(/\n/g, " ")} | ${(h.result || "").replace(/\n/g, " ")} | ${h.status} |`).join("\n") + "\n";
     const b1 = $("#mdH"); if (b1) b1.addEventListener("click", () => download("hypotheses-" + Store.today() + ".md", "# Hypotheses — " + Store.today() + "\n\n" + mdH(), "text/markdown"));
     $("#mdAll").addEventListener("click", () => {
-      const md = `# Idea Lab — ${Store.today()}\n\n## Hypotheses\n\n${mdH()}\n## Starred threads\n\n${starred.map(x => `- ${x.t.title} (${x.m.title})`).join("\n")}\n\n## Notes\n\n${notes.map(u => `### ${u.title}\n\n${st.ideas[u.id]}\n`).join("\n")}`;
+      const md = `# Idea Lab — ${Store.today()}\n\n## Hypotheses\n\n${mdH()}\n## Starred threads\n\n${starred.map(x => `- ${x.t.title} (${x.m.title})`).join("\n")}\n\n## Saved from the feed\n\n${fsaved.map(([, r]) => `- [${r.item.t}](${r.item.u}) (${r.item.src}, ${r.week})${r.note ? " — " + r.note.replace(/\n/g, " ") : ""}`).join("\n")}\n\n## Notes\n\n${notes.map(u => `### ${u.title}\n\n${st.ideas[u.id]}\n`).join("\n")}`;
       download("ideas-" + Store.today() + ".md", md, "text/markdown");
     });
   }
@@ -570,6 +574,111 @@
       $("#ideaBox").addEventListener("input", e => { st.ideas[id] = e.target.value; Store.save(); });
     }
   }
+
+  /* ---------- weekly feed ---------- */
+  // Weeks are exported by feeds/export_learnlab.py (run weekly on the PC) into data/feed/.
+  const FEED_LINKS = [
+    [/backtest|overfit|multiple testing|deflated sharpe|p-hack|data[- ]snooping|false discover|replication crisis/i, "fml-backtest-overfitting"],
+    [/cross[- ]validation|leakage|purg|embargo/i, "fml-cross-validation"],
+    [/triple[- ]barrier|meta[- ]label|labell?ing/i, "fml-labeling"],
+    [/feature importance|\bshap\b|interpretab|explainab/i, "fml-feature-importance"],
+    [/fractional(ly)? differen|long memory|stationarit/i, "fml-fracdiff"],
+    [/sample weight|uniqueness|non[- ]?i\.?i\.?d/i, "fml-sample-weights"],
+    [/tick data|dollar bars|microstructure|order book|limit order|order flow/i, "fml-data-structures"],
+    [/hierarchical risk parity|\bhrp\b|covariance|correlation matri|shrinkage|random matrix|risk parity/i, "fml-portfolio-ml"],
+    [/portfolio (optimi|construction|selection)|mean[- ]variance|markowitz|transaction cost|rebalanc/i, "cvx-portfolio"],
+    [/dualit|lagrang|\bkkt\b/i, "cvx-duality"],
+    [/interior[- ]point|newton'?s method|barrier method/i, "cvx-algorithms"],
+    [/\badmm\b|proximal|gradient descent|\bsgd\b|\badam\b|stochastic gradient/i, "cvx-first-order"],
+    [/\blasso\b|sparse regression|regulari[sz]|robust optimi/i, "cvx-modeling"],
+    [/convex (optimi|program)|quadratic program|semidefinite|\bsocp\b/i, "cvx-problems"]
+  ];
+  function feedLinks(it) {
+    const text = it.t + " " + it.a + " " + it.kw.join(" "), out = [];
+    for (const [re, id] of FEED_LINKS) if (S.mods[id] && re.test(text) && !out.includes(id)) out.push(id);
+    return out.slice(0, 3);
+  }
+  const feedWeeks = () => window.LAB_FEED_WEEKS || [];
+  const feedPrompt = it => `/study-material ${it.u}`;
+  const feedFilter = { topic: "", type: "", unread: false, saved: false, q: "" };
+  async function viewFeed(week) {
+    const weeks = feedWeeks();
+    if (!weeks.length) { main().innerHTML = `<header class="mod-h"><h1>Weekly feed</h1></header><div class="done-box"><h3>No digests exported yet</h3><p>Run <code>feeds\\run_weekly.ps1</code> on your PC; it exports the digest here and pushes it.</p></div>`; return; }
+    week = weeks.includes(week) ? week : weeks[0];
+    if (!S.feeds[week]) { main().innerHTML = `<p class="loading">Loading ${esc(week)}…</p>`; await loadScript(`data/feed/weeks/${week}.js`); }
+    const cur = location.hash.split("/")[2]; if (!location.hash.startsWith("#/feed") || (cur && cur !== week && weeks.includes(cur))) return; // navigated away meanwhile
+    const W = S.feeds[week]; if (!W) return notFound();
+    const st = Store.load(), F = st.feed, f = feedFilter, wi = weeks.indexOf(week);
+    const all = W.topics.flatMap(t => t.sections.flatMap(s => s.items.map(it => ({ it, t, s }))));
+    const nRead = all.filter(x => (F[x.it.id] || {}).read).length, nSaved = all.filter(x => (F[x.it.id] || {}).saved).length;
+    const types = [...new Set(W.topics.flatMap(t => t.sections.map(s => s.type)))];
+    const label = Object.fromEntries(W.topics.flatMap(t => t.sections.map(s => [s.type, s.label])));
+    const keep = x => (!f.topic || x.t.key === f.topic) && (!f.type || x.s.type === f.type) && (!f.unread || !(F[x.it.id] || {}).read) && (!f.saved || (F[x.it.id] || {}).saved)
+      && (!f.q || (x.it.t + " " + x.it.a + " " + x.it.src + " " + x.it.kw.join(" ")).toLowerCase().includes(f.q.toLowerCase()));
+    const card = x => {
+      const it = x.it, r = F[it.id] || {}, links = feedLinks(it);
+      return `<article class="feed-item${r.read ? " read" : ""}" data-id="${it.id}" data-t="${x.t.key}" data-s="${x.s.type}">
+        <h3>${it.u ? `<a href="${esc(it.u)}" target="_blank" rel="noopener" data-open>${esc(it.t)}</a>` : esc(it.t)}</h3>
+        <p class="meta"><span class="score">score ${it.s}</span> ${esc(it.src)} · ${esc(it.d)}${it.kw.length ? " · " + esc(it.kw.join(", ")) : ""}</p>
+        ${it.a ? `<p class="abstract">${esc(it.a)}</p>` : ""}
+        ${links.length ? `<div class="chips">${links.map(id => `<a class="chip link" href="#/m/${id}/learn">↳ ${esc(S.mods[id].title)}</a>`).join("")}</div>` : ""}
+        <div class="row feed-act">
+          <button class="btn small${r.saved ? " on" : ""}" type="button" data-a="save" aria-pressed="${!!r.saved}">${r.saved ? "★ Saved" : "☆ Save"}</button>
+          <button class="btn small" type="button" data-a="read" aria-pressed="${!!r.read}">${r.read ? "✓ Read" : "Mark read"}</button>
+          ${x.s.type === "paper" && it.u ? `<button class="btn small" type="button" data-a="study" title="Copy a /study-material command for Claude Code">Study it in Materials</button>` : ""}
+          <button class="btn small" type="button" data-a="note">${r.note ? "✎ Note" : "+ Note"}</button>
+        </div>
+        <label class="notes" ${r.note ? "" : "hidden"}>Why it matters / idea<textarea rows="2" data-note>${esc(r.note || "")}</textarea></label>
+      </article>`;
+    };
+    const body = () => {
+      const shown = W.topics.map(t => {
+        const secs = t.sections.map(s => { const xs = s.items.map(it => ({ it, t, s })).filter(keep); return xs.length ? `<h3 class="feed-sec">${esc(s.label)} <span class="meta">${xs.length}</span></h3>${xs.map(card).join("")}` : ""; }).join("");
+        const ex = !f.type && !f.unread && !f.saved && !f.q && t.experts.length ? `<details class="card feed-ex"><summary>Expert recommendations (${t.experts.length})</summary><ul>${t.experts.map(r => `<li><b>${esc(r.expert)}</b>${r.role ? ` <span class="meta">— ${esc(r.role)}</span>` : ""}: ${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.recommendation)}</a>` : esc(r.recommendation)}${r.note ? `<br><span class="meta">${esc(r.note)}</span>` : ""}</li>`).join("")}</ul></details>` : "";
+        return (!f.topic || f.topic === t.key) && (secs || ex) ? `<h2 class="section-h">${esc(t.label)} <span class="meta">${t.count} in window</span></h2>${secs}${ex}` : "";
+      }).join("");
+      return shown || `<p class="meta">Nothing matches these filters.</p>`;
+    };
+    main().innerHTML = `<header class="mod-h"><h1>Weekly feed</h1>
+        <p class="lede">${esc(W.week)} · ${esc(W.window[0])} → ${esc(W.window[1])} · ${W.inWindow} new items, ranked by your keyword scores · ${nRead}/${all.length} read · ${nSaved} saved</p></header>
+      <div class="row feed-nav">
+        <a class="btn small${wi < weeks.length - 1 ? "" : " disabled"}" href="#/feed/${weeks[Math.min(wi + 1, weeks.length - 1)]}" aria-label="Older week">‹ Older</a>
+        <label class="sr" for="wk">Week</label><select id="wk">${weeks.map(w => `<option${w === week ? " selected" : ""}>${w}</option>`).join("")}</select>
+        <a class="btn small${wi > 0 ? "" : " disabled"}" href="#/feed/${weeks[Math.max(wi - 1, 0)]}" aria-label="Newer week">Newer ›</a>
+        <button class="btn small" type="button" id="readAll">Mark all shown read</button>
+      </div>
+      <div class="row qfilter">
+        <div class="seg small">${[["", "All topics"], ...W.topics.map(t => [t.key, t.label])].map(([k, l]) => `<button type="button" data-ftopic="${k}" class="${f.topic === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
+        <div class="seg small">${["", ...types].map(k => `<button type="button" data-ftype="${k}" class="${f.type === k ? "on" : ""}">${esc(k ? label[k] : "All types")}</button>`).join("")}</div>
+        <div class="seg small"><button type="button" data-fflag="unread" class="${f.unread ? "on" : ""}">Unread</button><button type="button" data-fflag="saved" class="${f.saved ? "on" : ""}">Saved</button></div>
+        <label class="search"><span class="sr">Filter this week</span><input id="fq" type="search" placeholder="Filter this week…" value="${esc(f.q)}"></label>
+      </div>
+      <div id="feedBody">${body()}</div>
+      ${W.manual.length ? `<p class="meta">No feed for: ${W.manual.map(m => `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.name)}</a>`).join(" · ")} — check by hand.</p>` : ""}
+      <p class="meta">Refreshed by <code>feeds/run_weekly.ps1</code> on your PC every Sunday 10:00 (fetch → digest → export → git push). Saved items and notes appear in the <a href="#/ideas">Idea Lab</a>.</p>`;
+    const rerender = () => { $("#feedBody").innerHTML = body(); };
+    const rec = id => { const x = all.find(y => y.it.id === id); F[id] = Object.assign({ item: x.it, week, topic: x.t.key, type: x.s.type }, F[id] || {}); return F[id]; };
+    $("#wk").addEventListener("change", e => { location.hash = "#/feed/" + e.target.value; });
+    $("#fq").addEventListener("input", e => { f.q = e.target.value; rerender(); });
+    $$("[data-ftopic]").forEach(b => b.addEventListener("click", () => { f.topic = b.dataset.ftopic; viewFeed(week); }));
+    $$("[data-ftype]").forEach(b => b.addEventListener("click", () => { f.type = b.dataset.ftype; viewFeed(week); }));
+    $$("[data-fflag]").forEach(b => b.addEventListener("click", () => { f[b.dataset.fflag] = !f[b.dataset.fflag]; viewFeed(week); }));
+    $("#readAll").addEventListener("click", () => { all.filter(keep).forEach(x => { rec(x.it.id).read = Store.today(); }); Store.save(); viewFeed(week); });
+    const host = $("#feedBody");
+    host.addEventListener("click", e => {
+      const el = e.target.closest("[data-a],[data-open]"); if (!el) return;
+      const art = el.closest("[data-id]"), id = art.dataset.id;
+      if (el.hasAttribute("data-open")) { const r = rec(id); if (!r.read) { r.read = Store.today(); Store.save(); art.classList.add("read"); const b = $("[data-a=read]", art); b.textContent = "✓ Read"; b.setAttribute("aria-pressed", "true"); } return; }
+      const r = rec(id), a = el.dataset.a;
+      if (a === "save") { r.saved = r.saved ? 0 : Store.today(); el.textContent = r.saved ? "★ Saved" : "☆ Save"; el.classList.toggle("on", !!r.saved); el.setAttribute("aria-pressed", String(!!r.saved)); }
+      else if (a === "read") { r.read = r.read ? 0 : Store.today(); art.classList.toggle("read", !!r.read); el.textContent = r.read ? "✓ Read" : "Mark read"; el.setAttribute("aria-pressed", String(!!r.read)); }
+      else if (a === "study") { copyText(feedPrompt(r.item), el); }
+      else if (a === "note") { const l = $("label.notes", art); l.hidden = false; $("textarea", l).focus(); }
+      Store.touch(); Store.save();
+    });
+    host.addEventListener("input", e => { if (!e.target.matches("[data-note]")) return; rec(e.target.closest("[data-id]").dataset.id).note = e.target.value; Store.save(); });
+  }
+  const savedFeed = () => Object.entries(Store.load().feed).filter(([, r]) => r.saved && r.item).sort((a, b) => String(b[1].saved).localeCompare(String(a[1].saved)));
 
   /* ---------- progress ---------- */
   function viewProgress() {
@@ -639,6 +748,7 @@
     else if (a === "mistakes") viewMistakes();
     else if (a === "lab") viewLab(b);
     else if (a === "materials") viewMaterials();
+    else if (a === "feed") viewFeed(b);
     else if (a === "mat") viewMaterial(b, c, d);
     else if (a === "progress") viewProgress();
     else notFound();
@@ -663,6 +773,7 @@
   async function boot() {
     initTheme();
     await loadScript("data/index.js");
+    await loadScript("data/feed/index.js", true);
     for (const f of (window.LAB_FILES || [])) await loadScript("data/" + f, true);
     if (await loadScript("local/index.js", true)) for (const f of (window.LAB_LOCAL || [])) await loadScript("local/" + f, true);
     Object.entries(S.ext).forEach(([id, x]) => { const u = S.mods[id]; if (!u) return; u.questions = x.questions || []; if (x.projects) u.projects = u.projects.concat(x.projects); });
