@@ -54,3 +54,10 @@ tools/check-links.js                node tools/check-links.js → reference URLs
 - Write everything in your own words. Exercise-based questions cite the book and exercise number, and are paraphrased and extended.
 - Every reference must be real and verified. When a URL can't be confirmed, leave it empty instead of guessing.
 - Projects use public or personally licensed data only, never employer data, code or signals.
+
+## Installable app (PWA)
+
+The site installs as an app from the browser menu (Android/desktop Chrome: *Install app*; iPhone Safari: *Share → Add to Home Screen*).
+`sw.js` keeps the study lab readable offline: the lab's own scripts and data are saved at install time from `precache.json`,
+and book pages under `intraday-book/` are saved as they are opened. After adding or removing files under `css/`, `js/` or `data/`,
+run `node tools/make-precache.mjs`. Bump `VERSION` in `sw.js` only to force every device to drop its saved copies.
