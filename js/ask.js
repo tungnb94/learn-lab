@@ -3,7 +3,16 @@
    the panel then offers to copy the question with its lesson context instead. */
 (function () {
   "use strict";
-  const HELPER = "http://127.0.0.1:8787", KEY = "lab-ask-v1";
+  const LOCAL = "http://127.0.0.1:8787", KEY = "lab-ask-v1", HKEY = "lab-ask-helper";
+  // Helper address: this computer by default; on a phone, the private address of your computer (see README), saved per device.
+  let H = { url: LOCAL, key: "" };
+  function setHelper(v) {
+    v = String(v || "").trim(); H = { url: LOCAL, key: "" };
+    if (v) { try { const u = new URL(v); if (/^https?:$/.test(u.protocol)) H = { url: u.origin, key: u.searchParams.get("key") || "" }; } catch (e) { } }
+    try { if (v && H.url !== LOCAL) localStorage.setItem(HKEY, v); else localStorage.removeItem(HKEY); } catch (e) { }
+    return H.url !== LOCAL || !v;
+  }
+  try { setHelper(localStorage.getItem(HKEY)); } catch (e) { }
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let T = { session: null, msgs: [] };   // current conversation: msgs = [{role: "q"|"a"|"err", text, item}]
@@ -72,8 +81,8 @@
     let text = "", timer = null, failed = null;
     const paint = () => { timer = null; const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80; live.innerHTML = md(text); typeset(live); if (near) log.scrollTop = log.scrollHeight; };
     try {
-      const r = await fetch(HELPER + "/api/ask", { method: "POST", headers: { "content-type": "application/json" }, signal: ctl.signal, body: JSON.stringify({ question: q, session: T.session, context: Object.assign({}, c, { selection: sel }) }) });
-      if (!r.ok) throw new Error(r.status === 429 ? "The helper is still answering another question." : `The helper answered ${r.status}.`);
+      const r = await fetch(H.url + "/api/ask", { method: "POST", headers: { "content-type": "application/json" }, signal: ctl.signal, body: JSON.stringify({ question: q, session: T.session, key: H.key, context: Object.assign({}, c, { selection: sel }) }) });
+      if (!r.ok) throw new Error(r.status === 401 ? "The helper refused the key. Paste the helper address again (it is printed in the helper window)." : r.status === 429 ? "The helper is still answering another question." : `The helper answered ${r.status}.`);
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "";
       for (;;) {
         const { value, done } = await rd.read(); if (done) break;
@@ -93,7 +102,7 @@
     }
     clearTimeout(timer); busy = null; $("#askSend").textContent = "Ask"; selection = "";
     if (text) T.msgs.push({ role: "a", text });
-    if (failed === "offline") T.msgs.push({ role: "err", text: `<p><b>The helper is not running on this device.</b> On your computer, double-click <code>ask-claude.cmd</code> in the <code>learn-lab</code> folder, leave its window open, then ask again. If the browser asks whether this site may reach devices on your local network, choose Allow. On a phone the helper cannot be reached.</p><button class="btn small" type="button" data-copy="${esc(promptText(q, c))}">Copy the question with its lesson context</button>` });
+    if (failed === "offline") T.msgs.push({ role: "err", text: `<p><b>The helper could not be reached${H.url === LOCAL ? " on this device" : " at " + esc(H.url)}.</b> On your computer, double-click <code>ask-claude.cmd</code> in the <code>learn-lab</code> folder, leave its window open, then ask again. If the browser asks whether this site may reach devices on your local network, choose Allow.</p><p>On a phone: turn Tailscale on, then set <b>Helper address</b> below to the address printed in the helper window.</p><button class="btn small" type="button" data-copy="${esc(promptText(q, c))}">Copy the question with its lesson context</button>` });
     else if (failed && !(failed === "cancelled")) T.msgs.push({ role: "err", text: `<p>${esc(failed)}</p>` });
     persist(); draw();
   }
@@ -108,7 +117,8 @@
           <p class="meta" id="askCtx"></p>
           <p class="ask-sel" id="askSel" hidden><span>Selected: “<span id="askSelT"></span>”</span><button type="button" id="askSelX" aria-label="Drop the selected passage">✕</button></p>
           <textarea id="askIn" rows="3" placeholder="Your question…  (Ctrl+Enter to send)"></textarea>
-          <div class="ask-row"><span class="meta">Runs Claude Code on this computer, read-only.</span><button class="btn primary" id="askSend" type="submit">Ask</button></div>
+          <details class="ask-set" id="askSet"><summary>Helper address</summary><p class="meta">Leave empty on the computer that runs the helper. On a phone, paste the address printed in the helper window.</p><div class="ask-row"><input id="askHelper" type="url" inputmode="url" autocomplete="off" placeholder="https://…ts.net/?key=…"><button class="btn small" type="button" id="askHelperSave">Save</button></div><p class="meta" id="askHelperMsg"></p></details>
+          <div class="ask-row"><span class="meta">Runs Claude Code on your computer, read-only.</span><button class="btn primary" id="askSend" type="submit">Ask</button></div>
         </form>
       </aside>`);
     const grab = () => { const s = String(window.getSelection ? window.getSelection() : "").trim(); if (s && s.length > 3) selection = s.slice(0, 4000); };
@@ -116,6 +126,10 @@
     $("#askBtn").addEventListener("click", () => open($("#askPanel").hidden));
     $("#askClose").addEventListener("click", () => open(false));
     $("#askNew").addEventListener("click", () => { if (busy) busy.abort(); T = { session: null, msgs: [] }; selection = ""; persist(); draw(); $("#askIn").focus(); });
+    const showH = () => { $("#askHelperMsg").textContent = H.url === LOCAL ? "Using this device (127.0.0.1)." : "Using " + H.url + (H.key ? " with a key." : " without a key."); };
+    try { $("#askHelper").value = localStorage.getItem(HKEY) || ""; } catch (e) { } showH();
+    $("#askHelperSave").addEventListener("click", () => { const ok = setHelper($("#askHelper").value); showH(); if (!ok) $("#askHelperMsg").textContent = "That is not a web address."; });
+    $("#askHelper").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#askHelperSave").click(); } e.stopPropagation(); });
     $("#askSelX").addEventListener("click", () => { selection = ""; draw(); });
     $("#askForm").addEventListener("submit", e => { e.preventDefault(); if (busy) busy.abort(); else send(); });
     $("#askIn").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } e.stopPropagation(); });

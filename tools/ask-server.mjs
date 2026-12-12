@@ -26,6 +26,16 @@ function findClaude() {
 }
 const CLAUDE = findClaude();
 
+// Requests that do not come straight from this computer (for example through "tailscale serve" from your phone)
+// must carry this key. It is created once and kept in local/, which is never published.
+import crypto from "node:crypto";
+const KEY_FILE = path.join(ROOT, "local", "ask-key.txt");
+let KEY = ""; try { KEY = fs.readFileSync(KEY_FILE, "utf8").trim(); } catch (e) { }
+if (!/^[0-9a-f]{32}$/.test(KEY)) { KEY = crypto.randomBytes(16).toString("hex"); try { fs.mkdirSync(path.dirname(KEY_FILE), { recursive: true }); fs.writeFileSync(KEY_FILE, KEY + "\n"); } catch (e) { } }
+const viaProxy = req => !!req.headers["x-forwarded-for"] || !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "");
+const keyOk = k => { const a = Buffer.from(String(k || "")), b = Buffer.from(KEY); return a.length === b.length && crypto.timingSafeEqual(a, b); };
+function tailnetName() { for (const bin of ["tailscale", "C:/Program Files/Tailscale/tailscale.exe"]) { try { const j = JSON.parse(execFileSync(bin, ["status", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); const n = j && j.Self && j.Self.DNSName; if (n) return n.replace(/\.$/, ""); } catch (e) { } } return null; }
+
 const SYSTEM = `You are the tutor inside the "Quant Study Lab" study site. The student is a working equity quant researcher studying for depth.
 The site's content lives in this folder: lessons in data/<subject>/<module>.js, full written lessons in content/readings/<subject>/<lesson-id>.html, deep questions and problems in data/<subject>/q/, the trading book in intraday-book/. You may read these files to ground your answer in what the lesson actually says; do not read anything outside this folder.
 Answer the question directly and rigorously: derive, give a counterexample or a small numeric example where it helps, and say so when the lesson is silent or you are unsure. Answer in the language the question is written in.
@@ -44,6 +54,7 @@ function ask(req, res, body) {
   let q; try { q = JSON.parse(body); } catch (e) { res.writeHead(400).end("bad json"); return; }
   const question = clip(q.question, 8000).trim();
   if (!question) { res.writeHead(400).end("empty question"); return; }
+  if (viaProxy(req) && !keyOk(q.key)) { res.writeHead(401).end("key required"); return; }
   if (running >= MAX_RUNNING) { res.writeHead(429).end("busy"); return; }
   const c = q.context || {}, session = /^[0-9a-f-]{36}$/i.test(q.session || "") ? q.session : null;
   const idOk = s => /^[a-z0-9-]{1,60}$/.test(s || "") ? s : "";
@@ -103,5 +114,11 @@ server.on("error", e => { console.error(e.code === "EADDRINUSE" ? `Port ${PORT} 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`Ask Claude helper listening on http://127.0.0.1:${PORT}  (this computer only)`);
   console.log(CLAUDE ? `Claude Code: ${CLAUDE}` : "Claude Code was NOT found. Install it or set CLAUDE_BIN.");
+  const tn = tailnetName();
+  console.log("");
+  console.log("Phone: with Tailscale on this computer and on the phone, run once:  tailscale serve --bg --https=8443 http://127.0.0.1:" + PORT);
+  console.log("then in the app open Ask Claude > Helper address and paste:");
+  console.log("  https://" + (tn || "<this-computer>.<your-tailnet>.ts.net") + ":8443/?key=" + KEY);
+  console.log("");
   console.log("Leave this window open while you study. Close it to stop.");
 });
