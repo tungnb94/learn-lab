@@ -1,11 +1,12 @@
 /* Quant Study Lab — app shell (no build step). */
 (function () {
   "use strict";
-  const S = { subjects: [], mods: {}, ext: {}, mats: {}, feeds: {} };
+  const S = { subjects: [], mods: {}, ext: {}, mats: {}, feeds: {}, readings: {} };
   window.LAB = {
     subject(o) { S.subjects.push(o); },
     module(sid, m) { m.subject = sid; S.mods[m.id] = m; },
     extend(id, x) { S.ext[id] = x; },
+    reading(lessonId, html) { S.readings[lessonId] = html; },   // full written lesson for an external-course lesson (data/<subject>/r/)
     material(m) { m.isMaterial = true; S.mats[m.id] = m; },
     feed(w) { S.feeds[w.week] = w; }
   };
@@ -195,11 +196,23 @@
     $("#markRead").addEventListener("click", () => { const s = Store.load(); if (s.lessons[l.id]) delete s.lessons[l.id]; else { s.lessons[l.id] = Store.today(); Store.touch(); } Store.save(); paneLearn(pane, m, i); });
   }
 
+  // Original pages of a source, cut to this lesson by tools/cut-sources.py. They exist only in the local/ folder of this
+  // computer (the sources are copyrighted), so the public site and the installed app never show this block.
+  function originalPages(x) {
+    return `<details class="excerpt"><summary><strong>Original pages:</strong> ${esc(x.label)} <span class="meta">(${esc(x.pages)}) · on this computer only</span></summary>
+      <div class="excerpt-pages">${x.imgs.map(im => `<img loading="lazy" src="local/${esc(im.src)}" width="${im.w}" height="${im.h}" alt="${esc(x.label)}">`).join("")}</div>
+      <p class="meta">${esc(x.source)}. Shown from your local copy for personal study; not part of the public site.</p></details>`;
+  }
+
   // A lesson that follows an external course: links out, plus original focus notes (what to watch for, what to predict first).
   function extLesson(l) {
+    const reading = S.readings[l.id] || "", excerpts = (window.LAB_EXCERPTS || {})[l.id] || [];
     return `<p class="meta">≈ ${l.minutes} min · follows an external course</p><h2>${esc(l.title)}</h2>
-      <div class="callout"><strong>Study from:</strong><ul>${(l.links || []).map(x => `<li>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>` : esc(x.label)}</li>`).join("")}</ul></div>
-      ${l.focus || ""}`;
+      <div class="callout"><strong>Study from:</strong><ul>${(l.links || []).map(x => `<li>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>` : esc(x.label)}</li>`).join("")}</ul>
+      ${reading ? `<p class="src-note">The full lesson below covers these sections in the same order, so you can study here without opening the PDFs.</p>` : ""}</div>
+      ${excerpts.map(originalPages).join("")}
+      ${l.focus || ""}
+      ${reading ? `<div class="reading"><p class="reading-h">Full lesson</p>${reading}</div>` : ""}`;
   }
 
   function paneCheat(pane, m) {
@@ -783,7 +796,7 @@
     index = [];
     allMods().forEach(m => {
       index.push({ t: m.title, k: "Module", h: `#/m/${m.id}/learn`, x: m.title + " " + m.summary });
-      m.lessons.forEach((l, i) => index.push({ t: l.title, k: "Lesson · " + m.title, h: `#/m/${m.id}/learn/${i}`, x: l.title + " " + strip(l.html || l.focus || "") }));
+      m.lessons.forEach((l, i) => index.push({ t: l.title, k: "Lesson · " + m.title, h: `#/m/${m.id}/learn/${i}`, x: l.title + " " + strip(l.html || ((l.focus || "") + " " + (S.readings[l.id] || ""))) }));
       m.cheatsheet.forEach(c => index.push({ t: c.term, k: "Cheatsheet · " + m.title, h: `#/m/${m.id}/cheatsheet`, x: c.term + " " + (c.note || "") }));
       (m.questions || []).forEach((q, i) => index.push({ t: strip(q.prompt).slice(0, 90), k: TYPE_LABEL[q.type] + " question · " + m.title, h: `#/m/${m.id}/questions/${i}`, x: strip(q.prompt) }));
       (m.problems || []).forEach((p, i) => index.push({ t: p.title, k: "Problem · " + m.title, h: `#/m/${m.id}/problems/${i}`, x: p.title + " " + strip(p.stem) }));

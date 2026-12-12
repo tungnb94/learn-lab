@@ -133,3 +133,18 @@ Rules:
 - The solution must be correct and complete: verify every computation or closed form numerically (small Python/NumPy check) before writing it. Never leave "left to the reader".
 - Sources: textbook exercises (B&V, ESL, Bishop, AFML chapter content), course problem sets, or classic papers; verify exercise numbers, paraphrase, and write your own solution. Use `"motivated by"` when it is inspired rather than adapted.
 - Do not duplicate the module's Deep Questions; problems test the core results the lessons cover.
+
+---
+
+# Full written lessons and local original pages (external-course lessons)
+
+A lesson with `links` + `focus` can also carry a **full written lesson**, so the learner studies on the page instead of opening the PDFs.
+
+- Source: `content/readings/<subject>/<lesson-id>.html` (plain HTML + KaTeX; rules in `content/readings/README.md`).
+- `node tools/pack-readings.mjs` checks every file and writes `data/<subject>/r/<module>.js`, one `LAB.reading("<lesson-id>", "<html>")` per lesson, and lists the file in `data/index.js`. Do not edit the generated file.
+- The text is original (the sources are copyrighted and the site is public) but follows the source section by section: same order, notation, results, proofs and examples.
+
+**Original pages, local only.** `python tools/cut-sources.py tools/excerpts/<module>.json` downloads the source PDFs to `local/sources/`, cuts each lesson's pages at the section headings (found through the PDF outline) and writes images to `local/excerpts/<module>/` plus `local/excerpts/<module>.js`. The lesson then shows an "Original pages" block, but only when the site is opened from this folder: `local/` is git-ignored, so the public site and the installed app never contain the source pages.
+
+Config (`tools/excerpts/<module>.json`): `sources` maps a key to `{ title, url, within? }` (`within` = outline title of the chapter to search in); `lessons` maps a lesson id to a list of `{ source, label, from, to }`, where `from`/`to` are outline titles (`to: null` = to the end of the file).
+

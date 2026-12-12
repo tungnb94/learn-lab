@@ -1,0 +1,113 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §5.7 section by section, in the book's notation. The matching EE364a slides are 5.26–5.29.</p>
+
+<p>The Lagrange dual is built from a particular way of writing a problem: which functions are called constraints, which variables exist, what the objective is. Two formulations that are equivalent as optimization problems can therefore have duals that look nothing alike, and one of them can be far more useful than the other. This section shows the effect through three kinds of reformulation:</p>
+<ul>
+<li>adding new variables together with equality constraints that tie them to the old ones;</li>
+<li>replacing the objective by an increasing function of itself;</li>
+<li>moving explicit constraints into the domain of the objective, so they become implicit.</li>
+</ul>
+<p>The practical lesson: when a dual is hard to derive or says nothing, reformulate the primal first.</p>
+
+<h3>Introducing new variables and equality constraints (§5.7.1)</h3>
+<p>Consider an unconstrained problem whose objective is a function composed with an affine map,</p>
+$$\text{minimize}\quad f_0(Ax+b).$$
+<p>There are no constraints, hence no multipliers. The Lagrangian is the objective itself, and the dual function is the constant $g=\inf_xf_0(Ax+b)=p^\star$. Strong duality holds trivially, $d^\star=p^\star$, but the dual "problem" is just the number we were looking for. It gives no new handle on the problem.</p>
+<p>Now name the argument of $f_0$. Introduce a new variable $y$ and the constraint that defines it:</p>
+$$\begin{array}{ll}\text{minimize} & f_0(y)\\ \text{subject to} & Ax+b=y,\end{array}$$
+<p>with variables $x$ and $y$. This is plainly the same problem. Its Lagrangian has a multiplier $\nu$ for the new equality constraint:</p>
+$$L(x,y,\nu)=f_0(y)+\nu^T(Ax+b-y).$$
+<p>The dual function is the infimum over both $x$ and $y$. The two variables are separated in $L$, so minimize over each in turn. The only term containing $x$ is $\nu^TAx=(A^T\nu)^Tx$, a linear function, which is unbounded below unless its coefficient vanishes. So $g(\nu)=-\infty$ unless $A^T\nu=0$. When $A^T\nu=0$,</p>
+$$g(\nu)=b^T\nu+\inf_y\big(f_0(y)-\nu^Ty\big)=b^T\nu-f_0^*(\nu),$$
+<p>because $\inf_y(f_0(y)-\nu^Ty)=-\sup_y(\nu^Ty-f_0(y))$ and the supremum is the conjugate $f_0^*(\nu)$ by definition. The dual of the reformulated problem is</p>
+$$\begin{array}{ll}\text{maximize} & b^T\nu-f_0^*(\nu)\\ \text{subject to} & A^T\nu=0.\end{array}$$
+<p>This is a real optimization problem with its own variable and constraints, and every feasible $\nu$ gives a lower bound on $p^\star$. All it took was one extra variable. The domain of $f_0^*$ is an implicit constraint of this dual; in the examples below it is written out.</p>
+
+<div class="ex"><p><strong>Unconstrained geometric program (Example 5.5).</strong></p>
+$$\text{minimize}\quad \log\Big(\sum_{i=1}^m\exp(a_i^Tx+b_i)\Big).$$
+<p>Let $A$ be the matrix with rows $a_i^T$. Introducing $y=Ax+b$ gives</p>
+$$\begin{array}{ll}\text{minimize} & f_0(y)=\log\Big(\sum_{i=1}^m\exp y_i\Big)\\ \text{subject to} & Ax+b=y.\end{array}$$
+<p>The conjugate of the log-sum-exp function is the negative entropy restricted to the probability simplex:</p>
+$$f_0^*(\nu)=\begin{cases}\sum_{i=1}^m\nu_i\log\nu_i & \nu\succeq0,\ \mathbf{1}^T\nu=1\\ \infty & \text{otherwise.}\end{cases}$$
+<p>Insert this into the general dual. The objective $b^T\nu-f_0^*(\nu)$ is $-\infty$ outside the simplex, so the simplex conditions become explicit constraints:</p>
+$$\begin{array}{ll}\text{maximize} & b^T\nu-\sum_{i=1}^m\nu_i\log\nu_i\\ \text{subject to} & \mathbf{1}^T\nu=1\\ & A^T\nu=0\\ & \nu\succeq0.\end{array}$$
+<p>The dual of an unconstrained geometric program is an entropy maximization problem: maximize the entropy $-\sum_i\nu_i\log\nu_i$ plus a linear term over probability vectors $\nu$ that satisfy $A^T\nu=0$.</p></div>
+
+<div class="ex"><p><strong>Norm approximation problem (Example 5.6).</strong></p>
+$$\text{minimize}\quad \|Ax-b\|,$$
+<p>for an arbitrary norm $\|\cdot\|$. As it stands the dual function is again a constant, the optimal value, and is of no use. Reformulate:</p>
+$$\begin{array}{ll}\text{minimize} & \|y\|\\ \text{subject to} & Ax-b=y.\end{array}$$
+<p>This is the template above with $f_0=\|\cdot\|$ and $-b$ in place of $b$. The conjugate of a norm is the indicator function of the unit ball of the dual norm: $f_0^*(\nu)=0$ if $\|\nu\|_*\le1$ and $\infty$ otherwise. The general dual therefore reads: maximize $-b^T\nu$ subject to $\|\nu\|_*\le1$, $A^T\nu=0$. The feasible set is unchanged when $\nu$ is replaced by $-\nu$, so we may flip the sign of the variable and write the dual as the book does:</p>
+$$\begin{array}{ll}\text{maximize} & b^T\nu\\ \text{subject to} & \|\nu\|_*\le1\\ & A^T\nu=0.\end{array}$$
+<p>Weak duality can be checked by hand here, which is a good test of the signs. If $\nu$ is dual feasible and $x$ is arbitrary, then $A^T\nu=0$ gives $b^T\nu=\nu^T(b-Ax)$, and the definition of the dual norm gives $\nu^T(b-Ax)\le\|\nu\|_*\|Ax-b\|\le\|Ax-b\|$.</p></div>
+
+<h4>The same idea applied to constraint functions</h4>
+<p>New variables can be introduced for the constraint functions as well as for the objective. Consider</p>
+$$\begin{array}{ll}\text{minimize} & f_0(A_0x+b_0)\\ \text{subject to} & f_i(A_ix+b_i)\le0,\quad i=1,\dots,m,\end{array}$$
+<p>where $A_i\in\mathbf{R}^{k_i\times n}$ and the functions $f_i:\mathbf{R}^{k_i}\to\mathbf{R}$ are convex. (Equality constraints are left out to keep the formulas short.) Give each affine argument its own variable $y_i\in\mathbf{R}^{k_i}$, $i=0,\dots,m$:</p>
+$$\begin{array}{ll}\text{minimize} & f_0(y_0)\\ \text{subject to} & f_i(y_i)\le0,\quad i=1,\dots,m\\ & A_ix+b_i=y_i,\quad i=0,\dots,m.\end{array}$$
+<p>There are now $m$ scalar multipliers $\lambda_i$ for the inequalities and $m+1$ vector multipliers $\nu_i\in\mathbf{R}^{k_i}$ for the equalities. The Lagrangian is</p>
+$$L(x,y_0,\dots,y_m,\lambda,\nu_0,\dots,\nu_m)=f_0(y_0)+\sum_{i=1}^m\lambda_if_i(y_i)+\sum_{i=0}^m\nu_i^T(A_ix+b_i-y_i).$$
+<p><strong>Minimizing over $x$.</strong> The variable $x$ appears only in the linear term $\big(\sum_{i=0}^mA_i^T\nu_i\big)^Tx$. The infimum is $-\infty$ unless</p>
+$$\sum_{i=0}^mA_i^T\nu_i=0.$$
+<p><strong>Minimizing over the $y_i$.</strong> Assume this condition holds and, for the moment, $\lambda\succ0$. What is left is a sum of terms each involving a single $y_i$, so the infimum splits:</p>
+$$\begin{aligned}g(\lambda,\nu_0,\dots,\nu_m)&=\sum_{i=0}^m\nu_i^Tb_i+\inf_{y_0,\dots,y_m}\Big(f_0(y_0)+\sum_{i=1}^m\lambda_if_i(y_i)-\sum_{i=0}^m\nu_i^Ty_i\Big)\\&=\sum_{i=0}^m\nu_i^Tb_i+\inf_{y_0}\big(f_0(y_0)-\nu_0^Ty_0\big)+\sum_{i=1}^m\lambda_i\inf_{y_i}\big(f_i(y_i)-(\nu_i/\lambda_i)^Ty_i\big)\\&=\sum_{i=0}^m\nu_i^Tb_i-f_0^*(\nu_0)-\sum_{i=1}^m\lambda_if_i^*(\nu_i/\lambda_i).\end{aligned}$$
+<p>In the second line $\lambda_i\gt0$ was factored out of the $i$th term, $\lambda_if_i(y_i)-\nu_i^Ty_i=\lambda_i\big(f_i(y_i)-(\nu_i/\lambda_i)^Ty_i\big)$, so that each infimum has the form that defines a conjugate.</p>
+<p>The function $(\nu_i,\lambda_i)\mapsto\lambda_if_i^*(\nu_i/\lambda_i)$ is the <em>perspective</em> of the convex function $f_i^*$. The perspective of a convex function is jointly convex, so $-\lambda_if_i^*(\nu_i/\lambda_i)$ is jointly concave in $(\nu_i,\lambda_i)$. This confirms what we know must be true: $g$ is concave.</p>
+<p><strong>When some $\lambda_i$ is zero.</strong> The formula was derived for $\lambda\succ0$, but the dual feasible set is $\lambda\succeq0$. Suppose $\lambda_i=0$. The terms of $L$ containing $y_i$ reduce to $-\nu_i^Ty_i$. If $\nu_i\ne0$ this is a nonzero linear function of $y_i$, unbounded below, and $g=-\infty$. If $\nu_i=0$, every term involving $y_i$, $\nu_i$ and $\lambda_i$ vanishes and contributes zero. So the formula for $g$ stays valid for all $\lambda\succeq0$ under the convention</p>
+$$\lambda_if_i^*(\nu_i/\lambda_i)=\begin{cases}0 & \lambda_i=0,\ \nu_i=0\\ \infty & \lambda_i=0,\ \nu_i\ne0.\end{cases}$$
+<p>With this convention the dual of the reformulated problem is</p>
+$$\begin{array}{ll}\text{maximize} & \sum_{i=0}^m\nu_i^Tb_i-f_0^*(\nu_0)-\sum_{i=1}^m\lambda_if_i^*(\nu_i/\lambda_i)\\ \text{subject to} & \lambda\succeq0\\ & \sum_{i=0}^mA_i^T\nu_i=0.\end{array}$$
+
+<div class="ex"><p><strong>Inequality constrained geometric program (Example 5.7).</strong></p>
+$$\begin{array}{ll}\text{minimize} & \log\Big(\sum_{k=1}^{K_0}e^{a_{0k}^Tx+b_{0k}}\Big)\\ \text{subject to} & \log\Big(\sum_{k=1}^{K_i}e^{a_{ik}^Tx+b_{ik}}\Big)\le0,\quad i=1,\dots,m.\end{array}$$
+<p>This has the form just treated: $f_i:\mathbf{R}^{K_i}\to\mathbf{R}$ is the log-sum-exp function $f_i(y)=\log\big(\sum_{k=1}^{K_i}e^{y_k}\big)$ for every $i=0,\dots,m$, the matrix $A_i$ has rows $a_{ik}^T$, and $b_i$ has entries $b_{ik}$. The conjugate is the same as in Example 5.5, in dimension $K_i$:</p>
+$$f_i^*(\nu)=\begin{cases}\sum_{k=1}^{K_i}\nu_k\log\nu_k & \nu\succeq0,\ \mathbf{1}^T\nu=1\\ \infty & \text{otherwise.}\end{cases}$$
+<p>Work out the perspective term. For $\lambda_i\gt0$, $f_i^*(\nu_i/\lambda_i)$ is finite exactly when $\nu_i/\lambda_i\succeq0$ and $\mathbf{1}^T(\nu_i/\lambda_i)=1$, that is, $\nu_i\succeq0$ and $\mathbf{1}^T\nu_i=\lambda_i$. Then</p>
+$$\lambda_if_i^*(\nu_i/\lambda_i)=\lambda_i\sum_{k=1}^{K_i}\frac{\nu_{ik}}{\lambda_i}\log\frac{\nu_{ik}}{\lambda_i}=\sum_{k=1}^{K_i}\nu_{ik}\log(\nu_{ik}/\lambda_i).$$
+<p>For $\lambda_i=0$ the convention requires $\nu_i=0$, which is what $\nu_i\succeq0$, $\mathbf{1}^T\nu_i=\lambda_i=0$ says, and the term is zero. Substituting into the general dual, with the domain conditions written as constraints:</p>
+$$\begin{array}{ll}\text{maximize} & b_0^T\nu_0-\sum_{k=1}^{K_0}\nu_{0k}\log\nu_{0k}+\sum_{i=1}^m\Big(b_i^T\nu_i-\sum_{k=1}^{K_i}\nu_{ik}\log(\nu_{ik}/\lambda_i)\Big)\\ \text{subject to} & \nu_0\succeq0,\quad \mathbf{1}^T\nu_0=1\\ & \nu_i\succeq0,\quad \mathbf{1}^T\nu_i=\lambda_i,\quad i=1,\dots,m\\ & \lambda_i\ge0,\quad i=1,\dots,m\\ & \sum_{i=0}^mA_i^T\nu_i=0.\end{array}$$
+<p>The constraints $\mathbf{1}^T\nu_i=\lambda_i$ determine $\lambda$ from the $\nu_i$, and $\lambda_i\ge0$ then follows from $\nu_i\succeq0$. So $\lambda$ can be eliminated, which simplifies the dual to</p>
+$$\begin{array}{ll}\text{maximize} & b_0^T\nu_0-\sum_{k=1}^{K_0}\nu_{0k}\log\nu_{0k}+\sum_{i=1}^m\Big(b_i^T\nu_i-\sum_{k=1}^{K_i}\nu_{ik}\log(\nu_{ik}/\mathbf{1}^T\nu_i)\Big)\\ \text{subject to} & \nu_i\succeq0,\quad i=0,\dots,m\\ & \mathbf{1}^T\nu_0=1\\ & \sum_{i=0}^mA_i^T\nu_i=0.\end{array}$$
+<p>Only the multiplier vector $\nu_0$ of the objective is normalized to sum to one. For the constraints, $\nu_i$ is a nonnegative vector whose total mass $\mathbf{1}^T\nu_i$ plays the role of the multiplier $\lambda_i$.</p></div>
+
+<h3>Transforming the objective (§5.7.2)</h3>
+<p>If $f_0$ is replaced by $\phi(f_0)$ with $\phi$ increasing, the feasible set and the optimal points do not change, so the new problem is equivalent to the old one. Its dual can still be quite different, because the dual function depends on the objective through an infimum, and $\inf_x\big(\phi(f_0(x))+\cdots\big)$ is not $\phi$ applied to anything simple.</p>
+<div class="ex"><p><strong>Minimum norm problem, squared (Example 5.8).</strong> Take once more</p>
+$$\text{minimize}\quad \|Ax-b\|$$
+<p>for some norm. This time apply two reformulations at once: introduce $y=Ax-b$, and replace the objective $\|y\|$ by half its square. On nonnegative numbers $t\mapsto t^2/2$ is increasing, so the problem</p>
+$$\begin{array}{ll}\text{minimize} & (1/2)\|y\|^2\\ \text{subject to} & Ax-b=y\end{array}$$
+<p>has the same optimal $x$ as the original. It fits the template of §5.7.1 with $f_0=(1/2)\|\cdot\|^2$ and $-b$ in place of $b$. The conjugate of $(1/2)\|\cdot\|^2$ is $(1/2)\|\cdot\|_*^2$, half the squared dual norm. The general dual gives: maximize $-b^T\nu-(1/2)\|\nu\|_*^2$ subject to $A^T\nu=0$. As in Example 5.6, replacing $\nu$ by $-\nu$ changes neither the constraint nor $\|\nu\|_*$, and yields the form in the book:</p>
+$$\begin{array}{ll}\text{maximize} & -(1/2)\|\nu\|_*^2+b^T\nu\\ \text{subject to} & A^T\nu=0.\end{array}$$
+<p>Compare with the dual found in Example 5.6: maximize $b^T\nu$ subject to $\|\nu\|_*\le1$, $A^T\nu=0$. There the dual norm appears as a hard constraint and the objective is linear. Here the dual norm appears as a quadratic penalty in the objective and $\nu$ is otherwise free on the subspace $A^T\nu=0$. Two equivalent primal problems, two different duals.</p></div>
+
+<h3>Implicit constraints (§5.7.3)</h3>
+<p>The third reformulation removes constraints from the list and hides them in the objective: redefine the objective to be $+\infty$ wherever the constraint is violated. The feasible set and optimal value are unchanged, but the hidden constraints no longer receive multipliers. They restrict the set over which the Lagrangian is minimized instead.</p>
+<div class="ex"><p><strong>Linear program with box constraints (Example 5.9).</strong></p>
+$$\begin{array}{ll}\text{minimize} & c^Tx\\ \text{subject to} & Ax=b\\ & l\preceq x\preceq u,\end{array}$$
+<p>where $A\in\mathbf{R}^{p\times n}$ and $l\prec u$. The constraints $l\preceq x\preceq u$ are called <em>box constraints</em> or <em>variable bounds</em>.</p>
+<p><strong>Dual with all constraints explicit.</strong> Use $\nu$ for $Ax=b$, $\lambda_1$ for $x\preceq u$ and $\lambda_2$ for $l\preceq x$. The Lagrangian is</p>
+$$L=c^Tx+\nu^T(Ax-b)+\lambda_1^T(x-u)+\lambda_2^T(l-x)=-b^T\nu-\lambda_1^Tu+\lambda_2^Tl+(A^T\nu+\lambda_1-\lambda_2+c)^Tx.$$
+<p>It is affine in $x$, so its infimum is finite only when the coefficient of $x$ is zero. The dual is</p>
+$$\begin{array}{ll}\text{maximize} & -b^T\nu-\lambda_1^Tu+\lambda_2^Tl\\ \text{subject to} & A^T\nu+\lambda_1-\lambda_2+c=0\\ & \lambda_1\succeq0,\quad \lambda_2\succeq0.\end{array}$$
+<p>This is an LP with $p+2n$ variables.</p>
+<p><strong>Dual with the box made implicit.</strong> Instead, define</p>
+$$f_0(x)=\begin{cases}c^Tx & l\preceq x\preceq u\\ \infty & \text{otherwise,}\end{cases}$$
+<p>and write the problem as</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)\\ \text{subject to} & Ax=b.\end{array}$$
+<p>Nothing has changed except bookkeeping: the box is now the domain of $f_0$. Only the equality constraint has a multiplier, and the infimum in the dual function runs over the box:</p>
+$$g(\nu)=\inf_{l\preceq x\preceq u}\big(c^Tx+\nu^T(Ax-b)\big)=-b^T\nu+\inf_{l\preceq x\preceq u}(A^T\nu+c)^Tx.$$
+<p>Minimizing a linear function over a box is done one coordinate at a time. Write $y=A^T\nu+c$. The term $y_ix_i$ over $l_i\le x_i\le u_i$ is smallest at $x_i=l_i$ when $y_i\gt0$ and at $x_i=u_i$ when $y_i\lt0$ (and is zero when $y_i=0$). With the notation $y_i^+=\max\{y_i,0\}$ and $y_i^-=\max\{-y_i,0\}$, so that $y_i=y_i^+-y_i^-$, the minimum of the $i$th term is $l_iy_i^+-u_iy_i^-$ in every case. Therefore</p>
+$$g(\nu)=-b^T\nu-u^T(A^T\nu+c)^-+l^T(A^T\nu+c)^+.$$
+<p>This is an explicit formula, finite for every $\nu$, and it is a concave piecewise-linear function of $\nu$. The dual problem has no constraints at all:</p>
+$$\text{maximize}\quad -b^T\nu-u^T(A^T\nu+c)^-+l^T(A^T\nu+c)^+.$$
+<p>The two duals look different: a constrained LP in $(\nu,\lambda_1,\lambda_2)$ against an unconstrained piecewise-linear maximization in $\nu$ alone. They are in fact equivalent, which the book leaves as an exercise. The idea is short. In the first dual fix $\nu$ and put $y=A^T\nu+c$; the constraint says $\lambda_2-\lambda_1=y$ with both nonnegative. The choice $\lambda_1=y^-$, $\lambda_2=y^+$ satisfies this, and any other feasible choice adds the same vector $t\succeq0$ to both, which changes the objective by $t^T(l-u)\le0$ since $l\prec u$. So the best choice gives the value $-b^T\nu-u^Ty^-+l^Ty^+$, which is the second dual's objective.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Equivalent primal problems can have very different duals. Reformulate when the dual is trivial or hard to derive.</li>
+<li>Unconstrained $f_0(Ax+b)$ has the constant dual function $p^\star$. After introducing $y=Ax+b$ the dual is: maximize $b^T\nu-f_0^*(\nu)$ subject to $A^T\nu=0$.</li>
+<li>Unconstrained GP $\to$ entropy maximization over $\{\nu\succeq0,\ \mathbf{1}^T\nu=1,\ A^T\nu=0\}$. Norm approximation $\to$ maximize $b^T\nu$ subject to $\|\nu\|_*\le1$, $A^T\nu=0$.</li>
+<li>With composite constraints $f_i(A_ix+b_i)\le0$, the dual objective is $\sum_{i=0}^m\nu_i^Tb_i-f_0^*(\nu_0)-\sum_{i=1}^m\lambda_if_i^*(\nu_i/\lambda_i)$ subject to $\lambda\succeq0$, $\sum_{i=0}^mA_i^T\nu_i=0$. The terms $\lambda_if_i^*(\nu_i/\lambda_i)$ are perspectives; at $\lambda_i=0$ they are $0$ if $\nu_i=0$ and $\infty$ otherwise.</li>
+<li>Squaring the norm objective turns the dual constraint $\|\nu\|_*\le1$ into the penalty $-(1/2)\|\nu\|_*^2$.</li>
+<li>Making box constraints implicit turns the LP dual into the unconstrained problem of maximizing $-b^T\nu-u^T(A^T\nu+c)^-+l^T(A^T\nu+c)^+$.</li>
+</ul>

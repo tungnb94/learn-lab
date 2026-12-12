@@ -34,5 +34,6 @@ window.LAB_FILES = [
   "convex-opt/q/cvx-modeling.js",
   "convex-opt/q/cvx-algorithms.js",
   "convex-opt/q/cvx-first-order.js",
-  "convex-opt/q/cvx-portfolio.js"
+  "convex-opt/q/cvx-portfolio.js",
+  "convex-opt/r/cvx-duality.js"
 ];

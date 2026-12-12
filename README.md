@@ -36,6 +36,8 @@ data/<subject>/q/<module>.js        LAB.extend("<module>", {...})    deep questi
 js/labs/<subject>.js                prediction labs (window.LABS)
 data/feed/                         weekly digests (generated; do not edit by hand)
 local/index.js, local/materials/    personal materials (git-ignored)
+content/readings/<subject>/         full written lessons (HTML sources); packed by tools/pack-readings.mjs into data/<subject>/r/
+tools/cut-sources.py                cuts each lesson's pages out of the source PDFs into local/ (this computer only)
 tools/SCHEMA.md                     content schema
 tools/validate.js                   node tools/validate.js   → schema + TeX checks
 tools/check-links.js                node tools/check-links.js → reference URLs
