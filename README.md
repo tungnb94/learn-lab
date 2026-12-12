@@ -71,6 +71,11 @@ to a small helper on this computer. The helper starts Claude Code in this folder
 answer back into the page.
 
 - Start the helper: double-click `ask-claude.cmd` (or `node tools/ask-server.mjs`) and leave the window open.
-- It listens on `127.0.0.1:8787` only and accepts requests only from this site's pages; Claude Code gets the
-  Read, Grep and Glob tools, so it cannot run commands, edit files or use the network.
+- It listens on `127.0.0.1:8787` only. A question is accepted without a key only from the site itself
+  (`https://tungnb94.github.io`) on this computer; a page opened from disk, a localhost page, or a request relayed
+  from another device (phone over `tailscale serve`) must carry the key printed in the helper window.
+  The key is stored outside this folder (`%LOCALAPPDATA%\\learn-lab-ask\\key.txt`); delete that file to get a new one.
+- Claude Code runs in restricted mode with only Read, Grep and Glob, confined to this folder, without your settings,
+  MCP servers or skills: it cannot run commands, edit files, use the network or read files elsewhere on the disk.
+- Only conversations the helper itself started can be continued.
 - Without the helper (for example on a phone) the panel offers to copy the question with its context instead.

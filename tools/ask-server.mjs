@@ -4,8 +4,8 @@
 //   node tools/ask-server.mjs          (or double-click ask-claude.cmd)
 //
 // Safety: listens on 127.0.0.1 only; accepts requests only from the study site's own pages (Origin check);
-// Claude Code runs with the Read, Grep and Glob tools only, so it can read the lessons but cannot run
-// commands, edit files or reach the network.
+// requests from anywhere but the site itself on this computer need the key; Claude Code runs in restricted mode with
+// only Read, Grep and Glob, confined to this folder, without your settings, MCP servers or skills.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -14,7 +14,9 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.ASK_PORT || 8787);
-const ORIGINS = new Set(["https://tungnb94.github.io", "null" /* index.html opened from disk */]);
+const SITE = "https://tungnb94.github.io";
+// Origin "null" (index.html opened from disk) is also what any web page can send from a sandboxed frame, so it never counts as trusted on its own: it needs the key.
+const ORIGINS = new Set([SITE, "null"]);
 const isLocal = o => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
 const MAX_BODY = 64 * 1024, TIMEOUT_MS = 10 * 60 * 1000, MAX_RUNNING = 2;
 
@@ -29,9 +31,11 @@ const CLAUDE = findClaude();
 // Requests that do not come straight from this computer (for example through "tailscale serve" from your phone)
 // must carry this key. It is created once and kept in local/, which is never published.
 import crypto from "node:crypto";
-const KEY_FILE = path.join(ROOT, "local", "ask-key.txt");
-let KEY = ""; try { KEY = fs.readFileSync(KEY_FILE, "utf8").trim(); } catch (e) { }
-if (!/^[0-9a-f]{32}$/.test(KEY)) { KEY = crypto.randomBytes(16).toString("hex"); try { fs.mkdirSync(path.dirname(KEY_FILE), { recursive: true }); fs.writeFileSync(KEY_FILE, KEY + "\n"); } catch (e) { } }
+const KEY_FILE = path.join(process.env.LOCALAPPDATA || process.env.HOME || ROOT, "learn-lab-ask", "key.txt");   // outside the study folder: the restricted Claude cannot read it
+const OLD_KEY_FILE = path.join(ROOT, "local", "ask-key.txt");
+let KEY = ""; try { KEY = fs.readFileSync(KEY_FILE, "utf8").trim(); } catch (e) { try { KEY = fs.readFileSync(OLD_KEY_FILE, "utf8").trim(); } catch (e2) { } }
+if (!/^[0-9a-f]{32}$/.test(KEY)) KEY = crypto.randomBytes(16).toString("hex");
+{ try { fs.mkdirSync(path.dirname(KEY_FILE), { recursive: true }); fs.writeFileSync(KEY_FILE, KEY + "\n"); if (fs.existsSync(OLD_KEY_FILE)) fs.unlinkSync(OLD_KEY_FILE); } catch (e) { } }
 const viaProxy = req => !!req.headers["x-forwarded-for"] || !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "");
 const keyOk = k => { const a = Buffer.from(String(k || "")), b = Buffer.from(KEY); return a.length === b.length && crypto.timingSafeEqual(a, b); };
 function tailnetName() { for (const bin of ["tailscale", "C:/Program Files/Tailscale/tailscale.exe"]) { try { const j = JSON.parse(execFileSync(bin, ["status", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); const n = j && j.Self && j.Self.DNSName; if (n) return n.replace(/\.$/, ""); } catch (e) { } } return null; }
@@ -43,26 +47,33 @@ Format: plain Markdown (short paragraphs, lists, **bold**, fenced code). Maths i
 
 function cors(req, res) {
   const o = req.headers.origin || "";
-  const ok = !o || ORIGINS.has(o) || isLocal(o);
+  const ok = (!o && req.method === "GET") || ORIGINS.has(o) || isLocal(o);
   if (ok && o) { res.setHeader("Access-Control-Allow-Origin", o); res.setHeader("Vary", "Origin"); res.setHeader("Access-Control-Allow-Headers", "content-type"); res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); res.setHeader("Access-Control-Allow-Private-Network", "true"); res.setHeader("Access-Control-Max-Age", "600"); }
   return ok;
 }
 const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
 let running = 0;
+const SESSIONS = new Set();
 
 function ask(req, res, body) {
   let q; try { q = JSON.parse(body); } catch (e) { res.writeHead(400).end("bad json"); return; }
   const question = clip(q.question, 8000).trim();
   if (!question) { res.writeHead(400).end("empty question"); return; }
-  if (viaProxy(req) && !keyOk(q.key)) { res.writeHead(401).end("key required"); return; }
+  // No key is needed only for the study site itself talking straight to this computer. Everything else must present it:
+  // requests relayed from another device, pages opened from disk, and pages served from localhost.
+  const direct = !viaProxy(req) && req.headers.origin === SITE;
+  if (!direct && !keyOk(q.key)) { res.writeHead(401).end("key required"); return; }
   if (running >= MAX_RUNNING) { res.writeHead(429).end("busy"); return; }
-  const c = q.context || {}, session = /^[0-9a-f-]{36}$/i.test(q.session || "") ? q.session : null;
+  const c = q.context || {}, session = SESSIONS.has(q.session) ? q.session : null;   // only conversations this helper started can be continued
   const idOk = s => /^[a-z0-9-]{1,60}$/.test(s || "") ? s : "";
   const where = [c.course && `Course: ${clip(c.course, 120)}`, c.module && `Module: ${clip(c.module, 160)}${idOk(c.moduleId) ? ` (id ${idOk(c.moduleId)})` : ""}`,
     c.item && `Currently open: ${clip(c.item, 200)}${idOk(c.lessonId) ? ` (lesson id ${idOk(c.lessonId)})` : ""}`].filter(Boolean).join("\n");
   const prompt = `${session ? "" : where + "\n\n"}${c.selection ? `Text the student selected on the page:\n"""\n${clip(c.selection, 4000)}\n"""\n\n` : ""}Question:\n${question}`;
 
-  const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--allowedTools", "Read", "Grep", "Glob", "--append-system-prompt", SYSTEM];
+  // Restricted mode: only three read-only tools exist in the session, confined to this folder; user settings, MCP servers
+  // (mail, drive, ...) and skills are not loaded, so nothing a question says can run a command, edit a file or reach the network.
+  const args = ["-p", "--restricted", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands", "--allowedTools", "Read", "Grep", "Glob",
+    "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--append-system-prompt", SYSTEM];
   if (session) args.push("--resume", session);
   res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
   const send = o => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
@@ -77,6 +88,7 @@ function ask(req, res, body) {
     while ((i = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
       let m; try { m = JSON.parse(line); } catch (e) { continue; }
+      if (m.type === "system" && m.subtype === "init") { if (/^[0-9a-f-]{36}$/i.test(m.session_id || "")) SESSIONS.add(m.session_id); }
       if (m.type === "system" && m.subtype === "init") send({ type: "start", session: m.session_id });
       else if (m.type === "stream_event" && m.event) {
         const ev = m.event;
@@ -103,6 +115,7 @@ const server = http.createServer((req, res) => {
   if (req.method === "GET" && url === "/api/health") { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: !!CLAUDE, app: "ask-claude", claude: !!CLAUDE })); return; }
   if (req.method === "POST" && url === "/api/ask") {
     if (!CLAUDE) { res.writeHead(500).end("Claude Code not found"); return; }
+    if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) { res.writeHead(415).end("json only"); return; }
     let body = "", big = false;
     req.on("data", d => { body += d; if (body.length > MAX_BODY) { big = true; req.destroy(); } });
     req.on("end", () => { if (!big) ask(req, res, body); });
@@ -116,6 +129,7 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log(CLAUDE ? `Claude Code: ${CLAUDE}` : "Claude Code was NOT found. Install it or set CLAUDE_BIN.");
   const tn = tailnetName();
   console.log("");
+  console.log("This computer, page opened from disk (index.html): set Helper address to  http://127.0.0.1:" + PORT + "/?key=" + KEY);
   console.log("Phone: with Tailscale on this computer and on the phone, run once:  tailscale serve --bg --https=8443 http://127.0.0.1:" + PORT);
   console.log("then in the app open Ask Claude > Helper address and paste:");
   console.log("  https://" + (tn || "<this-computer>.<your-tailnet>.ts.net") + ":8443/?key=" + KEY);
