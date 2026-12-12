@@ -108,16 +108,16 @@
           <div class="stat"><span class="num">${due}</span><span>due for review</span></div>
           <div class="stat"><span class="num">${nHyp}</span><span>hypotheses</span></div>
           ${due ? `<a class="btn primary" href="#/review">Review ${due} item${due > 1 ? "s" : ""}</a>` : ""}
-          ${last ? `<a class="btn" href="${unitHref(last, st.pos.tab)}">Continue: ${esc(last.title)}</a>` : ""}
+          ${last ? `<a class="btn" href="${(() => { if (last.isMaterial || st.pos.tab !== "learn") return unitHref(last, st.pos.tab); const k = last.lessons.findIndex(l => !st.lessons[l.id]); return `#/m/${last.id}/learn/${Math.max(0, k)}`; })()}">Continue: ${esc(last.title)}</a>` : ""}
         </div>
       </section>
-      <h2 class="section-h">Subjects</h2>
+      <h2 class="section-h">My courses</h2>
       <div class="grid subjects">
         ${S.subjects.map(s => {
-          const ms = modsOf(s), p = ms.length ? ms.reduce((a, m) => a + unitProgress(m).total, 0) / s.modules.length : 0;
+          const ms = modsOf(s), p = subjProgress(s), up = nextUp(s);
           return `<a class="card subject" href="#/s/${s.id}" style="--sc:${esc(s.color || "var(--accent)")}">
             <span class="glyph" aria-hidden="true">${esc(s.glyph || "•")}</span><h3>${esc(s.title)}</h3><p>${esc(s.blurb)}</p>
-            <p class="meta">${ms.length}/${s.modules.length} modules ready · ${pct(p)}% complete</p>${bar(p, s.title + " progress")}</a>`;
+            <p class="meta">${ms.length} modules · ${ms.reduce((a, m) => a + m.lessons.length, 0)} lessons · ${pct(p)}% complete</p>${bar(p, s.title + " progress")}${up ? `<p class="next-up"><b>${up.started ? "Next up" : "Start with"}:</b> ${esc(up.l.title)}</p>` : ""}</a>`;
         }).join("")}
         <a class="card subject" href="#/materials" style="--sc:var(--hi)"><span class="glyph" aria-hidden="true">✎</span><h3>My Materials</h3>
           <p>Papers and lecture notes you bring yourself, turned into outlines, deep questions and connections by <code>/study-material</code> in Claude Code.</p>
@@ -133,67 +133,177 @@
       </div>`;
   }
 
-  function viewSubject(sid) {
-    const s = subjOf(sid); if (!s) return notFound();
-    main().innerHTML = `
-      <nav class="crumbs"><a href="#/">Home</a><span>›</span><span>${esc(s.title)}</span></nav>
-      <header class="page-h" style="--sc:${esc(s.color)}"><span class="glyph big" aria-hidden="true">${esc(s.glyph)}</span>
-        <div><h1>${esc(s.title)}</h1><p class="lede">${esc(s.blurb)}</p>${s.roadmap ? `<p class="meta">Roadmap: ${esc(s.roadmap)}</p>` : ""}${s.course ? `<p class="meta">Follows: ${s.course.url ? `<a href="${esc(s.course.url)}" target="_blank" rel="noopener">${esc(s.course.name)}</a>` : esc(s.course.name)}${s.course.note ? ` — ${esc(s.course.note)}` : ""}</p>` : ""}</div></header>
-      <ol class="modules">
-        ${s.modules.map((id, i) => {
-          const m = S.mods[id];
-          if (!m) return `<li class="mod planned"><span class="no">${String(i + 1).padStart(2, "0")}</span><div><h3>${esc((s.planned || {})[id] || id)}</h3><p class="meta">In preparation</p></div></li>`;
-          const p = unitProgress(m);
-          return `<li class="mod"><span class="no">${String(i + 1).padStart(2, "0")}</span>
-            <div class="mod-body"><h3><a href="#/m/${m.id}/learn">${esc(m.title)}</a></h3><p>${esc(m.summary)}</p>
-              <div class="chips"><span class="chip">Lessons ${p.lr}/${p.L}</span><span class="chip">Deep Qs solid ${p.qs}/${p.Q}</span><span class="chip">Cards ${p.cm}/${p.C}</span><span class="chip">Projects ${p.pd}/${p.P}</span>${labsFor(m.id).length ? `<span class="chip">Lab ✦</span>` : ""}</div>
-              ${bar(p.total, m.title)}</div></li>`;
-        }).join("")}
-      </ol>`;
-  }
-
-  /* ---------- module ---------- */
+  /* ---------- course structure (course home + course player) ---------- */
   const labsFor = id => (window.LABS || []).filter(l => l.module === id);
+  const fmtMin = n => n >= 60 ? `${Math.floor(n / 60)}h${n % 60 ? " " + (n % 60) + "m" : ""}` : `${n} min`;
   function modTabs(m) {
     return [["learn", "Lessons"], ["cheatsheet", "Cheatsheet"]].concat((m.problems || []).length ? [["problems", "Problems"]] : []).concat([["questions", "Deep Questions"]])
       .concat(labsFor(m.id).length ? [["lab", "Lab"]] : [])
       .concat([["teach", "Teach it"], ["cards", "Flashcards"], ["projects", "Projects"], ["frontier", "Frontier"]]);
   }
+  // Every item of a module in study order: the lessons, then practice and application.
+  function modItems(m) {
+    const st = Store.load(), p = unitProgress(m);
+    const lessons = m.lessons.map((l, k) => ({ group: "Lessons", tab: "learn", arg: k, href: `#/m/${m.id}/learn/${k}`, title: l.title, kind: "Reading", meta: l.minutes ? l.minutes + " min" : "", done: !!st.lessons[l.id] }));
+    const info = {
+      cheatsheet: ["Reference", `${m.cheatsheet.length} entries`, null],
+      problems: ["Problem set", `${p.ps}/${p.PR} solid`, p.PR && p.ps === p.PR],
+      questions: ["Open questions", `${p.qs}/${p.Q} solid`, p.Q && p.qs === p.Q],
+      lab: ["Simulation", `${labsFor(m.id).length} lab${labsFor(m.id).length > 1 ? "s" : ""}`, null],
+      teach: ["Explain it in your own words", "", !!String(st.teach[m.id] || "").trim()],
+      cards: ["Spaced repetition", `${p.cm}/${p.C} mastered`, p.C && p.cm === p.C],
+      projects: ["Build", `${p.pd}/${p.P} done`, p.P && p.pd === p.P],
+      frontier: ["Research threads", "", null]
+    };
+    const rest = modTabs(m).slice(1).map(([k, label]) => ({ group: "Practice and apply", tab: k, href: `#/m/${m.id}/${k}`, title: label, kind: info[k][0], meta: info[k][1], done: info[k][2] }));
+    return lessons.concat(rest);
+  }
+  function itemList(items, active) {
+    let out = "", g = "";
+    items.forEach(it => {
+      if (it.group !== g) { out += (g ? "</ol>" : "") + `<p class="ol-g">${esc(it.group)}</p><ol class="ol-items">`; g = it.group; }
+      const on = it === active;
+      out += `<li><a href="${it.href}" class="${on ? "on" : ""}"${on ? ' aria-current="page"' : ""}><span class="ck${it.done ? " done" : it.done === null ? " na" : ""}" aria-hidden="true">${it.done ? "✓" : ""}</span><span class="it"><span class="it-t">${esc(it.title)}</span><small>${esc(it.kind)}${it.meta ? " · " + esc(it.meta) : ""}${it.done ? '<span class="sr"> (completed)</span>' : ""}</small></span></a></li>`;
+    });
+    return out + (g ? "</ol>" : "");
+  }
+  const subjProgress = s => { const ms = modsOf(s); return ms.length ? ms.reduce((a, m) => a + unitProgress(m).total, 0) / s.modules.length : 0; };
+  // First lesson not yet completed, in course order.
+  function nextUp(s) {
+    const st = Store.load();
+    for (const m of modsOf(s)) { const k = m.lessons.findIndex(l => !st.lessons[l.id]); if (k >= 0) return { m, k, l: m.lessons[k], href: `#/m/${m.id}/learn/${k}`, started: modsOf(s).some(x => x.lessons.some(l => st.lessons[l.id])) }; }
+    return null;
+  }
+
+  function viewSubject(sid) {
+    const s = subjOf(sid); if (!s) return notFound();
+    const ms = modsOf(s), up = nextUp(s), tot = subjProgress(s), ps = ms.map(unitProgress);
+    const sum = k => ps.reduce((a, p) => a + (p[k] || 0), 0);
+    const mins = ms.reduce((a, m) => a + m.lessons.reduce((b, l) => b + (l.minutes || 0), 0), 0);
+    const due = dueItems().filter(d => d.u && d.u.subject === sid).length;
+    const row = (label, a, b) => b ? `<li><span>${label}</span><b>${a}/${b}</b></li>` : "";
+    main().innerHTML = `
+      <nav class="crumbs"><a href="#/">Home</a><span>›</span><span>${esc(s.title)}</span></nav>
+      <header class="course-h" style="--sc:${esc(s.color)}">
+        <div class="course-h-main"><p class="eyebrow">Course</p><h1>${esc(s.title)}</h1><p class="lede">${esc(s.blurb)}</p>
+          ${s.course ? `<p class="meta">Follows: ${s.course.url ? `<a href="${esc(s.course.url)}" target="_blank" rel="noopener">${esc(s.course.name)}</a>` : esc(s.course.name)}${s.course.note ? ` — ${esc(s.course.note)}` : ""}</p>` : ""}
+          ${s.roadmap ? `<p class="meta">Roadmap: ${esc(s.roadmap)}</p>` : ""}
+          <ul class="facts"><li><b>${ms.length}</b> modules</li><li><b>${sum("L")}</b> lessons</li><li><b>≈ ${fmtMin(mins)}</b> of reading</li>${sum("PR") ? `<li><b>${sum("PR")}</b> problems</li>` : ""}<li><b>${sum("Q")}</b> deep questions</li></ul>
+        </div>
+        <div class="course-h-cta">
+          ${up ? `<a class="btn primary big" href="${up.href}">${up.started ? "Resume" : "Start"} learning</a><p class="meta">${up.started ? "Next up" : "First lesson"}: ${esc(up.l.title)}</p>` : `<p class="meta">All lessons completed ✓</p>`}
+        </div>
+      </header>
+      <div class="course-home">
+        <section aria-label="Syllabus">
+          <h2 class="section-h">Syllabus</h2>
+          ${s.modules.map((id, i) => {
+            const m = S.mods[id];
+            if (!m) return `<div class="wk planned"><div class="wk-sum"><span class="no">${i + 1}</span><div><p class="meta">Module ${i + 1}</p><h3>${esc((s.planned || {})[id] || id)}</h3><p class="meta">In preparation</p></div></div></div>`;
+            const p = unitProgress(m), mm = m.lessons.reduce((b, l) => b + (l.minutes || 0), 0);
+            return `<details class="wk"${up && up.m === m ? " open" : ""}>
+              <summary class="wk-sum"><span class="no${p.lr === p.L ? " done" : ""}">${p.lr === p.L ? "✓" : i + 1}</span>
+                <div><p class="meta">Module ${i + 1}</p><h3>${esc(m.title)}</h3><p>${esc(m.summary)}</p>
+                  <p class="meta">${p.L} lessons · ${fmtMin(mm)}${p.PR ? ` · ${p.PR} problems` : ""} · ${p.Q} deep questions${labsFor(m.id).length ? " · lab" : ""} · ${p.lr}/${p.L} completed</p>${bar(p.total, m.title)}</div>
+                <span class="chev" aria-hidden="true">⌄</span></summary>
+              <div class="wk-body">${itemList(modItems(m))}</div></details>`;
+          }).join("")}
+        </section>
+        <aside class="course-side">
+          <div class="card"><h3>Your progress</h3>${bar(tot, s.title)}<p class="meta">${pct(tot)}% complete</p>
+            <ul class="kv">${row("Lessons", sum("lr"), sum("L"))}${row("Problems solid", sum("ps"), sum("PR"))}${row("Deep questions solid", sum("qs"), sum("Q"))}${row("Flashcards mastered", sum("cm"), sum("C"))}${row("Projects done", sum("pd"), sum("P"))}</ul>
+            ${due ? `<a class="btn" href="#/review">Review ${due} due item${due > 1 ? "s" : ""}</a>` : ""}</div>
+          <div class="card"><h3>How each module runs</h3><p class="meta">Lessons → problems → deep questions → lab → teach it back → flashcards → project → frontier. Lessons count for a quarter of a module; the rest is earned by practice.</p></div>
+        </aside>
+      </div>`;
+  }
+
+  /* ---------- module: the course player ---------- */
+  let redrawOutline = () => { };
+  function seqAround(m, tab, arg) {
+    const s = subjOf(m.subject), seq = modsOf(s).flatMap(x => modItems(x).map(it => Object.assign(it, { m: x })));
+    const i = seq.findIndex(it => it.m === m && it.tab === tab && (tab !== "learn" || it.arg === arg));
+    return { cur: seq[i], prev: seq[i - 1], next: seq[i + 1] };
+  }
+  function outlineHTML(s, m, tab, arg) {
+    const tot = subjProgress(s);
+    return `<div class="ol-head"><a class="ol-course" href="#/s/${s.id}"><small>← Course home</small><b>${esc(s.title)}</b></a><button class="icon-btn small ol-close" type="button" aria-label="Close outline">✕</button></div>
+      ${bar(tot, s.title)}<p class="meta ol-pct">${pct(tot)}% complete</p>
+      ${s.modules.map((id, i) => {
+        const x = S.mods[id];
+        if (!x) return `<div class="ol-mod planned"><div class="ol-sum"><span class="ol-no">Module ${i + 1}</span><span class="ol-t">${esc((s.planned || {})[id] || id)}</span></div></div>`;
+        const p = unitProgress(x), items = modItems(x), cur = x === m;
+        return `<details class="ol-mod${cur ? " cur" : ""}"${cur ? " open" : ""}><summary class="ol-sum"><span class="ol-no">Module ${i + 1} · ${p.lr}/${p.L}</span><span class="ol-t">${esc(x.title)}</span></summary>
+          ${itemList(items, cur ? items.find(it => it.tab === tab && (tab !== "learn" || it.arg === arg)) : null)}</details>`;
+      }).join("")}`;
+  }
   function viewModule(mid, tab, arg) {
     const m = S.mods[mid]; if (!m) return notFound();
     const s = subjOf(m.subject), TABS = modTabs(m); tab = TABS.some(t => t[0] === tab) ? tab : "learn";
+    const li = Math.max(0, Math.min(m.lessons.length - 1, parseInt(arg, 10) || 0));
     const st = Store.load(); st.pos.last = mid; st.pos.tab = tab; Store.save();
-    const idx = s.modules.indexOf(mid), prev = S.mods[s.modules[idx - 1]], next = S.mods[s.modules[idx + 1]];
+    const idx = s.modules.indexOf(mid), { cur, prev, next } = seqAround(m, tab, li);
+    const lnk = (it, dir) => !it ? "<span></span>" : `<a class="pg ${dir}" href="${it.href}"><small>${dir === "prev" ? "← Previous" : "Next →"}${it.m !== m ? " · " + esc(it.m.title) : ""}</small><b>${esc(it.title)}</b></a>`;
     main().innerHTML = `
-      <nav class="crumbs"><a href="#/">Home</a><span>›</span><a href="#/s/${s.id}">${esc(s.title)}</a><span>›</span><span>Module ${idx + 1}</span></nav>
-      <header class="mod-h"><h1>${esc(m.title)}</h1><p class="lede">${esc(m.summary)}</p>
-        <p class="sources"><span class="meta">Read:</span> ${m.sources.map(x => x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>` : `<span>${esc(x.label)}</span>`).join(" · ")}</p></header>
-      <nav class="tabs" aria-label="Module sections">${TABS.map(([k, l]) => `<a href="#/m/${mid}/${k}" class="${k === tab ? "on" : ""}"${k === tab ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav>
-      <section id="pane" class="pane"></section>
-      <nav class="pager">${prev ? `<a href="#/m/${prev.id}/learn">← ${esc(prev.title)}</a>` : "<span></span>"}${next ? `<a href="#/m/${next.id}/learn">${esc(next.title)} →</a>` : "<span></span>"}</nav>`;
+      <div class="course" id="course">
+        <aside class="outline" id="outline" aria-label="Course outline"></aside>
+        <div class="ol-back" id="olBack"></div>
+        <div class="stage">
+          <div class="stage-bar"><button class="btn small" id="olOpen" type="button" aria-controls="outline" aria-expanded="false">☰ Outline</button>
+            <span class="sb-t">Module ${idx + 1} · ${esc(tab === "learn" ? `Lesson ${li + 1} of ${m.lessons.length}` : cur.title)}</span>
+            <span class="sb-nav">${prev ? `<a class="btn small" href="${prev.href}" aria-label="Previous item">←</a>` : ""}${next ? `<a class="btn small" href="${next.href}" aria-label="Next item">→</a>` : ""}</span></div>
+          <nav class="crumbs"><a href="#/">Home</a><span>›</span><a href="#/s/${s.id}">${esc(s.title)}</a><span>›</span><span>Module ${idx + 1}: ${esc(m.title)}</span></nav>
+          <details class="about"><summary>About this module</summary><p class="lede">${esc(m.summary)}</p>
+            <p class="sources"><span class="meta">Read:</span> ${m.sources.map(x => x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>` : `<span>${esc(x.label)}</span>`).join(" · ")}</p></details>
+          ${tab === "learn" ? "" : `<header class="item-h"><p class="eyebrow">${esc(cur.kind)}</p><h1>${esc(cur.title)}</h1></header>`}
+          <section id="pane" class="pane"></section>
+          <nav class="pager items" aria-label="Previous and next item">${lnk(prev, "prev")}${lnk(next, "next")}</nav>
+        </div>
+      </div>`;
+    const course = $("#course"), outline = $("#outline");
+    const setOpen = on => { course.classList.toggle("open", on); $("#olOpen").setAttribute("aria-expanded", on ? "true" : "false"); };
+    redrawOutline = () => {
+      if (!outline.isConnected) return;
+      const top = outline.scrollTop, open = $$("details", outline).map(d => d.open);
+      outline.innerHTML = outlineHTML(s, m, tab, li);
+      if (open.length) $$("details", outline).forEach((d, k) => { d.open = open[k]; });
+      outline.scrollTop = top;
+    };
+    redrawOutline();
+    const on = $("a.on", outline); if (on && on.offsetTop + on.offsetHeight > outline.clientHeight) outline.scrollTop = on.offsetTop - outline.clientHeight / 2;
+    $("#olOpen").addEventListener("click", () => setOpen(true));
+    $("#olBack").addEventListener("click", () => setOpen(false));
+    outline.addEventListener("click", e => { if (e.target.closest(".ol-close") || e.target.closest("a.on")) setOpen(false); });
     const pane = $("#pane");
+    // practice panes change progress (ratings, cards, projects): keep the outline counts in step
+    if (tab !== "learn") pane.addEventListener("click", () => setTimeout(redrawOutline, 250));
     ({ learn: paneLearn, cheatsheet: paneCheat, problems: paneProblems, questions: paneQuestions, lab: paneModuleLab, teach: paneTeach, cards: paneCards, projects: paneProjects, frontier: paneFrontier })[tab](pane, m, arg);
   }
 
   function paneLearn(pane, m, arg) {
     const st = Store.load();
-    const i = Math.max(0, Math.min(m.lessons.length - 1, parseInt(arg, 10) || 0)), l = m.lessons[i];
+    const i = Math.max(0, Math.min(m.lessons.length - 1, parseInt(arg, 10) || 0)), l = m.lessons[i], { next } = seqAround(m, "learn", i);
     pane.innerHTML = `
-      ${m.lessons.length > 1 ? `<div class="seg" role="group" aria-label="Lessons">${m.lessons.map((x, k) => `<a href="#/m/${m.id}/learn/${k}" class="${k === i ? "on" : ""}">${st.lessons[x.id] ? "✓ " : ""}${k + 1}. ${esc(x.title)}</a>`).join("")}</div>` : ""}
       <div class="lesson-wrap">
-        <aside class="toc" aria-label="On this page"><p class="eyebrow">On this page</p><ol id="toc"></ol></aside>
-        <article class="prose" id="lesson">${l.html ? `<p class="meta">${l.minutes} min read</p><h2>${esc(l.title)}</h2>${l.html}` : extLesson(l)}</article>
+        <details class="toc"${matchMedia("(min-width:1241px)").matches ? " open" : ""}><summary class="eyebrow">On this page</summary><ol id="toc"></ol></details>
+        <article class="prose" id="lesson">${l.html ? `<p class="meta">Lesson ${i + 1} of ${m.lessons.length} · ${l.minutes} min read</p><h1 class="lesson-t">${esc(l.title)}</h1>${l.html}` : extLesson(l, i, m.lessons.length)}</article>
       </div>
       <div class="lesson-foot">
-        <button class="btn ${st.lessons[l.id] ? "" : "primary"}" id="markRead" type="button">${st.lessons[l.id] ? "✓ Read — mark unread" : "Mark as read"}</button>
-        ${i < m.lessons.length - 1 ? `<a class="btn" href="#/m/${m.id}/learn/${i + 1}">Next lesson →</a>` : `<a class="btn" href="#/m/${m.id}/questions">Deep questions →</a>`}
+        ${st.lessons[l.id]
+          ? `<span class="done-tag">✓ Completed</span><button class="btn small" id="markRead" type="button">Mark as not completed</button>`
+          : `<button class="btn primary big" id="markRead" type="button">Mark as completed${next ? " and continue →" : ""}</button>`}
       </div>`;
     const art = $("#lesson"), hs = $$("h3", art);
     $("#toc").innerHTML = hs.map((h, k) => { h.id = "s" + k; return `<li><a href="#s${k}" data-anchor="s${k}">${esc(h.textContent)}</a></li>`; }).join("");
     if (!hs.length) $(".toc").hidden = true;
     $("#toc").addEventListener("click", e => { const a = e.target.closest("a[data-anchor]"); if (!a) return; e.preventDefault(); document.getElementById(a.dataset.anchor).scrollIntoView({ behavior: "smooth", block: "start" }); });
     renderMath(art); renderMath($("#toc"));
-    $("#markRead").addEventListener("click", () => { const s = Store.load(); if (s.lessons[l.id]) delete s.lessons[l.id]; else { s.lessons[l.id] = Store.today(); Store.touch(); } Store.save(); paneLearn(pane, m, i); });
+    $("#markRead").addEventListener("click", () => {
+      const s = Store.load(), was = !!s.lessons[l.id];
+      if (was) delete s.lessons[l.id]; else { s.lessons[l.id] = Store.today(); Store.touch(); }
+      Store.save();
+      if (!was && next) location.hash = next.href; else { paneLearn(pane, m, i); redrawOutline(); }
+    });
   }
 
   // Original pages of a source, cut to this lesson by tools/cut-sources.py. They exist only in the local/ folder of this
@@ -205,9 +315,9 @@
   }
 
   // A lesson that follows an external course: links out, plus original focus notes (what to watch for, what to predict first).
-  function extLesson(l) {
+  function extLesson(l, i, n) {
     const reading = S.readings[l.id] || "", excerpts = (window.LAB_EXCERPTS || {})[l.id] || [];
-    return `<p class="meta">≈ ${l.minutes} min · follows an external course</p><h2>${esc(l.title)}</h2>
+    return `<p class="meta">${n ? `Lesson ${i + 1} of ${n} · ` : ""}≈ ${l.minutes} min · follows an external course</p><h1 class="lesson-t">${esc(l.title)}</h1>
       <div class="callout"><strong>Study from:</strong><ul>${(l.links || []).map(x => `<li>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>` : esc(x.label)}</li>`).join("")}</ul>
       ${reading ? `<p class="src-note">The full lesson below covers these sections in the same order, so you can study here without opening the PDFs.</p>` : ""}</div>
       ${excerpts.map(originalPages).join("")}
@@ -826,6 +936,7 @@
     $("#results").hidden = true;
     const navKey = !a ? "home" : a === "s" || a === "m" ? "home" : a === "mat" ? "materials" : a;
     $$(".nav a").forEach(x => x.classList.toggle("on", x.dataset.nav === navKey));
+    main().classList.toggle("wide", a === "m"); document.body.classList.toggle("player", a === "m");
     session.key = null;
     if (!a) viewHome();
     else if (a === "s") viewSubject(b);
@@ -868,7 +979,7 @@
     window.addEventListener("hashchange", route);
     document.addEventListener("keydown", e => {
       if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { e.preventDefault(); $("#q").focus(); }
-      else if (e.key === "Escape") { $("#results").hidden = true; }
+      else if (e.key === "Escape") { $("#results").hidden = true; const c = $("#course"); if (c) c.classList.remove("open"); }
       else if (session.key) session.key(e);
     });
     $("#q").addEventListener("input", e => search(e.target.value));
