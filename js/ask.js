@@ -1,0 +1,127 @@
+/* Ask Claude — a question panel that talks to the helper on this computer (tools/ask-server.mjs),
+   which starts Claude Code in read-only mode and streams the answer back. No helper, no answer:
+   the panel then offers to copy the question with its lesson context instead. */
+(function () {
+  "use strict";
+  const HELPER = "http://127.0.0.1:8787", KEY = "lab-ask-v1";
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let T = { session: null, msgs: [] };   // current conversation: msgs = [{role: "q"|"a"|"err", text, item}]
+  try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && Array.isArray(s.msgs)) T = s; } catch (e) { }
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify({ session: T.session, msgs: T.msgs.slice(-40) })); } catch (e) { } };
+  let busy = null, selection = "";
+
+  /* ---- small Markdown renderer (maths and code are set aside first, so their symbols are left alone) ---- */
+  function md(src) {
+    const keep = [], put = h => { keep.push(h); return `\u0000${keep.length - 1}\u0000`; };
+    let s = String(src).replace(/\r/g, "");
+    s = s.replace(/```[^\n]*\n([\s\S]*?)(?:```|$)/g, (_, c) => put(`<pre><code>${esc(c.replace(/\n$/, ""))}</code></pre>`));
+    s = s.replace(/\$\$[\s\S]+?\$\$/g, m => put(`<div class="ask-math">${esc(m)}</div>`));
+    s = s.replace(/`([^`\n]+)`/g, (_, c) => put(`<code>${esc(c)}</code>`));
+    s = s.replace(/\$(?!\s)[^$\n]+?\$/g, m => put(esc(m)));
+    const inline = t => esc(t).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    const out = []; let list = null, para = [];
+    const flushP = () => { if (para.length) { out.push(`<p>${inline(para.join(" "))}</p>`); para = []; } };
+    const flushL = () => { if (list) { out.push(`<${list.tag}>${list.items.map(i => `<li>${inline(i)}</li>`).join("")}</${list.tag}>`); list = null; } };
+    s.split("\n").forEach(line => {
+      let m;
+      if (!line.trim()) { flushP(); flushL(); }
+      else if ((m = line.match(/^(#{1,4})\s+(.*)$/))) { flushP(); flushL(); out.push(`<h4>${inline(m[2])}</h4>`); }
+      else if ((m = line.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/))) { flushP(); const tag = m[1] ? "ol" : "ul"; if (!list || list.tag !== tag) { flushL(); list = { tag, items: [] }; } list.items.push(m[2]); }
+      else if (/^\s*\u0000\d+\u0000\s*$/.test(line) && /^<(pre|div)/.test(keep[+line.trim().slice(1, -1)])) { flushP(); flushL(); out.push(line.trim()); }
+      else if (list && /^\s{2,}\S/.test(line)) list.items[list.items.length - 1] += " " + line.trim();
+      else { flushL(); para.push(line.trim()); }
+    });
+    flushP(); flushL();
+    return out.join("").replace(/\u0000(\d+)\u0000/g, (_, i) => keep[+i]);
+  }
+  function typeset(node) {
+    if (!window.renderMathInElement) return;
+    try { window.renderMathInElement(node, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false, ignoredTags: ["script", "style", "textarea", "pre", "code"] }); } catch (e) { }
+  }
+
+  /* ---- view ---- */
+  const ctx = () => (window.LAB_CTX && window.LAB_CTX()) || {};
+  function bubble(m) {
+    const d = document.createElement("div"); d.className = "ask-msg " + m.role;
+    if (m.role === "q") d.innerHTML = `${m.item ? `<small>${esc(m.item)}</small>` : ""}<p>${esc(m.text).replace(/\n/g, "<br>")}</p>`;
+    else if (m.role === "err") d.innerHTML = m.text;
+    else { d.innerHTML = md(m.text); typeset(d); }
+    return d;
+  }
+  function draw() {
+    const log = $("#askLog"); log.innerHTML = "";
+    if (!T.msgs.length) log.innerHTML = `<p class="ask-empty">Ask anything about what you are reading. Claude Code on this computer reads the lesson files and answers here. Select text on the page first to ask about that passage.</p>`;
+    T.msgs.forEach(m => log.appendChild(bubble(m)));
+    log.scrollTop = log.scrollHeight;
+    const c = ctx(); $("#askCtx").textContent = c.item ? `About: ${c.item}` : "No lesson open: a general question";
+    $("#askSel").hidden = !selection; if (selection) $("#askSelT").textContent = selection.length > 90 ? selection.slice(0, 90) + "…" : selection;
+  }
+  function open(on) {
+    const p = $("#askPanel"); p.hidden = !on; $("#askBtn").setAttribute("aria-expanded", on ? "true" : "false");
+    if (on) { draw(); $("#askIn").focus(); }
+  }
+  const promptText = (q, c) => [c.course && `Course: ${c.course}`, c.module && `Module: ${c.module}`, c.item && `Lesson: ${c.item}`, selection && `Passage:\n"""\n${selection}\n"""`, `Question: ${q}`].filter(Boolean).join("\n");
+
+  async function send() {
+    const input = $("#askIn"), q = input.value.trim(); if (!q || busy) return;
+    const c = ctx(), sel = selection;
+    T.msgs.push({ role: "q", text: q, item: c.item || "" }); input.value = ""; persist(); draw();
+    const log = $("#askLog"), live = document.createElement("div"); live.className = "ask-msg a live"; live.innerHTML = `<p class="ask-status">Starting Claude Code…</p>`; log.appendChild(live); log.scrollTop = log.scrollHeight;
+    const ctl = new AbortController(); busy = ctl; $("#askSend").textContent = "Stop";
+    let text = "", timer = null, failed = null;
+    const paint = () => { timer = null; const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80; live.innerHTML = md(text); typeset(live); if (near) log.scrollTop = log.scrollHeight; };
+    try {
+      const r = await fetch(HELPER + "/api/ask", { method: "POST", headers: { "content-type": "application/json" }, signal: ctl.signal, body: JSON.stringify({ question: q, session: T.session, context: Object.assign({}, c, { selection: sel }) }) });
+      if (!r.ok) throw new Error(r.status === 429 ? "The helper is still answering another question." : `The helper answered ${r.status}.`);
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+      for (;;) {
+        const { value, done } = await rd.read(); if (done) break;
+        buf += dec.decode(value, { stream: true }); let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
+          const m = JSON.parse(line);
+          if (m.type === "start" || m.type === "done") { if (m.session) T.session = m.session; }
+          if (m.type === "status" && !text) live.innerHTML = `<p class="ask-status">${esc(m.text)}</p>`;
+          else if (m.type === "text") { text += m.text; if (!timer) timer = setTimeout(paint, 120); }
+          else if (m.type === "error") failed = m.message;
+        }
+      }
+    } catch (e) {
+      if (e.name === "AbortError") failed = "Stopped.";
+      else if (e instanceof TypeError) failed = "offline"; else failed = e.message;
+    }
+    clearTimeout(timer); busy = null; $("#askSend").textContent = "Ask"; selection = "";
+    if (text) T.msgs.push({ role: "a", text });
+    if (failed === "offline") T.msgs.push({ role: "err", text: `<p><b>The helper is not running on this device.</b> On your computer, double-click <code>ask-claude.cmd</code> in the <code>learn-lab</code> folder, leave its window open, then ask again. If the browser asks whether this site may reach devices on your local network, choose Allow. On a phone the helper cannot be reached.</p><button class="btn small" type="button" data-copy="${esc(promptText(q, c))}">Copy the question with its lesson context</button>` });
+    else if (failed && !(failed === "cancelled")) T.msgs.push({ role: "err", text: `<p>${esc(failed)}</p>` });
+    persist(); draw();
+  }
+
+  function boot() {
+    document.body.insertAdjacentHTML("beforeend", `
+      <button id="askBtn" class="ask-fab" type="button" aria-controls="askPanel" aria-expanded="false">Ask Claude</button>
+      <aside id="askPanel" class="ask-panel" aria-label="Ask Claude" hidden>
+        <header><b>Ask Claude</b><span class="ask-h-tools"><button class="btn small" id="askNew" type="button">New conversation</button><button class="icon-btn small" id="askClose" type="button" aria-label="Close">✕</button></span></header>
+        <div id="askLog" class="ask-log" aria-live="polite"></div>
+        <form id="askForm" class="ask-form">
+          <p class="meta" id="askCtx"></p>
+          <p class="ask-sel" id="askSel" hidden><span>Selected: “<span id="askSelT"></span>”</span><button type="button" id="askSelX" aria-label="Drop the selected passage">✕</button></p>
+          <textarea id="askIn" rows="3" placeholder="Your question…  (Ctrl+Enter to send)"></textarea>
+          <div class="ask-row"><span class="meta">Runs Claude Code on this computer, read-only.</span><button class="btn primary" id="askSend" type="submit">Ask</button></div>
+        </form>
+      </aside>`);
+    const grab = () => { const s = String(window.getSelection ? window.getSelection() : "").trim(); if (s && s.length > 3) selection = s.slice(0, 4000); };
+    $("#askBtn").addEventListener("pointerdown", grab);
+    $("#askBtn").addEventListener("click", () => open($("#askPanel").hidden));
+    $("#askClose").addEventListener("click", () => open(false));
+    $("#askNew").addEventListener("click", () => { if (busy) busy.abort(); T = { session: null, msgs: [] }; selection = ""; persist(); draw(); $("#askIn").focus(); });
+    $("#askSelX").addEventListener("click", () => { selection = ""; draw(); });
+    $("#askForm").addEventListener("submit", e => { e.preventDefault(); if (busy) busy.abort(); else send(); });
+    $("#askIn").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } e.stopPropagation(); });
+    $("#askLog").addEventListener("click", async e => { const b = e.target.closest("[data-copy]"); if (!b) return; try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied ✓"; } catch (x) { b.textContent = "Copy failed"; } });
+    window.addEventListener("hashchange", () => { if (!$("#askPanel").hidden) setTimeout(draw, 50); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#askPanel").hidden) open(false); });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+})();

@@ -63,3 +63,14 @@ The site installs as an app from the browser menu (Android/desktop Chrome: *Inst
 `sw.js` keeps the study lab readable offline: the lab's own scripts and data are saved at install time from `precache.json`,
 and book pages under `intraday-book/` are saved as they are opened. After adding or removing files under `css/`, `js/` or `data/`,
 run `node tools/make-precache.mjs`. Bump `VERSION` in `sw.js` only to force every device to drop its saved copies.
+
+## Ask Claude (questions answered by Claude Code on this computer)
+
+The **Ask Claude** button on every page sends your question, with the lesson you have open and any text you selected,
+to a small helper on this computer. The helper starts Claude Code in this folder with read-only tools and streams the
+answer back into the page.
+
+- Start the helper: double-click `ask-claude.cmd` (or `node tools/ask-server.mjs`) and leave the window open.
+- It listens on `127.0.0.1:8787` only and accepts requests only from this site's pages; Claude Code gets the
+  Read, Grep and Glob tools, so it cannot run commands, edit files or use the network.
+- Without the helper (for example on a phone) the panel offers to copy the question with its context instead.

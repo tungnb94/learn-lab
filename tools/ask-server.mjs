@@ -1,0 +1,107 @@
+// Ask Claude helper: a small server on this computer that the study site calls when you ask a question.
+// It starts Claude Code (headless, read-only) in this folder and streams the answer back to the page.
+//
+//   node tools/ask-server.mjs          (or double-click ask-claude.cmd)
+//
+// Safety: listens on 127.0.0.1 only; accepts requests only from the study site's own pages (Origin check);
+// Claude Code runs with the Read, Grep and Glob tools only, so it can read the lessons but cannot run
+// commands, edit files or reach the network.
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn, execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const PORT = Number(process.env.ASK_PORT || 8787);
+const ORIGINS = new Set(["https://tungnb94.github.io", "null" /* index.html opened from disk */]);
+const isLocal = o => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
+const MAX_BODY = 64 * 1024, TIMEOUT_MS = 10 * 60 * 1000, MAX_RUNNING = 2;
+
+function findClaude() {
+  if (process.env.CLAUDE_BIN) return process.env.CLAUDE_BIN;
+  const exe = path.join(process.env.APPDATA || "", "npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe");
+  if (fs.existsSync(exe)) return exe;
+  try { const all = execFileSync(process.platform === "win32" ? "where" : "which", ["claude"], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean); return all.find(p => /\.exe$/i.test(p)) || (process.platform === "win32" ? null : all[0]); } catch (e) { return null; }
+}
+const CLAUDE = findClaude();
+
+const SYSTEM = `You are the tutor inside the "Quant Study Lab" study site. The student is a working equity quant researcher studying for depth.
+The site's content lives in this folder: lessons in data/<subject>/<module>.js, full written lessons in content/readings/<subject>/<lesson-id>.html, deep questions and problems in data/<subject>/q/, the trading book in intraday-book/. You may read these files to ground your answer in what the lesson actually says; do not read anything outside this folder.
+Answer the question directly and rigorously: derive, give a counterexample or a small numeric example where it helps, and say so when the lesson is silent or you are unsure. Answer in the language the question is written in.
+Format: plain Markdown (short paragraphs, lists, **bold**, fenced code). Maths in $...$ inline and $$...$$ on its own line. No HTML, no tables wider than 3 columns. You cannot edit files or run commands here.`;
+
+function cors(req, res) {
+  const o = req.headers.origin || "";
+  const ok = !o || ORIGINS.has(o) || isLocal(o);
+  if (ok && o) { res.setHeader("Access-Control-Allow-Origin", o); res.setHeader("Vary", "Origin"); res.setHeader("Access-Control-Allow-Headers", "content-type"); res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); res.setHeader("Access-Control-Allow-Private-Network", "true"); res.setHeader("Access-Control-Max-Age", "600"); }
+  return ok;
+}
+const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
+let running = 0;
+
+function ask(req, res, body) {
+  let q; try { q = JSON.parse(body); } catch (e) { res.writeHead(400).end("bad json"); return; }
+  const question = clip(q.question, 8000).trim();
+  if (!question) { res.writeHead(400).end("empty question"); return; }
+  if (running >= MAX_RUNNING) { res.writeHead(429).end("busy"); return; }
+  const c = q.context || {}, session = /^[0-9a-f-]{36}$/i.test(q.session || "") ? q.session : null;
+  const idOk = s => /^[a-z0-9-]{1,60}$/.test(s || "") ? s : "";
+  const where = [c.course && `Course: ${clip(c.course, 120)}`, c.module && `Module: ${clip(c.module, 160)}${idOk(c.moduleId) ? ` (id ${idOk(c.moduleId)})` : ""}`,
+    c.item && `Currently open: ${clip(c.item, 200)}${idOk(c.lessonId) ? ` (lesson id ${idOk(c.lessonId)})` : ""}`].filter(Boolean).join("\n");
+  const prompt = `${session ? "" : where + "\n\n"}${c.selection ? `Text the student selected on the page:\n"""\n${clip(c.selection, 4000)}\n"""\n\n` : ""}Question:\n${question}`;
+
+  const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--allowedTools", "Read", "Grep", "Glob", "--append-system-prompt", SYSTEM];
+  if (session) args.push("--resume", session);
+  res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
+  const send = o => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
+  running++;
+  const child = spawn(CLAUDE, args, { cwd: ROOT, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  child.stdin.end(prompt);
+  let buf = "", err = "", done = false, gotText = false;
+  const finish = o => { if (done) return; done = true; running--; clearTimeout(timer); send(o); res.end(); };
+  const timer = setTimeout(() => { child.kill(); finish({ type: "error", message: "Timed out after 10 minutes." }); }, TIMEOUT_MS);
+  child.stdout.on("data", d => {
+    buf += d; let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
+      let m; try { m = JSON.parse(line); } catch (e) { continue; }
+      if (m.type === "system" && m.subtype === "init") send({ type: "start", session: m.session_id });
+      else if (m.type === "stream_event" && m.event) {
+        const ev = m.event;
+        if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") { gotText = true; send({ type: "text", text: ev.delta.text }); }
+        else if (ev.type === "content_block_start" && ev.content_block && ev.content_block.type === "tool_use") send({ type: "status", text: "Reading the lesson files…" });
+        else if (ev.type === "message_start" && gotText) send({ type: "text", text: "\n\n" });
+      } else if (m.type === "result") {
+        if (m.is_error) finish({ type: "error", message: clip(m.result || m.subtype || "Claude Code reported an error.", 600) });
+        else { if (!gotText && m.result) send({ type: "text", text: m.result }); finish({ type: "done", session: m.session_id, seconds: Math.round((m.duration_ms || 0) / 1000) }); }
+      }
+    }
+  });
+  child.stderr.on("data", d => { err = clip(err + d, 2000); });
+  child.on("error", e => finish({ type: "error", message: "Could not start Claude Code: " + e.message }));
+  child.on("close", code => finish(code === 0 ? { type: "done" } : { type: "error", message: clip(err.trim() || `Claude Code exited with code ${code}.`, 600) }));
+  res.on("close", () => { if (!done) { child.kill(); finish({ type: "error", message: "cancelled" }); } });
+  console.log(new Date().toTimeString().slice(0, 8), session ? "follow-up" : "question", "·", clip(c.item || "", 60), "·", clip(question.replace(/\s+/g, " "), 70));
+}
+
+const server = http.createServer((req, res) => {
+  if (!cors(req, res)) { res.writeHead(403).end("origin not allowed"); return; }
+  if (req.method === "OPTIONS") { res.writeHead(204).end(); return; }
+  const url = (req.url || "").split("?")[0];
+  if (req.method === "GET" && url === "/api/health") { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: !!CLAUDE, app: "ask-claude", claude: !!CLAUDE })); return; }
+  if (req.method === "POST" && url === "/api/ask") {
+    if (!CLAUDE) { res.writeHead(500).end("Claude Code not found"); return; }
+    let body = "", big = false;
+    req.on("data", d => { body += d; if (body.length > MAX_BODY) { big = true; req.destroy(); } });
+    req.on("end", () => { if (!big) ask(req, res, body); });
+    return;
+  }
+  res.writeHead(404).end("not found");
+});
+server.on("error", e => { console.error(e.code === "EADDRINUSE" ? `Port ${PORT} is already in use — the helper is probably running already.` : e.message); process.exit(1); });
+server.listen(PORT, "127.0.0.1", () => {
+  console.log(`Ask Claude helper listening on http://127.0.0.1:${PORT}  (this computer only)`);
+  console.log(CLAUDE ? `Claude Code: ${CLAUDE}` : "Claude Code was NOT found. Install it or set CLAUDE_BIN.");
+  console.log("Leave this window open while you study. Close it to stop.");
+});

@@ -220,6 +220,8 @@
 
   /* ---------- module: the course player ---------- */
   let redrawOutline = () => { };
+  let ctxNow = null;                       // what is open right now, for the Ask Claude panel (js/ask.js)
+  window.LAB_CTX = () => ctxNow;
   function seqAround(m, tab, arg) {
     const s = subjOf(m.subject), seq = modsOf(s).flatMap(x => modItems(x).map(it => Object.assign(it, { m: x })));
     const i = seq.findIndex(it => it.m === m && it.tab === tab && (tab !== "learn" || it.arg === arg));
@@ -270,6 +272,7 @@
       outline.scrollTop = top;
     };
     redrawOutline();
+    ctxNow = { course: s.title, module: m.title, moduleId: m.id, item: tab === "learn" ? m.lessons[li].title : m.title + " — " + cur.title, lessonId: tab === "learn" ? m.lessons[li].id : "" };
     const on = $("a.on", outline); if (on && on.offsetTop + on.offsetHeight > outline.clientHeight) outline.scrollTop = on.offsetTop - outline.clientHeight / 2;
     $("#olOpen").addEventListener("click", () => setOpen(true));
     $("#olBack").addEventListener("click", () => setOpen(false));
@@ -937,7 +940,7 @@
     const navKey = !a ? "home" : a === "s" || a === "m" ? "home" : a === "mat" ? "materials" : a;
     $$(".nav a").forEach(x => x.classList.toggle("on", x.dataset.nav === navKey));
     main().classList.toggle("wide", a === "m"); document.body.classList.toggle("player", a === "m");
-    session.key = null;
+    session.key = null; ctxNow = null;
     if (!a) viewHome();
     else if (a === "s") viewSubject(b);
     else if (a === "m") viewModule(b, c, d);
