@@ -1,0 +1,272 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Data Sources — Intraday Trading in Futures & Warrants</title><link rel="stylesheet" href="katex/katex.min.css"><link rel="stylesheet" href="hljs.css"><link rel="stylesheet" href="book.css"></head><body><button id="menu" aria-label="Contents">☰</button><nav class="toc"><a class="book-title" href="index.html">Intraday Trading in Futures & Warrants</a><input id="q" placeholder="Search (/)" autocomplete="off"><div id="qres"></div><div class="toc-part">Part I · Foundations</div><ol><li class=""><a href="ch01.html">1. The Intraday Landscape</a></li><li class=""><a href="ch02.html">2. Futures Mechanics for Intraday Traders</a></li><li class=""><a href="ch03.html">3. Warrants and Leveraged Certificates</a></li><li class=""><a href="ch04.html">4. Microstructure Core</a></li><li class=""><a href="ch05.html">5. Market Data</a></li></ol><div class="toc-part">Part II · Bar Trading: Minutes to Hours</div><ol><li class=""><a href="ch06.html">6. Statistics of Intraday Returns</a></li><li class=""><a href="ch07.html">7. Momentum and Trend Intraday</a></li><li class=""><a href="ch08.html">8. Mean Reversion and Relative Value</a></li><li class=""><a href="ch09.html">9. Events and Flows</a></li><li class=""><a href="ch10.html">10. Order Flow at Bar Frequency</a></li><li class=""><a href="ch11.html">11. Mid-Frequency ML on Intraday Characteristics</a></li><li class=""><a href="ch12.html">12. Backtesting Intraday Strategies</a></li><li class=""><a href="ch13.html">13. Execution</a></li><li class=""><a href="ch14.html">14. Risk and Position Sizing</a></li></ol><div class="toc-part">Part III · High-Frequency Trading</div><ol><li class=""><a href="ch15.html">15. HFT Economics and Taxonomy</a></li><li class=""><a href="ch16.html">16. Modelling the Limit Order Book</a></li><li class=""><a href="ch17.html">17. Market Making</a></li><li class=""><a href="ch18.html">18. Short-Horizon Alpha Signals</a></li><li class=""><a href="ch19.html">19. Latency Arbitrage and Cross-Venue Trading</a></li><li class=""><a href="ch20.html">20. HFT Simulation and Backtesting</a></li></ol><div class="toc-part">Part IV · Low-Latency Infrastructure</div><ol><li class=""><a href="ch21.html">21. Trading System Architecture</a></li><li class=""><a href="ch22.html">22. Low-Latency C++</a></li><li class=""><a href="ch23.html">23. Networking and Hardware</a></li><li class=""><a href="ch24.html">24. Controls and Regulation</a></li></ol><div class="toc-part">Part V · Synthesis</div><ol><li class=""><a href="ch25.html">25. From Research to Production</a></li></ol><div class="toc-part">Appendices</div><ol><li class=""><a href="app-a.html">appA. Stochastic Control and Point Processes</a></li><li class="cur"><a href="app-b.html">appB. Data Sources</a></li><li class=""><a href="app-c.html">appC. Glossary</a></li><li class=""><a href="app-d.html">D. Notation</a></li><li class=""><a href="app-s.html">S. Solutions to Exercises</a></li><li class=""><a href="app-r.html">R. References</a></li></ol></nav><main><header class="chap-head" id="top"><div class="chap-num">Appendix B</div><h1>Data Sources</h1></header><p>Every empirical result in this book comes from public data, downloaded by a script in the repository and cached in a documented form. This appendix lists each source: what it contains, the period it covers, how it is accessed, the terms under which it is published, the quirks that chapters found in it, and the script that fetches it. All pages cited were read on 12 December 2026. Terms of use change, so check them again before reusing the data, and in particular before any commercial use.</p>
+<p>Three rules apply throughout. Raw downloads go to <code>data/raw/</code> and are deleted once they have been aggregated, except where noted. Derived tables go to <code>data/panel/</code> (and a few intermediate grids to <code>data/cache/</code>). Every downloaded Binance file is checked against its published SHA-256 checksum before use.</p>
+<h2 id="sec-data-binance"><span class="secnum">B.1</span> Binance public data</h2>
+<h3 id="sec-data-bn-what"><span class="secnum">B.1.1</span> What is published</h3>
+<p>Binance publishes historical market data as daily and monthly zip files at <code>data.binance.vision</code>, with one <code>.CHECKSUM</code> file per zip (<a class="cite" href="app-r.html#ref-binance2026publicdata">Binance, 2026g</a>). Files for USDⓈ-M perpetual and quarterly futures follow the pattern</p>
+<pre><code>https://data.binance.vision/data/futures/um/daily/&lt;dataset&gt;/&lt;SYMBOL&gt;/&lt;SYMBOL&gt;-&lt;dataset&gt;-&lt;YYYY-MM-DD&gt;.zip
+</code></pre>
+<p>with <code>monthly</code> in place of <code>daily</code> for monthly files, and <code>data/spot/...</code> for the spot market. The bucket can be listed through its S3 interface (<code>ibook.data.binance.list_symbols</code>). <a class="xref" href="app-b.html#tbl-data-bn">Table B.1</a> lists the datasets the book uses.</p>
+<div class="tblcap" id="tbl-data-bn"><b>Table B.1.</b> Binance datasets used in the book. Availability for BTCUSDT; other symbols start at their listing date. Sources: the files themselves (<a class="cite" href="app-r.html#ref-binance2024public">Binance, 2024</a>; <a class="cite" href="app-r.html#ref-binance2026data">Binance, 2026d</a>), the repository README (<a class="cite" href="app-r.html#ref-binance2026publicdata">Binance, 2026g</a>) and the API documentation (<a class="cite" href="app-r.html#ref-binance2026aggtrades">Binance, 2026undefined</a>).</div>
+<table>
+<thead>
+<tr>
+<th>Dataset</th>
+<th>Content</th>
+<th>Availability</th>
+<th>Used in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>aggTrades</code> (futures, daily)</td>
+<td>aggregate trade id, price, quantity, first and last underlying trade id, transaction time (ms), <code>is_buyer_maker</code></td>
+<td>2019-12 to present</td>
+<td>almost every empirical chapter</td>
+</tr>
+<tr>
+<td><code>trades</code> (futures, daily)</td>
+<td>every individual fill: trade id, price, quantity, quote quantity, transaction time (ms), <code>is_buyer_maker</code></td>
+<td>long history</td>
+<td><a class="xref" href="ch05.html">Chapter 5</a> (audit of <code>aggTrades</code>), <a class="xref" href="ch16.html">Chapter 16</a> (market orders, signs, Hawkes, propagator), <a class="xref" href="ch17.html">Chapter 17</a> (markouts), <a class="xref" href="ch18.html">Chapter 18</a> (flow features); robustness checks in <a class="xref" href="ch04.html">Chapter 4</a>, <a class="xref" href="ch10.html">Chapter 10</a>, <a class="xref" href="ch13.html">Chapter 13</a>, <a class="xref" href="ch15.html">Chapter 15</a></td>
+</tr>
+<tr>
+<td><code>bookTicker</code> (futures, daily)</td>
+<td>every change of best bid/ask price or size: update id, prices, sizes, transaction and event time (ms)</td>
+<td>2023-05-16 to 2024-03-30 only</td>
+<td><a class="xref" href="ch02.html">Chapter 2</a>, <a class="xref" href="ch04.html">Chapter 4</a>, <a class="xref" href="ch05.html">Chapter 5</a>, <a class="xref" href="ch08.html">Chapter 8</a>, <a class="xref" href="ch09.html">Chapter 9</a>, <a class="xref" href="ch10.html">Chapter 10</a>, <a class="xref" href="ch12.html">Chapter 12</a>, <a class="xref" href="ch13.html">Chapter 13</a>, <a class="xref" href="ch15.html">Chapter 15</a> – <a class="xref" href="ch20.html">Chapter 20</a></td>
+</tr>
+<tr>
+<td><code>bookDepth</code> (futures, daily)</td>
+<td>snapshots about every 30 s of cumulative depth and notional within ±1 % to ±5 % of the mid</td>
+<td>2023-01 to present</td>
+<td><a class="xref" href="ch09.html">Chapter 9</a>, <a class="xref" href="ch10.html">Chapter 10</a>, <a class="xref" href="ch11.html">Chapter 11</a>, <a class="xref" href="ch18.html">Chapter 18</a></td>
+</tr>
+<tr>
+<td><code>metrics</code> (futures, daily)</td>
+<td>open interest and related statistics</td>
+<td>—</td>
+<td><a class="xref" href="ch11.html">Chapter 11</a></td>
+</tr>
+<tr>
+<td><code>klines</code> (futures, daily/monthly)</td>
+<td>OHLCV bars, number of trades, taker-buy volume; intervals 1m, 5m, 1d</td>
+<td>long history</td>
+<td><a class="xref" href="ch06.html">Chapter 6</a> – <a class="xref" href="ch10.html">Chapter 10</a>, <a class="xref" href="ch12.html">Chapter 12</a> – <a class="xref" href="ch14.html">Chapter 14</a></td>
+</tr>
+<tr>
+<td><code>fundingRate</code>, <code>markPriceKlines</code>, <code>indexPriceKlines</code> (monthly)</td>
+<td>funding rate every 8 h; mark and index price bars</td>
+<td>2020 to present</td>
+<td><a class="xref" href="ch02.html">Chapter 2</a>, <a class="xref" href="ch09.html">Chapter 9</a>, <a class="xref" href="ch14.html">Chapter 14</a></td>
+</tr>
+<tr>
+<td>quarterly <code>klines</code> and events</td>
+<td>dated futures such as <code>BTCUSDT_240329</code></td>
+<td>contract life</td>
+<td><a class="xref" href="ch02.html">Chapter 2</a>, <a class="xref" href="ch08.html">Chapter 8</a></td>
+</tr>
+<tr>
+<td><code>aggTrades</code> (spot, daily)</td>
+<td>as for futures, plus a best-match flag</td>
+<td>long history</td>
+<td><a class="xref" href="ch08.html">Chapter 8</a>, <a class="xref" href="ch19.html">Chapter 19</a></td>
+</tr>
+</tbody>
+</table>
+<p>The trade sign is part of the data: <code>is_buyer_maker = true</code> means the resting order was a buy, so the aggressor sold (<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ε</mi><mo>=</mo><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\varepsilon = -1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">ε</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">1</span></span></span></span>). This true aggressor flag is what lets <a class="xref" href="ch05.html">Chapter 5</a> measure the error of the tick rule and of Lee–Ready classification (<a class="xref" href="ch05.html#sec-md-sign-exp">Section 5.4.2</a>). Binance publishes no historical spot quote files. <a class="xref" href="ch19.html">Chapter 19</a> therefore measures spot’s response to the perpetual from spot trades (<a class="xref" href="ch19.html#sec-la-binance">Section 19.1.3</a>).</p>
+<h3 id="sec-data-bn-terms"><span class="secnum">B.1.2</span> Terms of use</h3>
+<p>The dataset terms state that the data are licensed under Creative Commons BY-NC-SA 4.0 unless stated otherwise. Permitted uses are limited to non-commercial purposes such as academic research and non-monetised educational projects. Commercial use requires a separate enterprise licence. The terms also exclude live trading and automated commercial order generation based on the data, and require derivative works that are redistributed to credit Binance Vision and carry the same licence (<a class="cite" href="app-r.html#ref-binance2026terms">Binance, 2026f</a>). The repository code is under the MIT licence; that licence covers the code, not the data (<a class="cite" href="app-r.html#ref-binance2026publicdata">Binance, 2026g</a>). The book redistributes no raw data, only figures and summary statistics derived from it. Anyone who reuses the data, and in particular anyone who intends a commercial use, should read the current terms first.</p>
+<h3 id="sec-data-bn-samples"><span class="secnum">B.1.3</span> Samples used in the book</h3>
+<p>Quote-level files are large (about 340 MB of raw <code>bookTicker</code> per day for BTCUSDT in March 2024), so the high-frequency chapters share a small, deliberately chosen sample.</p>
+<ul>
+<li><strong>Core sample</strong>: BTCUSDT, ETHUSDT and ADAUSDT on 4, 13 and 17 March 2024. These are a strong BTC rally (4 March), an ordinary weekday (13 March) and a Sunday (17 March), all inside the <code>bookTicker</code> window. BTC and ADA bracket the tick-size spectrum (<a class="xref" href="ch04.html#sec-micro-tick">Section 4.5</a>). <code>ibook.data.binance.events(symbol, day)</code> downloads <code>bookTicker</code> and <code>aggTrades</code>, verifies checksums, writes <code>data/panel/&lt;SYMBOL&gt;/&lt;day&gt;_quotes.parquet</code> and <code>_trades.parquet</code>, and deletes the zips. The quote table keeps transaction time and drops rows that change nothing and crossed quotes. The trade table holds time, price, quantity, sign and the number of underlying fills.</li>
+<li><strong>Tick-size cross-section</strong>: thirteen perpetuals on 13 March 2024 (BTC, ETH, SOL, 1000PEPE, DOGE, LINK, ATOM, XLM, DOT, LTC, ADA, XRP, TRX), used in <a class="xref" href="ch04.html#sec-micro-tick">Section 4.5</a> and <a class="xref" href="ch08.html#sec-mr-evidence">Section 8.1.2</a>.</li>
+<li><strong>One month of trades</strong>: BTCUSDT <code>aggTrades</code> for every day of March 2024, aggregated to a one-second last-trade grid (<code>data/panel/bn_BTCUSDT_agg1s_202403.parquet</code>), used for realized measures in <a class="xref" href="ch06.html">Chapter 6</a>.</li>
+<li><strong>Macro-release days</strong>: BTCUSDT L1 around 27 CPI, payroll and FOMC releases between June 2023 and March 2024, and <code>bookDepth</code> on release days and control days from 2023 to 2026 (<a class="xref" href="ch09.html">Chapter 9</a>).</li>
+<li><strong>Un-merged fills</strong>: daily <code>trades</code> files for the core sample (<a class="xref" href="ch18.html">Chapter 18</a>).</li>
+<li><strong>Bars</strong>: 1-minute klines for BTCUSDT and the thirteen perpetuals over 2024; 5-minute klines for BTCUSDT and ETHUSDT from 2020 to November 2026; daily mark, index and quarterly-contract bars from 2020 (<a class="xref" href="ch02.html">Chapter 2</a>, <a class="xref" href="ch07.html">Chapter 7</a>, <a class="xref" href="ch14.html">Chapter 14</a>).</li>
+<li><strong>Cross-section for <a class="xref" href="ch11.html">Chapter 11</a></strong>: fifty USDⓈ-M perpetuals chosen by a volume-rank rule (<code>assets/figs/ch11_universe.json</code>), with <code>aggTrades</code>, <code>bookDepth</code> and <code>metrics</code> processed into 5-minute characteristics during download (<code>ch11_data.py</code>). A calibration subsample of <code>bookTicker</code> days provides effective spreads.</li>
+</ul>
+<h3 id="sec-data-bn-quirks"><span class="secnum">B.1.4</span> Known quirks</h3>
+<p>Chapters found the following properties of the files. Each matters for a specific kind of analysis.</p>
+<ul>
+<li><strong><code>aggTrades</code> merges fills, across taker orders.</strong> Market trades filled within 100 ms at the same price with the same taking side are aggregated into one record (<a class="cite" href="app-r.html#ref-binance2026aggtrades">Binance, 2026undefined</a>). On 13 March 2024 one record bundled on average 2.55 fills on BTCUSDT and 5.16 on ADAUSDT. Across BTC, ETH and ADA on the three core days, 14–23% of records contain more than one taker order, and orders reconstructed from records are 64–74% as many as orders reconstructed from fills (<a class="xref" href="ch05.html#sec-md-agg-artefacts">Section 5.2.3</a>). The merge removes same-side continuations, so it creates apparent buy–sell alternation below 100 ms and a cliff at exactly 100 ms in sign statistics (<a class="xref" href="ch15.html#sec-hft-signs">Section 15.5.3</a>): the lag-one sign autocorrelation of BTC orders is <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>0.16</mn></mrow><annotation encoding="application/x-tex">-0.16</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">0.16</span></span></span></span> on records and <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>+</mo><mn>0.24</mn></mrow><annotation encoding="application/x-tex">+0.24</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">+</span><span class="mord">0.24</span></span></span></span> on fills (<a class="xref" href="ch16.html#sec-lob-signs-memory">Section 16.5.1</a>). Counts, sizes and sign statistics must come from the <code>trades</code> file.</li>
+<li><strong>An <code>aggTrades</code> record carries the timestamp of its first fill.</strong> 24–29% of fill volume executes after the record’s timestamp, a median 10–19 ms later and at most 100 ms (<a class="xref" href="ch05.html#sec-md-agg-artefacts">Section 5.2.3</a>; <a class="xref" href="ch18.html#sec-sa-data">Section 18.1.2</a> measures the look-ahead this puts into forecasts). Flow features at sub-second horizons and markouts should use the <code>trades</code> file. Volume aggregated over a second or more is barely affected (<a class="xref" href="ch10.html#sec-of-setup">Section 10.1</a>). The queue-aware replay of <a class="xref" href="ch20.html">Chapter 20</a> uses <code>aggTrades</code> volumes only, never trade counts (<a class="xref" href="ch20.html#sec-sim-clocks">Section 20.2.1</a>).</li>
+<li><strong>Taker orders must be reconstructed.</strong> One taker order that sweeps several levels appears as several fills (and several records). Chapters merge fills with the same millisecond and side into one order (<a class="xref" href="ch16.html#sec-lob-data">Section 16.1</a>); <a class="xref" href="ch04.html#sec-micro-decomp-data">Section 4.3.2</a> merges <em>prints</em>, the fills of one taker order at one price. <code>ibook.trades_fix</code> provides the loaders and the audit.</li>
+<li><strong>Events in the same millisecond cannot be ordered across files.</strong> Admitting a quote stamped in the trade’s own millisecond raises the Lee–Ready error from about 0.5% to 35–38% on BTCUSDT (<a class="xref" href="ch05.html#sec-md-sign-exp">Section 5.4.2</a>). It also inflates effective spreads (<a class="xref" href="ch02.html#sec-fm-crypto-spreads">Section 2.5.2</a>) and creates look-ahead in backtests (<a class="xref" href="ch12.html#sec-bt-lookahead">Section 12.2.2</a>). Use the quote strictly before a trade for classification, and the quote after it plus latency for execution.</li>
+<li><strong>Publication latency.</strong> In the raw BTCUSDT <code>bookTicker</code> of 13 March 2024, event time lagged transaction time by a median 7 ms, 39 ms at the 99th percentile and up to 1.9 s, with longer tails in busy seconds (<a class="xref" href="ch05.html#sec-md-latency">Section 5.2.2</a>). The cached tables keep only transaction time.</li>
+<li><strong><code>bookTicker</code> ends on 30 March 2024.</strong> Daily <code>bookTicker</code> files exist only from 16 May 2023 to 30 March 2024 (320 files). Quote-level work after that date must rely on <code>bookDepth</code> bands or on live collection.</li>
+<li><strong>Silences near funding times.</strong> The three longest <code>bookTicker</code> gaps on 13 March (0.88–1.31 s) began within 4 s of 00:00, 08:00 and 16:00 UTC, the funding timestamps (<a class="xref" href="ch05.html#sec-md-gaps">Section 5.2.4</a>, <a class="xref" href="ch09.html#sec-ev-crypto">Section 9.3.5</a>).</li>
+<li><strong>Integrity.</strong> The raw files of 13 March had no crossed, locked or duplicated quotes and strictly increasing update ids. The trade files had no duplicates, no decreasing times and no zero quantities. Underlying trade ids skipped a single id 9 times on BTCUSDT and twice on ADAUSDT (<a class="xref" href="ch05.html#sec-md-book">Section 5.3</a>, <a class="xref" href="ch05.html#sec-md-gaps">Section 5.2.4</a>).</li>
+<li><strong>Spot timestamps.</strong> Spot files from 1 January 2025 onwards are stamped in microseconds (<a class="cite" href="app-r.html#ref-binance2026publicdata">Binance, 2026g</a>). The download code converts them; the 2024 files used in the book are in milliseconds.</li>
+<li><strong>Exchange maintenance.</strong> One-minute klines contain zero-volume stretches during maintenance; <a class="xref" href="ch13.html">Chapter 13</a> drops 28 October 2024 for this reason (<a class="xref" href="ch13.html#sec-ex-vwap-data">Section 13.5.2</a>).</li>
+</ul>
+<h2 id="sec-data-yf"><span class="secnum">B.2</span> yfinance</h2>
+<h3 id="sec-data-yf-what"><span class="secnum">B.2.1</span> What is used</h3>
+<p>Listed futures bars come from yfinance, an open-source Python package that downloads data from Yahoo Finance’s public interfaces (<a class="cite" href="app-r.html#ref-yfinance2026repo">Aroussi, 2026</a>). It supplies continuous front-month futures contracts (<code>ES=F</code>, <code>NQ=F</code>, <code>ZN=F</code>, <code>ZF=F</code>, <code>CL=F</code>, <code>BZ=F</code>, and others), individual contract months (<code>ESZ26.CME</code>, <code>ZNH27.CBT</code>), indices and ETFs. It provides bars only: no quotes and no individual trades. Every yfinance file in the book was downloaded on 12 December 2026 and is cached under <code>data/panel/</code>; the cache, not a fresh download, defines each chapter’s sample.</p>
+<div class="tblcap" id="tbl-data-yf"><b>Table B.2.</b> yfinance downloads (all on 12 December 2026). Times are US Eastern. Scripts: <code>ch02_data.py</code>, <code>ch06_data.py</code>, <code>ch07_data.py</code>, <code>ch08_data.py</code>, <code>ch09_data.py</code>.</div>
+<table>
+<thead>
+<tr>
+<th>Tickers</th>
+<th>Interval</th>
+<th>Stored window</th>
+<th>Used in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ES=F, NQ=F</td>
+<td>1 min (requests of 7 days, the last 29 days)</td>
+<td>13 Nov 2026 00:09 – 11 Dec 2026 13:12</td>
+<td><a class="xref" href="ch01.html">Chapter 1</a>, <a class="xref" href="ch06.html">Chapter 6</a>, <a class="xref" href="ch12.html">Chapter 12</a></td>
+</tr>
+<tr>
+<td>ES=F, NQ=F, ZN=F, ZF=F, CL=F, BZ=F</td>
+<td>5 min (60 days)</td>
+<td>2 Oct – 11 Dec 2026</td>
+<td><a class="xref" href="ch06.html">Chapter 6</a> – <a class="xref" href="ch08.html">Chapter 8</a>, <a class="xref" href="ch11.html">Chapter 11</a>, <a class="xref" href="ch13.html">Chapter 13</a></td>
+</tr>
+<tr>
+<td>ES=F, NQ=F, ZN=F, ZF=F, CL=F, BZ=F</td>
+<td>1 h (730 days)</td>
+<td>22 Jul 2024 – 11 Dec 2026</td>
+<td><a class="xref" href="ch01.html">Chapter 1</a>, <a class="xref" href="ch07.html">Chapter 7</a> – <a class="xref" href="ch09.html">Chapter 9</a>, <a class="xref" href="ch14.html">Chapter 14</a></td>
+</tr>
+<tr>
+<td>SPY, QQQ</td>
+<td>1 h</td>
+<td>17 Jan 2024 – 11 Dec 2026</td>
+<td><a class="xref" href="ch09.html">Chapter 9</a></td>
+</tr>
+<tr>
+<td>^GSPC, ^NDX</td>
+<td>1 day</td>
+<td>1 Jul 2024 – 11 Dec 2026</td>
+<td>roll detection (<a class="xref" href="ch07.html">Chapter 7</a>, <a class="xref" href="ch09.html">Chapter 9</a>, <a class="xref" href="ch14.html">Chapter 14</a>)</td>
+</tr>
+<tr>
+<td>ESZ26.CME, ESH27.CME, ZNZ26.CBT, ZNH27.CBT</td>
+<td>1 h</td>
+<td>2 Oct – 11 Dec 2026</td>
+<td>roll migration (<a class="xref" href="ch02.html">Chapter 2</a>)</td>
+</tr>
+<tr>
+<td>ES=F, MES=F, NQ=F, CL=F, ZN=F, 6E=F, ^HSI, ^GDAXI, ^STOXX50E</td>
+<td>1 day</td>
+<td>11 Nov – 11 Dec 2026</td>
+<td>price levels for tick sizes in bp (<a class="xref" href="ch02.html">Chapter 2</a>)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sec-data-yf-terms"><span class="secnum">B.2.2</span> Terms of use</h3>
+<p>The package is distributed under the Apache licence. Its documentation states that it is not affiliated with, endorsed or vetted by Yahoo, that it is intended for research and educational purposes, that users should refer to Yahoo’s terms of use for their rights to the data, and that the Yahoo Finance API is intended for personal use only (<a class="cite" href="app-r.html#ref-yfinance2026repo">Aroussi, 2026</a>). The interface is unofficial and can change without notice. That is a reproducibility risk as well as a legal one, and the book’s answer to it is to cache every download with its date.</p>
+<h3 id="sec-data-yf-quirks"><span class="secnum">B.2.3</span> Known quirks</h3>
+<ul>
+<li><strong>Missing early-morning bars.</strong> On most days of the 1-minute sample the bars from 00:00 to 00:08 ET are missing (<a class="xref" href="ch06.html#sec-ir-practice">Section 6.7</a>); the cache starts at 00:09.</li>
+<li><strong>Bad prints.</strong> The 15:00 ET bar of 30 October 2026 opens 180 points away from neighbouring prices (<a class="xref" href="ch06.html#sec-ir-real">Section 6.4.6</a>).</li>
+<li><strong>Incomplete sessions.</strong> The Thanksgiving week is incomplete and the last day ends at 13:12 ET on 11 December 2026. <a class="xref" href="ch06.html">Chapter 6</a> keeps 46 complete 5-minute and 17 complete 1-minute sessions (<a class="xref" href="ch06.html#sec-ir-setup">Section 6.1</a>).</li>
+<li><strong>Continuous-contract splices.</strong> <code>=F</code> series switch contract months without adjustment, and sometimes flicker between months for several bars. ES and NQ alternate on 16 September 2025 and 16–17 December 2025, ZN/ZF on 28–29 August 2024, and BZ repeatedly. <a class="xref" href="ch08.html">Chapter 8</a> removes 19–28 hourly bars per pair (<a class="xref" href="ch08.html#sec-mr-pairs">Section 8.2.2</a>). <a class="xref" href="ch07.html">Chapter 7</a> detects rolls by a basis jump of more than 0.4% against the cash index (<a class="xref" href="ch07.html#sec-mom-data">Section 7.3.1</a>).</li>
+<li><strong>Daily volume.</strong> yfinance’s daily bars repeated the previous day’s volume on some days. <a class="xref" href="ch02.html">Chapter 2</a> rebuilds daily volume from hourly bars (<a class="xref" href="ch02.html#sec-fm-migration">Section 2.4.2</a>).</li>
+<li><strong>Bar labels.</strong> Bars are labelled by their start time (<a class="xref" href="ch12.html#sec-bt-lookahead">Section 12.2.2</a>), and they carry no VWAP. Chapters use the typical price <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>H</mi><mo>+</mo><mi>L</mi><mo>+</mo><mi>C</mi><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>3</mn></mrow><annotation encoding="application/x-tex">(H+L+C)/3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">L</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mclose">)</span><span class="mord">/3</span></span></span></span> as a proxy where a VWAP is needed (<a class="xref" href="ch13.html#sec-ex-vwap-data">Section 13.5.2</a>).</li>
+<li><strong>No quotes, so spreads are bounds.</strong> Costs on listed futures use a one-tick spread as a lower bound; the tick is inferred from the smallest price change in the data where the exchange page could not be read (<a class="xref" href="ch12.html#sec-bt-fill-evidence">Section 12.3.2</a>).</li>
+</ul>
+<h2 id="sec-data-official"><span class="secnum">B.3</span> Official calendars, specifications and fund data</h2>
+<p>Several inputs are facts typed into scripts from official pages, with the page cited in the text:</p>
+<ul>
+<li><strong>Macro release times</strong>: CPI and Employment Situation release archives and the 2026 release calendars of the U.S. Bureau of Labor Statistics (<a class="cite" href="app-r.html#ref-bls2026cpiarchive">U.S. Bureau of Labor Statistics, 2026a</a>; <a class="cite" href="app-r.html#ref-bls2026empsitarchive">U.S. Bureau of Labor Statistics, 2026c</a>; <a class="cite" href="app-r.html#ref-bls2026schedule">U.S. Bureau of Labor Statistics, 2026d</a>). FOMC meeting dates and statement times come from the Federal Reserve (<a class="cite" href="app-r.html#ref-fed2026fomc">Board of Governors of the Federal Reserve System, 2026a</a>) (<code>ch09_common.py</code>, <code>ch06_announce.py</code>). BLS states that its publications are in the public domain and asks that BLS be cited as the source (<a class="cite" href="app-r.html#ref-bls2026copyright">U.S. Bureau of Labor Statistics, 2026b</a>).</li>
+<li><strong>Leveraged-ETF assets</strong>: net assets of ten ProShares funds read from the issuer’s fund pages (<a class="cite" href="app-r.html#ref-proshares2026funds">ProShares, 2026</a>) (<code>ch09_letf.py</code>).</li>
+<li><strong>Contract specifications, fees and margins</strong>: HKEX contract summaries and margin files, Eurex contract specifications, the CME client-systems wiki, Binance’s exchange-information and fee pages, Hong Kong and Singapore rules for structured products. Each is cited where used, mainly in <a class="xref" href="ch02.html">Chapter 2</a>, <a class="xref" href="ch03.html">Chapter 3</a>, <a class="xref" href="ch04.html">Chapter 4</a> and <a class="xref" href="ch05.html">Chapter 5</a>. The main HKEX and CME web sites could not be loaded from the machine used to write the book. Facts that only those sites could confirm are omitted, and the chapters say what to check.</li>
+</ul>
+<h2 id="sec-data-not-used"><span class="secnum">B.4</span> Sources not used</h2>
+<ul>
+<li><strong>Exchange message data</strong> (CME MDP 3.0, Eurex EOBI, Nasdaq ITCH) and <strong>consolidated equity data</strong> (TAQ) are not free. <a class="xref" href="ch05.html">Chapter 5</a> describes the formats from public specifications. Results that need them, such as races measured from message data (<a class="xref" href="ch15.html#sec-hft-races-abo">Section 15.5.1</a>) or the five-minute equity cross-section of <a class="xref" href="ch11.html">Chapter 11</a>, are taken from the literature.</li>
+<li><strong>LOBSTER</strong> sample files (one day of Nasdaq order-book data for a few stocks) are mentioned in the repository’s data notes, but no figure in the book uses them.</li>
+<li><strong>Warrant quotes.</strong> No free intraday quote data for warrants or CBBCs exist. <a class="xref" href="ch03.html">Chapter 3</a> and <a class="xref" href="ch19.html">Chapter 19</a> simulate issuer quotes on real underlying paths and say so in every caption.</li>
+</ul>
+<h2 id="sec-data-scripts"><span class="secnum">B.5</span> Download scripts and cache layout</h2>
+<p><a class="xref" href="app-b.html#tbl-data-scripts">Table B.3</a> lists the scripts that download data. Scripts cache what they download, and figure scripts read from the cache; <code>bn.events</code> downloads a symbol-day on first use and reuses the cached tables afterwards.</p>
+<div class="tblcap" id="tbl-data-scripts"><b>Table B.3.</b> Download scripts. All scripts live in <code>code/python/figs/</code> unless prefixed by <code>ibook.</code>.</div>
+<table>
+<thead>
+<tr>
+<th>Script or function</th>
+<th>Downloads</th>
+<th>Writes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ibook.data.binance.download</code></td>
+<td>one daily Binance file, checksum-verified</td>
+<td><code>data/raw/&lt;dataset&gt;/&lt;SYMBOL&gt;/</code></td>
+</tr>
+<tr>
+<td><code>ibook.data.binance.events</code></td>
+<td><code>bookTicker</code> and <code>aggTrades</code> for one symbol-day</td>
+<td><code>data/panel/&lt;SYMBOL&gt;/&lt;day&gt;_{quotes,trades}.parquet</code> (raw deleted)</td>
+</tr>
+<tr>
+<td><code>ibook.data.binance.l1_grid</code></td>
+<td>— (builds a regular L1 grid from the event tables)</td>
+<td>in memory or chapter caches</td>
+</tr>
+<tr>
+<td><code>ibook.futures.bn_monthly</code></td>
+<td>monthly Binance files (funding, mark, index, klines)</td>
+<td><code>data/panel/ch02/</code></td>
+</tr>
+<tr>
+<td><code>ch02_data.py</code></td>
+<td>funding, mark/index/perpetual/quarterly daily bars; yfinance roll and price-level bars</td>
+<td><code>data/panel/ch02/</code></td>
+</tr>
+<tr>
+<td><code>ch05_quality.py</code></td>
+<td>raw <code>bookTicker</code> and <code>aggTrades</code> for the latency and integrity checks</td>
+<td>results only (raw deleted)</td>
+</tr>
+<tr>
+<td><code>ch06_data.py</code></td>
+<td>yfinance ES/NQ 1- and 5-minute bars; BTCUSDT 1-minute klines 2024; March 2024 <code>aggTrades</code></td>
+<td><code>data/panel/yf_*</code>, <code>bn_BTCUSDT_klines1m_2024.parquet</code>, <code>bn_BTCUSDT_agg1s_202403.parquet</code></td>
+</tr>
+<tr>
+<td><code>ch07_data.py</code></td>
+<td>BTC/ETH 5-minute klines 2020–2026; ES/NQ hourly; ^GSPC, ^NDX daily</td>
+<td><code>data/panel/ch07/</code></td>
+</tr>
+<tr>
+<td><code>ch08_data.py</code></td>
+<td>thirteen-perpetual 1-minute klines; quarterly BTCUSDT_240329 events; spot <code>aggTrades</code>; yfinance 5-minute and hourly futures</td>
+<td><code>data/panel/ch08/</code>, <code>data/panel/yf_*</code></td>
+</tr>
+<tr>
+<td><code>ch09_data.py</code></td>
+<td>L1 around releases; <code>bookDepth</code> on release and control days; 1-minute klines 2023–2026; SPY/QQQ hourly</td>
+<td><code>data/panel/ch09/</code></td>
+</tr>
+<tr>
+<td><code>ch10_common.py</code>, <code>ch18_common.py</code>, <code>ibook.trades_fix.fills</code></td>
+<td><code>bookDepth</code> and un-merged <code>trades</code> for the core sample</td>
+<td><code>data/raw/bookDepth/</code> (kept), <code>data/panel/ch18/fills_&lt;SYMBOL&gt;_&lt;day&gt;.parquet</code> (raw deleted)</td>
+</tr>
+<tr>
+<td><code>ch05_aggaudit.py</code></td>
+<td>raw <code>aggTrades</code> and <code>trades</code> (with trade ids) for the core sample</td>
+<td>results only (raw deleted)</td>
+</tr>
+<tr>
+<td><code>ch11_data.py</code></td>
+<td>universe selection, <code>aggTrades</code>, <code>bookDepth</code>, <code>metrics</code> and a <code>bookTicker</code> calibration sample for the cross-section</td>
+<td><code>data/panel/ch11/</code></td>
+</tr>
+<tr>
+<td><code>ch19_data.py</code></td>
+<td>spot <code>aggTrades</code> for BTC and ETH on the core days</td>
+<td><code>data/panel/ch19/</code></td>
+</tr>
+</tbody>
+</table>
+<p>To rebuild everything from scratch, run the data scripts above and then every figure script from the repository root with <code>code/python</code> on the Python path. The derived panels occupied about 3 GB on 12 December 2026, most of it the quote-level event tables and the <a class="xref" href="ch11.html">Chapter 11</a> and <a class="xref" href="ch18.html">Chapter 18</a> panels.</p>
+<div class="pn"><a href="app-a.html">← A. Stochastic Control and Point Processes</a><a href="app-c.html">C. Glossary →</a></div></main><script src="search-index.js"></script><script src="book.js"></script></body></html>
