@@ -3,8 +3,10 @@
 // (enumeration of all consistent weights), within its bounds, that the step-by-step solution replays to the
 // answer, that the exam form is well formed, and that speech has no raw digits. Also checks the tilt function,
 // Đổi / Bỏ cặp on the book-style example, and a bigger weight bound on a sample (rigour beyond 1..20).
+// Learner log: a logged problem (play gen / exam gen) regenerates identically, and the helper validator (kids/log-schema.js) accepts real events and refuses bad ones.
 import { TYPES, generate, verify, replay, toExam, makeExam, tiltAngle, applySub, applyCancel, enumerate, numValue,
-  weightOf, rngFrom, grade, gradeExam, TILT_MAX, isNum, LEVEL } from "../kids/logic.js";
+  weightOf, rngFrom, grade, gradeExam, TILT_MAX, isNum, LEVEL, regenerate } from "../kids/logic.js";
+import { cleanKidEvent, summarize, KIDS_EV } from "../kids/log-schema.js";
 import { numWord, P } from "../kids/voice.js";
 
 const N = +(process.argv[2] || 2000);
@@ -111,6 +113,49 @@ for (const type of TYPES) {
 for (let i = 0; i < 30; i++) {
   const ex = makeExam(["heavier", "balanced", "drag", "howmany", "transitive", "sub1", "sub2", "cancel"], 1000 + i);
   ok(ex.length === 10 && ex.every((it) => it.exam && it.p.type !== "drag"), "exam of 10");
+}
+
+/* ---- learner log: a logged problem regenerates exactly, and events pass the helper's checks ---- */
+{
+  const now = Date.now();
+  let n = 0;
+  const base = (ev, extra) => ({ id: "t" + (n++).toString(36).padStart(8, "0"), v: 1, t: now - 1000, sid: "testsession", ev, ...extra });
+  for (const type of TYPES) for (let k = 0; k < 40; k++) {
+    const p = generate(type, k % 5);                       // random seed, as in the game
+    const e = base("problem", { mode: "play", level: type, type, world: LEVEL[type].world, round: k % 5, d: p.d, gen: p.gen, run: "r1", sum: summarize(p),
+      acts: [{ a: "ans", dt: 1200, v: p.q.kind === "num" ? p.ans + 1 : 0, ok: false }, { a: "hint", dt: 1300, rung: 1, via: "auto", auto: true }, { a: "hint", dt: 4000, rung: 2, via: "button" }],
+      wrongs: 1, hints: 1, hint_btn: 1, max_rung: 2, demo: false, ms: 9000, first_ms: 1200, outcome: "solved", first_try: false });
+    const c = cleanKidEvent(JSON.parse(JSON.stringify(e)), now);
+    ok(!!c.ok, `${type} problem event accepted: ${c.why}`);
+    const back = JSON.parse(c.ok || "{}");                 // what the helper stores
+    const q = back.gen && regenerate(back.gen).p;
+    ok(q && JSON.stringify(q) === JSON.stringify(p), `${type} regenerates from logged gen`);
+    ok(q && JSON.stringify(summarize(q)) === JSON.stringify(back.sum), `${type} logged summary matches regenerated problem`);
+  }
+  for (let k = 0; k < 10; k++) {
+    const ex = makeExam(["heavier", "balanced", "howmany", "transitive", "sub1", "sub2", "cancel", "order", "num10", "always1"]);
+    for (const it of ex) {
+      const back = JSON.parse(JSON.stringify(it.gen)), r = regenerate(back);
+      ok(JSON.stringify(r.p) === JSON.stringify(it.p) && JSON.stringify(r.exam) === JSON.stringify(it.exam), "exam item regenerates with the same options");
+      ok(JSON.stringify(regenerate(JSON.parse(JSON.stringify(it.p.gen))).p) === JSON.stringify(it.p), "exam problem regenerates from its own gen");
+    }
+  }
+  const good = [base("session_start", { app: "x", device: { w: 1280, h: 800, dpr: 1.5, orient: "landscape-primary", platform: "Android", touch: 10, standalone: false }, voice: { found: true, name: "Tiếng Việt (vi-VN)", available: true, count: 3 }, settings: { voice: true, rate: 0.9, sound: true }, unlock_all: false, stars_total: 0 }),
+    base("session_end", { on_ms: 5000, vis_ms: 4000 }), base("visibility_hidden", { on_ms: 1, vis_ms: 1 }), base("level_end", { level: "sub1", world: 2, run: "r1", stars: 3, best_before: 0, rounds: 5, first: 5, hints: 0, ms: 60000, sticker: true }),
+    base("exam_end", { run: "e1", exam_seed: 5, types: ["sub1"], score: 7, n: 10, ms: 1, items: [{ type: "sub1", correct: true, ms: 1000, chosen: [1], right: [1] }] }),
+    base("unlock", { level: "sub2", via: "stars" }), base("settings_change", { key: "rate", value: 0.8 })];
+  for (const e of good) ok(!!cleanKidEvent(e, now).ok, `good ${e.ev} accepted: ${cleanKidEvent(e, now).why}`);
+  ok(good.every((e) => KIDS_EV.has(e.ev)), "event names known");
+  const badCases = [
+    ["unknown event", base("chat", {})], ["bad id", { ...base("unlock", {}), id: "x y" }], ["no version", { ...base("unlock", {}), v: 2 }],
+    ["future time", { ...base("unlock", {}), t: now + 10 * 864e5 }], ["old time", { ...base("unlock", {}), t: 5 }], ["string time", { ...base("unlock", {}), t: "1" }],
+    ["long string", base("settings_change", { key: "x", value: "a".repeat(201) })], ["bad key", base("unlock", { "a b": 1 })], ["proto key", JSON.parse('{"id":"abcdefgh","v":1,"t":' + now + ',"sid":"ssssss","ev":"unlock","__proto__":{"x":1}}')],
+    ["huge number", base("unlock", { n: 1e20 })], ["long array", base("unlock", { a: Array(401).fill(1) })], ["deep", base("unlock", { a: { b: { c: { d: { e: { f: { g: { h: 1 } } } } } } } })],
+    ["problem without seed", base("problem", { mode: "play", type: "sub1", acts: [], ms: 1, outcome: "solved", gen: { type: "sub1", d: 1 } })],
+    ["problem bad outcome", base("problem", { mode: "play", type: "sub1", acts: [], ms: 1, outcome: "won", gen: { type: "sub1", d: 1, seed: 1 } })],
+    ["bad setting key", base("settings_change", { key: "Ten Be", value: 1 })], ["not object", [1, 2]], ["big", base("unlock", { a: Array(400).fill("x".repeat(200)) })],
+  ];
+  for (const [why, e] of badCases) ok(!cleanKidEvent(e, now).ok, `refuses ${why}`);
 }
 
 console.log("type        n     ms   maxPan maxNum  distinct answers");

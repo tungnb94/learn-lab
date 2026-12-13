@@ -725,13 +725,17 @@ const GEN = {
 };
 
 /** Generate a verified problem of `type` at difficulty d (0..4). */
+/** p.gen = {type, d, seed} is everything needed to regenerate the same problem: generate(gen.type, gen.d, gen.seed). */
 export function generate(type, d, seed) {
-  const r = rngFrom(seed == null ? (Math.random() * 2 ** 32) >>> 0 : seed);
+  if (seed == null) seed = (Math.random() * 2 ** 32) >>> 0;
+  seed >>>= 0;
+  const dd = Math.max(0, Math.min(4, d | 0));
+  const r = rngFrom(seed);
   for (let i = 0; i < 400; i++) {
-    const p = GEN[type](r, Math.max(0, Math.min(4, d)));
+    const p = GEN[type](r, dd);
     if (!p) continue;
     const v = verify(p);
-    if (v.ok) { p.seed = seed; return p; }
+    if (v.ok) { p.seed = seed; p.gen = { type, d: dd, seed }; return p; }
   }
   throw new Error("could not generate " + type);
 }
@@ -910,15 +914,22 @@ function toExamOptions(p, r) {
   }
 }
 /** A 10-question mixed exam from the unlocked types. */
+/** Each item carries gen = {exam_seed, types, n, i}: makeExam(types, exam_seed, n)[i] is the same question with the same options. */
 export function makeExam(types, seed = (Math.random() * 2 ** 32) >>> 0, n = 10) {
+  seed >>>= 0;
   const r = rngFrom(seed);
   const pool = types.filter((t) => EXAM_TYPES.includes(t));
   const order = [];
   while (order.length < n) order.push(...shuffle(r, pool));
   return order.slice(0, n).map((t, i) => {
     const p = generate(t, ri(r, 1, 4), (seed + i * 7919) >>> 0);
-    return { p, exam: toExam(p, r) };
+    return { p, exam: toExam(p, r), gen: { exam_seed: seed, types: types.slice(), n, i } };
   });
+}
+/** Rebuild a logged problem from its generator parameters: a play gen {type, d, seed} or an exam gen {exam_seed, types, n, i}. */
+export function regenerate(gen) {
+  if (gen && gen.exam_seed != null) { const it = makeExam(gen.types, gen.exam_seed, gen.n)[gen.i]; return it; }
+  return { p: generate(gen.type, gen.d, gen.seed) };
 }
 export function gradeExam(item, chosen) { return sameSet(chosen || [], item.exam.correct); }
 export const starsFor = (firstTry, n = 5) => (firstTry >= n - 1 ? 3 : firstTry >= 2 ? 2 : 1);

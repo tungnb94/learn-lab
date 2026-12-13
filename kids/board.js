@@ -22,9 +22,17 @@ export class Board {
     this.busy = false; this.done = false; this.dead = false;
     this.sel = null; this.chosen = new Set(opt.chosen || []); this.thu = false;
     this.slots = []; this.right = [];
+    this.t0 = performance.now(); this.acts = []; this.firstAct = null;   // learner log: what the child did, ms from the start of the round
     this.build();
   }
   get play() { return this.mode === "play"; }
+  /** Record one action for the learner log. auto = done by the game, not the child (automatic hints, demos). Cheap: an array push. */
+  act(a, o = {}, auto = false) {
+    const dt = Math.round(performance.now() - this.t0);
+    if (!auto && this.firstAct == null) this.firstAct = dt;
+    if (this.acts.length < 400) this.acts.push({ a, dt, ...o, ...(auto ? { auto: true } : {}) });
+    else this.actsCut = (this.actsCut || 0) + 1;
+  }
 
   /* ---------------- building ---------------- */
   initialState() {
@@ -157,14 +165,14 @@ export class Board {
     const q = this.q, hasEq = this.p.scales.some((s) => s.rel === "=");
     const chip = (icon, label, cls, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "chip " + cls; b.innerHTML = `<span>${icon}</span><small>${label}</small>`; b.addEventListener("click", fn); tools.appendChild(b); return b; };
     if ((q.kind === "num" || q.kind === "pick") && hasEq && !this.p.mobile) {
-      chip("🔁", "Đổi", "t-sub", () => { this.wiggle(".gcard.dragg"); speak("Con kéo một cân nhỏ, thả vào một vật trên cân khác để đổi."); });
+      chip("🔁", "Đổi", "t-sub", () => { this.act("tool", { tool: "sub" }); this.wiggle(".gcard.dragg"); speak("Con kéo một cân nhỏ, thả vào một vật trên cân khác để đổi."); });
     }
     if (q.kind === "num" && !this.p.mobile) {
-      chip("✂️", "Bỏ cặp", "t-cancel", () => speak("Con chạm vào hai vật giống nhau ở hai bên một cân để bỏ đi. Cân vẫn thăng bằng."));
+      chip("✂️", "Bỏ cặp", "t-cancel", () => this.act("tool", { tool: "cancel" }) || speak("Con chạm vào hai vật giống nhau ở hai bên một cân để bỏ đi. Cân vẫn thăng bằng."));
     }
     if (q.kind === "pick") this.thuChip = chip("⚖️", "Thử", "t-try", () => this.toggleThu());
-    if (q.kind === "num") chip("⚖️", "Thử", "t-try", () => { this.wiggle(".numpad"); speak("Con chạm vào một số, số đó sẽ được đặt lên cân để thử."); });
-    if (q.kind === "num" && !this.p.mobile) chip("↺", "Làm lại", "t-reset", () => { if (!this.busy) { this.st = this.initialState(); this.renderAll(); sfx.pop(); } });
+    if (q.kind === "num") chip("⚖️", "Thử", "t-try", () => { this.act("tool", { tool: "try" }); this.wiggle(".numpad"); speak("Con chạm vào một số, số đó sẽ được đặt lên cân để thử."); });
+    if (q.kind === "num" && !this.p.mobile) chip("↺", "Làm lại", "t-reset", () => { if (!this.busy) { this.act("tool", { tool: "reset" }); this.st = this.initialState(); this.renderAll(); sfx.pop(); } });
     chip("💡", "Gợi ý", "t-hint", () => this.askHint());
     if (this.doneBtn) tools.appendChild(this.doneBtn);
   }
@@ -215,13 +223,13 @@ export class Board {
     const move = (ev) => {
       if (ev.pointerId !== ptr.id) return;
       const dx = ev.clientX - ptr.x0, dy = ev.clientY - ptr.y0;
-      if (!ptr.ghost && Math.hypot(dx, dy) > 12 && (card || tray || pool)) ptr.ghost = this.makeGhost(card || tray || pool, ev);
+      if (!ptr.ghost && Math.hypot(dx, dy) > 12 && (card || tray || pool)) { ptr.ghost = this.makeGhost(card || tray || pool, ev); this.act("drag", card ? { src: "scale", from: +card.dataset.i } : { src: tray ? "tray" : "pool", k: (tray || pool).dataset.k }); }
       if (ptr.ghost) { ptr.ghost.style.left = ev.clientX + "px"; ptr.ghost.style.top = ev.clientY + "px"; this.dragOver(ptr, ev.clientX, ev.clientY); }
     };
     const up = (ev) => {
       if (ev.pointerId !== ptr.id) return;
       removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
-      if (ptr.ghost) { ptr.ghost.remove(); this.root.querySelectorAll(".over").forEach((x) => x.classList.remove("over")); if (ev.type === "pointerup") this.drop(ptr, ev.clientX, ev.clientY); }
+      if (ptr.ghost) { ptr.ghost.remove(); this.root.querySelectorAll(".over").forEach((x) => x.classList.remove("over")); if (ev.type === "pointerup") this.drop(ptr, ev.clientX, ev.clientY); else this.act("drag_cancel", { why: "pointercancel" }); }
       else if (ev.type === "pointerup") this.tap(ptr, ev.clientX, ev.clientY);
     };
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
@@ -261,14 +269,14 @@ export class Board {
     if (q.kind === "side" && scEl && this.play) { const h = this.scales[0].hit(x, y); if (h) this.answerSide(h.side); return; }
     if (q.kind === "drag" && scEl === this.dragScale.el) {
       const h = this.dragScale.hit(x, y);
-      if (h && h.side === "R" && h.el && h.i >= 0) { this.right.splice(h.i, 1); sfx.pop(); this.renderDrag(); this.checkDrag(); }
+      if (h && h.side === "R" && h.el && h.i >= 0) { this.act("remove", { k: this.right[h.i] }); this.right.splice(h.i, 1); sfx.pop(); this.renderDrag(); this.checkDrag(); }
       return;
     }
     if (!scEl || !scEl.dataset.i || !this.play) return;
     const i = +scEl.dataset.i, sc = this.scales[i];
     const h = sc && sc.hit(x, y);
     if (!h || !h.el || h.i < 0) {
-      if (i !== this.Qi) { const s = this.st[i]; speak(P({ g: s.L }, " ", { rel: s.rel }, " ", { g: s.R }, ".").say); }
+      if (i !== this.Qi) { const s = this.st[i]; this.act("read", { scale: i }); speak(P({ g: s.L }, " ", { rel: s.rel }, " ", { g: s.R }, ".").say); }
       return;
     }
     if (q.kind === "num" || q.kind === "pick") this.selectForCancel(i, h.side, h.i, h.el);
@@ -281,10 +289,12 @@ export class Board {
     if (s.side === side) { clear(); this.sel = { i, side, idx, kk }; el.classList.add("sel"); sfx.tap(); return; }
     if (kk !== s.kk) {
       el.classList.add("shake"); setTimeout(() => el.classList.remove("shake"), 500);
+      this.act("cancel", { scale: i, k: kk, k2: s.kk, ok: false, err: "mismatch" });
       sfx.retry(); speak("Hai vật phải giống nhau mới bỏ được nhé."); clear(); return;
     }
     const iL = side === "L" ? idx : s.idx, iR = side === "R" ? idx : s.idx;
     clear();
+    this.act("cancel", { scale: i, k: kk, ok: true });
     this.doCancel(i, kk, iL, iR);
   }
   async doCancel(i, kk, iL, iR, quiet = false) {
@@ -310,16 +320,19 @@ export class Board {
     return say;
   }
   async drop(ptr, x, y) {
-    if (ptr.tray) { const r = this.dragScale.el.getBoundingClientRect(); if (x > r.left && x < r.right && y > r.top - 40 && y < r.bottom) this.addToRight(ptr.tray.dataset.k); return; }
+    if (ptr.tray) { const r = this.dragScale.el.getBoundingClientRect(); if (x > r.left && x < r.right && y > r.top - 40 && y < r.bottom) this.addToRight(ptr.tray.dataset.k); else this.act("drag_cancel", { why: "outside" }); return; }
     if (ptr.pool) { const sl = document.elementsFromPoint(x, y).find((e) => e.classList && e.classList.contains("slot")); this.placeAnimal(ptr.pool.dataset.k, sl ? +sl.dataset.s : -1); return; }
     if (!ptr.card) return;
     const from = +ptr.card.dataset.i;
     const t = this.findTarget(x, y, from);
-    if (!t || !t.hit.el || t.hit.i < 0) { speak("Con thả cân nhỏ lên đúng một vật nhé."); return; }
-    await this.doSub(from, t.i, t.hit.side, this.st[t.i][t.hit.side][t.hit.i]);
+    if (!t || !t.hit.el || t.hit.i < 0) { this.act("drag_cancel", { why: "no_target", from }); speak("Con thả cân nhỏ lên đúng một vật nhé."); return; }
+    const kind = this.st[t.i][t.hit.side][t.hit.i];
+    const r = await this.doSub(from, t.i, t.hit.side, kind);
+    this.act("sub", { from, to: t.i, side: t.hit.side, k: kind, ok: !!r, ...(r ? {} : { err: this.subErr }) });
   }
   async doSub(from, to, side, kind, quiet = false) {
     const res = applySub(this.st[from], this.st[to][side], kind);
+    this.subErr = res.err || null;
     if (res.err) {
       const msg = { tilt: P("Cân này không thăng bằng nên không đổi được."), overlap: P("Cân này còn vật giống nhau ở hai bên. Con bỏ cặp trước nhé."),
         nokind: P("Cân này không có ", isNum(kind) ? "số" : { k: kind }, "."), few: P("Chưa đủ ", { k: kind }, " để đổi."), num: P("Con thả vào một con vật hoặc một hình nhé."), empty: P("Cân này trống.") }[res.err];
@@ -349,6 +362,7 @@ export class Board {
     this.trial = this.q.unit ? Array(v).fill(this.q.unit) : [v];
     this.renderScale(this.Qi);
     const ok = v === this.p.ans;
+    this.act("ans", { v, ok });
     await wait(1100);
     if (ok) { sfx.ting(); this.busy = false; return this.success(); }
     this.busy = false;
@@ -360,24 +374,27 @@ export class Board {
     if (this.busy || this.done) return;
     this.scales[0].plates[side].classList.add("picked");
     setTimeout(() => this.scales[0].plates[side].classList.remove("picked"), 600);
+    this.act("ans", { v: side, ok: side === this.p.ans });
     if (side === this.p.ans) return this.success();
     return this.wrong();
   }
   onOption(i) {
     if (this.busy || this.done && this.play) return;
     const q = this.q, o = this.opts[i];
-    if (this.mode === "review") return this.speakOption(o, i);
-    if (this.thu && q.kind === "pick") { this.trial = o.g.slice(); this.renderScale(this.Qi); sfx.drop(); speak(P("Thử đặt ", { g: o.g }, " lên cân.").say); return; }
+    if (this.mode === "review") { this.act("hear_option", { o: i }); return this.speakOption(o, i); }
+    if (this.thu && q.kind === "pick") { this.act("try", { o: i }); this.trial = o.g.slice(); this.renderScale(this.Qi); sfx.drop(); speak(P("Thử đặt ", { g: o.g }, " lên cân.").say); return; }
     if (this.mode === "exam") {
       if (this.exam.multi) { this.chosen.has(i) ? this.chosen.delete(i) : this.chosen.add(i); }
       else { this.chosen = new Set([i]); }
       this.optEls.forEach((b, j) => b.classList.toggle("chosen", this.chosen.has(j)));
+      this.act("choose", { o: i, v: [...this.chosen].sort() });
       sfx.tap(); this.speakOption(o, i);
       if (this.opt.onChange) this.opt.onChange([...this.chosen]);
       return;
     }
-    if (q.kind === "which") return this.chosen = new Set([i]), this.optEls.forEach((b, j) => b.classList.toggle("chosen", j === i)), i === this.p.ans ? this.success() : this.wrong();
+    if (q.kind === "which") return this.act("ans", { v: i, ok: i === this.p.ans }), this.chosen = new Set([i]), this.optEls.forEach((b, j) => b.classList.toggle("chosen", j === i)), i === this.p.ans ? this.success() : this.wrong();
     this.chosen.has(i) ? this.chosen.delete(i) : this.chosen.add(i);
+    this.act("toggle", { o: i, on: this.chosen.has(i) });
     this.optEls[i].classList.toggle("chosen", this.chosen.has(i));
     sfx.tap();
     this.speakOption(o, i);
@@ -393,6 +410,7 @@ export class Board {
   }
   toggleThu() {
     this.thu = !this.thu;
+    this.act("tool", { tool: "try", on: this.thu });
     this.thuChip.classList.toggle("on", this.thu);
     if (!this.thu) { this.trial = null; this.renderScale(this.Qi); }
     speak(this.thu ? "Chạm vào một nhóm để đặt lên cân thử." : "Thôi thử. Chạm vào nhóm để chọn.");
@@ -400,22 +418,24 @@ export class Board {
   async submitChoice() {
     if (this.busy || this.done) return;
     if (this.thu) this.toggleThu();
-    const a = [...this.chosen];
-    if (!a.length) { speak("Con chọn ít nhất một đáp án nhé."); return; }
+    const a = [...this.chosen].sort();
+    if (!a.length) { this.act("ans", { v: [], ok: false, empty: true }); speak("Con chọn ít nhất một đáp án nhé."); return; }
+    this.act("ans", { v: a, ok: grade(this.p, a) });
     if (grade(this.p, a)) return this.success();
     return this.wrong();
   }
   addToRight(k) {
     if (this.done || this.busy) return;
-    if (this.right.length >= this.q.maxRight) { speak("Đĩa đầy rồi."); return; }
+    if (this.right.length >= this.q.maxRight) { this.act("add", { k, full: true }); speak("Đĩa đầy rồi."); return; }
     this.right.push(k); sfx.drop();
+    this.act("add", { k });
     this.renderDrag(this.right.length - 1);
     this.checkDrag();
   }
   checkDrag() {
     const w = this.p.w, eq = weightOf(this.right, w) === weightOf(this.q.left, w);
     clearTimeout(this.dragT);
-    if (eq) { sfx.ting(); this.dragT = setTimeout(() => { if (weightOf(this.right, w) === weightOf(this.q.left, w)) this.success(); }, 900); }
+    if (eq) { sfx.ting(); this.dragT = setTimeout(() => { if (weightOf(this.right, w) === weightOf(this.q.left, w)) { this.act("ans", { v: this.right.slice(), ok: true }, true); this.success(); } }, 900); }
   }
   placeAnimal(k, slot = -1) {
     if (this.done || this.busy) return;
@@ -424,11 +444,12 @@ export class Board {
     if (slot < 0 || this.slots[slot]) slot = this.slots.indexOf(null);
     if (slot < 0) return;
     this.slots[slot] = k; sfx.drop();
+    this.act("place", { k, slot });
     speak(P({ k }).say);
     this.renderPodium();
     if (this.slots.every(Boolean)) setTimeout(() => this.checkOrder(), 450);
   }
-  unplace(s) { if (this.done || this.busy || !this.slots[s]) return; this.slots[s] = null; sfx.pop(); this.renderPodium(); }
+  unplace(s) { if (this.done || this.busy || !this.slots[s]) return; this.act("unplace", { k: this.slots[s], slot: s }); this.slots[s] = null; sfx.pop(); this.renderPodium(); }
   renderPodium(pulse = -1) {
     this.root.querySelectorAll(".slot").forEach((el, i) => {
       const spot = el.querySelector(".spot"); spot.textContent = "";
@@ -438,6 +459,7 @@ export class Board {
   }
   async checkOrder() {
     if (this.done || !this.slots.every(Boolean)) return;
+    this.act("ans", { v: this.slots.slice(), ok: grade(this.p, this.slots) });
     if (grade(this.p, this.slots)) return this.success();
     await this.wrong();
   }
@@ -455,12 +477,14 @@ export class Board {
     this.wrongs++;
     this.hint = Math.max(this.hint + 1, this.wrongs);
     if (this.opt.onWrong) this.opt.onWrong(this.wrongs);
+    this.act("hint", { rung: Math.min(3, this.hint), via: "auto" }, true);
     return this.rung(Math.min(3, this.hint));
   }
   async askHint() {
     if (this.busy || this.done) return;
     this.hintsUsed++;
     this.hint = Math.max(this.hint, 1) + 1;
+    this.act("hint", { rung: Math.min(3, this.hint), via: "button" });
     return this.rung(Math.min(3, this.hint));
   }
   async rung(n) {
@@ -543,6 +567,7 @@ export class Board {
   async demo({ reset = true } = {}) {
     if (this.busy) return;
     this.busy = true; this.demoed = this.play;
+    if (this.play) this.act("demo", {}, true); else this.act("solution", {});
     this.root.classList.add("demo");
     this.clearGlow(); this.resetChoices(); this.trial = null; this.thu = false;
     if (this.thuChip) this.thuChip.classList.remove("on");

@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { cleanKidEvent } from "../kids/log-schema.js";   // the same checks the kids game tests use
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.ASK_PORT || 8787);
@@ -224,12 +225,75 @@ function roadmap(req, res, url) {
   res.writeHead(405).end("method");
 }
 
+// ---------- kids game learner log: append-only events from the tablet, one JSON line each, next to the notes ----------
+// Files: <helper folder>/kids/events-YYYY-MM.jsonl (month of the event time, this computer's clock). Each event is checked
+// field by field; unknown event names, odd keys, long strings, huge arrays or numbers out of range are refused.
+const KIDS_DIR = process.env.LAB_KIDS_DIR || path.join(path.dirname(KEY_FILE), "kids");   // LAB_KIDS_DIR: only for tests
+const MAX_KIDS = 2 * 1024 * 1024, MAX_EVENTS = 5000;
+// In-memory index of what is already on disk (ids for dedupe, count, newest time); rebuilt if a file changed behind our back.
+let kidsIdx = null;
+function kidsFiles() { try { return fs.readdirSync(KIDS_DIR).filter(f => /^events-\d{4}-\d{2}\.jsonl$/.test(f)).sort(); } catch (e) { return []; } }
+const kidsSig = () => kidsFiles().map(f => { const st = fs.statSync(path.join(KIDS_DIR, f)); return f + ":" + st.size + ":" + st.mtimeMs; }).join("|");
+function kidsIndex() {
+  const sig = kidsSig();
+  if (kidsIdx && kidsIdx.sig === sig) return kidsIdx;
+  const ids = new Set(); let last = 0;
+  for (const f of kidsFiles()) for (const line of fs.readFileSync(path.join(KIDS_DIR, f), "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    try { const e = JSON.parse(line); if (e && e.id) { ids.add(e.id); if (e.t > last) last = e.t; } } catch (err) { }   // a torn last line is skipped
+  }
+  return (kidsIdx = { ids, last, sig });
+}
+function kidsAppend(file, lines) {
+  fs.mkdirSync(KIDS_DIR, { recursive: true });
+  const p = path.join(KIDS_DIR, file);
+  let lead = "";
+  try { const st = fs.statSync(p); if (st.size) { const fd = fs.openSync(p, "r"), b = Buffer.alloc(1); fs.readSync(fd, b, 0, 1, st.size - 1); fs.closeSync(fd); if (b[0] !== 10) lead = "\n"; } } catch (e) { }
+  const fd = fs.openSync(p, "a");
+  try { fs.writeSync(fd, lead + lines.join("\n") + "\n"); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }   // one write per file per request
+}
+function kids(req, res, url) {
+  const json = (code, o) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(o));
+  if (!notesAllowed(req)) { res.writeHead(401).end("key required"); return; }
+  if (url === "/api/kids/status" && req.method === "GET") { const ix = kidsIndex(); return json(200, { count: ix.ids.size, last_t: ix.last || null, files: kidsFiles() }); }
+  if (url === "/api/kids/events" && req.method === "POST") {
+    if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) { res.writeHead(415).end("json only"); return; }
+    const chunks = []; let size = 0, big = false;
+    req.on("data", d => { size += d.length; if (size > MAX_KIDS) { if (!big) { big = true; res.writeHead(413, { Connection: "close" }).end("too large"); } } else chunks.push(d); });
+    req.on("end", () => {
+      if (big) return;
+      let arr; try { arr = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch (e) { res.writeHead(400).end("bad json"); return; }
+      if (!Array.isArray(arr) || arr.length > MAX_EVENTS) { res.writeHead(400).end("expected an array of at most " + MAX_EVENTS + " events"); return; }
+      const now = Date.now(), ix = kidsIndex(), accepted = [], rejected = [], byFile = {}, seen = new Set();
+      let added = 0, dup = 0;
+      arr.forEach((e, i) => {
+        const c = cleanKidEvent(e, now);
+        if (!c.ok) { rejected.push({ i, id: c.id || null, why: c.why }); return; }
+        accepted.push(c.id);
+        if (ix.ids.has(c.id) || seen.has(c.id)) { dup++; return; }
+        seen.add(c.id);
+        const d = new Date(c.t), f = `events-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}.jsonl`;
+        (byFile[f] = byFile[f] || []).push(c.ok); added++;
+      });
+      try { for (const [f, lines] of Object.entries(byFile)) kidsAppend(f, lines); } catch (e) { res.writeHead(500).end("could not save"); return; }
+      for (const id of seen) ix.ids.add(id);
+      for (const e of arr) if (e && seen.has(e.id) && e.t > ix.last) ix.last = e.t;
+      ix.sig = kidsSig();
+      if (added) console.log(new Date().toTimeString().slice(0, 8), "kids log ·", added, "new events", dup ? `· ${dup} already here` : "", rejected.length ? `· ${rejected.length} refused` : "");
+      json(200, { accepted, rejected, added, dup, count: ix.ids.size });
+    });
+    return;
+  }
+  res.writeHead(405).end("method");
+}
+
 const server = http.createServer((req, res) => {
   if (!cors(req, res)) { res.writeHead(403).end("origin not allowed"); return; }
   if (req.method === "OPTIONS") { res.writeHead(204).end(); return; }
   const [url, qs] = (req.url || "").split("?");
   if (url === "/api/notes" || url.startsWith("/api/notes/")) return notes(req, res, url, new URLSearchParams(qs || ""));
   if (url === "/api/roadmap" || url === "/api/roadmap/state") return roadmap(req, res, url);
+  if (url === "/api/kids/events" || url === "/api/kids/status") return kids(req, res, url);
   if (req.method === "GET" && url === "/api/health") { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: !!CLAUDE, app: "ask-claude", claude: !!CLAUDE })); return; }
   if (req.method === "POST" && url === "/api/ask") {
     if (!CLAUDE) { res.writeHead(500).end("Claude Code not found"); return; }

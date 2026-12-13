@@ -1,9 +1,12 @@
 // App shell for "Cân thăng bằng": world map, levels of 5 rounds, exam mode, parent corner, progress in localStorage.
 import { WORLDS, LEVEL, generate, makeExam, gradeExam, starsFor, EXAM_TYPES } from "./logic.js";
+import * as LOG from "./log.js";
+import { summarize } from "./log-schema.js";
 import { Board } from "./board.js";
 import * as V from "./voice.js";
 import { sfx, unlockAudio, confetti, soundOn } from "./fx.js";
 
+const APP_VERSION = "2026.12.13";   // logged with every session (kids/LOGGING.md)
 const KEY = "kids-balance-v1";
 const ROUNDS = 5;
 const STICKERS = ["🦄", "🐬", "🦖", "🚀", "🌈", "🍦", "🎈", "🦋", "🐳", "🌟", "🏆", "🎠", "🦁", "🐧", "🍭", "🚂", "🎨", "🐙", "🦜", "🌻", "🍩", "🛸", "🐞", "🎉", "🦒", "🐢", "🍓", "⛵", "🎸", "🐼"];
@@ -17,11 +20,42 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch
 function applySettings() { V.configure({ on: S.settings.voice, rate: S.settings.rate }); soundOn(S.settings.sound); }
 applySettings();
 V.initVoice();
+const rid = () => Math.random().toString(36).slice(2, 10);
+LOG.start(() => {
+  const vi = V.voiceInfo(), o = screen.orientation && screen.orientation.type;
+  return { app: APP_VERSION, device: { w: innerWidth, h: innerHeight, dpr: Math.round(devicePixelRatio * 100) / 100, orient: o || (innerWidth > innerHeight ? "landscape" : "portrait"),
+    platform: String((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "").slice(0, 40), touch: navigator.maxTouchPoints || 0,
+    standalone: !!(matchMedia && matchMedia("(display-mode: standalone)").matches) },
+    voice: { found: vi.hasVi, name: String(vi.name || "").slice(0, 80), available: vi.available, count: vi.count },
+    settings: { ...S.settings }, unlock_all: !!S.unlockAll, stars_total: Object.values(S.levels).reduce((a, l) => a + (l.stars || 0), 0) };
+});
+const setLog = (key, value) => LOG.log("settings_change", { key, value });
 
 const app = document.getElementById("app");
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let board = null;
-const killBoard = () => { if (board) { board.destroy(); board = null; } };
+/* ---------------- learner log: one "problem" event per round, written when the round ends ---------------- */
+function logProblem(b, outcome) {
+  if (!b || b.logged || !b.ctx) return null;
+  b.logged = true;
+  const p = b.p, c = b.ctx, ms = Math.round(performance.now() - b.t0);
+  if (c.mode === "play" && b.done) outcome = "solved";
+  if (c.mode === "review") outcome = "reviewed";
+  const f = { mode: c.mode, level: c.level, type: p.type, world: LEVEL[p.type].world, round: c.round, d: p.d, gen: p.gen, run: c.run,
+    sum: summarize(p), acts: b.acts, ...(b.actsCut ? { acts_cut: b.actsCut } : {}),
+    wrongs: b.wrongs, hints: b.hintsUsed + (b.demoed ? 1 : 0), hint_btn: b.hintsUsed, max_rung: Math.min(3, b.hint), demo: b.demoed,
+    ms, first_ms: b.firstAct, outcome };
+  if (c.mode === "play") f.first_try = !!b.done && b.wrongs === 0 && !b.demoed;
+  else {
+    const chosen = [...b.chosen].sort((x, y) => x - y);
+    Object.assign(f, { exam_gen: c.item.gen, q_index: c.item.gen.i, chosen, correct_opts: c.item.exam.correct, n_opts: c.item.exam.options.length, multi: !!c.item.exam.multi });
+    f.correct = chosen.length ? gradeExam(c.item, chosen) : false;
+    if (c.mode === "exam") f.first_try = f.correct;
+  }
+  LOG.log("problem", f);
+  return f;
+}
+const killBoard = (outcome = "abandoned") => { if (board) { logProblem(board, outcome); board.destroy(); board = null; } };
 
 /* ---------------- unlocking ---------------- */
 const ORDER = WORLDS.flatMap((w) => w.levels.map((l) => ({ ...l, world: w.id })));
@@ -92,7 +126,7 @@ function longPress(el, fn) {
 
 /* ---------------- a level: 5 rounds ---------------- */
 let run = null;
-function startLevel(id) { run = { id, round: 0, first: 0, hints: 0 }; showRound(); }
+function startLevel(id) { run = { id, round: 0, first: 0, hints: 0, rid: rid(), t: Date.now() }; showRound(); }
 function showRound() {
   killBoard();
   const lv = LEVEL[run.id];
@@ -102,7 +136,7 @@ function showRound() {
     <p class="prompt">${esc(p.prompt.text)}</p>
     <div class="board-host"></div></div>`;
   app.querySelector(".home").addEventListener("click", showMap);
-  app.querySelector(".spk").addEventListener("click", () => V.speak(p.prompt.say));
+  app.querySelector(".spk").addEventListener("click", () => { if (board) board.act("speak"); V.speak(p.prompt.say); });
   board = new Board(app.querySelector(".board-host"), p, {
     mode: "play",
     onSolved: (r) => {
@@ -114,17 +148,20 @@ function showRound() {
       if (run.round < ROUNDS) showRound(); else showResult();
     },
   });
+  board.ctx = { mode: "play", level: run.id, round: run.round, run: run.rid };
   setTimeout(() => board && !board.dead && V.speak(p.prompt.say), 350);
 }
 function showResult() {
   killBoard();
   const id = run.id, lv = LEVEL[id], n = starsFor(run.first, ROUNDS);
   const rec = S.levels[id] || (S.levels[id] = { stars: 0, plays: 0 });
-  const before = rec.stars;
+  const before = rec.stars, openBefore = unlockedIds();
   rec.stars = Math.max(rec.stars, n); rec.plays++;
   let sticker = null;
   if (n >= 2 && !rec.sticker) { const left = STICKERS.filter((s) => !S.stickers.includes(s)); sticker = left[Math.floor(Math.random() * left.length)] || STICKERS[0]; rec.sticker = sticker; S.stickers.push(sticker); }
   save();
+  LOG.log("level_end", { level: id, world: lv.world, run: run.rid, stars: n, best_before: before, rounds: ROUNDS, first: run.first, hints: run.hints, ms: Date.now() - run.t, sticker: !!sticker });
+  logUnlocks(openBefore);
   const next = ORDER[ORDER.findIndex((l) => l.id === id) + 1];
   const nextOpen = next && unlocked(next.id);
   app.innerHTML = `<div class="screen result">
@@ -145,6 +182,9 @@ function showResult() {
   const go = app.querySelector(".go"); if (go) go.addEventListener("click", () => startLevel(next.id));
 }
 
+const unlockedIds = () => [...ORDER.filter((l) => unlocked(l.id)).map((l) => l.id), ...(examUnlocked() ? ["exam"] : [])];
+function logUnlocks(before, via = "stars") { const was = new Set(before); for (const id of unlockedIds()) if (!was.has(id)) LOG.log("unlock", { level: id, via }); }
+
 /* ---------------- exam ---------------- */
 let exam = null;
 function unlockedTypes() { return ORDER.filter((l) => unlocked(l.id) && EXAM_TYPES.includes(l.id)).map((l) => l.id); }
@@ -157,9 +197,10 @@ function showExamIntro() {
     ${hist.length ? `<div class="hist">${hist.map((h) => `<span>${new Date(h.t).toLocaleDateString("vi-VN")}: <b>${h.score}/${h.n}</b></span>`).join("")}</div>` : ""}
     <div class="row"><button type="button" class="big go" aria-label="Bắt đầu">▶</button><button type="button" class="big home" aria-label="Về bản đồ">🏠</button></div></div>`;
   V.speak("Luyện thi: mười câu. Con làm hết rồi mới chấm điểm nhé. Bấm nút xanh để bắt đầu.");
-  app.querySelector(".go").addEventListener("click", () => { exam = { items: makeExam(unlockedTypes()), answers: [] }; showExamQ(0); });
+  app.querySelector(".go").addEventListener("click", () => { exam = newExam(); showExamQ(0); });
   app.querySelector(".home").addEventListener("click", showMap);
 }
+function newExam() { return { items: makeExam(unlockedTypes()), answers: [], qlog: [], rid: rid(), t: Date.now() }; }
 function showExamQ(i) {
   killBoard();
   const it = exam.items[i], n = exam.items.length;
@@ -171,9 +212,15 @@ function showExamQ(i) {
   const next = app.querySelector(".next");
   app.querySelector(".home").addEventListener("click", showMap);
   const say = () => V.speak(it.exam.prompt.say + (it.exam.multi ? " Có thể có nhiều đáp án đúng." : ""));
-  app.querySelector(".spk").addEventListener("click", say);
+  app.querySelector(".spk").addEventListener("click", () => { if (board) board.act("speak"); say(); });
   board = new Board(app.querySelector(".board-host"), it.p, { mode: "exam", exam: it.exam, onChange: (a) => { exam.answers[i] = a; next.disabled = !a.length; } });
-  next.addEventListener("click", () => { sfx.tap(); if (i + 1 < n) showExamQ(i + 1); else showExamEnd(); });
+  board.ctx = { mode: "exam", level: it.p.type, round: i, run: exam.rid, item: it };
+  next.addEventListener("click", () => {
+    sfx.tap();
+    const f = logProblem(board, "exam-answered");
+    if (f) exam.qlog[i] = { type: it.p.type, correct: f.correct, ms: f.ms, chosen: f.chosen };
+    if (i + 1 < n) showExamQ(i + 1); else showExamEnd();
+  });
   setTimeout(() => board && !board.dead && say(), 350);
 }
 function showExamEnd(save1 = true) {
@@ -185,6 +232,8 @@ function showExamEnd(save1 = true) {
     S.exams.push({ t: Date.now(), score, n, types: exam.items.map((it, i) => [it.p.type, res[i] ? 1 : 0]) });
     S.exams = S.exams.slice(-50);
     save();
+    LOG.log("exam_end", { run: exam.rid, exam_seed: exam.items[0].gen.exam_seed, types: exam.items[0].gen.types, score, n, ms: Date.now() - exam.t,
+      items: exam.items.map((it, i) => ({ type: it.p.type, correct: !!res[i], ms: exam.qlog[i] ? exam.qlog[i].ms : null, chosen: (exam.answers[i] || []).slice().sort((x, y) => x - y), right: it.exam.correct })) });
   }
   app.innerHTML = `<div class="screen result exam-end">
     <h2>Kết quả: ${score}/${n}</h2>
@@ -194,7 +243,7 @@ function showExamEnd(save1 = true) {
     <div class="row"><button type="button" class="big again" aria-label="Làm đề mới">↺</button><button type="button" class="big home" aria-label="Về bản đồ">🏠</button></div></div>`;
   if (save1) { sfx.win(); if (score >= 6) confetti(140); V.speak("Con làm đúng " + V.numWord(score) + " trên " + V.numWord(n) + " câu." + (score >= 8 ? " Giỏi quá!" : " Mình xem lại các câu sai nhé.")); }
   app.querySelectorAll(".tile").forEach((b) => b.addEventListener("click", () => showReview(+b.dataset.i)));
-  app.querySelector(".again").addEventListener("click", () => { exam = { items: makeExam(unlockedTypes()), answers: [] }; showExamQ(0); });
+  app.querySelector(".again").addEventListener("click", () => { exam = newExam(); showExamQ(0); });
   app.querySelector(".home").addEventListener("click", showMap);
 }
 function showReview(i) {
@@ -206,8 +255,9 @@ function showReview(i) {
     <p class="prompt">${esc(it.exam.prompt.text)}</p>
     <div class="board-host"></div></div>`;
   app.querySelector(".back").addEventListener("click", () => showExamEnd(false));
-  app.querySelector(".spk").addEventListener("click", () => V.speak(it.exam.prompt.say));
+  app.querySelector(".spk").addEventListener("click", () => { if (board) board.act("speak"); V.speak(it.exam.prompt.say); });
   board = new Board(app.querySelector(".board-host"), it.p, { mode: "review", exam: it.exam, chosen: exam.answers[i] || [] });
+  board.ctx = { mode: "review", level: it.p.type, round: i, run: exam.rid, item: it };
   V.speak(ok ? "Câu này con làm đúng." : "Câu này chưa đúng. Bấm Xem lời giải nhé.");
 }
 
@@ -242,6 +292,15 @@ function showParent() {
         <label class="sw"><input type="checkbox" id="pu" ${S.unlockAll ? "checked" : ""}> Mở khóa tất cả các màn</label>
         <button type="button" class="pbtn danger" id="preset">Đặt lại tiến độ</button>
         <p class="note">Tiến độ chỉ lưu trên máy này, không gửi đi đâu.</p></section>
+      <section class="pcard wide" id="plog"><h3>Dữ liệu học tập (riêng tư)</h3>
+        <p class="note">Mỗi lượt chơi được ghi lại trên máy này: dạng bài, đề bài (đủ để tạo lại đúng đề đó), từng thao tác của bé kèm thời gian (chọn đáp án đúng/sai, Đổi, Bỏ cặp, Thử, gợi ý, xem mẫu, nghe lại), số lần sai, thời gian làm, kết quả từng màn và bài thi, cùng thông tin máy (kích thước màn hình, giọng đọc). <b>Không ghi tên hay chữ do bé nhập.</b></p>
+        <p class="note">Dữ liệu chỉ nằm trên máy tính bảng này và chỉ được gửi tới <b>máy tính của bố mẹ</b> qua helper (tools/ask-server.mjs), không gửi đi nơi nào khác, không lên GitHub.</p>
+        <p class="note" id="plog-count">Đang đếm…</p>
+        <p class="note warn" id="plog-trim" hidden></p>
+        <label class="sw wide">Địa chỉ helper <input type="text" id="phelper" inputmode="url" autocomplete="off" spellcheck="false" placeholder="${LOG.DEFAULT_HELPER}"></label>
+        <p class="note">Dán địa chỉ helper kèm mã khóa, ví dụ <code>https://may-tinh.ten-tailnet.ts.net:8443/?key=…</code> (helper in ra khi khởi động). Để trống để dùng ${LOG.DEFAULT_HELPER}.</p>
+        <div class="prow"><button type="button" class="pbtn" id="psavehelper">Lưu địa chỉ</button><button type="button" class="pbtn" id="psync">⇅ Đồng bộ ngay</button><button type="button" class="pbtn" id="pexport">⬇ Xuất dữ liệu (JSON)</button></div>
+        <p class="note" id="psyncst"></p></section>
       <section class="pcard wide"><h3>Cách chơi (cho bố mẹ)</h3>
         <ul class="howto">
           <li><b>Đổi 🔁</b>: kéo một cân nhỏ đang thăng bằng và thả lên một vật trên cân khác; mọi vật loại đó trên đĩa được đổi sang phần bằng nó (ví dụ 1 ngôi sao → 2 trái tim).</li>
@@ -254,19 +313,50 @@ function showParent() {
     </div></div>`;
   app.querySelector(".home").addEventListener("click", showMap);
   const set = () => { save(); applySettings(); };
-  app.querySelector("#pv").addEventListener("change", (e) => { S.settings.voice = e.target.checked; set(); });
+  app.querySelector("#pv").addEventListener("change", (e) => { S.settings.voice = e.target.checked; set(); setLog("voice", S.settings.voice); });
   app.querySelector("#pr").addEventListener("input", (e) => { S.settings.rate = +e.target.value; app.querySelector("#pro").textContent = e.target.value; set(); });
-  app.querySelector("#ps").addEventListener("change", (e) => { S.settings.sound = e.target.checked; set(); });
+  app.querySelector("#pr").addEventListener("change", () => setLog("rate", S.settings.rate));
+  app.querySelector("#ps").addEventListener("change", (e) => { S.settings.sound = e.target.checked; set(); setLog("sound", S.settings.sound); });
   app.querySelector("#ptest").addEventListener("click", () => V.speak("Một ngôi sao nặng bằng hai trái tim. Con giỏi quá!"));
-  app.querySelector("#pu").addEventListener("change", (e) => { S.unlockAll = e.target.checked; save(); });
+  app.querySelector("#pu").addEventListener("change", (e) => { const before = unlockedIds(); S.unlockAll = e.target.checked; save(); setLog("unlock_all", S.unlockAll); logUnlocks(before, "unlock_all"); });
   const rb = app.querySelector("#preset");
   rb.addEventListener("click", () => {
     if (!rb.classList.contains("confirm")) { rb.classList.add("confirm"); rb.textContent = "Bấm lần nữa để xóa hết"; setTimeout(() => { rb.classList.remove("confirm"); rb.textContent = "Đặt lại tiến độ"; }, 4000); return; }
-    const settings = S.settings; S = fresh(); S.settings = settings; save(); showParent();
+    const settings = S.settings; S = fresh(); S.settings = settings; save(); setLog("reset_progress", true); showParent();
   });
+  parentLog();
+}
+function parentLog() {
+  const $ = (s) => app.querySelector(s), when = (t) => new Date(t).toLocaleString("vi-VN");
+  const h = LOG.helper(), inp = $("#phelper");
+  inp.value = h.src === "default" ? "" : h.raw;
+  const paint = async () => {
+    if (!$("#plog")) return;
+    try {
+      const c = await LOG.counts();
+      $("#plog-count").innerHTML = `Đã ghi <b>${c.total}</b> sự kiện trên máy này${c.mode === "ls" ? " (bộ nhớ dự phòng)" : ""}; <b>${c.pending}</b> sự kiện chưa gửi về máy tính.`;
+      if (c.trimmed && c.trimmed.n) { const tw = $("#plog-trim"); tw.hidden = false; tw.textContent = `Bộ nhớ đầy: đã xóa ${c.trimmed.n} sự kiện cũ nhất (${c.trimmed.unsynced} sự kiện chưa kịp gửi) lúc ${when(c.trimmed.t)}. Hãy đồng bộ hoặc xuất dữ liệu thường xuyên hơn.`; }
+    } catch (e) { $("#plog-count").textContent = "Không đọc được dữ liệu đã ghi."; }
+    const si = LOG.syncInfo(), hh = LOG.helper();
+    $("#psyncst").innerHTML = `Helper: <b>${esc(hh.url)}</b>${hh.key ? " (có mã khóa)" : ""}${hh.src === "lab" ? " — lấy từ cài đặt Study Lab" : ""}. `
+      + (si.ok_t ? `Lần đồng bộ cuối: <b>${when(si.ok_t)}</b>. ` : "Chưa đồng bộ lần nào. ")
+      + (si.err ? `<span class="warn">Lỗi lần thử ${when(si.try_t)}: ${esc(si.err)}</span>` : "");
+  };
+  paint();
+  $("#psavehelper").addEventListener("click", () => {
+    if (!LOG.setHelper(inp.value)) { $("#psyncst").innerHTML = `<span class="warn">Địa chỉ không hợp lệ. Ví dụ: ${LOG.DEFAULT_HELPER}/?key=…</span>`; return; }
+    sfx.tap(); paint();
+  });
+  $("#psync").addEventListener("click", async () => {
+    const b = $("#psync"); b.disabled = true; $("#psyncst").textContent = "Đang gửi…";
+    try { const n = await LOG.sync(); let extra = ""; try { const st = await LOG.helperStatus(); extra = ` Máy tính đang giữ ${st.count} sự kiện.`; } catch (e) { /* ignore */ } await paint(); $("#psyncst").insertAdjacentText("beforeend", ` Đã gửi ${n} sự kiện.${extra}`); }
+    catch (e) { await paint(); }
+    b.disabled = false;
+  });
+  $("#pexport").addEventListener("click", async () => { try { const n = await LOG.exportFile(); $("#psyncst").textContent = `Đã xuất ${n} sự kiện.`; } catch (e) { $("#psyncst").textContent = "Không xuất được dữ liệu: " + e.message; } });
 }
 
 // test hook for automated checks (no personal data)
-globalThis.__kids = { get state() { return S; }, showMap, startLevel, get board() { return board; }, showParent, showExamIntro };
+globalThis.__kids = { get state() { return S; }, showMap, startLevel, get board() { return board; }, showParent, showExamIntro, log: LOG };
 showMap();
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("../sw.js").catch(() => {}));
