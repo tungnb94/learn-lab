@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const out = [];
 const walk = (d) => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const p = d + "/" + e.name; if (e.isDirectory()) walk(p); else if (/\.(js|css|json|svg)$/.test(e.name)) out.push(p); } };
-["css", "js", "data"].forEach(walk);
+["css", "js", "data", "kids"].forEach(walk);
 out.sort();
 fs.writeFileSync(path.join(ROOT, "precache.json"), JSON.stringify(out, null, 0) + "\n");
 console.log(`precache.json: ${out.length} files`);

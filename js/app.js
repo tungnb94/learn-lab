@@ -122,6 +122,9 @@
         <a class="card subject" href="#/materials" style="--sc:var(--hi)"><span class="glyph" aria-hidden="true">✎</span><h3>My Materials</h3>
           <p>Papers and lecture notes you bring yourself, turned into outlines, deep questions and connections by <code>/study-material</code> in Claude Code.</p>
           <p class="meta">${allMats().length} material(s) on this device</p></a>
+        <a class="card subject" href="kids/" style="--sc:#F9A825"><span class="glyph" aria-hidden="true">⚖</span><h3>Bé học: Cân thăng bằng</h3>
+          <p>Balance-scale maths game for a 5-year-old (Vietnamese voice, tablet, touch and drag): four worlds, tools to swap and cancel, and a 10-question exam mode.</p>
+          <p class="meta">Separate app · install from its own page</p></a>
         <div class="card subject planned"><span class="glyph" aria-hidden="true">+</span><h3>Next subjects</h3>
           <p>Reinforcement learning, GPU / CUDA performance — added one at a time in the same format.</p></div>
       </div>
