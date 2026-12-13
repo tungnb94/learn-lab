@@ -1,7 +1,7 @@
 /* Quant Study Lab service worker: makes the site installable and readable offline.
    Pages, scripts and data: network first (fresh when online), cache when offline or slow.
    Figures, fonts and CDN libraries: cache first, refreshed in the background. */
-const VERSION = "v1";
+const VERSION = "v2";
 const PAGES = "pages-" + VERSION, ASSETS = "assets-" + VERSION;
 const SHELL = ["./", "index.html", "css/styles.css", "js/store.js", "js/app.js", "js/labs/finance-ml.js", "js/labs/convex-opt.js", "data/index.js", "icon.svg", "manifest.webmanifest"];
 
@@ -27,7 +27,7 @@ async function networkFirst(req) {
   try {
     const ctl = new AbortController();
     const timer = cached ? setTimeout(() => ctl.abort(), 4000) : null;   // only give up early if we have something to show
-    const res = await fetch(req, { signal: ctl.signal });
+    const res = await fetch(req, { signal: ctl.signal, cache: "no-cache" });   // revalidate with the server, so a new version shows at once
     if (timer) clearTimeout(timer);
     return await put(PAGES, req, res);
   } catch (err) {

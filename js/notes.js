@@ -5,7 +5,7 @@
    is a time-stamped mark, typed text keeps the newest version. */
 (function () {
   "use strict";
-  const W = 1000, H = 1414;                       // page size in units (A4 proportions)
+  const W = 1000, H = 1414, NB_VERSION = "zoom-1";   // shown once per new version, so you can tell the app has updated                       // page size in units (A4 proportions)
   const $ = (s, r = document) => r.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const now = () => Date.now();
@@ -378,7 +378,8 @@
     document.addEventListener("lab:route", follow);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && cur) { putLocal(cur); if (cur.dirty) syncNow(); } else if (isOpen()) syncNow(); });
     addEventListener("online", () => { syncNow(); flushOthers(); });
-    bindView(); document.getElementById("nb").addEventListener("gesturestart", e => e.preventDefault());
+    bindView(); const nbEl = document.getElementById("nb"); nbEl.addEventListener("gesturestart", e => e.preventDefault());
+    nbEl.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.target.closest(".nb-scroll")) e.preventDefault(); }, { passive: false });
     tools(); follow();
   }
   function lastVisiblePage() { const S = sc(), u = (S.scrollTop + S.clientHeight / 2) / scale(); return Math.max(0, Math.min(cur.pages.n - 1, Math.floor((u - PAD + GAP / 2) / (H + GAP)))); }
@@ -409,6 +410,7 @@
     $("#nb").hidden = !on; document.body.classList.toggle("nb-open", on); $("#nbBtn").setAttribute("aria-expanded", on ? "true" : "false");
     if (!auto) ls.set("lab-nb-open", on);
     clearInterval(pollT);
+    if (on && ls.get("lab-nb-ver", "") !== NB_VERSION) { ls.set("lab-nb-ver", NB_VERSION); setTimeout(() => toast("New: pinch with two fingers to zoom and move the paper (Ctrl + scroll on a computer)."), 600); }
     if (on) { if (!cur || cur.id !== c.noteId) load(c); else { layout(); syncNow(); } pollT = setInterval(() => { if (document.visibilityState === "visible") syncNow(); }, 4000); }
     else close();
   }
