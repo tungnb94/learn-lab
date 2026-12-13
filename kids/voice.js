@@ -91,27 +91,45 @@ export function unlockVoice() {
 }
 let seq = 0;
 /** Speak Vietnamese text; resolves when finished (or after an estimated time if the engine never reports the end). */
+export let lastError = "";
+const listeners = [];
+/** Subscribe to speech problems (e.g. no Vietnamese voice): cb(errorCode). */
+export function onSpeechError(cb) { listeners.push(cb); }
+function report(code) { lastError = code; for (const cb of listeners) try { cb(code); } catch (e) { /* ignore */ } }
+/** Speak Vietnamese text; resolves when finished (or after an estimated time if the engine never reports the end). */
 export function speak(text, { interrupt = true } = {}) {
   const s = synth();
   const words = String(text || "").split(/\s+/).length;
   const est = Math.min(9000, 700 + words * 380 / (settings.rate || 1));
-  if (!s || !settings.on || !text) return new Promise((r) => setTimeout(r, settings.on ? Math.min(est, 1200) : 300));
+  if (!s || !settings.on || !text) {
+    if (!s && settings.on && text) report("no-speech-api");
+    return new Promise((r) => setTimeout(r, settings.on ? Math.min(est, 1200) : 300));
+  }
   const my = ++seq;
   return new Promise((resolve) => {
-    let done = false;
+    let done = false, started = false;
     const fin = () => { if (!done) { done = true; resolve(); } };
-    try {
-      if (interrupt) s.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = "vi-VN";
-      if (voice) u.voice = voice;
-      u.rate = settings.rate || 0.9;
-      u.pitch = 1.05;
-      u.onend = fin; u.onerror = fin;
-      s.speak(u);
-    } catch (e) { fin(); }
-    setTimeout(fin, est + 1500);
-    if (my !== seq) fin();
+    const go = () => {
+      if (my !== seq) return fin();
+      try {
+        if (!voice) pickVoice();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = "vi-VN";
+        if (voice) u.voice = voice;
+        u.rate = settings.rate || 0.9;
+        u.pitch = 1.05;
+        u.onstart = () => { started = true; lastError = ""; };
+        u.onend = fin;
+        u.onerror = (e) => { const c = (e && e.error) || "error"; if (c !== "interrupted" && c !== "canceled") report(c); fin(); };
+        if (s.paused) s.resume();   // Android Chrome can get stuck paused
+        s.speak(u);
+        // nothing started within 2.5 s: the engine is silent (often: no Vietnamese voice installed)
+        setTimeout(() => { if (!started && !done && my === seq && !s.speaking) report(voice ? "no-start" : "no-vi-voice"); }, 2500);
+      } catch (e) { report("exception"); fin(); }
+    };
+    // Android Chrome drops an utterance queued in the same tick as cancel(): give the engine a moment
+    if (interrupt && (s.speaking || s.pending)) { s.cancel(); setTimeout(go, 120); } else go();
+    setTimeout(fin, est + 1700);
   });
 }
 export function stopSpeech() { const s = synth(); seq++; if (s) try { s.cancel(); } catch (e) { /* ignore */ } }

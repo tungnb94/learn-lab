@@ -20,6 +20,19 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch
 function applySettings() { V.configure({ on: S.settings.voice, rate: S.settings.rate }); soundOn(S.settings.sound); }
 applySettings();
 V.initVoice();
+// Tell the parent once per session when the tablet cannot speak Vietnamese.
+let voiceWarned = false;
+V.onSpeechError((code) => {
+  if (voiceWarned || S.settings.voice === false) return;
+  voiceWarned = true;
+  const box = document.createElement("div");
+  box.className = "voice-warn";
+  box.setAttribute("role", "status");
+  box.innerHTML = '<b>Máy chưa đọc được tiếng Việt</b> (' + code + ').<br>Bố mẹ mở <b>Cài đặt → Quản lý chung → Chuyển văn bản thành giọng nói</b>: chọn <b>Dịch vụ lời nói của Google</b> làm công cụ ưu tiên, đặt ngôn ngữ <b>Tiếng Việt</b> và tải dữ liệu giọng nói. Dùng trình duyệt <b>Chrome</b>, bật âm lượng phương tiện.<button type="button" aria-label="Đóng">✕</button>';
+  box.querySelector("button").addEventListener("click", () => box.remove());
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 30000);
+});
 const rid = () => Math.random().toString(36).slice(2, 10);
 LOG.start(() => {
   const vi = V.voiceInfo(), o = screen.orientation && screen.orientation.type;
