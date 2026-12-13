@@ -92,3 +92,12 @@ pages, lined / grid / dot paper, PNG export, and a **Text** tab for typed notes.
   Copies are merged, so you can write on two devices at once: strokes are only added, erasing is a time-stamped mark,
   typed text keeps the newest version.
 - When a pen is first used, fingers switch to scrolling (palm rejection); ☝ turns finger drawing back on.
+
+## Roadmap tab (private content)
+
+`#/roadmap` shows the study roadmap (phases, tasks, gates, weekly log, career notes). The page code
+(`js/roadmap.js`) is public, but the roadmap itself is not: it lives in `local/roadmap/` (git-ignored).
+Edit `local/roadmap/source.mjs`, then run `node local/roadmap/build.mjs` to refresh `content.json`.
+The helper serves it at `/api/roadmap` with the same permission as notes (the site on this computer, or
+the helper key), and syncs progress at `/api/roadmap/state` (stored next to the helper key, last writer
+wins per task and per week). Each device caches the content after the first load, so it opens offline.

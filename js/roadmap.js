@@ -1,0 +1,175 @@
+/* Roadmap tab (#/roadmap). The page code is public; the roadmap itself is private:
+   it is served by the local helper (tools/ask-server.mjs) from learn-lab/local/roadmap/content.json,
+   which is never committed. Progress (start date, ticks, weekly logs) is stored on this device and
+   synced through the same helper as the notebook, last writer wins per entry. */
+(function () {
+  "use strict";
+  const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const CKEY = "lab-rm-content", SKEY = "lab-rm-state", TABS = [["today", "Hôm nay"], ["plan", "Lộ trình & cổng"], ["log", "Nhật ký tuần"], ["week", "Khung tuần"], ["career", "Nghề nghiệp"], ["res", "Tài liệu"]];
+  const helper = () => (window.LAB_HELPER && window.LAB_HELPER()) || { url: "http://127.0.0.1:8787", key: "" };
+  async function api(p, opt) {
+    opt = opt || {}; const h = helper(), headers = Object.assign({}, opt.headers); if (h.key) headers["x-lab-key"] = h.key;
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 8000);
+    try { const r = await fetch(h.url + p, Object.assign({}, opt, { headers, signal: ctl.signal })); if (!r.ok) throw new Error(String(r.status)); return await r.json(); }
+    finally { clearTimeout(tm); }
+  }
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
+
+  /* ---------- state ---------- */
+  const blank = () => ({ start: { v: null, t: 0 }, done: {}, logs: {} });
+  let C = load(CKEY, null), S = Object.assign(blank(), load(SKEY, {})), status = "", syncTimer = null, syncing = false, again = false;
+  const now = () => Date.now();
+  function merge(a, b) {
+    const o = { start: (b.start && b.start.t > a.start.t) ? b.start : a.start, done: Object.assign({}, a.done), logs: Object.assign({}, a.logs) };
+    for (const [k, d] of Object.entries(b.done || {})) if (!o.done[k] || d.t > o.done[k].t) o.done[k] = d;
+    for (const [k, l] of Object.entries(b.logs || {})) if (!o.logs[k] || l.t > o.logs[k].t) o.logs[k] = l;
+    return o;
+  }
+  const setStatus = t => { status = t; const el = $("#rmStatus"); if (el) el.textContent = t; };
+  async function sync() {
+    if (syncing) { again = true; return; }
+    syncing = true;
+    do {
+      again = false;
+      try { const r = await api("/api/roadmap/state", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(S) }); S = merge(S, r.state); save(SKEY, S); setStatus("Đã đồng bộ qua helper"); }
+      catch (e) { setStatus(e.message === "401" ? "Helper từ chối key: dán lại địa chỉ helper trong Ask Claude › Helper address" : "Chưa kết nối helper: tiến độ lưu trên thiết bị này, sẽ đồng bộ khi helper chạy"); }
+    } while (again);
+    syncing = false;
+  }
+  const changed = () => { save(SKEY, S); clearTimeout(syncTimer); syncTimer = setTimeout(sync, 700); };
+  const isDone = id => !!(S.done[id] && S.done[id].v);
+
+  /* ---------- dates ---------- */
+  const pad = n => String(n).padStart(2, "0");
+  const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const parseYmd = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+  const mondayOf = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  function isoWeek(d) { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day); const y = t.getUTCFullYear(); return y + "-W" + pad(Math.ceil(((t - Date.UTC(y, 0, 1)) / 864e5 + 1) / 7)); }
+  const fmtD = d => pad(d.getDate()) + "/" + pad(d.getMonth() + 1);
+  const fmtH = h => (Math.round(h * 10) / 10).toString().replace(".", ",");
+  const num = v => { const x = parseFloat(String(v).replace(",", ".")); return isFinite(x) && x >= 0 ? Math.min(16, x) : 0; };
+  const startDate = () => S.start.v ? parseYmd(S.start.v) : mondayOf(new Date());
+  const weekIndex = (d = new Date()) => Math.floor((mondayOf(d) - mondayOf(startDate())) / (7 * 864e5));
+  const phaseOf = w => w < 0 ? C.PHASES[0] : (C.PHASES.find(p => w >= p.w0 && w <= p.w1) || C.PHASES[C.PHASES.length - 1]);
+  const todayIdx = () => (new Date().getDay() + 6) % 7;
+  const logFor = (wk, create) => { if (!S.logs[wk] && create) S.logs[wk] = { h: Array(7).fill(0), planned: "", done: "", paper: "", block: "", next: "", t: 0 }; return S.logs[wk] || null; };
+  const sumH = l => l ? l.h.reduce((a, b) => a + b, 0) : 0;
+  let ALL = [];
+
+  /* ---------- rendering ---------- */
+  const link = (u, txt) => !u ? "" : u.startsWith("#") ? `<a href="${esc(u)}">${txt}</a>` : `<a href="${esc(u)}" target="_blank" rel="noopener">${txt}</a>`;
+  const taskLi = t => `<li class="rm-task${t.c === "gate" ? " gate" : ""}${isDone(t.id) ? " done" : ""}"><input type="checkbox" id="rmt-${t.id}" data-t="${t.id}"${isDone(t.id) ? " checked" : ""}><label for="rmt-${t.id}"><span>${esc(t.t)}</span>${t.n ? `<span class="n">${esc(t.n)}</span>` : ""}</label>${link(t.u, "Mở ↗")}</li>`;
+  const pbar = p => `<div class="bar-track"><span style="width:${Math.round(p * 100)}%"></span></div>`;
+
+  function header() {
+    const w = weekIndex(), p = phaseOf(w), lg = logFor(isoWeek(new Date())), n = ALL.filter(t => isDone(t.id)).length, max = 130, x = v => Math.min(100, v / max * 100);
+    let rail = C.PHASES.map(ph => { const a = x(ph.w0), b = x(ph.w1 + 1), cls = w > ph.w1 ? " done" : (w >= ph.w0 && w <= ph.w1 ? " cur" : ""); return `<div class="seg${cls}" style="left:${a}%;width:max(4px,calc(${b - a}% - 2px))"></div>` + (ph.k !== "w0" ? `<span class="rm-lab" style="left:${a}%">${esc(ph.name.replace("Phase ", "P").replace("Stage ", "S"))}</span>` : ""); }).join("");
+    if (w >= 0) rail += `<div class="pin" style="left:${x(Math.min(w, max))}%"></div>`;
+    return `<header class="mod-h rm-head"><p class="meta">${esc(C.META.eyebrow)}</p><h1>${esc(C.META.title)}</h1><p class="lede">${esc(C.META.lede)}</p>
+      <div class="rm-start"><label for="rmStart">Ngày bắt đầu tuần 0</label><input type="date" id="rmStart" value="${ymd(startDate())}"><span class="meta" id="rmStatus">${esc(status)}</span></div>
+      <div class="rm-stats"><div class="card"><b>${w < 0 ? "–" : w}</b><span>${w < 0 ? "Còn " + (-w) + " tuần" : "Tuần thứ"}</span></div><div class="card"><b>${esc(p.name)}</b><span>${esc(p.sub)}</span></div><div class="card"><b>${fmtH(sumH(lg))}</b><span>Giờ học tuần này / 16</span></div><div class="card"><b>${n}/${ALL.length}</b><span>Việc đã xong</span></div></div>
+      <div class="rm-rail" aria-hidden="true">${rail}</div>
+      <p class="meta">${S.start.v ? `Bạn đang ở tuần ${Math.max(0, w)}, ${esc(p.name)}${p.months ? " (" + esc(p.months) + ")" : ""}.` : "Chưa chọn ngày bắt đầu nên tạm coi tuần này là tuần 0."}</p></header>`;
+  }
+  function tabs(tab) { return `<nav class="tabs" aria-label="Các mục lộ trình">${TABS.map(([k, l]) => `<a href="#/roadmap/${k}" class="${k === tab ? "on" : ""}"${k === tab ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav>`; }
+
+  function vToday() {
+    const i = todayIdx(), s = C.SLOTS[i], p = phaseOf(weekIndex()), idx = C.PHASES.indexOf(p), lg = logFor(isoWeek(new Date()));
+    let cats = s.c.slice(); if (p.k === "w0") cats.unshift("setup");
+    let pool = ALL.filter(t => t.ph === p.k && cats.includes(t.c) && !isDone(t.id)), note = `Lấy từ ${p.name}, các việc chưa xong thuộc nhóm của buổi hôm nay.`;
+    if (!pool.length && cats.length && C.PHASES[idx + 1]) { pool = ALL.filter(t => t.ph === C.PHASES[idx + 1].k && cats.includes(t.c) && !isDone(t.id)); note = `Nhóm này của ${p.name} đã xong. Gợi ý xem trước ${C.PHASES[idx + 1].name}.`; }
+    if (!cats.length) note = "Hôm nay là ngày dự phòng. Nếu còn việc tồn trong tuần, làm ở đây.";
+    const gates = ALL.filter(t => t.ph === p.k && t.c === "gate");
+    return `<div class="card rm-slot"><p class="meta">${s.h ? s.h + " giờ theo khung" : "Không tính giờ"} · ${esc(s.d)} ${fmtD(new Date())}</p><h2>${esc(s.t)}</h2><p>${esc(s.x)}</p>
+        <div class="rm-row"><label for="rmTodayH">Giờ đã học hôm nay</label><input type="number" id="rmTodayH" min="0" max="16" step="0.5" inputmode="decimal" value="${lg && lg.h[i] ? lg.h[i] : ""}"><span class="meta">Tuần này: ${fmtH(sumH(lg))} / 16 giờ</span></div></div>
+      <div class="card"><h3>Việc gợi ý cho buổi hôm nay</h3><p class="meta">${esc(note)}</p><ul class="rm-tasks">${pool.slice(0, 5).map(taskLi).join("")}</ul></div>
+      ${gates.length ? `<div class="card"><h3>Cổng của giai đoạn hiện tại</h3><p class="meta">Tự đánh giá hằng tháng. Chỉ sang giai đoạn sau khi qua hết các cổng.</p><ul class="rm-tasks">${gates.map(taskLi).join("")}</ul></div>` : ""}`;
+  }
+  function vPlan() {
+    const cur = phaseOf(weekIndex());
+    return `<div class="card"><p>${C.META.phasesNote}</p></div>` + C.PHASES.map(p => {
+      const ts = ALL.filter(t => t.ph === p.k), dn = ts.filter(t => isDone(t.id)).length, gs = ts.filter(t => t.c === "gate"), gd = gs.filter(t => isDone(t.id)).length;
+      const weeks = p.k === "w0" ? "Tuần 0" : `Tuần ${p.w0}–${p.w1}${p.k === "pm" ? "+" : ""}`;
+      const body = C.ORDER.map(c => { const g = ts.filter(t => t.c === c); return g.length ? `<div><p class="rm-gh">${esc(C.CAT[c])}</p><ul class="rm-tasks">${g.map(taskLi).join("")}</ul></div>` : ""; }).join("");
+      return `<details class="card rm-phase" id="rmph-${p.k}"${p === cur ? " open" : ""}><summary><b>${esc(p.name)} · ${esc(p.sub)}</b> <span class="meta">${dn}/${ts.length}</span>
+        <span class="chips">${p === cur ? '<span class="chip on">Đang ở đây</span>' : ""}<span class="chip">${esc(p.months || "Một tuần")} · ${weeks}</span>${gs.length ? `<span class="chip gate">Cổng ${gd}/${gs.length}</span>` : ""}</span>${pbar(dn / ts.length)}</summary><div class="rm-pbody">${body}</div></details>`;
+    }).join("");
+  }
+  let logMon = mondayOf(new Date());
+  const LF = [["planned", "Kế hoạch tuần này (từ tuần trước)"], ["done", "Đã làm (Stage A · Stage B/tài chính · Toán · Lập trình)"], ["paper", "Paper đáng chú ý trong digest tuần, kèm 1 dòng rút ra"], ["block", "Vướng mắc, chỗ chưa hiểu"], ["next", "Kế hoạch tuần sau"]];
+  function vLog() {
+    const wk = isoWeek(logMon), lg = logFor(wk) || { h: Array(7).fill(0) }, end = new Date(logMon); end.setDate(end.getDate() + 6);
+    const wi = weekIndex(logMon), tot = sumH(lg) - lg.h[4];
+    const N = 12, weeks = []; for (let k = N - 1; k >= 0; k--) { const d = mondayOf(new Date()); d.setDate(d.getDate() - 7 * k); weeks.push(d); }
+    const vals = weeks.map(d => sumH(logFor(isoWeek(d)))), yMax = Math.max(20, Math.ceil(Math.max(...vals) / 4) * 4), W = 640, H = 200, pl = 30, pb = 24, bw = (W - pl - 6) / N, y = v => 8 + (1 - v / yMax) * (H - 8 - pb);
+    let g = ""; for (let v = 0; v <= yMax; v += 4) g += `<line x1="${pl}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${pl - 5}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+    vals.forEach((v, k) => { const x0 = pl + k * bw + bw * .18, w = bw * .64; g += `<rect x="${x0}" y="${y(v)}" width="${w}" height="${Math.max(0, y(0) - y(v))}" rx="3" class="${v >= 16 ? "ok" : k === N - 1 ? "cur" : ""}"><title>${isoWeek(weeks[k])}: ${fmtH(v)} giờ</title></rect>`; if (k % 2 === (N - 1) % 2) g += `<text x="${x0 + w / 2}" y="${H - 7}" text-anchor="middle">${fmtD(weeks[k])}</text>`; });
+    g += `<line x1="${pl}" x2="${W - 6}" y1="${y(16)}" y2="${y(16)}" class="target"/>`;
+    return `<div class="card"><div class="rm-row" style="justify-content:space-between"><h3>Nhật ký tuần ${esc(wk)}</h3><span><button class="btn small" type="button" id="rmPrev">‹ Tuần trước</button> <button class="btn small" type="button" id="rmNext">Tuần sau ›</button></span></div>
+        <p class="meta">${fmtD(logMon)} – ${fmtD(end)}${wi >= 0 ? ` · tuần ${wi} của lộ trình, ${esc(phaseOf(wi).name)}` : " · trước ngày bắt đầu"}</p>
+        <div class="rm-hours">${C.SLOTS.map((s, k) => `<label>${esc(s.d)}<input type="number" data-h="${k}" min="0" max="16" step="0.5" inputmode="decimal" value="${lg.h[k] || ""}" placeholder="${s.h || 0}"></label>`).join("")}</div>
+        <p><b id="rmTot">${fmtH(tot)}</b> <span class="meta">/ 16 giờ. Thứ 6 là ngày dự phòng, không tính vào khung.</span></p>
+        ${LF.map(([k, l]) => `<label class="rm-field">${l}<textarea data-f="${k}">${esc(lg[k] || "")}</textarea></label>`).join("")}
+        <p><button class="btn primary" type="button" id="rmCopy">Sao chép dạng Markdown</button> <span class="meta" id="rmCopyMsg">Dán vào progress_log.md trong thư mục roadmap.</span></p></div>
+      <div class="card"><h3>Giờ học 12 tuần gần nhất</h3><svg class="rm-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Giờ học 12 tuần gần nhất">${g}</svg><p class="meta">Cột xanh lá là tuần đạt 16 giờ; đường ngang là mục tiêu 16 giờ.</p></div>`;
+  }
+  function vWeek() {
+    const i = todayIdx();
+    return `<div class="card"><h3>Khung tuần cố định, 16 giờ</h3><p class="meta">Khoảng 65% đọc và lý thuyết, 22% lập trình, 13% bài tập toán và tổng kết. Hàng tô màu là hôm nay.</p>
+      <div class="rm-tbl"><table><thead><tr><th>Buổi</th><th>Giờ</th><th>Nội dung</th></tr></thead><tbody>${C.SLOTS.map((s, k) => `<tr${k === i ? ' class="today"' : ""}><td><b>${esc(s.d)}</b></td><td>${s.h || "–"}</td><td>${esc(s.t)}<br><span class="meta">${esc(s.x)}</span></td></tr>`).join("")}<tr><td><b>Tổng</b></td><td>16</td><td class="meta">8 giờ buổi tối + 8 giờ cuối tuần</td></tr></tbody></table></div></div><div class="grid two">${C.WEEK_HTML}</div>`;
+  }
+  const vCareer = () => `<div class="grid two">${C.CAREER_HTML}</div>`;
+  const vRes = () => `<div class="grid two">${C.RES.map(([h, items]) => `<div class="card"><h3>${esc(h)}</h3><ul>${items.map(([t, u]) => `<li>${u ? link(u, esc(t)) : esc(t)}</li>`).join("")}</ul></div>`).join("")}</div>`;
+
+  /* ---------- page ---------- */
+  let root = null, tab = "today";
+  function draw() {
+    if (!root || !C) return;
+    const open = $$("details.rm-phase[open]", root).map(d => d.id), first = !root.querySelector(".rm-head");
+    const body = { today: vToday, plan: vPlan, log: vLog, week: vWeek, career: vCareer, res: vRes }[tab]();
+    root.innerHTML = header() + tabs(tab) + `<section class="rm-view">${body}</section><p class="meta rm-foot">${esc(C.META.source)} Nội dung này chỉ nằm trên máy bạn (learn-lab/local/roadmap) và được helper gửi tới app.</p>`;
+    if (!first && tab === "plan") $$("details.rm-phase", root).forEach(d => { d.open = open.includes(d.id); });
+    bind();
+  }
+  function bind() {
+    $("#rmStart", root).addEventListener("change", e => { if (!e.target.value) return; S.start = { v: ymd(mondayOf(parseYmd(e.target.value))), t: now() }; changed(); draw(); });
+    $$("input[data-t]", root).forEach(cb => cb.addEventListener("change", () => { S.done[cb.dataset.t] = { v: cb.checked, t: now() }; changed(); draw(); }));
+    const th = $("#rmTodayH", root);
+    if (th) th.addEventListener("change", () => { const lg = logFor(isoWeek(new Date()), true); lg.h[todayIdx()] = num(th.value); lg.t = now(); changed(); draw(); });
+    $$("input[data-h]", root).forEach(inp => inp.addEventListener("input", () => { const lg = logFor(isoWeek(logMon), true); lg.h[+inp.dataset.h] = num(inp.value); lg.t = now(); $("#rmTot", root).textContent = fmtH(sumH(lg) - lg.h[4]); changed(); }));
+    $$("textarea[data-f]", root).forEach(ta => ta.addEventListener("input", () => { const lg = logFor(isoWeek(logMon), true); lg[ta.dataset.f] = ta.value; lg.t = now(); changed(); }));
+    const pv = $("#rmPrev", root), nx = $("#rmNext", root);
+    if (pv) pv.addEventListener("click", () => { logMon.setDate(logMon.getDate() - 7); draw(); });
+    if (nx) nx.addEventListener("click", () => { logMon.setDate(logMon.getDate() + 7); draw(); });
+    const cp = $("#rmCopy", root);
+    if (cp) cp.addEventListener("click", () => {
+      const wk = isoWeek(logMon), lg = logFor(wk) || { h: Array(7).fill(0) }, wi = weekIndex(logMon), p = phaseOf(Math.max(0, wi)), H = lg.h;
+      const month = Math.max(1, Math.floor(Math.max(0, wi) / 4.35) + 1), tot = sumH(lg) - H[4];
+      const md = `## ${wk} — ${p.name}, Month ${month}\n\n**Planned (from last week):**\n${lg.planned || "-"}\n\n**Hours logged:** ${fmtH(tot)} / 16   (Mon ${fmtH(H[0])}, Tue ${fmtH(H[1])}, Wed ${fmtH(H[2])}, Thu ${fmtH(H[3])}, Sat ${fmtH(H[5])}, Sun ${fmtH(H[6])})\n\n**Done:**\n${lg.done || "-"}\n\n**Digest paper of the week:** ${lg.paper || "-"}\n\n**Blockers / what didn't stick:**\n${lg.block || "-"}\n\n**Next week plan:**\n${lg.next || "-"}\n`;
+      const msg = $("#rmCopyMsg", root);
+      (navigator.clipboard ? navigator.clipboard.writeText(md) : Promise.reject()).then(() => { msg.textContent = "Đã sao chép. Dán vào progress_log.md, dưới dòng “Entries below”."; }, () => { msg.textContent = "Trình duyệt chặn sao chép; bản Markdown ở ô dưới."; const ta = document.createElement("textarea"); ta.value = md; ta.readOnly = true; ta.style.minHeight = "180px"; msg.after(ta); ta.select(); });
+    });
+  }
+  function noContent(main, why) {
+    main.innerHTML = `<header class="mod-h"><h1>Roadmap</h1><p class="lede">Lộ trình là dữ liệu riêng: nó không nằm trên trang public mà nằm trên máy của bạn và được helper gửi tới app.</p></header>
+      <div class="card"><h3>Chưa lấy được lộ trình</h3><p>${esc(why)}</p><ol><li>Trên máy tính: chạy <code>ask-claude.cmd</code> trong thư mục learn-lab (helper phải là bản mới, có <code>/api/roadmap</code>).</li><li>Trên điện thoại hoặc máy khác: bật Tailscale và dán địa chỉ helper (có <code>?key=</code>) vào Ask Claude › Helper address.</li><li>Mở lại tab này. Sau lần đầu, nội dung được lưu trên thiết bị để xem cả khi offline.</li></ol>
+      <p><button class="btn primary" type="button" id="rmRetry">Thử lại</button></p></div>`;
+    $("#rmRetry").addEventListener("click", () => view(main, tab));
+  }
+  async function view(main, sub) {
+    tab = TABS.some(t => t[0] === sub) ? sub : "today"; root = main;
+    const prep = () => { ALL = C.PHASES.flatMap(p => p.tasks.map(t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", ph: p.k }))); };
+    if (C) { prep(); draw(); } else main.innerHTML = `<p class="meta">Đang lấy lộ trình từ helper…</p>`;
+    try {
+      const fresh = await api("/api/roadmap");
+      if (!C || fresh.version !== C.version) { C = fresh; save(CKEY, C); prep(); if (root === main && location.hash.startsWith("#/roadmap")) draw(); }
+      try { const r = await api("/api/roadmap/state"); S = merge(S, r.state); save(SKEY, S); sync(); if (root === main && location.hash.startsWith("#/roadmap")) draw(); } catch (e) { }
+    } catch (e) {
+      if (!C) return noContent(main, e.message === "401" ? "Helper từ chối key." : e.message === "404" ? "Helper chạy nhưng chưa có local/roadmap/content.json (chạy node local/roadmap/build.mjs)." : "Không kết nối được helper.");
+      setStatus("Đang dùng bản lưu trên thiết bị (helper chưa chạy)");
+    }
+  }
+  window.LAB_ROADMAP = { view };
+})();

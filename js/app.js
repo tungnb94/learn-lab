@@ -967,6 +967,7 @@
     else if (a === "lab") viewLab(b);
     else if (a === "materials") viewMaterials();
     else if (a === "books") viewBooks();
+    else if (a === "roadmap" && window.LAB_ROADMAP) window.LAB_ROADMAP.view(main(), b);
     else if (a === "feed") viewFeed(b);
     else if (a === "mat") viewMaterial(b, c, d);
     else if (a === "progress") viewProgress();

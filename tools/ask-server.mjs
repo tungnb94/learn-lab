@@ -177,11 +177,59 @@ function notes(req, res, url, query) {
   res.writeHead(405).end("method");
 }
 
+// ---------- roadmap: private content in local/roadmap/content.json (git-ignored), progress kept next to the key ----------
+const ROADMAP_CONTENT = path.join(ROOT, "local", "roadmap", "content.json");
+const ROADMAP_STATE = process.env.LAB_ROADMAP_STATE || path.join(path.dirname(KEY_FILE), "roadmap-state.json");   // env: only for tests
+const MAX_STATE = 2 * 1024 * 1024;
+const rnum = (v, lo, hi) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : 0; };
+const rstr = (v, n) => String(v == null ? "" : v).slice(0, n);
+function cleanState(s) {
+  const o = { start: { v: null, t: 0 }, done: {}, logs: {} };
+  if (!s || typeof s !== "object") return o;
+  if (s.start && typeof s.start === "object") o.start = { v: /^\d{4}-\d{2}-\d{2}$/.test(s.start.v || "") ? s.start.v : null, t: rnum(s.start.t, 0, 9e15) };
+  if (s.done && typeof s.done === "object") for (const [k, d] of Object.entries(s.done)) if (/^[\w-]{1,40}$/.test(k) && d && typeof d === "object") o.done[k] = { v: d.v === true, t: rnum(d.t, 0, 9e15) };
+  if (s.logs && typeof s.logs === "object") for (const [k, l] of Object.entries(s.logs)) if (/^\d{4}-W\d{2}$/.test(k) && l && typeof l === "object")
+    o.logs[k] = { h: (Array.isArray(l.h) ? l.h : []).concat(Array(7).fill(0)).slice(0, 7).map(x => rnum(x, 0, 24)), planned: rstr(l.planned, 20000), done: rstr(l.done, 20000), paper: rstr(l.paper, 20000), block: rstr(l.block, 20000), next: rstr(l.next, 20000), t: rnum(l.t, 0, 9e15) };
+  return o;
+}
+function mergeState(a, b) {   // last writer wins per entry (start, each task, each week)
+  const o = { start: b.start.t > a.start.t ? b.start : a.start, done: { ...a.done }, logs: { ...a.logs } };
+  for (const [k, d] of Object.entries(b.done)) if (!o.done[k] || d.t > o.done[k].t) o.done[k] = d;
+  for (const [k, l] of Object.entries(b.logs)) if (!o.logs[k] || l.t > o.logs[k].t) o.logs[k] = l;
+  return o;
+}
+function readState() { try { return JSON.parse(fs.readFileSync(ROADMAP_STATE, "utf8")); } catch (e) { return { rev: 0, state: cleanState({}) }; } }
+function roadmap(req, res, url) {
+  const json = (code, o) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(o));
+  if (!notesAllowed(req)) { res.writeHead(401).end("key required"); return; }
+  if (url === "/api/roadmap" && req.method === "GET") {
+    let c; try { c = fs.readFileSync(ROADMAP_CONTENT, "utf8"); } catch (e) { res.writeHead(404).end("no roadmap on this computer"); return; }
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(c); return;
+  }
+  if (url === "/api/roadmap/state" && req.method === "GET") return json(200, readState());
+  if (url === "/api/roadmap/state" && req.method === "POST") {
+    if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) { res.writeHead(415).end("json only"); return; }
+    const chunks = []; let size = 0, big = false;
+    req.on("data", d => { size += d.length; if (size > MAX_STATE) { big = true; req.destroy(); } else chunks.push(d); });
+    req.on("end", () => {
+      if (big) return;
+      let inc; try { inc = cleanState(JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch (e) { res.writeHead(400).end("bad json"); return; }
+      const old = readState(), base = cleanState(old.state), merged = mergeState(base, inc);
+      const changed = JSON.stringify(merged) !== JSON.stringify(base), rec = { rev: (old.rev || 0) + (changed ? 1 : 0), state: merged };
+      try { if (changed) { fs.mkdirSync(path.dirname(ROADMAP_STATE), { recursive: true }); fs.writeFileSync(ROADMAP_STATE + ".tmp", JSON.stringify(rec)); fs.renameSync(ROADMAP_STATE + ".tmp", ROADMAP_STATE); } } catch (e) { res.writeHead(500).end("could not save"); return; }
+      json(200, rec);
+    });
+    return;
+  }
+  res.writeHead(405).end("method");
+}
+
 const server = http.createServer((req, res) => {
   if (!cors(req, res)) { res.writeHead(403).end("origin not allowed"); return; }
   if (req.method === "OPTIONS") { res.writeHead(204).end(); return; }
   const [url, qs] = (req.url || "").split("?");
   if (url === "/api/notes" || url.startsWith("/api/notes/")) return notes(req, res, url, new URLSearchParams(qs || ""));
+  if (url === "/api/roadmap" || url === "/api/roadmap/state") return roadmap(req, res, url);
   if (req.method === "GET" && url === "/api/health") { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: !!CLAUDE, app: "ask-claude", claude: !!CLAUDE })); return; }
   if (req.method === "POST" && url === "/api/ask") {
     if (!CLAUDE) { res.writeHead(500).end("Claude Code not found"); return; }
