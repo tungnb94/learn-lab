@@ -1,0 +1,277 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §9.4–9.5 (the steepest descent method in a general norm, and Newton's method with its classical convergence analysis), section by section, in the book's notation. The matching EE364a slides are the middle part of deck 9, "Unconstrained minimization": steepest descent method and Newton's method. The setting and assumptions are those of the previous lesson: $f$ convex and twice continuously differentiable, a start $x^{(0)}$ whose sublevel set $S$ is closed, and, for the convergence analyses, $mI\preceq\nabla^2f(x)\preceq MI$ on $S$.</p>
+
+<h3>Steepest descent method (§9.4)</h3>
+<p>The first-order Taylor approximation of $f(x+v)$ around $x$ is</p>
+$$f(x+v)\approx\hat f(x+v)=f(x)+\nabla f(x)^Tv.$$
+<p>The term $\nabla f(x)^Tv$ is the <strong>directional derivative</strong> of $f$ at $x$ in the direction $v$: to first order, the change in $f$ caused by a small step $v$. The step is a descent direction when this number is negative.</p>
+<p>Which $v$ makes it most negative? As posed, the question has no answer: $\nabla f(x)^Tv$ is linear in $v$, so any descent direction can be scaled up to make it as negative as we please. The question only makes sense once the size of $v$ is fixed, which requires choosing a norm. Different norms give different answers, and that freedom is the subject of this section.</p>
+<div class="thm"><p><strong>Definition (normalized steepest descent direction).</strong> Let $\|\cdot\|$ be any norm on $\mathbf{R}^n$. A <strong>normalized steepest descent direction</strong> with respect to $\|\cdot\|$ is</p>
+$$\Delta x_{\mathrm{nsd}}=\operatorname{argmin}\{\nabla f(x)^Tv\mid\|v\|=1\}.\qquad\text{(9.23)}$$</div>
+<p>("A" direction, because the minimizer need not be unique.) It is a step of unit length, in the chosen norm, that decreases the linear approximation of $f$ the most. Since the objective is linear and the minimum over the unit ball is attained on its boundary (when $\nabla f(x)\ne0$), the same direction is obtained from</p>
+$$\Delta x_{\mathrm{nsd}}=\operatorname{argmin}\{\nabla f(x)^Tv\mid\|v\|\le1\}.$$
+<p>Geometrically: <em>$\Delta x_{\mathrm{nsd}}$ is the point of the unit ball of $\|\cdot\|$ that reaches farthest in the direction $-\nabla f(x)$.</em> Its value is fixed by the dual norm $\|z\|_*=\sup\{z^Tv\mid\|v\|\le1\}$:</p>
+$$\nabla f(x)^T\Delta x_{\mathrm{nsd}}=\inf_{\|v\|\le1}\nabla f(x)^Tv=-\sup_{\|v\|\le1}\nabla f(x)^T(-v)=-\|\nabla f(x)\|_*,$$
+<p>using that the unit ball is symmetric under $v\mapsto-v$.</p>
+<div class="thm"><p><strong>Definition (unnormalized steepest descent step).</strong> The <strong>steepest descent step</strong> is the normalized direction scaled by the dual norm of the gradient,</p>
+$$\Delta x_{\mathrm{sd}}=\|\nabla f(x)\|_*\Delta x_{\mathrm{nsd}},\qquad\text{(9.24)}$$
+<p>where $\|\cdot\|_*$ is the dual norm. It satisfies</p>
+$$\nabla f(x)^T\Delta x_{\mathrm{sd}}=\|\nabla f(x)\|_*\nabla f(x)^T\Delta x_{\mathrm{nsd}}=-\|\nabla f(x)\|_*^2.$$</div>
+<p>The scaling is chosen so that the step has a natural length. For the Euclidean norm it reproduces the negative gradient exactly; and $\|\Delta x_{\mathrm{sd}}\|=\|\nabla f(x)\|_*$, a fact the convergence analysis uses.</p>
+<div class="thm"><p><strong>Algorithm 9.4 (steepest descent method).</strong></p>
+<p><strong>given</strong> a starting point $x\in\operatorname{dom}f$.<br><strong>repeat</strong><br>1. Compute steepest descent direction $\Delta x_{\mathrm{sd}}$.<br>2. <em>Line search.</em> Choose $t$ via backtracking or exact line search.<br>3. <em>Update.</em> $x:=x+t\Delta x_{\mathrm{sd}}$.<br><strong>until</strong> stopping criterion is satisfied.</p></div>
+<p>With exact line search a positive scaling of the direction is irrelevant (the line search absorbs it), so the normalized or unnormalized direction can be used interchangeably. With backtracking, which starts at $t=1$, the scaling matters.</p>
+
+<h3>Steepest descent for Euclidean and quadratic norms (§9.4.1)</h3>
+<h4>Steepest descent for Euclidean norm</h4>
+<p>For $\|\cdot\|=\|\cdot\|_2$, the point of the unit ball farthest in the direction $-\nabla f(x)$ is $-\nabla f(x)/\|\nabla f(x)\|_2$, and the dual norm is again $\|\cdot\|_2$. So $\Delta x_{\mathrm{sd}}=-\nabla f(x)$: steepest descent in the Euclidean norm is exactly the gradient descent method of the previous lesson.</p>
+<h4>Steepest descent for quadratic norm</h4>
+<p>Take the quadratic norm</p>
+$$\|z\|_P=(z^TPz)^{1/2}=\|P^{1/2}z\|_2,\qquad P\in\mathbf{S}^n_{++}.$$
+<p>The normalized steepest descent direction is</p>
+$$\Delta x_{\mathrm{nsd}}=-\big(\nabla f(x)^TP^{-1}\nabla f(x)\big)^{-1/2}P^{-1}\nabla f(x).$$
+<p>To see this, substitute $w=P^{1/2}v$: the problem becomes minimizing $(P^{-1/2}\nabla f(x))^Tw$ over $\|w\|_2\le1$, whose solution is $w=-P^{-1/2}\nabla f(x)/\|P^{-1/2}\nabla f(x)\|_2$; then $v=P^{-1/2}w$ is the formula above. The dual of $\|\cdot\|_P$ is $\|z\|_*=\|P^{-1/2}z\|_2=(z^TP^{-1}z)^{1/2}$, so multiplying by $\|\nabla f(x)\|_*$ cancels the normalizing factor and</p>
+$$\Delta x_{\mathrm{sd}}=-P^{-1}\nabla f(x).\qquad\text{(9.25)}$$
+<p><strong>The picture (Figure 9.9).</strong> The unit ball of $\|\cdot\|_P$, translated to $x$, is an ellipsoid centred at $x$. The arrow $-\nabla f(x)$ points out of $x$, and $\Delta x_{\mathrm{nsd}}$ is drawn to the point of the ellipsoid's boundary that sticks out farthest in that direction, where the supporting hyperplane is orthogonal to $\nabla f(x)$. Unless $-\nabla f(x)$ is along an axis of the ellipsoid, $\Delta x_{\mathrm{nsd}}$ is tilted away from $-\nabla f(x)$, toward the ellipsoid's long axis.</p>
+<h4>Interpretation via change of coordinates</h4>
+<p>Steepest descent in $\|\cdot\|_P$ is gradient descent in different coordinates. Define $\bar u=P^{1/2}u$, so that $\|u\|_P=\|\bar u\|_2$: in the new coordinates the $P$-norm becomes the Euclidean norm. Minimizing $f$ is equivalent to minimizing</p>
+$$\bar f(\bar u)=f(P^{-1/2}\bar u)=f(u).$$
+<p>Gradient descent applied to $\bar f$ at a point $\bar x$ (corresponding to $x=P^{-1/2}\bar x$) uses, by the chain rule,</p>
+$$\Delta\bar x=-\nabla\bar f(\bar x)=-P^{-1/2}\nabla f(P^{-1/2}\bar x)=-P^{-1/2}\nabla f(x).$$
+<p>Mapped back to the original variable, this step is</p>
+$$\Delta x=P^{-1/2}\big(-P^{-1/2}\nabla f(x)\big)=-P^{-1}\nabla f(x),$$
+<p>which is (9.25). <em>Steepest descent in the quadratic norm $\|\cdot\|_P$ is the gradient method applied after the change of coordinates $\bar x=P^{1/2}x$.</em> Everything known about gradient descent therefore transfers, with the conditioning of the problem measured in the new coordinates.</p>
+
+<h3>Steepest descent for ℓ₁-norm (§9.4.2)</h3>
+<p>Now take the $\ell_1$-norm. A normalized steepest descent direction,</p>
+$$\Delta x_{\mathrm{nsd}}=\operatorname{argmin}\{\nabla f(x)^Tv\mid\|v\|_1\le1\},$$
+<p>is easy to describe. Let $i$ be any index with $\|\nabla f(x)\|_\infty=|(\nabla f(x))_i|$. Then</p>
+$$\Delta x_{\mathrm{nsd}}=-\operatorname{sign}\Big(\frac{\partial f(x)}{\partial x_i}\Big)e_i$$
+<p>is a normalized steepest descent direction, with $e_i$ the $i$th standard basis vector. Reason: a linear function on the $\ell_1$ ball (the cross-polytope with vertices $\pm e_j$) attains its minimum at a vertex, and the value at $\pm e_j$ is $\pm(\nabla f(x))_j$; the smallest is $-|(\nabla f(x))_i|$ for an $i$ of largest absolute partial derivative. The dual of $\|\cdot\|_1$ is $\|\cdot\|_\infty$, so the unnormalized step is</p>
+$$\Delta x_{\mathrm{sd}}=\Delta x_{\mathrm{nsd}}\|\nabla f(x)\|_\infty=-\frac{\partial f(x)}{\partial x_i}e_i.$$
+<p>So the $\ell_1$ steepest descent step can always be taken along a single coordinate axis (plus or minus a standard basis vector): the axis along which the first-order decrease in $f$ is largest.</p>
+<p><strong>The picture (Figure 9.10).</strong> The unit $\ell_1$ ball translated to $x$ is a diamond. The vector $-\nabla f(x)$ points somewhere between the axes, and the point of the diamond farthest in that direction is a vertex, here the one on the positive $x_1$ axis: $\Delta x_{\mathrm{nsd}}=e_1$.</p>
+<p>The method has a very natural interpretation. At each iteration, pick a component of $\nabla f(x)$ of largest absolute value, and increase or decrease the corresponding component of $x$ according to the sign of $(\nabla f(x))_i$. Only one component of $x$ changes per iteration, so this is a <strong>coordinate-descent algorithm</strong>. Because the line search is then over a single coordinate, it can be much simpler, sometimes trivial.</p>
+<div class="ex"><p><strong>Frobenius norm scaling (Example 9.2).</strong> An earlier lesson (on geometric programming) met the unconstrained geometric program</p>
+$$\text{minimize}\quad\sum_{i,j=1}^nM_{ij}^2d_i^2/d_j^2,$$
+<p>with given $M\in\mathbf{R}^{n\times n}$ and variable $d\in\mathbf{R}^n$: choose a diagonal scaling $D=\operatorname{diag}(d)$ to minimize the Frobenius norm of $DMD^{-1}$. With $x_i=2\log d_i$, so that $d_i^2/d_j^2=e^{x_i-x_j}$, its convex form is</p>
+$$\text{minimize}\quad f(x)=\log\Big(\sum_{i,j=1}^nM_{ij}^2e^{x_i-x_j}\Big).$$
+<p><em>Minimizing over one coordinate.</em> Fix all components except $x_k$. Sort the terms of the sum by how they involve $x_k$: the term $i=j=k$ does not depend on $x_k$; terms with $i=k\ne j$ contain $e^{x_k}$; terms with $j=k\ne i$ contain $e^{-x_k}$; the rest do not involve $x_k$. Hence</p>
+$$f(x)=\log(\alpha_k+\beta_ke^{-x_k}+\gamma_ke^{x_k}),$$
+<p>with</p>
+$$\alpha_k=M_{kk}^2+\sum_{i,j\ne k}M_{ij}^2e^{x_i-x_j},\qquad\beta_k=\sum_{i\ne k}M_{ik}^2e^{x_i},\qquad\gamma_k=\sum_{j\ne k}M_{kj}^2e^{-x_j}.$$
+<p>Since $\log$ is increasing, minimizing over $x_k$ means minimizing $\beta_ke^{-x_k}+\gamma_ke^{x_k}$. Setting the derivative $-\beta_ke^{-x_k}+\gamma_ke^{x_k}$ to zero gives $e^{2x_k}=\beta_k/\gamma_k$, that is,</p>
+$$x_k=\log(\beta_k/\gamma_k)/2.$$
+<p>So an exact line search along a coordinate has a closed form.</p>
+<p><em>The algorithm.</em> $\ell_1$-steepest descent with exact line search repeats:</p>
+<ol>
+<li>Compute the gradient, $(\nabla f(x))_i=\dfrac{-\beta_ie^{-x_i}+\gamma_ie^{x_i}}{\alpha_i+\beta_ie^{-x_i}+\gamma_ie^{x_i}}$, $i=1,\dots,n$.</li>
+<li>Select a component of largest absolute value: $|\nabla f(x)|_k=\|\nabla f(x)\|_\infty$.</li>
+<li>Minimize $f$ over the scalar $x_k$: set $x_k=\log(\beta_k/\gamma_k)/2$.</li>
+</ol></div>
+
+<h3>Convergence analysis (§9.4.3)</h3>
+<p>The analysis of gradient descent with backtracking extends to any norm. The extra ingredient is that every norm on $\mathbf{R}^n$ is comparable with the Euclidean norm: there are constants $\gamma,\tilde\gamma\in(0,1]$ with</p>
+$$\|x\|\ge\gamma\|x\|_2,\qquad\|x\|_*\ge\tilde\gamma\|x\|_2$$
+<p>for all $x$ (from the equivalence of norms in finite dimensions).</p>
+<div class="thm"><p><strong>Result (steepest descent with backtracking).</strong> If $f$ is strongly convex on $S$ ($mI\preceq\nabla^2f\preceq MI$), steepest descent in any norm with backtracking line search satisfies</p>
+$$f(x^{(k)})-p^\star\le c^k\big(f(x^{(0)})-p^\star\big),\qquad c=1-2m\alpha\tilde\gamma^2\min\{1,\beta\gamma^2/M\}\lt1.$$</div>
+<p><em>Proof.</em> <em>Upper bound along the search ray.</em> From $\nabla^2f\preceq MI$ (inequality (9.13) of the previous lesson), then $\|\Delta x_{\mathrm{sd}}\|_2\le\|\Delta x_{\mathrm{sd}}\|/\gamma$, then $\nabla f(x)^T\Delta x_{\mathrm{sd}}=-\|\nabla f(x)\|_*^2$ and $\|\Delta x_{\mathrm{sd}}\|=\|\nabla f(x)\|_*$:</p>
+$$\begin{aligned}f(x+t\Delta x_{\mathrm{sd}})&\le f(x)+t\nabla f(x)^T\Delta x_{\mathrm{sd}}+\frac{M\|\Delta x_{\mathrm{sd}}\|_2^2}{2}t^2\\&\le f(x)+t\nabla f(x)^T\Delta x_{\mathrm{sd}}+\frac{M\|\Delta x_{\mathrm{sd}}\|^2}{2\gamma^2}t^2\\&=f(x)-t\|\nabla f(x)\|_*^2+\frac{M}{2\gamma^2}t^2\|\nabla f(x)\|_*^2.\end{aligned}\qquad\text{(9.26)}$$
+<p><em>A step that passes the test.</em> The step $\hat t=\gamma^2/M$ minimizes the quadratic upper bound (9.26). Plugging it in, and using $\alpha\lt1/2$ and $\nabla f(x)^T\Delta x_{\mathrm{sd}}=-\|\nabla f(x)\|_*^2$,</p>
+$$f(x+\hat t\Delta x_{\mathrm{sd}})\le f(x)-\frac{\gamma^2}{2M}\|\nabla f(x)\|_*^2\le f(x)+\frac{\alpha\gamma^2}{M}\nabla f(x)^T\Delta x_{\mathrm{sd}},\qquad\text{(9.27)}$$
+<p>which is the backtracking exit condition at $t=\hat t$. As in the gradient case, the right side of (9.26) is convex in $t$, so the condition also holds for every $t\in[0,\hat t]$. Therefore backtracking returns $t\ge\min\{1,\beta\gamma^2/M\}$.</p>
+<p><em>Decrease.</em> The exit condition at the returned $t$ gives, with $\|\nabla f(x)\|_*\ge\tilde\gamma\|\nabla f(x)\|_2$,</p>
+$$\begin{aligned}f(x^+)=f(x+t\Delta x_{\mathrm{sd}})&\le f(x)-\alpha\min\{1,\beta\gamma^2/M\}\|\nabla f(x)\|_*^2\\&\le f(x)-\alpha\tilde\gamma^2\min\{1,\beta\gamma^2/M\}\|\nabla f(x)\|_2^2.\end{aligned}$$
+<p><em>Rate.</em> Subtract $p^\star$ and use (9.9), $\|\nabla f(x)\|_2^2\ge2m(f(x)-p^\star)$:</p>
+$$f(x^+)-p^\star\le c\,(f(x)-p^\star),\qquad c=1-2m\alpha\tilde\gamma^2\min\{1,\beta\gamma^2/M\}.$$
+<p>Iterating gives the result. $\blacksquare$</p>
+<p>So steepest descent in any norm converges linearly, exactly like the gradient method. The constants $\gamma,\tilde\gamma$ that compare the norm with the Euclidean one enter the rate; a norm adapted to the problem can make the rate much better or much worse, as the next section shows.</p>
+
+<h3>Discussion and examples (§9.4.4)</h3>
+<h4>Choice of norm for steepest descent</h4>
+<p>The norm can change the rate dramatically. Consider quadratic norms $\|\cdot\|_P$. By §9.4.1, steepest descent in $\|\cdot\|_P$ is gradient descent after the change of coordinates $\bar x=P^{1/2}x$. Gradient descent is fast when the sublevel sets (or the Hessian near the optimum) are moderately conditioned and slow when they are badly conditioned. Hence steepest descent in $\|\cdot\|_P$ works well when the sublevel sets, <em>after</em> the change of coordinates $\bar x=P^{1/2}x$, are moderately conditioned.</p>
+<p>This gives a rule for choosing $P$: pick it so that the sublevel sets of $f$, transformed by $P^{-1/2}$, are well conditioned. For instance, if an approximation $\hat H$ of the Hessian at the optimum $H(x^\star)$ is known, $P=\hat H$ is a very good choice. In the new coordinates the Hessian at the optimum is then</p>
+$$\hat H^{-1/2}\nabla^2f(x^\star)\hat H^{-1/2}\approx I,$$
+<p>which is likely to have a small condition number.</p>
+<p>The same idea without changing coordinates: saying that the sublevel set has small condition number after $\bar x=P^{1/2}x$ is the same as saying that the ellipsoid</p>
+$$\mathcal E=\{x\mid x^TPx\le1\}$$
+<p>approximates the shape of the sublevel set well, after suitable scaling and translation.</p>
+<p>So the choice of $P$ is both an opportunity and a hazard. On the positive side, no problem is hopeless: there is always some $P$ under which steepest descent converges quickly, and the real work lies in finding one. On the negative side, most choices are no good, since a vast range of matrices $P$ leave the transformed problem badly conditioned and the method crawls. The practical rule: steepest descent is a good method exactly when a $P$ can be found that makes the transformed problem reasonably well conditioned.</p>
+<h4>Examples</h4>
+<div class="ex"><p><strong>Two quadratic norms on the problem in $\mathbf{R}^2$.</strong> Return to the nonquadratic example (9.20) of the previous lesson,</p>
+$$f(x_1,x_2)=e^{x_1+3x_2-0.1}+e^{x_1-3x_2-0.1}+e^{-x_1-0.1},$$
+<p>and run steepest descent with backtracking ($\alpha=0.1$, $\beta=0.7$) in the two quadratic norms given by</p>
+$$P_1=\begin{bmatrix}2 & 0\\ 0 & 8\end{bmatrix},\qquad P_2=\begin{bmatrix}8 & 0\\ 0 & 2\end{bmatrix}.$$
+<p><strong>The picture (Figures 9.11 and 9.12).</strong> Both figures show the rounded-triangle level curves of $f$ and the iterates, with the boundaries of the norm balls $\{x\mid\|x-x^{(k)}\|_{P}\le1\}$ drawn at $x^{(0)}$ and $x^{(1)}$. For $P_1$ the balls are ellipses wide in the $x_1$ direction and flat in $x_2$; from $x^{(0)}$ at the top the first step goes down and to the left to $x^{(1)}$, the second step runs almost horizontally to $x^{(2)}$ just beyond the minimizer on the right, and a couple of short steps finish the job. For $P_2$ the balls are tall and narrow, elongated along $x_2$; the first steps are almost vertical, from $x^{(0)}$ at the top down to $x^{(1)}$ near the bottom and back up to $x^{(2)}$, and the iterates then creep toward the minimizer in a long, tight zig-zag.</p>
+<p><strong>The picture (Figure 9.13).</strong> Error against iteration on a log scale: with $\|\cdot\|_{P_1}$ the error falls rapidly, a bit faster than the gradient method; with $\|\cdot\|_{P_2}$ it falls far more slowly.</p>
+<p><em>Explanation.</em> Look at the problem after the changes of coordinates $\bar x=P_1^{1/2}x$ and $\bar x=P_2^{1/2}x$ (Figures 9.14 and 9.15). With $P_1$ the transformed level curves are nearly round (Figure 9.14 shows almost equilateral rounded triangles), so the gradient method in the new coordinates, which is steepest descent in $\|\cdot\|_{P_1}$, converges fast. With $P_2$ the transformed level curves are squashed into thin, wide shapes (Figure 9.15), more poorly conditioned than the original, so convergence is slow.</p>
+<p><em>Numbers (computed here, not given in the book).</em> At the optimum the Hessian is $\operatorname{diag}(2\sqrt2e^{-0.1},9\sqrt2e^{-0.1})$, condition number $4.5$. In $P_1$ coordinates it becomes $P_1^{-1/2}\nabla^2f(x^\star)P_1^{-1/2}$, with diagonal entries proportional to $2/2$ and $9/8$: condition number $1.125$. In $P_2$ coordinates the entries are proportional to $2/8$ and $9/2$: condition number $18$. $P_1$ is roughly proportional to the Hessian at the optimum; $P_2$ swaps its entries and makes things worse.</p></div>
+
+<h3>The Newton step (§9.5.1)</h3>
+<div class="thm"><p><strong>Definition (Newton step).</strong> For $x\in\operatorname{dom}f$, the <strong>Newton step</strong> for $f$ at $x$ is</p>
+$$\Delta x_{\mathrm{nt}}=-\nabla^2f(x)^{-1}\nabla f(x).$$</div>
+<p>Because $\nabla^2f(x)\succ0$,</p>
+$$\nabla f(x)^T\Delta x_{\mathrm{nt}}=-\nabla f(x)^T\nabla^2f(x)^{-1}\nabla f(x)\lt0$$
+<p>unless $\nabla f(x)=0$. So the Newton step is a descent direction at every non-optimal point. It can be motivated in several ways.</p>
+<h4>Minimizer of second-order approximation</h4>
+<p>The second-order Taylor approximation, or <strong>model</strong>, of $f$ at $x$ is</p>
+$$\hat f(x+v)=f(x)+\nabla f(x)^Tv+\tfrac12v^T\nabla^2f(x)v.\qquad\text{(9.28)}$$
+<p>It is a convex quadratic in $v$; its gradient $\nabla f(x)+\nabla^2f(x)v$ vanishes at $v=\Delta x_{\mathrm{nt}}$, so the Newton step is what must be added to $x$ to reach the minimizer of the model.</p>
+<p><strong>The picture (Figure 9.16).</strong> A one-dimensional convex $f$ (solid) and its quadratic model $\hat f$ at $x$ (dashed), a parabola touching $f$ at $(x,f(x))$ with the same slope and curvature. The minimizer of the parabola is at $x+\Delta x_{\mathrm{nt}}$, and the point $(x+\Delta x_{\mathrm{nt}},f(x+\Delta x_{\mathrm{nt}}))$ on the true curve is marked; it is close to the true minimum.</p>
+<p>Consequences: if $f$ is quadratic, $x+\Delta x_{\mathrm{nt}}$ is its exact minimizer. If $f$ is nearly quadratic, $x+\Delta x_{\mathrm{nt}}$ should be a very good estimate of $x^\star$. Since $f$ is twice differentiable, the model is very accurate near $x^\star$, so for $x$ near $x^\star$ the point $x+\Delta x_{\mathrm{nt}}$ should be an excellent estimate of $x^\star$. The analysis below confirms this intuition.</p>
+<h4>Steepest descent direction in Hessian norm</h4>
+<p>The Newton step is also the steepest descent step at $x$ for the quadratic norm defined by the Hessian,</p>
+$$\|u\|_{\nabla^2f(x)}=(u^T\nabla^2f(x)u)^{1/2}:$$
+<p>this is (9.25) with $P=\nabla^2f(x)$. This explains why it is a good direction, and a very good one near $x^\star$. Steepest descent in $\|\cdot\|_P$ is fast when the Hessian, after the change of coordinates, has a small condition number, and near $x^\star$ the ideal choice is $P=\nabla^2f(x^\star)$. For $x$ near $x^\star$, $\nabla^2f(x)\approx\nabla^2f(x^\star)$, so Newton's method automatically uses an almost ideal norm.</p>
+<p><strong>The picture (Figure 9.17).</strong> Dashed level curves of a convex function, a point $x$, and the ellipsoid $\{x+v\mid v^T\nabla^2f(x)v\le1\}$ drawn around it, whose shape mimics the local level curves. Three directions leave $x$: the negative gradient (an arrow orthogonal to the level curve), the normalized steepest descent direction $\Delta x_{\mathrm{nsd}}$ for the Hessian norm (to a point on the ellipsoid), and the Newton step, along the same line as $\Delta x_{\mathrm{nsd}}$ and pointing much more toward the minimizer than the gradient does.</p>
+<h4>Solution of linearized optimality condition</h4>
+<p>Linearize the optimality condition $\nabla f(x^\star)=0$ around $x$:</p>
+$$\nabla f(x+v)\approx\nabla f(x)+\nabla^2f(x)v=0.$$
+<p>This linear equation in $v$ has solution $v=\Delta x_{\mathrm{nt}}$. So the Newton step makes the linearized optimality condition hold, and near $x^\star$, where the optimality condition almost holds already, $x+\Delta x_{\mathrm{nt}}$ should be very close to $x^\star$.</p>
+<p>For $n=1$ this is the classical Newton root-finding method applied to $f'$. The minimizer is the zero of $f'$, which is increasing since $f$ is convex. Replace $f'$ by its first-order approximation at the current point; the zero of this affine function is $x+\Delta x_{\mathrm{nt}}$.</p>
+<p><strong>The picture (Figure 9.18).</strong> The increasing curve $f'$ (the derivative of the function in Figure 9.16, solid) and its tangent line $\hat f'$ at $(x,f'(x))$ (dashed). The tangent crosses zero at $x+\Delta x_{\mathrm{nt}}$, and the point $(x+\Delta x_{\mathrm{nt}},f'(x+\Delta x_{\mathrm{nt}}))$ on the curve is close to the zero crossing of $f'$.</p>
+<h4>Affine invariance of the Newton step</h4>
+<p>The Newton step does not depend on linear or affine changes of coordinates. Let $T\in\mathbf{R}^{n\times n}$ be nonsingular and define $\bar f(y)=f(Ty)$. By the chain rule, with $x=Ty$,</p>
+$$\nabla\bar f(y)=T^T\nabla f(x),\qquad\nabla^2\bar f(y)=T^T\nabla^2f(x)T.$$
+<p>The Newton step for $\bar f$ at $y$ is therefore</p>
+$$\begin{aligned}\Delta y_{\mathrm{nt}}&=-\big(T^T\nabla^2f(x)T\big)^{-1}\big(T^T\nabla f(x)\big)\\&=-T^{-1}\nabla^2f(x)^{-1}T^{-T}T^T\nabla f(x)\\&=T^{-1}\Delta x_{\mathrm{nt}},\end{aligned}$$
+<p>where $\Delta x_{\mathrm{nt}}$ is the Newton step for $f$ at $x$. The two Newton steps are related by the same linear map as the variables, and</p>
+$$x+\Delta x_{\mathrm{nt}}=T(y+\Delta y_{\mathrm{nt}}).$$
+<p>Compare the gradient step: $-\nabla\bar f(y)=-T^T\nabla f(x)$ maps back to $-TT^T\nabla f(x)$, which is not $-\nabla f(x)$ unless $T$ is orthogonal.</p>
+<h4>The Newton decrement</h4>
+<div class="thm"><p><strong>Definition (Newton decrement).</strong> The <strong>Newton decrement</strong> at $x$ is</p>
+$$\lambda(x)=\big(\nabla f(x)^T\nabla^2f(x)^{-1}\nabla f(x)\big)^{1/2}.$$</div>
+<p>It plays a central role in the analysis of Newton's method and serves as a stopping criterion. Its properties:</p>
+<p><strong>(1) It measures the predicted decrease.</strong> With $\hat f$ the model (9.28),</p>
+$$f(x)-\inf_y\hat f(y)=f(x)-\hat f(x+\Delta x_{\mathrm{nt}})=\tfrac12\lambda(x)^2.$$
+<p>Indeed, with $g=\nabla f(x)$ and $H=\nabla^2f(x)$, $\hat f(x+\Delta x_{\mathrm{nt}})=f(x)-g^TH^{-1}g+\tfrac12g^TH^{-1}HH^{-1}g=f(x)-\tfrac12g^TH^{-1}g$. So $\lambda^2/2$ is an estimate of $f(x)-p^\star$ based on the quadratic model at $x$.</p>
+<p><strong>(2) It is the length of the Newton step in the Hessian norm.</strong></p>
+$$\lambda(x)=\big(\Delta x_{\mathrm{nt}}^T\nabla^2f(x)\Delta x_{\mathrm{nt}}\big)^{1/2},\qquad\text{(9.29)}$$
+<p>since $\Delta x_{\mathrm{nt}}^TH\Delta x_{\mathrm{nt}}=g^TH^{-1}HH^{-1}g=g^TH^{-1}g$. That is, $\lambda(x)=\|\Delta x_{\mathrm{nt}}\|_{\nabla^2f(x)}$.</p>
+<p><strong>(3) It gives the directional derivative used in the line search.</strong></p>
+$$\nabla f(x)^T\Delta x_{\mathrm{nt}}=-\lambda(x)^2,\qquad\text{(9.30)}$$
+<p>which is the slope of $f$ along the Newton step at $t=0$,</p>
+$$-\lambda(x)^2=\nabla f(x)^T\Delta x_{\mathrm{nt}}=\frac{d}{dt}f(x+\Delta x_{\mathrm{nt}}t)\Big|_{t=0},$$
+<p>and is the quantity that appears in the backtracking exit condition.</p>
+<p><strong>(4) It is affine invariant.</strong> The Newton decrement of $\bar f(y)=f(Ty)$ at $y$ equals the Newton decrement of $f$ at $x=Ty$: $\nabla\bar f(y)^T\nabla^2\bar f(y)^{-1}\nabla\bar f(y)=\nabla f(x)^TT\,T^{-1}\nabla^2f(x)^{-1}T^{-T}\,T^T\nabla f(x)=\lambda(x)^2$. In contrast, $\|\nabla f(x)\|_2$, the criterion used for gradient descent, changes with the coordinates.</p>
+
+<h3>Newton's method (§9.5.2)</h3>
+<p>The method stated next always includes a line search, and for that reason is also known as the <strong>damped</strong> (or <strong>guarded</strong>) Newton method; the <strong>pure</strong> Newton method is the variant that takes the fixed step $t=1$ at every iteration.</p>
+<div class="thm"><p><strong>Algorithm 9.5 (Newton's method).</strong></p>
+<p><strong>given</strong> a starting point $x\in\operatorname{dom}f$, tolerance $\epsilon\gt0$.<br><strong>repeat</strong><br>1. <em>Compute the Newton step and decrement.</em> $\Delta x_{\mathrm{nt}}:=-\nabla^2f(x)^{-1}\nabla f(x)$; $\ \lambda^2:=\nabla f(x)^T\nabla^2f(x)^{-1}\nabla f(x)$.<br>2. <em>Stopping criterion.</em> <strong>quit</strong> if $\lambda^2/2\le\epsilon$.<br>3. <em>Line search.</em> Choose step size $t$ by backtracking line search.<br>4. <em>Update.</em> $x:=x+t\Delta x_{\mathrm{nt}}$.</p></div>
+<p>This is the general descent method with the Newton step as search direction. The only (minor) difference is that the stopping test comes right after the direction is computed rather than after the update, because $\lambda^2$ is a by-product of computing the step: with a Cholesky factorization $\nabla^2f(x)=LL^T$, $\lambda^2=\|L^{-1}\nabla f(x)\|_2^2$ is available from the forward substitution.</p>
+
+<h3>Convergence analysis (§9.5.3)</h3>
+<p><strong>Assumptions.</strong> As before, $f$ is twice continuously differentiable and strongly convex on $S$ with constant $m$, so that also $\nabla^2f(x)\preceq MI$ on $S$ for some $M$. In addition the Hessian is <strong>Lipschitz continuous</strong> on $S$ with constant $L$:</p>
+$$\|\nabla^2f(x)-\nabla^2f(y)\|_2\le L\|x-y\|_2\qquad\text{(9.31)}$$
+<p>for all $x,y\in S$ (the norm on the left is the spectral norm). $L$ can be thought of as a bound on the third derivative of $f$, and is zero for a quadratic. More generally it measures how well $f$ is approximated by its quadratic model, so it should be expected to govern how well Newton's method works: a function whose quadratic model changes slowly (small $L$) should be easy for Newton's method.</p>
+<h4>Idea and outline of convergence proof</h4>
+<p>The proof shows that there are numbers $\eta$ and $\gamma$, with $0\lt\eta\le m^2/L$ and $\gamma\gt0$, such that:</p>
+<ul>
+<li>if $\|\nabla f(x^{(k)})\|_2\ge\eta$, then</li>
+</ul>
+$$f(x^{(k+1)})-f(x^{(k)})\le-\gamma;\qquad\text{(9.32)}$$
+<ul>
+<li>if $\|\nabla f(x^{(k)})\|_2\lt\eta$, then the backtracking line search selects $t^{(k)}=1$ and</li>
+</ul>
+$$\frac{L}{2m^2}\|\nabla f(x^{(k+1)})\|_2\le\Big(\frac{L}{2m^2}\|\nabla f(x^{(k)})\|_2\Big)^2.\qquad\text{(9.33)}$$
+<p><strong>Once in the second regime, always in it.</strong> Suppose $\|\nabla f(x^{(k)})\|_2\lt\eta$. Since $\eta\le m^2/L$, the quantity $\frac{L}{2m^2}\|\nabla f(x^{(k)})\|_2$ is less than $\tfrac12$, and (9.33) gives</p>
+$$\|\nabla f(x^{(k+1)})\|_2\le\frac{L}{2m^2}\|\nabla f(x^{(k)})\|_2^2\lt\frac{L}{2m^2}\cdot\frac{m^2}{L}\cdot\|\nabla f(x^{(k)})\|_2=\tfrac12\|\nabla f(x^{(k)})\|_2\lt\eta.$$
+<p>So the second condition holds again at iteration $k+1$, and by induction at every later iteration. For all $l\ge k$ the algorithm takes the full step $t=1$, and</p>
+$$\frac{L}{2m^2}\|\nabla f(x^{(l+1)})\|_2\le\Big(\frac{L}{2m^2}\|\nabla f(x^{(l)})\|_2\Big)^2.\qquad\text{(9.34)}$$
+<p>Applying this repeatedly, the exponent doubles at each step:</p>
+$$\frac{L}{2m^2}\|\nabla f(x^{(l)})\|_2\le\Big(\frac{L}{2m^2}\|\nabla f(x^{(k)})\|_2\Big)^{2^{l-k}}\le\Big(\frac12\Big)^{2^{l-k}},$$
+<p>the last step because $\frac{L}{2m^2}\|\nabla f(x^{(k)})\|_2\lt\frac{L}{2m^2}\eta\le\frac12$. Combining with (9.9),</p>
+$$f(x^{(l)})-p^\star\le\frac{1}{2m}\|\nabla f(x^{(l)})\|_2^2\le\frac{1}{2m}\Big(\frac{2m^2}{L}\Big)^2\Big(\frac12\Big)^{2^{l-k+1}}=\frac{2m^3}{L^2}\Big(\frac12\Big)^{2^{l-k+1}}.\qquad\text{(9.35)}$$
+<p>This is <strong>quadratic convergence</strong>: once the second regime is entered, the error falls extremely fast. Roughly, after enough iterations the number of correct digits doubles at each iteration.</p>
+<p><strong>Two phases.</strong> The iterations split into two stages. The second, which starts once $\|\nabla f(x)\|_2\lt\eta$, is the <strong>quadratically convergent stage</strong>, also called the <strong>pure Newton phase</strong> because the step $t=1$ is always chosen. The first is the <strong>damped Newton phase</strong>, in which the line search may choose $t\lt1$.</p>
+<p><strong>Total complexity.</strong> <em>Damped phase.</em> Each damped iteration decreases $f$ by at least $\gamma$, and $f$ can never go below $p^\star$, so there are at most</p>
+$$\frac{f(x^{(0)})-p^\star}{\gamma}$$
+<p>damped iterations. <em>Quadratic phase.</em> Put $\epsilon_0=2m^3/L^2$. By (9.35), $f(x)-p^\star\le\epsilon$ holds once $\epsilon_0(1/2)^{2^{j+1}}\le\epsilon$, where $j$ is the number of pure Newton iterations; it suffices that $2^j\ge\log_2(\epsilon_0/\epsilon)$, that is, at most</p>
+$$\log_2\log_2(\epsilon_0/\epsilon)$$
+<p>iterations. Overall, $f(x)-p^\star\le\epsilon$ after at most</p>
+$$\frac{f(x^{(0)})-p^\star}{\gamma}+\log_2\log_2(\epsilon_0/\epsilon)\qquad\text{(9.36)}$$
+<p>iterations. The second term grows so slowly with the required accuracy that it is a constant for practical purposes, five or six. (A value of six corresponds to $\epsilon_0/\epsilon=2^{64}$, an accuracy of about $\epsilon\approx5\cdot10^{-20}\epsilon_0$.) So, loosely, the number of Newton iterations needed to minimize $f$ is at most</p>
+$$\frac{f(x^{(0)})-p^\star}{\gamma}+6.\qquad\text{(9.37)}$$
+<p>Stated precisely, (9.37) bounds the number of iterations needed to compute an extremely good approximation of the solution.</p>
+<h4>Damped Newton phase</h4>
+<div class="thm"><p><strong>Result (damped phase).</strong> If $\|\nabla f(x)\|_2\ge\eta$, one iteration of Newton's method with backtracking decreases $f$ by at least</p>
+$$\gamma=\alpha\beta\eta^2\frac{m}{M^2}.\qquad\text{(9.38)}$$</div>
+<p><em>Proof.</em> <em>Lower bound on the step.</em> Two facts about the Newton step are needed. First, $\nabla f(x)^T\Delta x_{\mathrm{nt}}=-\lambda(x)^2$ by (9.30). Second, $\nabla^2f(x)\succeq mI$ gives $\lambda(x)^2=\Delta x_{\mathrm{nt}}^T\nabla^2f(x)\Delta x_{\mathrm{nt}}\ge m\|\Delta x_{\mathrm{nt}}\|_2^2$. Then from $\nabla^2f\preceq MI$ (inequality (9.13)),</p>
+$$\begin{aligned}f(x+t\Delta x_{\mathrm{nt}})&\le f(x)+t\nabla f(x)^T\Delta x_{\mathrm{nt}}+\frac{M\|\Delta x_{\mathrm{nt}}\|_2^2}{2}t^2\\&\le f(x)-t\lambda(x)^2+\frac{M}{2m}t^2\lambda(x)^2.\end{aligned}$$
+<p>At $\hat t=m/M$ this gives</p>
+$$f(x+\hat t\Delta x_{\mathrm{nt}})\le f(x)-\frac mM\lambda(x)^2+\frac{m}{2M}\lambda(x)^2=f(x)-\frac{m}{2M}\lambda(x)^2\le f(x)-\alpha\hat t\lambda(x)^2,$$
+<p>since $\alpha\lt\tfrac12$. So $\hat t$ satisfies the exit condition (and, by convexity of the bound in $t$, so does every $t\in[0,\hat t]$). The line search therefore returns $t\ge\beta m/M$ (either $t=1\ge\beta m/M$, or the previous trial $t/\beta$ exceeded $\hat t$).</p>
+<p><em>Decrease.</em> The exit condition at the returned $t$ gives</p>
+$$\begin{aligned}f(x^+)-f(x)&\le-\alpha t\lambda(x)^2\\&\le-\alpha\beta\frac mM\lambda(x)^2\\&\le-\alpha\beta\frac{m}{M^2}\|\nabla f(x)\|_2^2\\&\le-\alpha\beta\eta^2\frac{m}{M^2},\end{aligned}$$
+<p>where the third line uses $\lambda(x)^2=\nabla f(x)^T\nabla^2f(x)^{-1}\nabla f(x)\ge(1/M)\|\nabla f(x)\|_2^2$ (the eigenvalues of $\nabla^2f(x)^{-1}$ are at least $1/M$), and the last uses $\|\nabla f(x)\|_2\ge\eta$. This is (9.32) with $\gamma$ as in (9.38). $\blacksquare$</p>
+<h4>Quadratically convergent phase</h4>
+<div class="thm"><p><strong>Result (pure Newton phase).</strong> Suppose $\|\nabla f(x)\|_2\lt\eta$ with $\eta\le3(1-2\alpha)m^2/L$. Then backtracking accepts the unit step $t=1$, and the new point $x^+=x+\Delta x_{\mathrm{nt}}$ satisfies</p>
+$$\|\nabla f(x^+)\|_2\le\frac{L}{2m^2}\|\nabla f(x)\|_2^2,$$
+<p>which is (9.33).</p></div>
+<p><em>Proof.</em> <em>Part 1: an upper bound on $f$ along the Newton step.</em> By the Lipschitz condition (9.31), for $t\ge0$,</p>
+$$\|\nabla^2f(x+t\Delta x_{\mathrm{nt}})-\nabla^2f(x)\|_2\le tL\|\Delta x_{\mathrm{nt}}\|_2,$$
+<p>and therefore, sandwiching the matrix between $\Delta x_{\mathrm{nt}}^T$ and $\Delta x_{\mathrm{nt}}$,</p>
+$$\big|\Delta x_{\mathrm{nt}}^T\big(\nabla^2f(x+t\Delta x_{\mathrm{nt}})-\nabla^2f(x)\big)\Delta x_{\mathrm{nt}}\big|\le tL\|\Delta x_{\mathrm{nt}}\|_2^3.$$
+<p>Let $\tilde f(t)=f(x+t\Delta x_{\mathrm{nt}})$. Then $\tilde f''(t)=\Delta x_{\mathrm{nt}}^T\nabla^2f(x+t\Delta x_{\mathrm{nt}})\Delta x_{\mathrm{nt}}$, so the inequality reads</p>
+$$|\tilde f''(t)-\tilde f''(0)|\le tL\|\Delta x_{\mathrm{nt}}\|_2^3.$$
+<p>Now use $\tilde f''(0)=\lambda(x)^2$ (by (9.29)) and $\|\Delta x_{\mathrm{nt}}\|_2\le\lambda(x)/m^{1/2}$ (from $\lambda(x)^2\ge m\|\Delta x_{\mathrm{nt}}\|_2^2$):</p>
+$$\tilde f''(t)\le\tilde f''(0)+tL\|\Delta x_{\mathrm{nt}}\|_2^3\le\lambda(x)^2+t\frac{L}{m^{3/2}}\lambda(x)^3.$$
+<p>Integrate from $0$ to $t$, with $\tilde f'(0)=\nabla f(x)^T\Delta x_{\mathrm{nt}}=-\lambda(x)^2$:</p>
+$$\tilde f'(t)\le\tilde f'(0)+t\lambda(x)^2+t^2\frac{L}{2m^{3/2}}\lambda(x)^3=-\lambda(x)^2+t\lambda(x)^2+t^2\frac{L}{2m^{3/2}}\lambda(x)^3.$$
+<p>Integrate once more:</p>
+$$\tilde f(t)\le\tilde f(0)-t\lambda(x)^2+t^2\frac12\lambda(x)^2+t^3\frac{L}{6m^{3/2}}\lambda(x)^3.$$
+<p>At $t=1$:</p>
+$$f(x+\Delta x_{\mathrm{nt}})\le f(x)-\frac12\lambda(x)^2+\frac{L}{6m^{3/2}}\lambda(x)^3.\qquad\text{(9.39)}$$
+<p><em>Part 2: the unit step is accepted.</em> From $\nabla^2f\succeq mI$, $\lambda(x)^2=\nabla f(x)^T\nabla^2f(x)^{-1}\nabla f(x)\le\|\nabla f(x)\|_2^2/m$. So $\|\nabla f(x)\|_2\le\eta\le3(1-2\alpha)m^2/L$ gives</p>
+$$\lambda(x)\le3(1-2\alpha)m^{3/2}/L,$$
+<p>that is, $\frac{L\lambda(x)}{6m^{3/2}}\le\frac{1-2\alpha}{2}$. Then (9.39) gives</p>
+$$\begin{aligned}f(x+\Delta x_{\mathrm{nt}})&\le f(x)-\lambda(x)^2\Big(\frac12-\frac{L\lambda(x)}{6m^{3/2}}\Big)\\&\le f(x)-\alpha\lambda(x)^2\\&=f(x)+\alpha\nabla f(x)^T\Delta x_{\mathrm{nt}},\end{aligned}$$
+<p>since $\frac12-\frac{1-2\alpha}{2}=\alpha$. This is the backtracking exit condition at $t=1$, the first value tried, so the unit step is accepted. (Here the requirement $\alpha\lt\tfrac12$ is essential: near the optimum the true decrease from a unit Newton step is close to $\tfrac12\lambda^2$, half of the linear prediction $\lambda^2$, and the test must accept it.)</p>
+<p><em>Part 3: the rate.</em> Since $\nabla f(x)+\nabla^2f(x)\Delta x_{\mathrm{nt}}=0$, and by the fundamental theorem of calculus $\nabla f(x+\Delta x_{\mathrm{nt}})-\nabla f(x)=\int_0^1\nabla^2f(x+t\Delta x_{\mathrm{nt}})\Delta x_{\mathrm{nt}}\,dt$,</p>
+$$\begin{aligned}\|\nabla f(x^+)\|_2&=\|\nabla f(x+\Delta x_{\mathrm{nt}})-\nabla f(x)-\nabla^2f(x)\Delta x_{\mathrm{nt}}\|_2\\&=\Big\|\int_0^1\big(\nabla^2f(x+t\Delta x_{\mathrm{nt}})-\nabla^2f(x)\big)\Delta x_{\mathrm{nt}}\,dt\Big\|_2\\&\le\int_0^1tL\|\Delta x_{\mathrm{nt}}\|_2^2\,dt=\frac L2\|\Delta x_{\mathrm{nt}}\|_2^2\\&=\frac L2\|\nabla^2f(x)^{-1}\nabla f(x)\|_2^2\\&\le\frac{L}{2m^2}\|\nabla f(x)\|_2^2,\end{aligned}$$
+<p>using the Lipschitz condition inside the integral and $\|\nabla^2f(x)^{-1}\|_2\le1/m$ in the last step. This is (9.33). $\blacksquare$</p>
+<p><strong>Putting the pieces together.</strong> The outline needed $\eta\le m^2/L$; the pure Newton phase needs $\eta\le3(1-2\alpha)m^2/L$. Both hold with</p>
+$$\eta=\min\{1,\ 3(1-2\alpha)\}\frac{m^2}{L}.$$
+<p>Then $\eta^2=\min\{1,9(1-2\alpha)^2\}m^4/L^2$, and (9.38) gives $\gamma=\alpha\beta\min\{1,9(1-2\alpha)^2\}m^5/(M^2L^2)$. Substituting into (9.37), the number of iterations is at most</p>
+$$6+\frac{M^2L^2/m^5}{\alpha\beta\min\{1,9(1-2\alpha)^2\}}\big(f(x^{(0)})-p^\star\big).\qquad\text{(9.40)}$$
+<p>This bound is a theorem, but not a practical estimate: it depends on $m$, $M$ and $L$, which are almost never known, and the dependence $M^2L^2/m^5$ is very pessimistic. Its value is to prove convergence and to show its two-phase structure.</p>
+
+<h3>Examples (§9.5.4)</h3>
+<div class="ex"><p><strong>Example in $\mathbf{R}^2$.</strong> Newton's method with backtracking ($\alpha=0.1$, $\beta=0.7$) on the test function (9.20).</p>
+<p><strong>The picture (Figure 9.19).</strong> The rounded-triangle level curves, the Newton iterates starting at the upper left, and the ellipsoids $\{x\mid\|x-x^{(k)}\|_{\nabla^2f(x^{(k)})}\le1\}$ at $x^{(0)}$ and $x^{(1)}$. Both ellipsoids are wide and flat, closely matching the local shape of the level curves, and the iterates head almost straight for the minimizer. The method works well precisely because these ellipsoids approximate the sublevel sets well.</p>
+<p><strong>The picture (Figure 9.20).</strong> Error against iteration on a log scale: very high accuracy in only five iterations, with the curve bending sharply downward. Quadratic convergence is visible in the last step, which cuts the error from about $10^{-5}$ to about $10^{-10}$: the exponent doubles.</p></div>
+<div class="ex"><p><strong>Example in $\mathbf{R}^{100}$.</strong> The objective (9.21) of the previous lesson, with the same data and starting point as used there for gradient descent.</p>
+<p><strong>The picture (Figure 9.21).</strong> Error against iteration for backtracking ($\alpha=0.01$, $\beta=0.5$) and for exact line search. With backtracking, very high accuracy is reached in eight iterations, and quadratic convergence is clearly visible from about the third iteration. Exact line search needs only one iteration fewer. This is typical: an exact line search improves Newton's method very little.</p>
+<p><strong>The picture (Figure 9.22).</strong> The step sizes: backtracking takes one backtracking step (so $t=0.5$) in each of the first two iterations, and $t=1$ from then on. The exact line search steps are about $0.75$ and $0.9$ in the first two iterations, then overshoot to about $1.6$ and $1.5$, and settle at $t\approx1$ from the fifth iteration on.</p>
+<p><em>Parameters.</em> $\alpha$ and $\beta$ have little effect here (and in other examples). With $\alpha=0.01$ fixed and $\beta$ between $0.2$ and $1$, between 8 and 12 iterations are needed. With $\beta=0.5$ fixed, 8 iterations are needed for every $\alpha$ between $0.005$ and $0.5$. Practical implementations therefore typically use backtracking with a small $\alpha$, such as $0.01$, and a larger $\beta$, such as $0.5$.</p>
+<p>(Compare with the previous lesson: gradient descent on the same problem needed roughly 140 to 175 iterations to reduce the error by $10^6$.)</p></div>
+<div class="ex"><p><strong>Example in $\mathbf{R}^{10000}$.</strong> A larger problem,</p>
+$$\text{minimize}\quad-\sum_{i=1}^n\log(1-x_i^2)-\sum_{i=1}^m\log(b_i-a_i^Tx),$$
+<p>with $m=100000$ and $n=10000$, and randomly generated sparse vectors $a_i$. Backtracking with $\alpha=0.01$, $\beta=0.5$.</p>
+<p><strong>The picture (Figure 9.23).</strong> The convergence plot looks like the previous ones: an initial phase of about 13 iterations in which the error decreases roughly linearly, followed by a quadratically convergent phase that reaches very high accuracy in 4 or 5 more iterations: 18 iterations in total for a problem with ten thousand variables.</p></div>
+<h4>Affine invariance of Newton's method</h4>
+<p>Newton's method as a whole, not just its step, is independent of linear (or affine) changes of coordinates. Let $x^{(k)}$ be the iterates of Newton's method applied to $f:\mathbf{R}^n\to\mathbf{R}$, let $T\in\mathbf{R}^{n\times n}$ be nonsingular, and let $\bar f(y)=f(Ty)$. Run Newton's method on $\bar f$ with the same backtracking parameters, starting from $y^{(0)}=T^{-1}x^{(0)}$. Then</p>
+$$Ty^{(k)}=x^{(k)}\quad\text{for all }k.$$
+<p>The induction step: if $Ty=x$, the Newton steps satisfy $T\Delta y_{\mathrm{nt}}=\Delta x_{\mathrm{nt}}$ (§9.5.1), so $\bar f(y+t\Delta y_{\mathrm{nt}})=f(x+t\Delta x_{\mathrm{nt}})$ for every $t$, and the slopes agree, $\nabla\bar f(y)^T\Delta y_{\mathrm{nt}}=-\lambda^2=\nabla f(x)^T\Delta x_{\mathrm{nt}}$. Hence every backtracking test has the same outcome and the same $t$ is chosen, so $T(y+t\Delta y_{\mathrm{nt}})=x+t\Delta x_{\mathrm{nt}}$. Even the stopping criterion is identical, because the Newton decrement is affine invariant. This is in sharp contrast with the gradient method and steepest descent, which are strongly affected by the choice of coordinates.</p>
+<p><em>Illustration.</em> Take the family (9.22) of the previous lesson, rescaled by the parameter $\gamma$. There the gradient method became useless for $\gamma$ below about $0.05$ or above about $20$. Newton's method ($\alpha=0.01$, $\beta=0.5$) solves the problem, to far higher accuracy, in nine iterations for every $\gamma$ from $10^{-10}$ to $10^{10}$.</p>
+<p><em>Finite precision.</em> In floating-point arithmetic Newton's method is not exactly invariant under coordinate changes or insensitive to the conditioning of the sublevel sets. But condition numbers up to very large values, such as $10^{10}$, do not harm a real implementation, while the gradient method tolerates a far smaller range. For gradient and steepest descent methods the choice of coordinates (the conditioning of the sublevel sets) is a first-order issue. For Newton's method it is a second-order issue, whose only effect is on the numerical linear algebra needed to compute the Newton step.</p>
+<h4>Summary of Newton's method</h4>
+<p>Compared with gradient and steepest descent methods, Newton's method has strong advantages:</p>
+<ul>
+<li>Convergence is fast in general and quadratic near $x^\star$. Once the quadratically convergent phase is reached, at most about six further iterations give a very accurate solution.</li>
+<li>It is affine invariant: insensitive to the choice of coordinates and to the conditioning of the sublevel sets.</li>
+<li>It scales well with problem size. Its behaviour on problems in $\mathbf{R}^{10000}$ is similar to that on problems in $\mathbf{R}^{10}$, with only a modest increase in the number of iterations.</li>
+<li>Its good performance does not depend on tuning parameters. For steepest descent, by contrast, the choice of norm is critical.</li>
+</ul>
+<p>The main drawback is the cost of forming and storing the Hessian and of computing the Newton step, which requires solving a system of linear equations. A later lesson shows that structure can often reduce this cost greatly (with the techniques of numerical linear algebra from an earlier lesson). Another alternative is the family of <strong>quasi-Newton methods</strong>, which build the search direction with less work while keeping some of Newton's advantages, such as fast convergence near $x^\star$; the book does not cover them.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Steepest descent for a norm $\|\cdot\|$: $\Delta x_{\mathrm{nsd}}=\operatorname{argmin}\{\nabla f(x)^Tv\mid\|v\|\le1\}$, $\Delta x_{\mathrm{sd}}=\|\nabla f(x)\|_*\Delta x_{\mathrm{nsd}}$, with $\nabla f(x)^T\Delta x_{\mathrm{sd}}=-\|\nabla f(x)\|_*^2$. Euclidean norm: gradient descent. Quadratic norm $\|\cdot\|_P$: $\Delta x_{\mathrm{sd}}=-P^{-1}\nabla f(x)$, which is gradient descent in coordinates $\bar x=P^{1/2}x$. $\ell_1$-norm: coordinate descent on a largest partial derivative.</li>
+<li>Steepest descent with backtracking converges linearly in any norm, $c=1-2m\alpha\tilde\gamma^2\min\{1,\beta\gamma^2/M\}$. Choosing $P\approx\nabla^2f(x^\star)$ makes the transformed problem well conditioned (on the $\mathbf{R}^2$ example: $P_1$ gives condition number $1.125$, $P_2$ gives $18$).</li>
+<li>Newton step $\Delta x_{\mathrm{nt}}=-\nabla^2f(x)^{-1}\nabla f(x)$: minimizer of the quadratic model, steepest descent step in the Hessian norm, solution of the linearized optimality condition. It is affine invariant: $\Delta y_{\mathrm{nt}}=T^{-1}\Delta x_{\mathrm{nt}}$.</li>
+<li>Newton decrement $\lambda(x)=(\nabla f^T\nabla^2f^{-1}\nabla f)^{1/2}=\|\Delta x_{\mathrm{nt}}\|_{\nabla^2f(x)}$; $\lambda^2/2=f(x)-\inf\hat f$ estimates $f(x)-p^\star$; $\nabla f^T\Delta x_{\mathrm{nt}}=-\lambda^2$; stop when $\lambda^2/2\le\epsilon$; affine invariant.</li>
+<li>Classical analysis (with $mI\preceq\nabla^2f\preceq MI$ and $L$-Lipschitz Hessian): if $\|\nabla f\|_2\ge\eta$, $f$ drops by at least $\gamma=\alpha\beta\eta^2m/M^2$ (step $t\ge\beta m/M$); if $\|\nabla f\|_2\lt\eta$ with $\eta=\min\{1,3(1-2\alpha)\}m^2/L$, the unit step is accepted and $\frac{L}{2m^2}\|\nabla f(x^+)\|_2\le(\frac{L}{2m^2}\|\nabla f(x)\|_2)^2$. Hence at most $(f(x^{(0)})-p^\star)/\gamma+\log_2\log_2(\epsilon_0/\epsilon)$ iterations, $\epsilon_0=2m^3/L^2$; roughly "damped phase $+\ 6$".</li>
+<li>In practice: 5 to 20 iterations regardless of dimension or conditioning, little sensitivity to $\alpha,\beta$ (use $\alpha\approx0.01$, $\beta\approx0.5$). The price is a linear solve per iteration.</li>
+</ul>

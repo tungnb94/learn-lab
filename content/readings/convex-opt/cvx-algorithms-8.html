@@ -1,0 +1,206 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §11.7–11.8 section by section, in the book's notation: the primal-dual search direction and its relation to the barrier step, the surrogate duality gap, the basic primal-dual interior-point method with its line search and numerical behaviour, and the implementation of interior-point methods by exploiting structure in the Newton equations. The matching EE364a material is the last part of the slide deck on interior-point methods (primal-dual methods).</p>
+<p>The setting is problem (11.1) of the earlier lessons: minimize $f_0(x)$ subject to $f_i(x)\le0$, $i=1,\dots,m$, and $Ax=b$, with convex, twice continuously differentiable $f_i$, $\operatorname{rank}A=p$. Recall the central path $x^\star(t)$, the associated dual points $\lambda_i^\star(t)=-1/(tf_i(x^\star(t)))$, $\nu^\star(t)$, with duality gap $m/t$, and the modified KKT equations (11.15), in which complementary slackness is replaced by $-\lambda_if_i(x)=1/t$.</p>
+
+<h3>Primal-dual interior-point methods (§11.7)</h3>
+<p>Primal-dual interior-point methods are close relatives of the barrier method. The differences:</p>
+<ul>
+<li><strong>One loop.</strong> There is no split into inner (Newton) and outer (centering) iterations. Every iteration updates both the primal and the dual variables.</li>
+<li><strong>A different direction.</strong> The search direction comes from Newton's method applied to the modified KKT equations, the optimality conditions of the log barrier centering problem, without first eliminating $\lambda$. The resulting directions are similar to the barrier method's, but not identical.</li>
+<li><strong>Infeasible iterates.</strong> The primal and dual iterates need not be feasible; feasibility is reached only in the limit.</li>
+</ul>
+<p>In many cases a primal-dual method needs less work than the barrier method, and the advantage is largest at high accuracy, since its convergence can be superlinear. For the standard problem classes (LP, QP, SOCP, GP, SDP), specialized primal-dual codes beat the barrier method. For general nonlinear convex problems they were, at the time the book was written, an active research topic with very promising results. A further advantage is that they can handle problems that are feasible but not strictly feasible, though this is not pursued here.</p>
+<p>The method below is a basic one for (11.1), presented without convergence analysis.</p>
+
+<h3>Primal-dual search direction (§11.7.1)</h3>
+<p>Write the modified KKT conditions (11.15) as $r_t(x,\lambda,\nu)=0$, with $t\gt0$ and</p>
+$$r_t(x,\lambda,\nu)=\begin{bmatrix}\nabla f_0(x)+Df(x)^T\lambda+A^T\nu\\ -\operatorname{diag}(\lambda)f(x)-(1/t)\mathbf{1}\\ Ax-b\end{bmatrix}.\qquad(11.53)$$
+<p>Here the constraint functions are stacked into a vector function $f:\mathbf{R}^n\to\mathbf{R}^m$, and $Df$ is its derivative matrix:</p>
+$$f(x)=\begin{bmatrix}f_1(x)\\ \vdots\\ f_m(x)\end{bmatrix},\qquad Df(x)=\begin{bmatrix}\nabla f_1(x)^T\\ \vdots\\ \nabla f_m(x)^T\end{bmatrix}.$$
+<p>If $(x,\lambda,\nu)$ satisfies $r_t(x,\lambda,\nu)=0$ and $f_i(x)\lt0$, then (by the KKT characterization of central points in an earlier lesson) $x=x^\star(t)$, $\lambda=\lambda^\star(t)$, $\nu=\nu^\star(t)$. In particular $x$ is primal feasible, $(\lambda,\nu)$ is dual feasible, and the duality gap is $m/t$.</p>
+<div class="thm"><p><strong>Definition (residuals).</strong> The three blocks of $r_t$ are named</p>
+$$r_{\rm dual}=\nabla f_0(x)+Df(x)^T\lambda+A^T\nu,\qquad r_{\rm cent}=-\operatorname{diag}(\lambda)f(x)-(1/t)\mathbf{1},\qquad r_{\rm pri}=Ax-b:$$
+<p>the <strong>dual residual</strong>, the <strong>centrality residual</strong> (the residual of the modified complementarity condition), and the <strong>primal residual</strong>.</p></div>
+<p>The dual residual is the gradient of the Lagrangian; it vanishes exactly when $x$ minimizes $L(\cdot,\lambda,\nu)$, that is, when $(\lambda,\nu)$ is dual feasible (given $\lambda\succeq0$).</p>
+<p><strong>The Newton step.</strong> Fix $t$ and consider a point with $f(x)\prec0$, $\lambda\succ0$. Write $y=(x,\lambda,\nu)$ for the current point and $\Delta y=(\Delta x,\Delta\lambda,\Delta\nu)$ for the step. Newton's method for the nonlinear equations $r_t(y)=0$, now <em>without</em> eliminating $\lambda$ first (as was done in §11.3.4), linearizes:</p>
+$$r_t(y+\Delta y)\approx r_t(y)+Dr_t(y)\Delta y=0,\qquad\text{i.e.}\qquad\Delta y=-Dr_t(y)^{-1}r_t(y).$$
+<p>Differentiating each block of (11.53):</p>
+<ul>
+<li>$r_{\rm dual}$ has derivative $\nabla^2f_0(x)+\sum_i\lambda_i\nabla^2f_i(x)$ in $x$, $Df(x)^T$ in $\lambda$, and $A^T$ in $\nu$;</li>
+<li>the $i$th entry of $r_{\rm cent}$ is $-\lambda_if_i(x)-1/t$, with derivative $-\lambda_i\nabla f_i(x)^T$ in $x$ and $-f_i(x)$ in $\lambda_i$; stacked, these are $-\operatorname{diag}(\lambda)Df(x)$ and $-\operatorname{diag}(f(x))$;</li>
+<li>$r_{\rm pri}$ has derivative $A$ in $x$.</li>
+</ul>
+<p>So the Newton equations are</p>
+$$\begin{bmatrix}\nabla^2f_0(x)+\sum_{i=1}^m\lambda_i\nabla^2f_i(x) & Df(x)^T & A^T\\ -\operatorname{diag}(\lambda)Df(x) & -\operatorname{diag}(f(x)) & 0\\ A & 0 & 0\end{bmatrix}\begin{bmatrix}\Delta x\\ \Delta\lambda\\ \Delta\nu\end{bmatrix}=-\begin{bmatrix}r_{\rm dual}\\ r_{\rm cent}\\ r_{\rm pri}\end{bmatrix}.\qquad(11.54)$$
+<div class="thm"><p><strong>Definition (primal-dual search direction).</strong> The solution $\Delta y_{\rm pd}=(\Delta x_{\rm pd},\Delta\lambda_{\rm pd},\Delta\nu_{\rm pd})$ of (11.54) is the <strong>primal-dual search direction</strong>.</p></div>
+<p>The primal and dual parts of the direction are coupled, both through the coefficient matrix and through the residuals: for example, $\Delta x_{\rm pd}$ depends on the current $\lambda$ and $\nu$, not only on $x$. Note also that if $Ax=b$ already holds ($r_{\rm pri}=0$), the last block gives $A\Delta x_{\rm pd}=0$, so $\Delta x_{\rm pd}$ is a feasible direction: $A(x+s\Delta x_{\rm pd})=b$ for every $s$.</p>
+<h4>Comparison with barrier method search directions</h4>
+<p>Start from (11.54) and eliminate $\Delta\lambda_{\rm pd}$. The second block row, $-\operatorname{diag}(\lambda)Df(x)\Delta x_{\rm pd}-\operatorname{diag}(f(x))\Delta\lambda_{\rm pd}=-r_{\rm cent}$, can be solved for $\Delta\lambda_{\rm pd}$ because $f(x)\prec0$ makes $\operatorname{diag}(f(x))$ invertible:</p>
+$$\Delta\lambda_{\rm pd}=-\operatorname{diag}(f(x))^{-1}\operatorname{diag}(\lambda)Df(x)\Delta x_{\rm pd}+\operatorname{diag}(f(x))^{-1}r_{\rm cent}.$$
+<p>Substituting into the first block row gives</p>
+$$\begin{bmatrix}H_{\rm pd} & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\rm pd}\\ \Delta\nu_{\rm pd}\end{bmatrix}=-\begin{bmatrix}r_{\rm dual}+Df(x)^T\operatorname{diag}(f(x))^{-1}r_{\rm cent}\\ r_{\rm pri}\end{bmatrix}=-\begin{bmatrix}\nabla f_0(x)+(1/t)\sum_{i=1}^m\frac{1}{-f_i(x)}\nabla f_i(x)+A^T\nu\\ r_{\rm pri}\end{bmatrix},\qquad(11.55)$$
+<p>where</p>
+$$H_{\rm pd}=\nabla^2f_0(x)+\sum_{i=1}^m\lambda_i\nabla^2f_i(x)+\sum_{i=1}^m\frac{\lambda_i}{-f_i(x)}\nabla f_i(x)\nabla f_i(x)^T.\qquad(11.56)$$
+<p>Two small computations justify these formulas. In the matrix, $-Df^T\operatorname{diag}(f)^{-1}\operatorname{diag}(\lambda)Df=\sum_i\frac{\lambda_i}{-f_i}\nabla f_i\nabla f_i^T$. In the right side, $\operatorname{diag}(f)^{-1}r_{\rm cent}$ has entries $(-\lambda_if_i-1/t)/f_i=-\lambda_i+\frac{1}{t}\cdot\frac{1}{-f_i}$, so $Df^T\operatorname{diag}(f)^{-1}r_{\rm cent}=-Df^T\lambda+(1/t)\sum_i\frac{1}{-f_i}\nabla f_i$; added to $r_{\rm dual}$, the $Df^T\lambda$ terms cancel.</p>
+<p>Now compare with the barrier method. Its Newton step for the centering problem with parameter $t$ is (11.14), which, written for a possibly infeasible $x$ (the infeasible start Newton step), is</p>
+$$\begin{bmatrix}H_{\rm bar} & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\rm bar}\\ \nu_{\rm bar}\end{bmatrix}=-\begin{bmatrix}t\nabla f_0(x)+\nabla\phi(x)\\ r_{\rm pri}\end{bmatrix}=-\begin{bmatrix}t\nabla f_0(x)+\sum_{i=1}^m\frac{1}{-f_i(x)}\nabla f_i(x)\\ r_{\rm pri}\end{bmatrix},\qquad(11.57)$$
+<p>with</p>
+$$H_{\rm bar}=t\nabla^2f_0(x)+\sum_{i=1}^m\frac{1}{-f_i(x)}\nabla^2f_i(x)+\sum_{i=1}^m\frac{1}{f_i(x)^2}\nabla f_i(x)\nabla f_i(x)^T.\qquad(11.58)$$
+<p>(If $x$ is feasible, $r_{\rm pri}=0$ and $\Delta x_{\rm bar}$ is the feasible Newton step $\Delta x_{\rm nt}$ of (11.14).)</p>
+<p><strong>Observation 1: same structure.</strong> The two systems (11.55) and (11.57) have coefficient matrices of the same shape, and $H_{\rm pd}$ and $H_{\rm bar}$ are both positive linear combinations of the same matrices</p>
+$$\nabla^2f_0(x),\quad\nabla^2f_1(x),\dots,\nabla^2f_m(x),\quad\nabla f_1(x)\nabla f_1(x)^T,\dots,\nabla f_m(x)\nabla f_m(x)^T.$$
+<p>Any method that computes the barrier Newton step efficiently (exploiting sparsity, for instance) therefore computes the primal-dual direction just as efficiently.</p>
+<p><strong>Observation 2: same right side, different weights.</strong> Divide the first block row of (11.57) by $t$ and introduce $\Delta\nu_{\rm bar}=(1/t)\nu_{\rm bar}-\nu$, with $\nu$ arbitrary (here, the current dual iterate). Moving $A^T\nu$ to the right side gives</p>
+$$\begin{bmatrix}(1/t)H_{\rm bar} & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\rm bar}\\ \Delta\nu_{\rm bar}\end{bmatrix}=-\begin{bmatrix}\nabla f_0(x)+(1/t)\sum_{i=1}^m\frac{1}{-f_i(x)}\nabla f_i(x)+A^T\nu\\ r_{\rm pri}\end{bmatrix}.$$
+<p>The right side is now identical to that of the primal-dual system (11.55) at the same $x,\lambda,\nu$. The coefficient matrices differ only in the $(1,1)$ block:</p>
+$$\begin{aligned}H_{\rm pd}&=\nabla^2f_0(x)+\sum_{i=1}^m\lambda_i\nabla^2f_i(x)+\sum_{i=1}^m\frac{\lambda_i}{-f_i(x)}\nabla f_i(x)\nabla f_i(x)^T,\\(1/t)H_{\rm bar}&=\nabla^2f_0(x)+\sum_{i=1}^m\frac{1}{-tf_i(x)}\nabla^2f_i(x)+\sum_{i=1}^m\frac{1}{tf_i(x)^2}\nabla f_i(x)\nabla f_i(x)^T.\end{aligned}$$
+<p>The barrier method uses the weights $1/(-tf_i(x))$, which are the values that $\lambda_i$ would have if $x$ were exactly central; the primal-dual method uses the actual current $\lambda_i$. When $-f_i(x)\lambda_i=1/t$ for all $i$ (exact centrality), $\lambda_i=1/(-tf_i)$, the two matrices coincide, and so do the search directions. Away from the central path, the primal-dual method lets the dual variables carry their own information instead of recomputing them from $x$.</p>
+
+<h3>The surrogate duality gap (§11.7.2)</h3>
+<p>In the primal-dual method the iterates $x^{(k)},\lambda^{(k)},\nu^{(k)}$ are generally infeasible until the limit, so there is no true duality gap $\eta^{(k)}$ to evaluate, unlike at the outer iterations of the barrier method. A substitute is used.</p>
+<div class="thm"><p><strong>Definition (surrogate duality gap).</strong> For any $x$ with $f(x)\prec0$ and $\lambda\succeq0$,</p>
+$$\hat\eta(x,\lambda)=-f(x)^T\lambda.\qquad(11.59)$$</div>
+<p>It would be the actual duality gap if $x$ were primal feasible and $(\lambda,\nu)$ dual feasible ($r_{\rm pri}=0$, $r_{\rm dual}=0$): then $x$ minimizes the Lagrangian, so $g(\lambda,\nu)=f_0(x)+\lambda^Tf(x)+\nu^T(Ax-b)=f_0(x)+\lambda^Tf(x)$, and $f_0(x)-g(\lambda,\nu)=-f(x)^T\lambda$. On the central path, $-f_i\lambda_i=1/t$ for each $i$, so $\hat\eta=m/t$; accordingly, the value of $t$ that "corresponds" to a surrogate gap $\hat\eta$ is $m/\hat\eta$.</p>
+
+<h3>Primal-dual interior-point method (§11.7.3)</h3>
+<div class="thm"><p><strong>Algorithm 11.2 (primal-dual interior-point method).</strong></p>
+<p><strong>given</strong> $x$ with $f_1(x)\lt0,\dots,f_m(x)\lt0$, $\lambda\succ0$, $\mu\gt1$, $\epsilon_{\rm feas}\gt0$, $\epsilon\gt0$.<br><strong>repeat</strong></p>
+<ol>
+<li><em>Determine $t$.</em> Set $t:=\mu m/\hat\eta$.</li>
+<li><em>Compute the primal-dual search direction</em> $\Delta y_{\rm pd}$.</li>
+<li><em>Line search and update.</em> Determine a step length $s\gt0$ and set $y:=y+s\Delta y_{\rm pd}$.</li>
+</ol>
+<p><strong>until</strong> $\|r_{\rm pri}\|_2\le\epsilon_{\rm feas}$, $\|r_{\rm dual}\|_2\le\epsilon_{\rm feas}$, and $\hat\eta\le\epsilon$.</p></div>
+<p><strong>Step 1.</strong> The value $m/\hat\eta$ is the $t$ that matches the current surrogate gap; $t$ is set to $\mu$ times this. If the current point were central with parameter $t$ (gap $m/t$), step 1 would multiply $t$ by $\mu$, exactly the barrier method's update. The difference is that here $t$ is re-derived from the current point at every iteration instead of being held fixed for a whole centering. Values of $\mu$ around 10 seem to work well.</p>
+<p><strong>Stopping.</strong> The method stops when $x$ is primal feasible and $(\lambda,\nu)$ dual feasible to within $\epsilon_{\rm feas}$, and the surrogate gap is below $\epsilon$. Because convergence is often faster than linear, it is common to choose both tolerances small.</p>
+<h4>Line search</h4>
+<p>The line search is a standard backtracking search on the norm of the residual, modified to keep $\lambda\succ0$ and $f(x)\prec0$. Denote the current iterate by $x,\lambda,\nu$, the candidate next iterate by</p>
+$$x^+=x+s\Delta x_{\rm pd},\qquad\lambda^+=\lambda+s\Delta\lambda_{\rm pd},\qquad\nu^+=\nu+s\Delta\nu_{\rm pd},$$
+<p>and the residual at $y^+$ by $r^+$.</p>
+<ol>
+<li><em>Keep $\lambda$ nonnegative.</em> Compute the largest step in $[0,1]$ that keeps $\lambda^+\succeq0$:
+$$s^{\max}=\sup\{s\in[0,1]\mid\lambda+s\Delta\lambda\succeq0\}=\min\big\{1,\ \min\{-\lambda_i/\Delta\lambda_i\mid\Delta\lambda_i\lt0\}\big\}.$$
+Only components with $\Delta\lambda_i\lt0$ can reach zero, and component $i$ reaches it at $s=-\lambda_i/\Delta\lambda_i$.</li>
+<li><em>Keep $x$ strictly feasible for the inequalities.</em> Start with $s=0.99s^{\max}$ (the factor $0.99$ keeps $\lambda^+\succ0$ strictly) and multiply $s$ by $\beta\in(0,1)$ until $f(x^+)\prec0$.</li>
+<li><em>Sufficient decrease.</em> Keep multiplying $s$ by $\beta$ until
+$$\|r_t(x^+,\lambda^+,\nu^+)\|_2\le(1-\alpha s)\|r_t(x,\lambda,\nu)\|_2.$$</li>
+</ol>
+<p>The usual choices are those of Newton's method: $\alpha$ between $0.01$ and $0.1$, $\beta$ between $0.3$ and $0.8$.</p>
+<p>One iteration is thus one step of the infeasible start Newton method for $r_t(x,\lambda,\nu)=0$, modified to maintain $\lambda\succ0$ and $f(x)\prec0$ (equivalently, with $\operatorname{dom}r_t$ restricted to that set). The argument that proves convergence of the infeasible start Newton method (from an earlier lesson) also shows that this line search terminates after finitely many backtracking steps.</p>
+<p><strong>Beyond the book: Mehrotra's predictor-corrector.</strong> Production LP, QP and conic solvers use a refinement of Algorithm 11.2 due to Mehrotra (1992; cited in the book's bibliography). Each iteration factors the Newton matrix once and solves with it twice. The <em>predictor</em> solves (11.54) with the centering term dropped ($1/t=0$, the pure Newton step for the KKT conditions) and measures how much this "affine" step could reduce the gap before hitting the boundary. That measurement sets $t$ adaptively: a large reduction means little centering is needed, a small one means much. The <em>corrector</em> then solves again with the same factorization, using a right side that contains the chosen centering term and a second-order correction for the product terms $\lambda_if_i$ that linearization ignores. Since the factorization dominates the cost, two solves cost little more than one, and the iteration count drops noticeably.</p>
+
+<h3>Examples (§11.7.4)</h3>
+<p>The test problems are those of §11.3.2 (an earlier lesson), with one change: instead of starting on the central path, the method starts at a randomly generated $x^{(0)}$ with $f(x^{(0)})\prec0$, and $\lambda_i^{(0)}=-1/f_i(x^{(0)})$, so that $-f_i(x^{(0)})\lambda_i^{(0)}=1$ for each $i$ and the initial surrogate gap is $\hat\eta=m=100$. The parameters are</p>
+$$\mu=10,\qquad\beta=0.5,\qquad\epsilon=10^{-8},\qquad\alpha=0.01.$$
+<div class="ex"><p><strong>Small LP and GP.</strong> First the small LP of §11.3.2, with $m=100$ inequalities and $n=50$ variables. Progress is measured by the surrogate gap $\hat\eta$ and by the norm of the primal and dual residuals,</p>
+$$r_{\rm feas}=\big(\|r_{\rm pri}\|_2^2+\|r_{\rm dual}\|_2^2\big)^{1/2}.$$
+<p>(The starting point is primal feasible, so here $r_{\rm feas}$ is just the dual residual norm.)</p>
+<p><strong>The picture.</strong> Figure 11.21 has two panels against iteration number (0 to 30). The left shows $\hat\eta$ on a log scale falling from $10^2$ to below $10^{-8}$ in about 28 iterations, slowly at first and steeply towards the end. The right shows $r_{\rm feas}$ falling quickly and reaching zero to machine precision (about $10^{-15}$ on the plot) in 24 iterations. Compared with the barrier method, the primal-dual method is faster, and especially so when high accuracy is required: the final stretch from moderate to very high accuracy takes only a few iterations, instead of further full centering steps.</p>
+<p>Figure 11.22 shows the same two plots for the GP of §11.3.2. The behaviour is similar to the LP.</p></div>
+<div class="ex"><p><strong>A family of LPs.</strong> The same 2000 standard form LPs of §11.3.2 (100 random instances for each of 20 values of $m$ from 10 to 1000, with $n=2m$) are solved by the primal-dual method, started at $x^{(0)}=\mathbf{1}$, $\lambda^{(0)}=\mathbf{1}$, $\nu^{(0)}=0$ and stopped with $\epsilon=10^{-8}$.</p>
+<p><strong>The picture.</strong> Figure 11.23 shows the mean number of iterations, with one-standard-deviation error bars, against $m$ on a log axis. The count goes from about 15 to about 35 and grows roughly like $\log m$. Compared with the barrier method on the same problems (figure 11.8 of an earlier lesson: about 21 to 27 Newton steps), the primal-dual method takes only slightly more iterations, even though it starts from infeasible points (the starting point satisfies $x\succ0$ but not $Ax=b$) and reaches a much higher accuracy ($10^{-8}$ against a gap reduction of $10^4$).</p></div>
+
+<h3>Implementation (§11.8)</h3>
+<p>The main cost of the barrier method is computing the Newton step for the centering problem, i.e. solving linear systems</p>
+$$\begin{bmatrix}H & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\rm nt}\\ \nu_{\rm nt}\end{bmatrix}=-\begin{bmatrix}g\\ 0\end{bmatrix},\qquad(11.60)$$
+<p>with</p>
+$$H=t\nabla^2f_0(x)+\sum_{i=1}^m\frac{1}{f_i(x)^2}\nabla f_i(x)\nabla f_i(x)^T+\sum_{i=1}^m\frac{1}{-f_i(x)}\nabla^2f_i(x),\qquad g=t\nabla f_0(x)+\sum_{i=1}^m\frac{1}{-f_i(x)}\nabla f_i(x).$$
+<p>The primal-dual Newton equations (after eliminating $\Delta\lambda$, as in (11.55)) have exactly the same structure, so everything in this section applies to primal-dual methods as well.</p>
+<p>The coefficient matrix of (11.60) is a KKT matrix, so all the techniques of the earlier lessons on solving KKT systems (§9.7 and §10.4) apply: block elimination, and exploitation of sparsity, diagonal-plus-low-rank structure and the like. Two generic situations illustrate how structure in the problem passes into the Newton system.</p>
+<p><strong>Sparse problems.</strong> Suppose the objective and each constraint function depend on only a modest number of variables. Then all gradients and Hessians are sparse, and so is $A$. Provided $m$ is not too large, $H$ is then likely to be sparse (each term $\nabla f_i\nabla f_i^T$ or $\nabla^2f_i$ only fills the block of variables that $f_i$ touches), and a sparse solver can compute the Newton step. This still works well when the KKT matrix has a few relatively dense rows and columns, as happens, for example, with a few equality constraints that involve many variables.</p>
+<p><strong>Separable objective and a few linear inequality constraints.</strong> Suppose $f_0$ is separable and there are relatively few linear equality and inequality constraints. Then $\nabla^2f_0(x)$ is diagonal and the $\nabla^2f_i(x)$ vanish, so $H$ is diagonal plus a low-rank matrix (one rank-one term $\nabla f_i\nabla f_i^T/f_i^2$ per inequality). Such an $H$ is easy to invert (by the matrix inversion lemma), and the KKT system can be solved efficiently. The same idea applies whenever $\nabla^2f_0(x)$ is easy to invert, e.g. banded, sparse or block diagonal.</p>
+
+<h3>Standard form linear programming (§11.8.1)</h3>
+<p>Consider the barrier method for the standard form LP</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx\\ \text{subject to} & Ax=b,\quad x\succeq0,\end{array}\qquad A\in\mathbf{R}^{m\times n}.$$
+<p>The centering problem is to minimize $tc^Tx-\sum_{i=1}^n\log x_i$ subject to $Ax=b$. Its gradient is $tc-\operatorname{diag}(x)^{-1}\mathbf{1}$ and its Hessian $\operatorname{diag}(x)^{-2}$, so the Newton equations are</p>
+$$\begin{bmatrix}\operatorname{diag}(x)^{-2} & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\rm nt}\\ \nu_{\rm nt}\end{bmatrix}=\begin{bmatrix}-tc+\operatorname{diag}(x)^{-1}\mathbf{1}\\ 0\end{bmatrix}.$$
+<p>They are usually solved by eliminating $\Delta x_{\rm nt}$. The first block row gives</p>
+$$\Delta x_{\rm nt}=\operatorname{diag}(x)^2\big(-tc+\operatorname{diag}(x)^{-1}\mathbf{1}-A^T\nu_{\rm nt}\big)=-t\operatorname{diag}(x)^2c+x-\operatorname{diag}(x)^2A^T\nu_{\rm nt}.$$
+<p>Substituting into $A\Delta x_{\rm nt}=0$ and using $Ax=b$:</p>
+$$A\operatorname{diag}(x)^2A^T\nu_{\rm nt}=-tA\operatorname{diag}(x)^2c+b.$$
+<p>The coefficient matrix $A\operatorname{diag}(x)^2A^T$ is $m\times m$ and positive definite, because $\operatorname{rank}A=m$ and $x\succ0$. If $A$ is sparse, $A\operatorname{diag}(x)^2A^T$ usually is too, and a sparse Cholesky factorization can be used. Its sparsity pattern does not change from iteration to iteration (only the diagonal scaling $x$ does), so the symbolic part of the factorization (ordering and fill-in analysis) can be done once.</p>
+
+<h3>$\ell_1$-norm approximation (§11.8.2)</h3>
+<p>Consider the $\ell_1$-norm approximation problem</p>
+$$\text{minimize}\quad\|Ax-b\|_1,\qquad A\in\mathbf{R}^{m\times n},$$
+<p>with $m$ and $n$ large and $A$ structured (sparse, say), and compare its cost with that of the least-squares problem of minimizing $\|Ax-b\|_2^2$.</p>
+<p><strong>LP form.</strong> With auxiliary variables $y\in\mathbf{R}^m$ bounding $|Ax-b|$ componentwise ($-y\preceq Ax-b\preceq y$), the problem is the LP</p>
+$$\begin{array}{ll}\text{minimize} & \mathbf{1}^Ty\\ \text{subject to} & \begin{bmatrix}A & -I\\ -A & -I\end{bmatrix}\begin{bmatrix}x\\ y\end{bmatrix}\preceq\begin{bmatrix}b\\ -b\end{bmatrix}.\end{array}$$
+<p>The slacks of the two blocks of constraints are $b-Ax+y$ and $-b+Ax+y$. The log barrier is $-\sum\log(b-Ax+y)_i-\sum\log(-b+Ax+y)_i$, and the Hessian of a linear-inequality barrier is $C^T\operatorname{diag}(\text{slack})^{-2}C$, with $C$ the constraint matrix. So the Newton equation for the centering problem is</p>
+$$\begin{bmatrix}A^T & -A^T\\ -I & -I\end{bmatrix}\begin{bmatrix}D_1 & 0\\ 0 & D_2\end{bmatrix}\begin{bmatrix}A & -I\\ -A & -I\end{bmatrix}\begin{bmatrix}\Delta x_{\rm nt}\\ \Delta y_{\rm nt}\end{bmatrix}=-\begin{bmatrix}A^Tg_1\\ g_2\end{bmatrix},$$
+<p>where</p>
+$$D_1=\operatorname{diag}(b-Ax+y)^{-2},\qquad D_2=\operatorname{diag}(-b+Ax+y)^{-2},$$
+$$g_1=\operatorname{diag}(b-Ax+y)^{-1}\mathbf{1}-\operatorname{diag}(-b+Ax+y)^{-1}\mathbf{1},\qquad g_2=t\mathbf{1}-\operatorname{diag}(b-Ax+y)^{-1}\mathbf{1}-\operatorname{diag}(-b+Ax+y)^{-1}\mathbf{1}.$$
+<p>($A^Tg_1$ is the gradient of the barrier in $x$; $g_2$ is the gradient of $t\mathbf{1}^Ty$ plus the barrier in $y$.) Multiplying out the left side:</p>
+$$\begin{bmatrix}A^T(D_1+D_2)A & -A^T(D_1-D_2)\\ -(D_1-D_2)A & D_1+D_2\end{bmatrix}\begin{bmatrix}\Delta x_{\rm nt}\\ \Delta y_{\rm nt}\end{bmatrix}=-\begin{bmatrix}A^Tg_1\\ g_2\end{bmatrix}.$$
+<p><strong>Eliminating $\Delta y_{\rm nt}$.</strong> The $(2,2)$ block $D_1+D_2$ is diagonal and positive, so the second block row gives</p>
+$$\Delta y_{\rm nt}=(D_1+D_2)^{-1}\big(-g_2+(D_1-D_2)A\Delta x_{\rm nt}\big).$$
+<p>Substituting into the first block row,</p>
+$$A^T\Big((D_1+D_2)-(D_1-D_2)(D_1+D_2)^{-1}(D_1-D_2)\Big)A\Delta x_{\rm nt}=-A^Tg_1-A^T(D_1-D_2)(D_1+D_2)^{-1}g_2.$$
+<p>All matrices in the middle are diagonal, so they commute, and $(D_1+D_2)^2-(D_1-D_2)^2=4D_1D_2$. The reduced system is</p>
+$$A^TDA\,\Delta x_{\rm nt}=-A^Tg,\qquad(11.61)$$
+<p>with</p>
+$$D=4D_1D_2(D_1+D_2)^{-1}=2\big(\operatorname{diag}(y)^2+\operatorname{diag}(b-Ax)^2\big)^{-1},\qquad g=g_1+(D_1-D_2)(D_1+D_2)^{-1}g_2.$$
+<p>The second expression for $D$ follows componentwise: with $r=b-Ax$, $(D_1)_{ii}=1/(y_i+r_i)^2$ and $(D_2)_{ii}=1/(y_i-r_i)^2$, so $4D_1D_2/(D_1+D_2)=4/\big((y_i-r_i)^2+(y_i+r_i)^2\big)=2/(y_i^2+r_i^2)$. After solving (11.61), $\Delta y_{\rm nt}$ comes from the formula above.</p>
+<p><strong>Interpretation.</strong> Equations (11.61) are the normal equations of the weighted least-squares problem</p>
+$$\text{minimize}\quad\big\|D^{1/2}\big(A\Delta x+D^{-1}g\big)\big\|_2,$$
+<p>since setting the gradient $2A^TD^{1/2}D^{1/2}(A\Delta x+D^{-1}g)$ to zero gives $A^TDA\Delta x=-A^Tg$. So solving the $\ell_1$-norm approximation problem costs about as much as a small number (a few tens) of weighted least-squares problems with the same matrix $A$ and weights that change from iteration to iteration. Whatever structure makes least squares with $A$ fast (sparsity, for example) makes (11.61), and hence the $\ell_1$ problem, fast too. Note that the auxiliary variable $y$ doubled the number of variables, but the reduced system is only $n\times n$.</p>
+
+<h3>Semidefinite programming in inequality form (§11.8.3)</h3>
+<p>Consider the SDP</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx\\ \text{subject to} & \sum_{i=1}^nx_iF_i+G\preceq0,\end{array}$$
+<p>with variable $x\in\mathbf{R}^n$ and data $F_1,\dots,F_n,G\in\mathbf{S}^p$. The centering problem with the log-determinant barrier is</p>
+$$\text{minimize}\quad tc^Tx-\log\det\Big(-\sum_{i=1}^nx_iF_i-G\Big).$$
+<p>With $S=-\sum_ix_iF_i-G\succ0$, the Newton step solves $H\Delta x_{\rm nt}=-g$, where</p>
+$$H_{ij}=\operatorname{tr}(S^{-1}F_iS^{-1}F_j),\quad i,j=1,\dots,n,\qquad g_i=tc_i+\operatorname{tr}(S^{-1}F_i),\quad i=1,\dots,n.$$
+<p>(Since $\partial S/\partial x_i=-F_i$: the derivative of $-\log\det S$ in $x_i$ is $\operatorname{tr}(S^{-1}F_i)$, and differentiating again, using $d(S^{-1})=-S^{-1}(dS)S^{-1}$, gives $\operatorname{tr}(S^{-1}F_jS^{-1}F_i)$.) A standard approach forms $H$ and $g$ and solves by Cholesky factorization.</p>
+<p><strong>Cost, dense case.</strong> Assume all matrices are dense and track only the order of the flop count in $n$ and $p$.</p>
+<ul>
+<li>Form $S$: order $np^2$.</li>
+<li>Form $S^{-1}F_i$ for each $i$, by a Cholesky factorization of $S$ followed by back substitution with the columns of $F_i$ (or by forming $S^{-1}$ and multiplying): order $p^3$ each, order $np^3$ in total.</li>
+<li>Form each $H_{ij}=\operatorname{tr}\big((S^{-1}F_i)(S^{-1}F_j)\big)$ as an inner product of two $p\times p$ matrices: order $p^2$ each, for $n(n+1)/2$ pairs, order $n^2p^2$.</li>
+<li>Solve the $n\times n$ Newton system: order $n^3$.</li>
+</ul>
+<p>The total is of order</p>
+$$\max\{np^3,\ n^2p^2,\ n^3\}.$$
+<p><strong>Exploiting structure.</strong> Sparsity of the $F_i$ and $G$ generally cannot be exploited directly, because $H$ is often dense even when the data are sparse. One exception is a common block-diagonal structure of the $F_i$ and $G$; then every operation above can be done block by block. More generally, common sparsity can still speed up the <em>formation</em> of the (dense) $H$: if an ordering gives $S$ a reasonably sparse Cholesky factor, the products $S^{-1}F_i$ and hence the $H_{ij}$ can be computed far more cheaply.</p>
+<div class="ex"><p><strong>The constraint $\operatorname{diag}(x)\preceq B$.</strong> This frequently occurring case has $F_i=E_{ii}$, the matrix with a one in position $(i,i)$ and zeros elsewhere, and $G=-B$, so $S=B-\operatorname{diag}(x)$. Then</p>
+$$H_{ij}=\operatorname{tr}(S^{-1}E_{ii}S^{-1}E_{jj})=(S^{-1})_{ji}(S^{-1})_{ij}=(S^{-1})_{ij}^2,$$
+<p>because $\operatorname{tr}(ME_{ii}NE_{jj})$ picks out $M_{ji}N_{ij}$, and $S^{-1}$ is symmetric. So $H$ is the elementwise square of $S^{-1}$, and the cost of forming $H$ is that of forming $S^{-1}$: at most order $n^3$ if no other structure is used, compared with order $n^4$ from the general count with $p=n$.</p></div>
+
+<h3>Network rate optimization (§11.8.4)</h3>
+<p>This is a variation on the optimal network flow problem of an earlier lesson (§10.4.3), sometimes called the network rate optimization problem.</p>
+<p><strong>The model.</strong> A network is a directed graph with $L$ arcs, or links. Goods or packets travel through it along links. There are $n$ flows, with nonnegative rates $x_1,\dots,x_n$, the optimization variables. Each flow follows a fixed, predetermined path (route) from a source node to a destination node, and a link can carry several flows. The traffic on a link is the sum of the rates of the flows through it, and each link has a positive capacity, the most traffic it can carry. With the flow-link incidence matrix $A\in\mathbf{R}^{L\times n}$,</p>
+$$A_{ij}=\begin{cases}1 & \text{flow }j\text{ passes through link }i\\ 0 & \text{otherwise,}\end{cases}$$
+<p>the traffic on link $i$ is $(Ax)_i$ and the capacity constraints are $Ax\preceq c$, with $c_i$ the capacity of link $i$. A path typically uses only a small fraction of the links, so $A$ is sparse. The paths are data (encoded in $A$); only the rates are variables.</p>
+<p>The goal is to maximize a separable utility</p>
+$$U(x)=U_1(x_1)+\cdots+U_n(x_n),$$
+<p>with each $U_i$ concave and nondecreasing ($U_i(x_i)$ can be thought of as the income from carrying flow $i$ at rate $x_i$). The problem</p>
+$$\begin{array}{ll}\text{maximize} & U(x)\\ \text{subject to} & Ax\preceq c,\quad x\succeq0\end{array}\qquad(11.62)$$
+<p>is convex.</p>
+<p><strong>The Newton system.</strong> The barrier method minimizes, at each stage, by Newton's method,</p>
+$$-tU(x)-\sum_{i=1}^L\log(c-Ax)_i-\sum_{j=1}^n\log x_j.$$
+<p>Its Hessian is the sum of $-t\nabla^2U$ (diagonal, by separability), the link barrier Hessian $A^T\operatorname{diag}(c-Ax)^{-2}A$, and the diagonal $\operatorname{diag}(x)^{-2}$. So the Newton step solves</p>
+$$(D_0+A^TD_1A+D_2)\Delta x_{\rm nt}=-g,$$
+<p>with $g\in\mathbf{R}^n$ the gradient and the diagonal matrices</p>
+$$D_0=-t\operatorname{diag}(U_1''(x_1),\dots,U_n''(x_n)),\qquad D_1=\operatorname{diag}\big(1/(c-Ax)_1^2,\dots,1/(c-Ax)_L^2\big),\qquad D_2=\operatorname{diag}(1/x_1^2,\dots,1/x_n^2).$$
+<p><strong>Sparsity in flow space.</strong> The $n\times n$ coefficient matrix has a precisely describable sparsity pattern: for $i\ne j$,</p>
+$$(D_0+A^TD_1A+D_2)_{ij}\ne0\quad\text{if and only if flows }i\text{ and }j\text{ share a link},$$
+<p>because $(A^TD_1A)_{ij}=\sum_l(D_1)_{ll}A_{li}A_{lj}$ is a sum of positive terms over the links used by both flows. If paths are short and each link carries few flows, the matrix is sparse and a sparse Cholesky factorization applies. It also remains efficient with a few dense rows and columns, which arise when a few flows (relatively long ones, say) share links with many others.</p>
+<p><strong>Sparsity in link space.</strong> Alternatively, the matrix inversion lemma reduces the computation to an $L\times L$ system. With the diagonal (and positive definite, since $D_2\succ0$) matrix $D_0+D_2$, solve</p>
+$$\big(D_1^{-1}+A(D_0+D_2)^{-1}A^T\big)y=-A(D_0+D_2)^{-1}g,$$
+<p>then set</p>
+$$\Delta x_{\rm nt}=-(D_0+D_2)^{-1}(g+A^Ty).$$
+<p>(To check: put $y=D_1A\Delta x_{\rm nt}$; then the Newton equation reads $(D_0+D_2)\Delta x_{\rm nt}+A^Ty=-g$, which is the second formula, and substituting it into $D_1^{-1}y=A\Delta x_{\rm nt}$ gives the first.) This matrix too has a precise sparsity pattern: for $i\ne j$,</p>
+$$\big(D_1^{-1}+A(D_0+D_2)^{-1}A^T\big)_{ij}\ne0\quad\text{if and only if some path passes through both link }i\text{ and link }j.$$
+<p>It is sparse when most paths are short, and sparse with a few dense rows and columns when there are a few bottlenecks, links that many flows pass through. Which of the two formulations is cheaper depends on whether the network has more flows or more links, and on where the dense rows fall.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Primal-dual methods apply Newton's method directly to the modified KKT residual $r_t(x,\lambda,\nu)=(r_{\rm dual},r_{\rm cent},r_{\rm pri})$, with $r_{\rm cent}=-\operatorname{diag}(\lambda)f(x)-(1/t)\mathbf{1}$, updating primal and dual variables together in a single loop; iterates need not be feasible.</li>
+<li>Eliminating $\Delta\lambda$ gives a KKT system with $H_{\rm pd}=\nabla^2f_0+\sum_i\lambda_i\nabla^2f_i+\sum_i\frac{\lambda_i}{-f_i}\nabla f_i\nabla f_i^T$. It has the same structure and right side as the (scaled) barrier step; only the weights differ ($\lambda_i$ versus $1/(-tf_i)$), and the directions coincide on the central path.</li>
+<li>Surrogate gap $\hat\eta=-f(x)^T\lambda$; it is the true gap when the residuals vanish, and the corresponding $t$ is $m/\hat\eta$.</li>
+<li>Algorithm 11.2: $t:=\mu m/\hat\eta$ ($\mu\approx10$), primal-dual direction, backtracking on $\|r_t\|_2$ that starts at $0.99s^{\max}$ to keep $\lambda\succ0$ and then enforces $f(x)\prec0$ and $\|r_t^+\|_2\le(1-\alpha s)\|r_t\|_2$; stop when both residuals are at most $\epsilon_{\rm feas}$ and $\hat\eta\le\epsilon$.</li>
+<li>In practice primal-dual methods converge faster than linearly near the end: about 25 to 30 iterations to $\hat\eta\approx10^{-8}$ on the test LP and GP, and 15 to 35 iterations (growing like $\log m$) on random standard form LPs, from infeasible starts.</li>
+<li>The cost per iteration is one solve of a structured KKT system. Exploit structure: $A\operatorname{diag}(x)^2A^T$ (sparse Cholesky) for standard form LP; $\ell_1$ approximation reduces to weighted least squares $A^TDA$ with $D=2(\operatorname{diag}(y)^2+\operatorname{diag}(b-Ax)^2)^{-1}$; inequality form SDP costs $\max\{np^3,n^2p^2,n^3\}$ with $H_{ij}=\operatorname{tr}(S^{-1}F_iS^{-1}F_j)$, and $H=(S^{-1})^{\circ2}$ for $\operatorname{diag}(x)\preceq B$; network rate optimization can be solved in flow space (pattern: flows sharing a link) or in link space (pattern: links sharing a path).</li>
+</ul>

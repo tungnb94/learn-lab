@@ -1,0 +1,683 @@
+<p>This lesson covers Parikh &amp; Boyd, <em>Proximal Algorithms</em> (2014), Chapters 1–4 and Chapter 6 section by section, in the monograph's notation (Chapter 5, on parallel and distributed algorithms, is left out). Material that appears only in the EE364b slides "Proximal algorithms" (slides 1–36) is marked "(from the slides)". Two short sections after Chapter 4 add the convergence proofs of ISTA and FISTA from Beck &amp; Teboulle (2009, §2–4) and the restart analysis of O'Donoghue &amp; Candès (2015, §2–4).</p>
+<p>Throughout, $\|\cdot\|_2$ is the Euclidean norm, and a function is called <strong>closed proper convex</strong> when its epigraph is a nonempty closed convex set. Such a function may take the value $+\infty$, which is how constraints are built into it. Subgradients, the subdifferential $\partial f$ and the conjugate $f^*$ were introduced in earlier lessons.</p>
+
+<h3>Definition (§1.1)</h3>
+<p>Let $f:\mathbf{R}^n\to\mathbf{R}\cup\{+\infty\}$ be closed proper convex. Its <strong>epigraph</strong> is $\operatorname{epi}f=\{(x,t)\in\mathbf{R}^n\times\mathbf{R}\mid f(x)\le t\}$ and its <strong>effective domain</strong> is $\operatorname{dom}f=\{x\in\mathbf{R}^n\mid f(x)\lt+\infty\}$, the set where $f$ is finite.</p>
+<div class="thm"><p><strong>Definition (proximal operator).</strong> The proximal operator $\operatorname{prox}_f:\mathbf{R}^n\to\mathbf{R}^n$ of $f$ is</p>
+$$\operatorname{prox}_f(v)=\operatorname*{argmin}_x\Big(f(x)+\tfrac12\|x-v\|_2^2\Big).\qquad(1.1)$$
+<p>For a parameter $\lambda\gt0$, the proximal operator of the scaled function $\lambda f$ is</p>
+$$\operatorname{prox}_{\lambda f}(v)=\operatorname*{argmin}_x\Big(f(x)+\tfrac{1}{2\lambda}\|x-v\|_2^2\Big),\qquad(1.2)$$
+<p>also called the proximal operator of $f$ with parameter $\lambda$.</p></div>
+<p><strong>Why it is well defined.</strong> The function being minimized is $f$ plus a strongly convex quadratic, so it is strongly convex; it is also not identically $+\infty$, because $f$ is proper. A closed strongly convex function that is finite somewhere has exactly one minimizer. So $\operatorname{prox}_{\lambda f}(v)$ is a single point for every $v\in\mathbf{R}^n$, including points $v$ outside $\operatorname{dom}f$. (The monograph writes $1/2\lambda$ for $1/(2\lambda)$; here the fraction is written out.) Whenever a proximal operator appears, the function is assumed closed proper convex.</p>
+<p><strong>Cost (from the slides).</strong> Evaluating a prox is itself a convex optimization problem. A generic method (for example BFGS) can solve it, but very often there is a closed-form answer or a specialized algorithm whose cost is linear in $n$. Chapter 6 below is a catalogue of such cases.</p>
+
+<h3>Interpretations (§1.2)</h3>
+<p><strong>The picture.</strong> The monograph's Figure 1.1 shows the level curves of a convex function $f$ in the plane, together with a thick curve marking the boundary of $\operatorname{dom}f$. Five points (blue) are moved by $\operatorname{prox}_f$ to new points (red). The three blue points inside the domain move to points still inside the domain and closer to the minimizer of $f$. The two blue points outside the domain land on the boundary of the domain, at positions shifted toward the minimizer. The parameter $\lambda$ sets how far points travel: a large $\lambda$ puts the images near the minimizer, a small $\lambda$ moves them only a little.</p>
+<p>Three readings of the definition recur in the rest of the lesson.</p>
+<ul>
+<li><strong>Compromise.</strong> $\operatorname{prox}_f(v)$ balances two goals: making $f$ small and staying near $v$. For this reason it is sometimes called a <em>proximal point</em> of $v$ with respect to $f$. In $\operatorname{prox}_{\lambda f}$, $\lambda$ is the relative weight of the first goal against the second.</li>
+<li><strong>Generalized projection.</strong> Let $C$ be a closed nonempty convex set and let $f$ be its indicator function, $I_C(x)=0$ for $x\in C$ and $I_C(x)=+\infty$ otherwise. Then the $f$ term forces $x\in C$ and the prox minimizes the distance to $v$ over $C$:
+$$\operatorname{prox}_{\lambda I_C}(v)=\Pi_C(v)=\operatorname*{argmin}_{x\in C}\|x-v\|_2.\qquad(1.3)$$
+The value of $\lambda$ does not matter here. Proximal operators therefore generalize Euclidean projections, and many properties of projections carry over.</li>
+<li><strong>Gradient step.</strong> Under assumptions made precise in §3.3, for differentiable $f$ and small $\lambda$, $\operatorname{prox}_{\lambda f}(v)\approx v-\lambda\nabla f(v)$. So $\lambda$ plays the role of a step size.</li>
+</ul>
+<p>Finally, the fixed points of $\operatorname{prox}_{\lambda f}$ are exactly the minimizers of $f$ (proved in §2.3). This is the bridge from proximal operators to fixed point theory: an optimization problem can be solved by finding a fixed point of a suitable operator.</p>
+
+<h3>Proximal algorithms (§1.3)</h3>
+<p>A <strong>proximal algorithm</strong> is a method for a convex optimization problem that accesses the objective terms through their proximal operators. The simplest one, the proximal minimization algorithm of §4.1, starts from some $x^0$ and applies $\operatorname{prox}_f$ over and over. By the readings above it can be seen as an approximate gradient method or as a fixed point iteration. More useful methods come in Chapter 4. All of them pay off only when the proximal operators they need can be evaluated quickly, which is the subject of Chapter 6.</p>
+<p>The monograph gives four reasons to care. Proximal methods work under very weak assumptions: the functions may be nonsmooth and extended-valued, so they may encode constraints. They can be fast, because a function that is awkward for other methods may have a simple prox. They lend themselves to distributed computation and hence to very large problems. And they are short to state and derive; several of them generalize familiar algorithms such as projected gradient.</p>
+
+<h3>What the monograph is about (§1.4)</h3>
+<p>The monograph aims to be a readable reference with three emphases: many interpretations of proximal operators collected in one place (projection, smoothing and regularization, resolvents, differential equations), many examples of efficiently computable proximal operators, and a fuller treatment of distributed algorithms than earlier surveys. Monotone operator theory is deliberately left out. Code for all examples, and a library of prox implementations, accompanies the text.</p>
+
+<h3>Related work (§1.5)</h3>
+<p>Proximal operators are old. Earlier surveys cover the proximal point algorithm up to 1989 (Lemaire), its link with augmented Lagrangians (Iusem), proximal methods in signal processing (Combettes and Pesquet), Vandenberghe's EE236C notes, and the ADMM survey of Boyd et al.</p>
+
+<h3>Outline (§1.6)</h3>
+<p>Chapter 2 lists properties of proximal operators, Chapter 3 interprets them, Chapter 4 presents the core algorithms, Chapter 5 (not covered here) treats parallel and distributed use, Chapter 6 shows how to evaluate many specific operators, and Chapter 7 gives applications.</p>
+
+<h3>Separable sum (§2.1)</h3>
+<div class="thm"><p><strong>Separable sum.</strong> If $f(x,y)=\varphi(x)+\psi(y)$, then</p>
+$$\operatorname{prox}_f(v,w)=\big(\operatorname{prox}_\varphi(v),\operatorname{prox}_\psi(w)\big).\qquad(2.1)$$
+<p>If $f$ is fully separable, $f(x)=\sum_{i=1}^nf_i(x_i)$, then $(\operatorname{prox}_f(v))_i=\operatorname{prox}_{f_i}(v_i)$.</p></div>
+<p><em>Proof.</em> The squared distance also splits, $\|(x,y)-(v,w)\|_2^2=\|x-v\|_2^2+\|y-w\|_2^2$, so the objective $\varphi(x)+\tfrac12\|x-v\|_2^2+\psi(y)+\tfrac12\|y-w\|_2^2$ is a sum of a function of $x$ alone and a function of $y$ alone. It is minimized by minimizing each part separately. $\blacksquare$</p>
+<p>So the prox of a fully separable function reduces to $n$ scalar problems that can be solved independently. This is what makes the parallel algorithms of Chapter 5 possible.</p>
+<div class="ex"><p><strong>Soft thresholding (from the slides).</strong> The $\ell_1$ norm $\|x\|_1=\sum_i|x_i|$ is fully separable, so $\operatorname{prox}_{\lambda\|\cdot\|_1}$ acts on each coordinate through the prox of $\lambda|\cdot|$, derived in §6.1.3. The result is the elementwise <strong>soft thresholding</strong> operator</p>
+$$\big(\operatorname{prox}_{\lambda\|\cdot\|_1}(v)\big)_i=\begin{cases}v_i-\lambda & v_i\ge\lambda\\ 0 & |v_i|\le\lambda\\ v_i+\lambda & v_i\le-\lambda,\end{cases}\qquad\text{that is,}\qquad \operatorname{prox}_{\lambda\|\cdot\|_1}(v)=(v-\lambda)_+-(-v-\lambda)_+.$$
+<p>Each entry is pulled toward zero by $\lambda$, and entries within $\lambda$ of zero are set exactly to zero.</p></div>
+
+<h3>Basic operations (§2.2)</h3>
+<p>These rules express the prox of a modified function through the prox of the original one. Each is proved by rewriting the prox objective; the derivations are given because they are short.</p>
+<div class="thm"><p><strong>Postcomposition.</strong> If $f(x)=\alpha\varphi(x)+b$ with $\alpha\gt0$, then $\operatorname{prox}_{\lambda f}(v)=\operatorname{prox}_{\alpha\lambda\varphi}(v)$.</p></div>
+<p>The constant $b$ does not affect the minimizer, and $\lambda f=(\alpha\lambda)\varphi+\lambda b$.</p>
+<div class="thm"><p><strong>Precomposition.</strong> If $f(x)=\varphi(\alpha x+b)$ with $\alpha\ne0$, then</p>
+$$\operatorname{prox}_{\lambda f}(v)=\frac1\alpha\Big(\operatorname{prox}_{\alpha^2\lambda\varphi}(\alpha v+b)-b\Big).\qquad(2.2)$$
+<p>If $f(x)=\varphi(Qx)$ with $Q$ orthogonal ($QQ^T=Q^TQ=I$), then $\operatorname{prox}_{\lambda f}(v)=Q^T\operatorname{prox}_{\lambda\varphi}(Qv)$.</p></div>
+<p><em>Derivation.</em> Change variables to $z=\alpha x+b$, so $x=(z-b)/\alpha$ and $\|x-v\|_2^2=\|z-(\alpha v+b)\|_2^2/\alpha^2$. The prox objective becomes $\varphi(z)+\frac{1}{2\alpha^2\lambda}\|z-(\alpha v+b)\|_2^2$, which is minimized by $z=\operatorname{prox}_{\alpha^2\lambda\varphi}(\alpha v+b)$; then undo the change of variables. For orthogonal $Q$, put $z=Qx$; since $Q$ preserves lengths, $\|x-v\|_2=\|z-Qv\|_2$, so $z=\operatorname{prox}_{\lambda\varphi}(Qv)$ and $x=Q^Tz$. $\blacksquare$</p>
+<p>For a general matrix $A$ in $f(x)=\varphi(Ax)$ there is no such simple formula, although special cases are known in signal and image processing.</p>
+<div class="thm"><p><strong>Affine addition.</strong> If $f(x)=\varphi(x)+a^Tx+b$, then $\operatorname{prox}_{\lambda f}(v)=\operatorname{prox}_{\lambda\varphi}(v-\lambda a)$.</p></div>
+<p>Completing the square, $a^Tx+\frac1{2\lambda}\|x-v\|_2^2=\frac1{2\lambda}\|x-(v-\lambda a)\|_2^2+\text{const}$.</p>
+<div class="thm"><p><strong>Regularization.</strong> If $f(x)=\varphi(x)+(\rho/2)\|x-a\|_2^2$, then</p>
+$$\operatorname{prox}_{\lambda f}(v)=\operatorname{prox}_{\tilde\lambda\varphi}\Big((\tilde\lambda/\lambda)v+(\rho\tilde\lambda)a\Big),\qquad\tilde\lambda=\frac{\lambda}{1+\lambda\rho}.$$</div>
+<p><em>Derivation.</em> The two quadratics add up to $\frac12(\rho+1/\lambda)\|x\|_2^2-x^T(\rho a+v/\lambda)+\text{const}$. Since $\rho+1/\lambda=1/\tilde\lambda$, this equals $\frac1{2\tilde\lambda}\|x-\tilde\lambda(\rho a+v/\lambda)\|_2^2+\text{const}$, and the center is $(\tilde\lambda/\lambda)v+\rho\tilde\lambda a$. $\blacksquare$</p>
+<p>The monograph notes that this section is for reference; the rest of the text does not lean on it heavily.</p>
+
+<h3>Fixed points (§2.3)</h3>
+<div class="thm"><p><strong>Fixed point characterization.</strong> A point $x^\star$ minimizes $f$ if and only if</p>
+$$x^\star=\operatorname{prox}_f(x^\star).$$
+<p>The same holds for $\operatorname{prox}_{\lambda f}$ with any $\lambda\gt0$, since $x^\star$ minimizes $f$ exactly when it minimizes $\lambda f$.</p></div>
+<p>The proof uses the subdifferential $\partial f(x)=\{y\mid f(z)\ge f(x)+y^T(z-x)\text{ for all }z\in\operatorname{dom}f\}$ (2.3) and the fact from an earlier lesson that a convex function is minimized at $\tilde x$ if and only if $0\in\partial(\text{function})(\tilde x)$. For convenience assume $f$ is subdifferentiable on its domain (the result holds without this).</p>
+<p><em>Proof.</em> Suppose $x^\star$ minimizes $f$. For every $x$,</p>
+$$f(x)+\tfrac12\|x-x^\star\|_2^2\ \ge\ f(x)\ \ge\ f(x^\star)=f(x^\star)+\tfrac12\|x^\star-x^\star\|_2^2,$$
+<p>so $x^\star$ minimizes $f(x)+\frac12\|x-x^\star\|_2^2$, which says $x^\star=\operatorname{prox}_f(x^\star)$.</p>
+<p>Conversely, $\tilde x=\operatorname{prox}_f(v)$ holds exactly when $\tilde x$ minimizes $f(x)+\frac12\|x-v\|_2^2$, that is, when</p>
+$$0\in\partial f(\tilde x)+(\tilde x-v),$$
+<p>a set plus a point. If $x^\star=\operatorname{prox}_f(x^\star)$, take $\tilde x=v=x^\star$: the condition reads $0\in\partial f(x^\star)$, so $x^\star$ minimizes $f$. $\blacksquare$</p>
+<h4>Fixed point algorithms</h4>
+<p>Since minimizers are fixed points of $\operatorname{prox}_f$, one can try to minimize $f$ by iterating $\operatorname{prox}_f$. If $\operatorname{prox}_f$ were a <em>contraction</em> (Lipschitz with constant below $1$), iteration would converge to its unique fixed point. It is a contraction only when $f$ is strongly convex. What it always has is a weaker property that is still enough.</p>
+<div class="thm"><p><strong>Firm nonexpansiveness.</strong> For all $x,y\in\mathbf{R}^n$,</p>
+$$\|\operatorname{prox}_f(x)-\operatorname{prox}_f(y)\|_2^2\le(x-y)^T\big(\operatorname{prox}_f(x)-\operatorname{prox}_f(y)\big).$$</div>
+<p><em>Proof</em> (the monograph states this without proof). Write $p=\operatorname{prox}_f(x)$ and $q=\operatorname{prox}_f(y)$. By the optimality condition above, $x-p\in\partial f(p)$ and $y-q\in\partial f(q)$. Write the subgradient inequality at $p$ evaluated at $q$, and at $q$ evaluated at $p$: $f(q)\ge f(p)+(x-p)^T(q-p)$ and $f(p)\ge f(q)+(y-q)^T(p-q)$. Adding them gives $0\ge(x-p-y+q)^T(q-p)$, that is, $\big((x-y)-(p-q)\big)^T(p-q)\ge0$, which rearranges to the claim. $\blacksquare$</p>
+<p>By Cauchy–Schwarz the right side is at most $\|x-y\|_2\|p-q\|_2$, so a firmly nonexpansive operator is <strong>nonexpansive</strong>, Lipschitz with constant $1$. Nonexpansiveness alone does not make iteration converge: $-I$ or a rotation is nonexpansive and its iterates circle forever. The fix is damping.</p>
+<div class="thm"><p><strong>Definition (averaged operator).</strong> An operator of the form $T=(1-\alpha)I+\alpha N$ with $N$ nonexpansive and $\alpha\in(0,1)$ is called $\alpha$-averaged.</p></div>
+<p>$T$ has the same fixed points as $N$, and the damped iteration $x^{k+1}:=(1-\alpha)x^k+\alpha N(x^k)$ converges to a fixed point of $N$ (when one exists). The relations between the classes are:</p>
+<ul>
+<li>Firmly nonexpansive operators are exactly the $\frac12$-averaged ones. (One direction is a short computation: with $p,q$ as above, $\|(2p-x)-(2q-y)\|_2^2=4\|p-q\|_2^2-4(p-q)^T(x-y)+\|x-y\|_2^2\le\|x-y\|_2^2$ by firm nonexpansiveness, so $N=2\operatorname{prox}_f-I$ is nonexpansive and $\operatorname{prox}_f=\frac12I+\frac12N$.)</li>
+<li>Contractions and firmly nonexpansive operators are both averaged; averaged operators are nonexpansive.</li>
+<li>Averaged operators are closed under composition; firmly nonexpansive operators are not (a composition of two of them is averaged but need not be firmly nonexpansive).</li>
+</ul>
+<div class="thm"><p><strong>Krasnoselskii–Mann theorem.</strong> Let $T$ be averaged and have a fixed point. For any $x^0$, the iteration $x^{k+1}:=T(x^k)$ satisfies $\|T(x^k)-x^k\|\to0$, and $x^k$ converges to a fixed point of $T$.</p></div>
+<p>Applied to $T=\operatorname{prox}_{\lambda f}$ this gives the simplest proximal method, $x^{k+1}:=\operatorname{prox}_{\lambda f}(x^k)$, the <strong>proximal minimization</strong> or <strong>proximal point</strong> algorithm of §4.1. It converges under the weakest assumption one could ask for: that $f$ has a minimizer.</p>
+
+<h3>Proximal average (§2.4)</h3>
+<div class="thm"><p><strong>Proximal average.</strong> If $f_1,\dots,f_m$ are closed proper convex, there is a closed proper convex function $g$, called the proximal average of $f_1,\dots,f_m$, such that</p>
+$$\frac1m\sum_{i=1}^m\operatorname{prox}_{f_i}=\operatorname{prox}_g.$$</div>
+<p>In words, an average of proximal operators is again a proximal operator. Parallel proximal algorithms typically evaluate several proxes independently and then average the results, so this operator appears naturally there. Among its properties: the minimizers of $g$ are the minimizers of the sum of the Moreau envelopes (§3.1) of the $f_i$.</p>
+
+<h3>Moreau decomposition (§2.5)</h3>
+<div class="thm"><p><strong>Moreau decomposition.</strong> For every closed proper convex $f$ and every $v$,</p>
+$$v=\operatorname{prox}_f(v)+\operatorname{prox}_{f^*}(v),\qquad(2.4)$$
+<p>where $f^*(y)=\sup_x\big(y^Tx-f(x)\big)$ is the convex conjugate.</p></div>
+<p><em>Proof</em> (not in the monograph). Let $p=\operatorname{prox}_f(v)$, so $v-p\in\partial f(p)$. For closed proper convex $f$, an earlier lesson showed that $y\in\partial f(x)$ if and only if $x\in\partial f^*(y)$. Hence $p\in\partial f^*(v-p)$, which can be written $v-(v-p)\in\partial f^*(v-p)$. This is exactly the optimality condition saying that $v-p=\operatorname{prox}_{f^*}(v)$. $\blacksquare$</p>
+<p>This is the main link between proximal operators and duality. With a parameter the identity reads $v=\operatorname{prox}_{\lambda f}(v)+\lambda\operatorname{prox}_{f^*/\lambda}(v/\lambda)$, which is used in §6.5.</p>
+<p><strong>Orthogonal decomposition as a special case.</strong> For a subspace $L$ with orthogonal complement $L^\perp=\{y\mid y^Tx=0\text{ for all }x\in L\}$, every $v$ splits as $v=\Pi_L(v)+\Pi_{L^\perp}(v)$. This is (2.4) with $f=I_L$, because $(I_L)^*(y)=\sup_{x\in L}y^Tx$ is $0$ if $y\perp L$ and $+\infty$ otherwise, that is, $(I_L)^*=I_{L^\perp}$.</p>
+<p><strong>Cones.</strong> For a closed convex cone $K$, $(I_K)^*$ is the indicator of the <strong>polar cone</strong> $K^\circ=\{y\mid y^Tx\le0\text{ for all }x\in K\}$, which is the negative of the dual cone $K^*=\{y\mid y^Tx\ge0\text{ for all }x\in K\}$. So</p>
+$$v=\Pi_K(v)+\Pi_{K^\circ}(v).$$
+<p><strong>Norms.</strong> Let $f=\|\cdot\|$ be any norm, with dual norm $\|z\|_*=\sup\{z^Tx\mid\|x\|\le1\}$ and dual unit ball $B=\{x\mid\|x\|_*\le1\}$. An earlier lesson showed that $f^*=I_B$. Then (2.4) gives</p>
+$$v=\operatorname{prox}_f(v)+\Pi_B(v),$$
+<p>so a norm's prox can be evaluated whenever one can project onto the dual-norm ball, and conversely. §6.5 works this out.</p>
+
+<h3>Moreau–Yosida regularization (§3.1)</h3>
+<div class="thm"><p><strong>Definition (infimal convolution).</strong> For closed proper convex $f$ and $g$ on $\mathbf{R}^n$,</p>
+$$(f\,\square\,g)(v)=\inf_x\big(f(x)+g(v-x)\big),\qquad\operatorname{dom}(f\,\square\,g)=\operatorname{dom}f+\operatorname{dom}g.$$</div>
+<div class="thm"><p><strong>Definition (Moreau envelope).</strong> For $\lambda\gt0$, the Moreau envelope, or Moreau–Yosida regularization, of $f$ with parameter $\lambda$ is $M_{\lambda f}=\lambda f\,\square\,\tfrac12\|\cdot\|_2^2$ (scaled by $1/\lambda$), that is,</p>
+$$M_{\lambda f}(v)=\inf_x\Big(f(x)+\tfrac{1}{2\lambda}\|x-v\|_2^2\Big).\qquad(3.1)$$</div>
+<p>The envelope is the optimal <em>value</em> of the problem whose optimal <em>point</em> is $\operatorname{prox}_{\lambda f}(v)$. It is a smoothed version of $f$:</p>
+<ul>
+<li>$\operatorname{dom}M_f=\mathbf{R}^n$ even when $\operatorname{dom}f$ is smaller;</li>
+<li>$M_f$ is continuously differentiable even when $f$ is not;</li>
+<li>$f$ and $M_f$ have the same minimizers.</li>
+</ul>
+<p>So minimizing $f$ is equivalent to minimizing the smooth function $M_f$, with the caveat that $M_f$ may be expensive to evaluate. Several algorithms below are best understood as methods for $M_f$.</p>
+<p><strong>Why it is smooth: the conjugate view.</strong> Infimal convolution is dual to addition, $(f\,\square\,g)^*=f^*+g^*$. The function $\frac12\|\cdot\|_2^2$ is its own conjugate, and $M_f$ is closed convex so $M_f^{**}=M_f$. Therefore</p>
+$$M_f=\big(f^*+\tfrac12\|\cdot\|_2^2\big)^*.$$
+<p>Read right to left, this is a recipe: take the conjugate of $f$, add a quadratic to make it strongly convex, and conjugate back. The conjugate of a strongly convex function is smooth, so the result is smooth. Without the added quadratic the recipe would return $f$ itself. This idea is closely related to Nesterov's smoothing technique.</p>
+<div class="ex"><p><strong>Moreau envelope of the absolute value (Huber function).</strong> Take $f(x)=|x|$ on $\mathbf{R}$. The prox is scalar soft thresholding (§6.1.3): $\operatorname{prox}_{\lambda f}(v)=0$ if $|v|\le\lambda$ and $v-\lambda\operatorname{sign}(v)$ otherwise. Substituting the minimizer into the objective:</p>
+<ul>
+<li>if $|v|\le\lambda$: $M_{\lambda f}(v)=|0|+\frac1{2\lambda}v^2=\dfrac{v^2}{2\lambda}$;</li>
+<li>if $|v|\gt\lambda$: $M_{\lambda f}(v)=(|v|-\lambda)+\frac1{2\lambda}\lambda^2=|v|-\dfrac\lambda2$.</li>
+</ul>
+<p>So $M_{\lambda|\cdot|}$ is quadratic near zero and affine with slope $\pm1$ further out, joined with matching value and slope at $|v|=\lambda$. With $\lambda=1$, twice the envelope is the Huber function in the form the monograph and the slides write it,</p>
+$$\phi^{\mathrm{huber}}(x)=\begin{cases}x^2 & |x|\le1\\ 2|x|-1 & |x|\gt1.\end{cases}$$
+<p>(The factor $2$ is a normalization; the shape is what matters.)</p></div>
+<p><strong>Relations between prox and envelope.</strong> The prox is the point that attains the infimum in (3.1), so</p>
+$$M_f(x)=f(\operatorname{prox}_f(x))+\tfrac12\|x-\operatorname{prox}_f(x)\|_2^2.$$
+<div class="thm"><p><strong>Gradient of the Moreau envelope.</strong></p>
+$$\nabla M_{\lambda f}(x)=\frac1\lambda\big(x-\operatorname{prox}_{\lambda f}(x)\big),\qquad(3.2)$$
+<p>equivalently</p>
+$$\operatorname{prox}_{\lambda f}(x)=x-\lambda\nabla M_{\lambda f}(x).\qquad(3.3)$$</div>
+<p><em>Proof</em> (the monograph states the formula). As above, $M_{\lambda f}$ is the conjugate of $h(y)=f^*(y)+\frac\lambda2\|y\|_2^2$, which is $\lambda$-strongly convex. The conjugate of a strongly convex function is differentiable, with gradient at $x$ equal to the unique maximizer $y$ of $x^Ty-h(y)$. That maximizer satisfies $x-\lambda y\in\partial f^*(y)$, equivalently $y\in\partial f(x-\lambda y)$. Put $z=x-\lambda y$: the condition says $(x-z)/\lambda\in\partial f(z)$, which is the optimality condition for $z=\operatorname{prox}_{\lambda f}(x)$. Hence $\nabla M_{\lambda f}(x)=y=(x-\operatorname{prox}_{\lambda f}(x))/\lambda$. $\blacksquare$</p>
+<p>Formula (3.3) says that a prox step is a gradient step with step size $\lambda$ on the envelope $M_{\lambda f}$, a function with the same minimizers as $f$. Combining (3.2) at $\lambda=1$ for $f^*$ with the Moreau decomposition gives $\nabla M_{f^*}(x)=x-\operatorname{prox}_{f^*}(x)=\operatorname{prox}_f(x)$:</p>
+$$\operatorname{prox}_f(x)=\nabla M_{f^*}(x).$$
+<p>For the Huber example, (3.2) gives $\nabla M_{\lambda|\cdot|}(v)=v/\lambda$ for $|v|\le\lambda$ and $\operatorname{sign}(v)$ otherwise, the derivative of the piecewise formula above.</p>
+<p>Infimal convolution and envelopes can be defined for nonconvex functions too, where only some of these properties survive; the monograph keeps to the convex case.</p>
+
+<h3>Resolvent of subdifferential operator (§3.2)</h3>
+<p>Treat $\partial f$ as a <strong>relation</strong> (a point-to-set map) on $\mathbf{R}^n$: it sends $x\in\operatorname{dom}f$ to the set $\partial f(x)$, whose elements are the subgradients of $f$ at $x$. When $f$ is differentiable, $\partial f(x)=\{\nabla f(x)\}$ and the relation is the ordinary gradient mapping $\nabla f$.</p>
+<div class="thm"><p><strong>Resolvent formula.</strong></p>
+$$\operatorname{prox}_{\lambda f}=(I+\lambda\partial f)^{-1}.\qquad(3.4)$$
+<p>The map $(I+\lambda\partial f)^{-1}$ is called the <strong>resolvent</strong> of the operator $\partial f$ with parameter $\lambda$. So the proximal operator is the resolvent of the subdifferential.</p></div>
+<p>The right side must be read with care. Scaling, adding the identity and inverting are operations on relations, so a priori $(I+\lambda\partial f)^{-1}$ is a relation too: $z\in(I+\lambda\partial f)^{-1}(x)$ means $x\in z+\lambda\partial f(z)$. The content of (3.4) is that this relation is defined at every $x$ and single-valued, so it is a function, even though $\partial f$ itself is set-valued.</p>
+<p><em>Proof.</em> Assume for convenience that $f$ is subdifferentiable on its domain. The following are equivalent:</p>
+$$\begin{aligned}z&\in(I+\lambda\partial f)^{-1}(x)\\ x&\in z+\lambda\partial f(z)\\ 0&\in\partial f(z)+\tfrac1\lambda(z-x)\\ 0&\in\partial_z\Big(f(z)+\tfrac1{2\lambda}\|z-x\|_2^2\Big).\end{aligned}$$
+<p>As in §2.3, the last line is necessary and sufficient for $z$ to minimize the strongly convex function in parentheses, i.e. $z=\operatorname*{argmin}_u\big(f(u)+\frac1{2\lambda}\|u-x\|_2^2\big)=\operatorname{prox}_{\lambda f}(x)$. So $z\in(I+\lambda\partial f)^{-1}(x)$ exactly when $z=\operatorname{prox}_{\lambda f}(x)$, and in particular the resolvent is single-valued. $\blacksquare$</p>
+
+<h3>Modified gradient step (§3.3)</h3>
+<p>Formula (3.3) already shows a prox step as a gradient step on $M_{\lambda f}$. There are other gradient-step readings.</p>
+<p><strong>Small $\lambda$.</strong> If $f$ is twice differentiable at $x$ with $\nabla^2f(x)\succ0$, then as $\lambda\to0$</p>
+$$\operatorname{prox}_{\lambda f}(x)=(I+\lambda\nabla f)^{-1}(x)=x-\lambda\nabla f(x)+o(\lambda).$$
+<p>The reason: $z=\operatorname{prox}_{\lambda f}(x)$ solves $z+\lambda\nabla f(z)=x$, so $z=x-\lambda\nabla f(z)$, and $z\to x$ as $\lambda\to0$, so $\nabla f(z)=\nabla f(x)+o(1)$. A prox step with small $\lambda$ is a gradient step of length $\lambda$ up to higher-order terms. (From the slides: the difference matters for large $\lambda$. A gradient step with a large step size can diverge; proximal methods typically work for any $\lambda$.)</p>
+<p><strong>Prox of local models.</strong> For differentiable $f$, the first-order model at $v$ is $\hat f^{(1)}_v(x)=f(v)+\nabla f(v)^T(x-v)$; for twice differentiable $f$, the second-order model is $\hat f^{(2)}_v(x)=f(v)+\nabla f(v)^T(x-v)+\frac12(x-v)^T\nabla^2f(v)(x-v)$. Evaluate their proxes (with parameter $\lambda$) at $v$ itself.</p>
+<ul>
+<li>First order: minimize $\nabla f(v)^T(x-v)+\frac1{2\lambda}\|x-v\|_2^2$. Setting the gradient to zero, $\nabla f(v)+(x-v)/\lambda=0$, so
+$$\operatorname{prox}_{\lambda\hat f^{(1)}_v}(v)=v-\lambda\nabla f(v),$$
+the ordinary gradient step.</li>
+<li>Second order: minimize $\nabla f(v)^T(x-v)+\frac12(x-v)^T\nabla^2f(v)(x-v)+\frac1{2\lambda}\|x-v\|_2^2$. The gradient condition is $\nabla f(v)+(\nabla^2f(v)+\frac1\lambda I)(x-v)=0$, so
+$$\operatorname{prox}_{\lambda\hat f^{(2)}_v}(v)=v-\big(\nabla^2f(v)+(1/\lambda)I\big)^{-1}\nabla f(v).$$
+This is a Newton step with Tikhonov regularization of the Hessian, known as a <strong>Levenberg–Marquardt</strong> or modified-Hessian Newton update.</li>
+</ul>
+<p>So gradient steps and Levenberg–Marquardt steps are proxes of the first- and second-order approximations of $f$.</p>
+
+<h3>Trust region problem (§3.4)</h3>
+<p>A <strong>trust region problem</strong> is</p>
+$$\begin{array}{ll}\text{minimize} & f(x)\\ \text{subject to} & \|x-v\|_2\le\rho,\end{array}\qquad(3.5)$$
+<p>with radius $\rho\gt0$. Typically $f$ is a model (for example a second-order approximation) of some true objective $\phi$ that is only trusted near $v$, and the solution supplies a search direction inside a larger method for minimizing $\phi$. The proximal problem</p>
+$$\text{minimize}\quad f(x)+\tfrac1{2\lambda}\|x-v\|_2^2\qquad(3.6)$$
+<p>uses the same two ingredients, $f$ and the distance from $v$, but the distance enters as a squared penalty instead of a hard limit.</p>
+<div class="thm"><p><strong>Equivalence.</strong> Every solution of (3.6) solves (3.5) for some $\rho$. Every solution of (3.5) is either an unconstrained minimizer of $f$ or a solution of (3.6) for some $\lambda$.</p></div>
+<p><em>Proof.</em> The optimality condition for (3.6) is</p>
+$$0\in\partial f(x^{\mathrm{pr}})+\tfrac1\lambda(x^{\mathrm{pr}}-v).\qquad(3.7)$$
+<p>For (3.5), assume $f$ has no minimizer inside the ball, so the constraint is active. The conditions are, for some $\mu\gt0$,</p>
+$$0\in\partial f(x^{\mathrm{tr}})+\mu\frac{x^{\mathrm{tr}}-v}{\|x^{\mathrm{tr}}-v\|_2},\qquad\|x^{\mathrm{tr}}-v\|_2=\rho.\qquad(3.8)$$
+<p>(The second term is $\mu$ times the gradient of $\|x-v\|_2$.) Since $\|x^{\mathrm{tr}}-v\|_2=\rho$, the first condition in (3.8) is (3.7) with $\lambda=\rho/\mu$. Conversely, a solution $x^{\mathrm{pr}}$ of (3.7) satisfies (3.8) with $\rho=\|x^{\mathrm{pr}}-v\|_2$ and $\mu=\rho/\lambda$. Both sets of conditions are sufficient for optimality of their convex problems. If $f$ does have a minimizer in the ball, that minimizer solves (3.5). $\blacksquare$</p>
+
+<h3>Notes and references (§3.5)</h3>
+<p>The modern form and name of proximal operators are due to Moreau in the 1960s, who studied them as generalized projections and proved the decomposition (2.4); he also introduced the term infimal convolution (in variational analysis it is called epi-addition). The envelope goes back to Moreau and to Yosida's work in functional analysis, and its reading as a regularization of $f$ to Attouch. The resolvent view comes from Rockafellar's paper on the proximal point algorithm and belongs to monotone operator theory, since the key property of $\partial f$ being used is monotonicity. Viewing the gradient step as the prox of the linear model is well known; the other readings of §3.3 appear to be new in the monograph. Generalizations replace the quadratic penalty by other distance-like functions.</p>
+
+<h3>Proximal minimization (§4.1)</h3>
+<p>Chapter 4 presents algorithms whose interface to the objective is through proximal operators rather than gradients or subgradients. Such methods have been applied to nuclear norm and max norm problems, sparse inverse covariance selection, inference in graphical models, loss minimization in machine learning, optimal control, energy management and signal processing.</p>
+<div class="thm"><p><strong>Proximal minimization algorithm</strong> (proximal iteration, proximal point algorithm). For closed proper convex $f$,</p>
+$$x^{k+1}:=\operatorname{prox}_{\lambda f}(x^k),\qquad(4.1)$$
+<p>where $k$ counts iterations. If $f$ has a minimizer, then $x^k$ converges to the set of minimizers and $f(x^k)$ converges to the optimal value.</p></div>
+<p>Two variations keep convergence. The parameter may change with $k$, $x^{k+1}:=\operatorname{prox}_{\lambda^kf}(x^k)$, provided $\lambda^k\gt0$ and $\sum_k\lambda^k=\infty$ (the slides: any fixed $\lambda\gt0$ or a non-summable sequence works). The prox subproblems may also be solved inexactly, provided the errors satisfy conditions such as summability.</p>
+<p>On its own the method has few applications. Each step minimizes $f$ plus a quadratic, so it helps only when minimizing $f$ is hard but minimizing $f$ plus a quadratic is easier. One important instance is iterative refinement (§4.1.2); a related one is solving ill-conditioned smooth problems with an iterative solver.</p>
+<h4>Interpretations (§4.1.1)</h4>
+<p><strong>Gradient method on the envelope.</strong> By (3.3), (4.1) is gradient descent with step $\lambda$ on $M_{\lambda f}$.</p>
+<p><strong>Fixed point iteration.</strong> It is simple iteration of $\operatorname{prox}_{\lambda f}$, which converges because that operator is firmly nonexpansive (§2.3).</p>
+<p><strong>Disappearing Tikhonov regularization.</strong> Each step solves</p>
+$$\text{minimize}\quad f(x)+\tfrac1{2\lambda}\|x-x^k\|_2^2.$$
+<p>The second term is quadratic (Tikhonov) regularization centered at the previous iterate: a damping term that keeps $x^{k+1}$ near $x^k$. Suppose $f$ is smooth and the subproblem is solved by an iterative method such as gradient descent or conjugate gradient. More regularization (smaller $\lambda$) makes the subproblem easier: fewer iterations, faster or more reliable convergence. (One rule for picking $\lambda^k$: small enough that the subproblem takes about ten iterations of the inner method.) As the outer method converges, $x^{k+1}$ approaches $x^k$, and the regularization's contribution to the gradient, $(x^{k+1}-x^k)/\lambda$, goes to zero. So the method adds regularization to help an iterative solver while leaving the final answer unaffected, by moving the center of the regularization along with the iterates.</p>
+<p><strong>Gradient flow.</strong> For differentiable convex $f$, the <strong>gradient flow</strong> is the differential equation</p>
+$$\frac{d}{dt}x(t)=-\nabla f(x(t)),\qquad(4.2)$$
+<p>with $x:\mathbf{R}_+\to\mathbf{R}^n$, where $\mathbf{R}_+=\{t\in\mathbf{R}\mid t\ge0\}$. Its equilibrium points are the zeros of $\nabla f$, which are exactly the minimizers of $f$, and along every trajectory $f(x(t))\to p^\star$, the minimum value. So one way to minimize $f$ is to start anywhere and integrate the flow numerically for a long time. (For nondifferentiable $f$ the flow becomes the differential inclusion $\frac{d}{dt}x(t)\in-\partial f(x(t))$; the discussion stays with the differentiable case.)</p>
+<p>Let $x^k$ approximate $x(kh)$ for a small time step $h\gt0$. The <strong>forward Euler</strong> discretization replaces the derivative at $t=kh$ by the forward difference over $[kh,(k+1)h]$:</p>
+$$\frac{x^{k+1}-x^k}{h}=-\nabla f(x^k)\qquad(4.3)$$
+<p>Solving for $x^{k+1}$ gives $x^{k+1}:=x^k-h\nabla f(x^k)$: gradient descent with step size $h$ is forward Euler applied to the gradient flow.</p>
+<p>The <strong>backward Euler</strong> discretization evaluates the right side at the end of the interval:</p>
+$$\frac{x^{k+1}-x^k}{h}=-\nabla f(x^{k+1}).$$
+<p>It approximates better than forward Euler, especially for equations whose solutions converge, as the gradient flow's do. Its drawback is that it is <strong>implicit</strong>: $x^{k+1}$ is defined by an equation, $x^{k+1}+h\nabla f(x^{k+1})=x^k$, rather than by an explicit formula. By (3.4) that equation says</p>
+$$x^{k+1}=\operatorname{prox}_{hf}(x^k).$$
+<p>So proximal minimization is backward Euler for the gradient flow, with $\lambda$ as the time step. The ODE view suggests the method works when $\lambda$ is small and $\nabla f$ is nice; the analyses above say more: it works exactly, for every $\lambda\gt0$, even for nondifferentiable or extended-valued $f$. In what follows, gradient steps are called <strong>forward steps</strong> and proximal steps <strong>backward steps</strong>.</p>
+<h4>Iterative refinement (§4.1.2)</h4>
+<p>Take the quadratic $f(x)=\frac12x^TAx-b^Tx$ with $A\in\mathbf{S}^n_+$. Minimizing it is the same as solving $Ax=b$ (with solution $A^{-1}b$ when $A$ is nonsingular), a problem that arises from least squares to discretized elliptic PDEs. The prox at $x^k$ has a closed form: setting the gradient of $\frac12x^TAx-b^Tx+\frac1{2\lambda}\|x-x^k\|_2^2$ to zero gives $(A+\frac1\lambda I)x=b+\frac1\lambda x^k$, so</p>
+$$\operatorname{prox}_{\lambda f}(x^k)=\big(A+(1/\lambda)I\big)^{-1}\big(b+(1/\lambda)x^k\big).$$
+<p>With $\epsilon=1/\lambda$, write $b+\epsilon x^k=(b-Ax^k)+(A+\epsilon I)x^k$. The proximal minimization method becomes</p>
+$$x^{k+1}:=x^k+(A+\epsilon I)^{-1}(b-Ax^k).\qquad(4.4)$$
+<p>Because this is proximal minimization, it converges to a solution of $Ax=b$ (when one exists) for every $\epsilon\gt0$. It is the classical method of <strong>iterative refinement</strong>, and the second term is the <em>correction</em> or <em>refinement</em> of $x^k$.</p>
+<p><strong>When it is used.</strong> If $A$ is singular or badly conditioned, a Cholesky factorization of $A$ either does not exist or cannot be computed stably. The matrix $A+\epsilon I$ is positive definite, so its Cholesky factorization always exists and is stable unless its own condition number is huge. Iterative refinement solves $Ax=b$ using only that factorization.</p>
+<p><strong>The usual description.</strong> Use $\hat A^{-1}=(A+\epsilon I)^{-1}$ as an approximate inverse. The first guess is $x^1=\hat A^{-1}b$, with residual $r^1=b-Ax^1$. The ideal correction $\delta^1=A^{-1}r^1$ would solve $A(x^1+\delta^1)=b$ exactly; since $A^{-1}$ is unavailable, use $\delta^1=\hat A^{-1}r^1$ and set $x^2=x^1+\delta^1$. Repeat; in practice a few rounds suffice. This is (4.4) started from $x^0=0$. The proximal view proves something the usual derivation does not suggest: iterative refinement converges even when $\epsilon$ is large.</p>
+
+<h3>Proximal gradient method (§4.2)</h3>
+<p>Consider</p>
+$$\text{minimize}\quad f(x)+g(x),\qquad(4.5)$$
+<p>where $f:\mathbf{R}^n\to\mathbf{R}$ and $g:\mathbf{R}^n\to\mathbf{R}\cup\{+\infty\}$ are closed proper convex and $f$ is differentiable. Because $g$ may take infinite values, it can encode constraints. The objective has been split into a differentiable part and a remainder; the split is not unique, and different splits give different proximal gradient methods for the same problem.</p>
+<div class="thm"><p><strong>Proximal gradient method.</strong></p>
+$$x^{k+1}:=\operatorname{prox}_{\lambda^kg}\big(x^k-\lambda^k\nabla f(x^k)\big),\qquad(4.6)$$
+<p>with step size $\lambda^k\gt0$. If $\nabla f$ is Lipschitz continuous with constant $L$ and a fixed step $\lambda^k=\lambda\in(0,1/L]$ is used, the method converges with rate $O(1/k)$.</p></div>
+<p>The rate is proved in the section on Beck &amp; Teboulle below. The method in fact converges for fixed steps below $2/L$, but beyond $1/L$ it loses the majorization-minimization reading of §4.2.1. Each iteration costs one gradient of $f$ and one prox of $g$: the smooth part is handled by a gradient step, the nonsmooth part by a prox.</p>
+<p><strong>Line search.</strong> $L$ is usually unknown, and then $\lambda^k$ is chosen at each step. A simple line search due to Beck and Teboulle:</p>
+<div class="thm"><p><strong>Backtracking for proximal gradient.</strong> Given $x^k$, $\lambda^{k-1}$ and $\beta\in(0,1)$, set $\lambda:=\lambda^{k-1}$ and repeat:</p>
+<ol>
+<li>Let $z:=\operatorname{prox}_{\lambda g}\big(x^k-\lambda\nabla f(x^k)\big)$.</li>
+<li>Stop if $f(z)\le\hat f_\lambda(z,x^k)$.</li>
+<li>Otherwise set $\lambda:=\beta\lambda$.</li>
+</ol>
+<p>Return $\lambda^k:=\lambda$ and $x^{k+1}:=z$. Here</p>
+$$\hat f_\lambda(x,y)=f(y)+\nabla f(y)^T(x-y)+\tfrac1{2\lambda}\|x-y\|_2^2,\qquad(4.7)$$
+<p>and a typical choice is $\beta=1/2$.</p></div>
+<p>The test asks that the quadratic model (4.7) built at $x^k$ lies above $f$ at the candidate point. If $\nabla f$ is $L$-Lipschitz, the test always passes once $\lambda\le1/L$ (see the majorization property below), so the loop ends after finitely many halvings and $\lambda^k\ge\min\{\lambda^{0},\beta/L\}$. Because each search starts from the previous step size, the step sizes are nonincreasing.</p>
+<p><strong>Special cases.</strong> With $g=I_C$ the prox is the projection onto $C$, and (4.6) is the <strong>projected gradient method</strong>. With $f=0$ it is proximal minimization. With $g=0$ it is gradient descent.</p>
+<h4>Interpretations (§4.2.1)</h4>
+<p>The first two interpretations are due to Beck and Teboulle (and, in image processing, to earlier work of Figueiredo et al.). For the lasso the method can also be read as an EM algorithm.</p>
+<p><strong>Majorization-minimization.</strong> A majorization-minimization (MM) algorithm for minimizing $\phi:\mathbf{R}^n\to\mathbf{R}$ iterates</p>
+$$x^{k+1}:=\operatorname*{argmin}_x\hat\phi(x,x^k),$$
+<p>where $\hat\phi(\cdot,x^k)$ is a convex upper bound on $\phi$ that is tight at $x^k$: $\hat\phi(x,y)\ge\phi(x)$ for all $x$ and $\hat\phi(x,x)=\phi(x)$. The name says it: majorize (bound from above), then minimize the bound. Gradient descent, Newton's method and EM are examples. Every MM step decreases the objective: $\phi(x^{k+1})\le\hat\phi(x^{k+1},x^k)\le\hat\phi(x^k,x^k)=\phi(x^k)$.</p>
+<p>For fixed $y$, the function $\hat f_\lambda(\cdot,y)$ of (4.7) is convex and satisfies $\hat f_\lambda(x,x)=f(x)$. It is an upper bound on $f$ when $\lambda\in(0,1/L]$: by the descent lemma of an earlier lesson, an $L$-Lipschitz gradient gives $f(x)\le f(y)+\nabla f(y)^T(x-y)+\frac L2\|x-y\|_2^2$, and $\frac L2\le\frac1{2\lambda}$. Minimizing $\hat f_\lambda(x,x^k)$ over $x$ gives $x=x^k-\lambda\nabla f(x^k)$, so gradient descent is MM with this bound: $f$ is replaced by its linearization plus a trust-region-like penalty (§3.4). Adding $g$,</p>
+$$q_\lambda(x,y)=\hat f_\lambda(x,y)+g(x)\qquad(4.8)$$
+<p>is a convex upper bound on $f+g$, tight at $y$, when $\lambda\in(0,1/L]$. Completing the square in $x$,</p>
+$$q_\lambda(x,x^k)=\tfrac1{2\lambda}\big\|x-(x^k-\lambda\nabla f(x^k))\big\|_2^2+g(x)+\text{const},$$
+<p>so minimizing $q_\lambda(x,x^k)$ is the same as</p>
+$$\text{minimize}\quad\tfrac12\big\|x-(x^k-\lambda\nabla f(x^k))\big\|_2^2+\lambda g(x),$$
+<p>whose solution is exactly the step (4.6). The new point trades off making $g$ small against staying near the plain gradient step $x^k-\lambda\nabla f(x^k)$, with $\lambda$ setting the balance. It also follows that with $\lambda\le1/L$ the objective decreases monotonically.</p>
+<p><strong>Fixed point iteration.</strong> $x^\star$ minimizes $f+g$ if and only if $0\in\nabla f(x^\star)+\partial g(x^\star)$. For any $\lambda\gt0$ this is equivalent to each of the following:</p>
+$$\begin{aligned}0&\in\lambda\nabla f(x^\star)+\lambda\partial g(x^\star)\\ 0&\in\lambda\nabla f(x^\star)-x^\star+x^\star+\lambda\partial g(x^\star)\\ (I+\lambda\partial g)(x^\star)&\ni(I-\lambda\nabla f)(x^\star)\\ x^\star&=(I+\lambda\partial g)^{-1}(I-\lambda\nabla f)(x^\star)\\ x^\star&=\operatorname{prox}_{\lambda g}\big(x^\star-\lambda\nabla f(x^\star)\big).\end{aligned}$$
+<p>The step from containment to equality is valid because the resolvent is single-valued (§3.2). So minimizers of $f+g$ are exactly the fixed points of the <strong>forward-backward operator</strong> $(I+\lambda\partial g)^{-1}(I-\lambda\nabla f)$, and (4.6) iterates it. When $\lambda\in(0,1/L]$ this operator is averaged, so the iteration converges to a fixed point when one exists (§2.3).</p>
+<p><strong>Forward-backward integration of the gradient flow.</strong> Assume for the moment that $g$ is also differentiable, so the gradient flow is $\frac{d}{dt}x(t)=-\nabla f(x(t))-\nabla g(x(t))$. Discretize the derivative by $(x^{k+1}-x^k)/h$. On the right side, each occurrence of $x(t)$ may be replaced by $x^k$ (forward) or $x^{k+1}$ (backward), and the two terms need not get the same choice; mixed choices give <strong>operator splitting</strong> methods. Take the forward value in $f$ and the backward value in $g$:</p>
+$$\frac{x^{k+1}-x^k}{h}=-\nabla f(x^k)-\nabla g(x^{k+1}).$$
+<p>Rearranged, $x^{k+1}+h\nabla g(x^{k+1})=x^k-h\nabla f(x^k)$, that is, $x^{k+1}:=(I+h\nabla g)^{-1}(I-h\nabla f)x^k$. This is <strong>forward-backward splitting</strong>, identical to (4.6) with $\lambda=h$: a forward Euler step on the smooth part and a backward Euler step on the (possibly nonsmooth) part.</p>
+
+<h3>Accelerated proximal gradient method (§4.3)</h3>
+<p>Accelerated versions add an extrapolation (momentum) step. One simple version:</p>
+<div class="thm"><p><strong>Accelerated proximal gradient method.</strong></p>
+$$\begin{aligned}y^{k+1}&:=x^k+\omega^k(x^k-x^{k-1})\\ x^{k+1}&:=\operatorname{prox}_{\lambda^kg}\big(y^{k+1}-\lambda^k\nabla f(y^{k+1})\big),\end{aligned}$$
+<p>with extrapolation parameter $\omega^k\in[0,1)$ and step size $\lambda^k$. Take $\omega^0=0$, so the first step does not use $x^{-1}$. One simple choice is</p>
+$$\omega^k=\frac{k}{k+3}.$$
+<p>If $\nabla f$ is $L$-Lipschitz and a fixed step $\lambda^k=\lambda\in(0,1/L]$ is used, the objective converges with rate $O(1/k^2)$.</p></div>
+<p>The parameters $\omega^k$ must be chosen in a specific way for the acceleration to occur. The step can again be found by line search, the same as before but built at the extrapolated point:</p>
+<div class="thm"><p><strong>Backtracking for the accelerated method.</strong> Given $y^k$, $\lambda^{k-1}$ and $\beta\in(0,1)$, set $\lambda:=\lambda^{k-1}$ and repeat: let $z:=\operatorname{prox}_{\lambda g}\big(y^k-\lambda\nabla f(y^k)\big)$; stop if $f(z)\le\hat f_\lambda(z,y^k)$; otherwise $\lambda:=\beta\lambda$. Return $\lambda^k:=\lambda$, $x^{k+1}:=z$.</p></div>
+<p>Following Nesterov, such methods are called <strong>accelerated</strong> or <strong>optimal</strong> first-order methods: their worst-case rate beats the plain method and, for methods that use only gradients, cannot be improved in order. The idea originates with Nesterov (1983); other versions are due to Nesterov and Tseng, and the TFOCS package implements several. Unlike the plain method, the accelerated method does not decrease the objective at every step; this is the starting point of the restart section below.</p>
+
+<h3>Alternating direction method of multipliers (§4.4)</h3>
+<p>Now consider $\text{minimize }f(x)+g(x)$ with both $f,g:\mathbf{R}^n\to\mathbf{R}\cup\{+\infty\}$ closed proper convex. Neither needs to be smooth. (A later lesson studies ADMM in depth; here it is presented as a proximal algorithm.)</p>
+<div class="thm"><p><strong>ADMM</strong> (also called Douglas–Rachford splitting).</p>
+$$\begin{aligned}x^{k+1}&:=\operatorname{prox}_{\lambda f}(z^k-u^k)\\ z^{k+1}&:=\operatorname{prox}_{\lambda g}(x^{k+1}+u^k)\\ u^{k+1}&:=u^k+x^{k+1}-z^{k+1}.\end{aligned}$$
+<p>It converges under essentially the most general conditions possible.</p></div>
+<p>The sequences $x^k$ and $z^k$ converge to each other and to an optimal point, but they behave differently along the way. $x^k\in\operatorname{dom}f$ and $z^k\in\operatorname{dom}g$, so if $g$ encodes constraints, the $z^k$ satisfy them at every iteration while the $x^k$ satisfy them only in the limit. If $g=\|\cdot\|_1$, then $z^k$ is exactly sparse, being an output of soft thresholding, while $x^k$ is only close to sparse.</p>
+<p>The strength of ADMM is that the two terms, constraints included, are handled completely separately, each through its own prox. It is most useful when $\operatorname{prox}_f$ and $\operatorname{prox}_g$ are cheap but $\operatorname{prox}_{f+g}$ is not. (From the slides: ADMM "basically always works" and has rate $O(1/k)$ in general; it goes back to Gabay, Mercier, Glowinski and Marrocco in the 1970s.)</p>
+<p><strong>Special cases.</strong> If $g=I_C$, the $z$-update is a projection and ADMM minimizes $f$ over $C$ using only $\operatorname{prox}_f$ and $\Pi_C$. The roles can be swapped ($f=I_C$, $g$ general), which gives a slightly different algorithm. If both are indicators, $f=I_C$ and $g=I_D$, the problem is the feasibility problem of finding $x\in C\cap D$, and ADMM becomes</p>
+$$\begin{aligned}x^{k+1}&:=\Pi_C(z^k-u^k)\\ z^{k+1}&:=\Pi_D(x^{k+1}+u^k)\\ u^{k+1}&:=u^k+x^{k+1}-z^{k+1}.\end{aligned}$$
+<p>$\lambda$ disappears because projections do not depend on it. This resembles, but is not the same as, Dykstra's alternating projection method (the monograph corrects an earlier claim of equivalence). Like von Neumann's classical alternating projections it needs one projection onto each set per iteration, but it usually converges much faster.</p>
+<h4>Interpretations (§4.4.1)</h4>
+<p><strong>Integral control.</strong> Read the first two updates as a discrete-time dynamical system with state $z$ and control input $u$. The goal is $x=z$, so $x^{k+1}-z^{k+1}$ is an error signal. The $u$-update makes $u^k$ the running sum of past errors, the discrete analogue of an integral. ADMM is therefore an integral controller: it drives the error to zero by feeding its accumulated value back into the input.</p>
+<p><strong>Augmented Lagrangian.</strong> Write the problem in <strong>consensus form</strong>, splitting the variable into two copies that must agree:</p>
+$$\begin{array}{ll}\text{minimize} & f(x)+g(z)\\ \text{subject to} & x-z=0.\end{array}\qquad(4.9)$$
+<p>Its <strong>augmented Lagrangian</strong>, the Lagrangian plus a quadratic penalty on the constraint residual, is</p>
+$$L_\rho(x,z,y)=f(x)+g(z)+y^T(x-z)+(\rho/2)\|x-z\|_2^2,$$
+<p>with $\rho\gt0$ and dual variable $y\in\mathbf{R}^n$. ADMM minimizes $L_\rho$ over $x$, then over $z$ (each time using the latest values of the other variables), then takes a dual step:</p>
+$$\begin{aligned}x^{k+1}&:=\operatorname*{argmin}_xL_\rho(x,z^k,y^k)\\ z^{k+1}&:=\operatorname*{argmin}_zL_\rho(x^{k+1},z,y^k)\\ y^{k+1}&:=y^k+\rho(x^{k+1}-z^{k+1}).\end{aligned}$$
+<p>To see that this is the proximal form, drop terms that do not depend on the variable being minimized and absorb the linear term into the square. For the $x$-update, $y^{kT}x+(\rho/2)\|x-z^k\|_2^2=(\rho/2)\|x-z^k+(1/\rho)y^k\|_2^2+\text{const}$; for the $z$-update, $-y^{kT}z+(\rho/2)\|x^{k+1}-z\|_2^2=(\rho/2)\|x^{k+1}-z+(1/\rho)y^k\|_2^2+\text{const}$. So</p>
+$$\begin{aligned}x^{k+1}&:=\operatorname*{argmin}_x\Big(f(x)+(\rho/2)\|x-z^k+(1/\rho)y^k\|_2^2\Big)\\ z^{k+1}&:=\operatorname*{argmin}_z\Big(g(z)+(\rho/2)\|z-x^{k+1}-(1/\rho)y^k\|_2^2\Big)\\ y^{k+1}&:=y^k+\rho(x^{k+1}-z^{k+1}).\end{aligned}$$
+<p>With the scaled dual variable $u^k=(1/\rho)y^k$ and $\lambda=1/\rho$, these are the three proximal updates above. The dual variable is a scaled running sum of the consensus errors.</p>
+<p><strong>Flow interpretation.</strong> Assume $f$ and $g$ differentiable. The optimality conditions of (4.9) are</p>
+$$\nabla f(x)+\nu=0,\qquad\nabla g(z)-\nu=0,\qquad x-z=0,\qquad(4.10)$$
+<p>with dual variable $\nu$. With residual $r(t)=x(t)-z(t)$ and $\rho\gt0$, define the <strong>saddle point flow</strong></p>
+$$\frac{d}{dt}\begin{bmatrix}x(t)\\ z(t)\end{bmatrix}=\begin{bmatrix}-\nabla f(x(t))-\rho u(t)-\rho r(t)\\ -\nabla g(z(t))+\rho u(t)+\rho r(t)\end{bmatrix},\qquad\frac{d}{dt}u(t)=\rho r(t).\qquad(4.11)$$
+<p>At an equilibrium $r=0$, and the first two equations become (4.10) with $\nu=\rho u$. All trajectories converge to an equilibrium (if optimal $x^\star,\nu^\star$ exist), so the problem can be solved by integrating the flow. Use the discretization</p>
+$$\begin{aligned}\frac{x^{k+1}-x^k}{h}&=-\nabla f(x^{k+1})-\rho(x^k-z^k+u^k)\\ \frac{z^{k+1}-z^k}{h}&=-\nabla g(z^{k+1})+\rho(x^{k+1}-z^k+u^k)\\ \frac{u^{k+1}-u^k}{h}&=\rho(x^{k+1}-z^{k+1}),\end{aligned}$$
+<p>where each argument has been deliberately chosen as a forward or backward value. With $h=\lambda$ and $\rho=1/\lambda$, the first line becomes $x^{k+1}+\lambda\nabla f(x^{k+1})=z^k-u^k$, i.e. $x^{k+1}=\operatorname{prox}_{\lambda f}(z^k-u^k)$; the second becomes $z^{k+1}=\operatorname{prox}_{\lambda g}(x^{k+1}+u^k)$; and the third is the $u$-update. So this discretization is exactly ADMM.</p>
+<p><strong>Fixed point iteration.</strong> ADMM looks for $x^\star$ with</p>
+$$0\in\partial f(x^\star)+\partial g(x^\star).\qquad(4.12)$$
+<p>A fixed point $(x,z,u)$ of the iteration satisfies $x=\operatorname{prox}_{\lambda f}(z-u)$, $z=\operatorname{prox}_{\lambda g}(x+u)$ and $u=u+x-z$. The last equation forces $x=z$, so $x=(I+\lambda\partial f)^{-1}(x-u)$ and $x=(I+\lambda\partial g)^{-1}(x+u)$, that is,</p>
+$$x-u\in x+\lambda\partial f(x),\qquad x+u\in x+\lambda\partial g(x).$$
+<p>These say $-u\in\lambda\partial f(x)$ and $u\in\lambda\partial g(x)$. Adding them, $0\in\lambda\partial f(x)+\lambda\partial g(x)$, which is (4.12). So every fixed point has $x=z$ optimal. Convergence to a fixed point can be shown, for example, by proving that ADMM is the iteration of a firmly nonexpansive operator.</p>
+<h4>Linearized ADMM (§4.4.2)</h4>
+<p>Consider</p>
+$$\text{minimize}\quad f(x)+g(Ax),$$
+<p>with $f:\mathbf{R}^n\to\mathbf{R}\cup\{\infty\}$, $g:\mathbf{R}^m\to\mathbf{R}\cup\{\infty\}$ closed proper convex and $A\in\mathbf{R}^{m\times n}$. Standard ADMM with $\tilde g(x)=g(Ax)$ needs $\operatorname{prox}_{\tilde g}$, which is usually hard even when $\operatorname{prox}_g$ is easy (§2.2 lists the few exceptions). Linearized ADMM uses only $\operatorname{prox}_f$, $\operatorname{prox}_g$ and multiplication by $A$ and $A^T$:</p>
+$$\begin{aligned}x^{k+1}&:=\operatorname{prox}_{\mu f}\Big(x^k-(\mu/\lambda)A^T(Ax^k-z^k+u^k)\Big)\\ z^{k+1}&:=\operatorname{prox}_{\lambda g}(Ax^{k+1}+u^k)\\ u^{k+1}&:=u^k+Ax^{k+1}-z^{k+1},\end{aligned}$$
+<p>with parameters $0\lt\mu\le\lambda/\|A\|_2^2$. For $A=I$ and $\mu=\lambda$ it is standard ADMM.</p>
+<p><strong>Where the name comes from.</strong> Write the problem as $\text{minimize }f(x)+g(z)$ subject to $Ax-z=0$, with augmented Lagrangian $L_\rho(x,z,y)=f(x)+g(z)+y^T(Ax-z)+(\rho/2)\|Ax-z\|_2^2$, $\rho=1/\lambda$. In scaled form the exact $x$-update would minimize $f(x)+(\rho/2)\|Ax-z^k+u^k\|_2^2$, which couples the coordinates of $x$ through $A^TA$. Linearized ADMM replaces this quadratic by its linearization at $x^k$, whose gradient is $\rho A^T(Ax^k-z^k+u^k)$, plus the new regularization term $\frac1{2\mu}\|x-x^k\|_2^2$. Completing the square, the update minimizes $f(x)+\frac1{2\mu}\|x-x^k+\mu\rho A^T(Ax^k-z^k+u^k)\|_2^2$, which is the prox written above (since $\mu\rho=\mu/\lambda$). The condition $\mu\le\lambda/\|A\|_2^2$ makes $\frac1\mu I-\rho A^TA\succeq0$, so the new quadratic dominates the one it replaced. In image processing the method is known as the split inexact Uzawa method.</p>
+
+<h3>Notes and references (§4.5)</h3>
+<p>Proximal minimization starts with Martinet; Rockafellar extended it to finding zeros of maximal monotone operators, and it is closely tied to multiplier methods and augmented Lagrangians. Forward-backward splitting goes back at least to Bruck; "operator splitting" is Lions and Mercier's term, and Beck and Teboulle are among many later contributors. Accelerated methods descend from Nesterov's optimal first-order methods (with later work by Tseng, Beck and Teboulle, Becker et al., Goldfarb and Scheinberg, Güler, O'Donoghue and Candès, and others). Their convergence theory is not based on operator splitting, unlike the plain method. Barzilai–Borwein steps and other extrapolations are alternative accelerations. ADMM is Douglas–Rachford splitting, from 1950s numerical PDE work, given its modern form by Gabay–Mercier and Glowinski–Marrocco. Reading optimization methods as ODE integrators dates to the 1950s and to Polyak and Bruck in the 1970s. Extensions include non-quadratic penalties (entropic, Bregman; mirror descent is an example), nonconvex problems, and infinite-dimensional monotone operator settings.</p>
+
+<h3>Convergence rates of ISTA and FISTA (Beck &amp; Teboulle 2009, §2–4)</h3>
+<p>Beck and Teboulle call the proximal gradient method with a fixed step <strong>ISTA</strong> (iterative shrinkage-thresholding algorithm, after the lasso case where the prox is soft thresholding) and their accelerated version <strong>FISTA</strong>. They work with $F=f+g$, $f$ convex with $L$-Lipschitz gradient and $g$ closed proper convex, and assume a minimizer $x^\star$ exists. Here their results are written with the step size $\lambda=1/L$ in place of their constant $L$; their map $p_L(y)$ is the proximal gradient step $\operatorname{prox}_{\lambda g}(y-\lambda\nabla f(y))$.</p>
+<div class="thm"><p><strong>FISTA with constant step.</strong> Take $y^1=x^0$, $t_1=1$. For $k\ge1$:</p>
+$$\begin{aligned}x^k&=\operatorname{prox}_{\lambda g}\big(y^k-\lambda\nabla f(y^k)\big)\\ t_{k+1}&=\frac{1+\sqrt{1+4t_k^2}}{2}\\ y^{k+1}&=x^k+\frac{t_k-1}{t_{k+1}}\,(x^k-x^{k-1}).\end{aligned}$$</div>
+<p>The extra work over ISTA is negligible: one scalar update and one vector combination. The prox is applied not at $x^{k-1}$ but at $y^k$, a specific combination of the two previous iterates. The momentum weight $(t_k-1)/t_{k+1}$ equals $0,\ 0.28,\ 0.43,\ 0.53,\dots$ for $k=1,2,3,4$, close to $(k-1)/(k+2)$, and tends to $1$ like $1-3/k$. Parikh and Boyd's $\omega^k=k/(k+3)$, with their iteration counter shifted by one, is the same sequence $(k-1)/(k+2)$, a common simplification.</p>
+<p><strong>Backtracking versions.</strong> Beck and Teboulle also analyze a backtracking rule identical in effect to §4.2: increase the local Lipschitz estimate by a factor $\eta\gt1$ (decrease $\lambda$ by $\beta=1/\eta$) until $F(z)\le q_\lambda(z,y)$, which is the same test $f(z)\le\hat f_\lambda(z,y)$. The accepted steps satisfy $\lambda^k\ge1/(\eta L)$ (when started from a large enough step) and are nonincreasing.</p>
+<div class="thm"><p><strong>Key inequality (Beck–Teboulle Lemma 2.3).</strong> Let $x^+=\operatorname{prox}_{\lambda g}(y-\lambda\nabla f(y))$ and suppose $f(x^+)\le\hat f_\lambda(x^+,y)$ (true whenever $\lambda\le1/L$). Then for every $x$,</p>
+$$F(x)-F(x^+)\ \ge\ \frac1{2\lambda}\|x^+-y\|_2^2+\frac1\lambda(y-x)^T(x^+-y).$$</div>
+<p><em>Proof.</em> Three inequalities are combined. Convexity of $f$: $f(x)\ge f(y)+\nabla f(y)^T(x-y)$. Optimality of $x^+$ in the prox problem gives $0\in\nabla f(y)+\frac1\lambda(x^+-y)+\partial g(x^+)$, so $\gamma=-\nabla f(y)-\frac1\lambda(x^+-y)$ is a subgradient of $g$ at $x^+$ and $g(x)\ge g(x^+)+\gamma^T(x-x^+)$. The assumed upper bound: $F(x^+)\le f(y)+\nabla f(y)^T(x^+-y)+\frac1{2\lambda}\|x^+-y\|_2^2+g(x^+)$. Combining,</p>
+$$F(x)-F(x^+)\ \ge\ (\nabla f(y)+\gamma)^T(x-x^+)-\tfrac1{2\lambda}\|x^+-y\|_2^2=-\tfrac1\lambda(x^+-y)^T(x-x^+)-\tfrac1{2\lambda}\|x^+-y\|_2^2.$$
+<p>Write $x-x^+=(x-y)-(x^+-y)$. Then $-\frac1\lambda(x^+-y)^T(x-x^+)=\frac1\lambda(x^+-y)^T(y-x)+\frac1\lambda\|x^+-y\|_2^2$, and the claim follows. $\blacksquare$</p>
+<div class="thm"><p><strong>Theorem (ISTA rate).</strong> With constant step $\lambda=1/L$, the proximal gradient iterates satisfy, for every $k\ge1$,</p>
+$$F(x^k)-F(x^\star)\le\frac{L\|x^0-x^\star\|_2^2}{2k}.$$
+<p>With backtracking the bound holds with $L$ replaced by $\eta L$. Moreover $F(x^k)$ is nonincreasing.</p></div>
+<p><em>Proof.</em> Apply the key inequality with $y=x^j$, $x^+=x^{j+1}$.</p>
+<ul>
+<li>With $x=x^j$: $F(x^j)-F(x^{j+1})\ge\frac1{2\lambda}\|x^{j+1}-x^j\|_2^2\ge0$. So the objective never increases.</li>
+<li>With $x=x^\star$: the right side is $\frac1{2\lambda}\big(\|x^{j+1}-x^j\|_2^2+2(x^{j+1}-x^j)^T(x^j-x^\star)\big)=\frac1{2\lambda}\big(\|x^{j+1}-x^\star\|_2^2-\|x^j-x^\star\|_2^2\big)$, by expanding $\|(x^{j+1}-x^j)+(x^j-x^\star)\|_2^2$. Hence
+$$F(x^{j+1})-F(x^\star)\le\tfrac1{2\lambda}\big(\|x^j-x^\star\|_2^2-\|x^{j+1}-x^\star\|_2^2\big).$$</li>
+</ul>
+<p>Sum the second inequality over $j=0,\dots,k-1$. The right side telescopes to at most $\frac1{2\lambda}\|x^0-x^\star\|_2^2$. By monotonicity each term on the left is at least $F(x^k)-F(x^\star)$, so $k\big(F(x^k)-F(x^\star)\big)\le\frac{1}{2\lambda}\|x^0-x^\star\|_2^2$. Put $\lambda=1/L$. With varying steps, multiply each inequality by $\lambda^j$ before summing and use $\lambda^j\ge1/(\eta L)$. $\blacksquare$</p>
+<div class="thm"><p><strong>Lemma ($t_k$ grows linearly).</strong> $t_k\ge(k+1)/2$ for all $k\ge1$, and $t_{k+1}^2-t_{k+1}=t_k^2$.</p></div>
+<p>The identity holds because $t_{k+1}$ is the positive root of $t^2-t-t_k^2=0$; that is where the formula for $t_{k+1}$ comes from. The bound follows by induction from $t_{k+1}=\frac12\big(1+\sqrt{1+4t_k^2}\big)\ge\frac12(1+2t_k)=t_k+\frac12$ and $t_1=1$.</p>
+<div class="thm"><p><strong>Theorem (FISTA rate, Beck–Teboulle Theorem 4.4).</strong> With constant step $\lambda=1/L$, the FISTA iterates satisfy, for every $k\ge1$,</p>
+$$F(x^k)-F(x^\star)\le\frac{2L\|x^0-x^\star\|_2^2}{(k+1)^2}.$$
+<p>With backtracking the bound holds with $L$ replaced by $\eta L$. Consequently an $\epsilon$-optimal point ($F(x^k)-F^\star\le\epsilon$) is reached within $\big\lceil C/\sqrt\epsilon-1\big\rceil$ iterations, where $C=\sqrt{2L\|x^0-x^\star\|_2^2}$ (with $\eta L$ for backtracking).</p></div>
+<p><em>Proof.</em> Let $v_k=F(x^k)-F(x^\star)$, $d=x^{k+1}-y^{k+1}$, and $u_k=t_kx^k-(t_k-1)x^{k-1}-x^\star$. Apply the key inequality with $y=y^{k+1}$, $x^+=x^{k+1}$, once at $x=x^k$ and once at $x=x^\star$:</p>
+$$v_k-v_{k+1}\ge\tfrac1{2\lambda}\|d\|_2^2+\tfrac1\lambda d^T(y^{k+1}-x^k),\qquad-v_{k+1}\ge\tfrac1{2\lambda}\|d\|_2^2+\tfrac1\lambda d^T(y^{k+1}-x^\star).$$
+<p>Multiply the first by $t_{k+1}-1\ge0$ and add the second:</p>
+$$(t_{k+1}-1)v_k-t_{k+1}v_{k+1}\ge\tfrac{t_{k+1}}{2\lambda}\|d\|_2^2+\tfrac1\lambda d^T\big(t_{k+1}y^{k+1}-(t_{k+1}-1)x^k-x^\star\big).$$
+<p>Multiply by $t_{k+1}$ and use $t_{k+1}^2-t_{k+1}=t_k^2$ on the left:</p>
+$$t_k^2v_k-t_{k+1}^2v_{k+1}\ge\tfrac1{2\lambda}\Big(\|t_{k+1}d\|_2^2+2(t_{k+1}d)^Tb\Big),\qquad b=t_{k+1}y^{k+1}-(t_{k+1}-1)x^k-x^\star.$$
+<p>Use $\|a\|_2^2+2a^Tb=\|a+b\|_2^2-\|b\|_2^2$ with $a=t_{k+1}d$. First, $a+b=t_{k+1}x^{k+1}-(t_{k+1}-1)x^k-x^\star=u_{k+1}$. Second, the extrapolation rule gives $t_{k+1}y^{k+1}=t_{k+1}x^k+(t_k-1)(x^k-x^{k-1})$, so $b=t_kx^k-(t_k-1)x^{k-1}-x^\star=u_k$. (This is exactly why the momentum weight is $(t_k-1)/t_{k+1}$.) Therefore</p>
+$$t_{k+1}^2v_{k+1}+\tfrac1{2\lambda}\|u_{k+1}\|_2^2\ \le\ t_k^2v_k+\tfrac1{2\lambda}\|u_k\|_2^2.$$
+<p>The quantity $E_k=t_k^2v_k+\frac1{2\lambda}\|u_k\|_2^2$ is nonincreasing. At $k=1$, $t_1=1$ and $u_1=x^1-x^\star$; the key inequality with $y=y^1=x^0$, $x=x^\star$ gives, as in the ISTA proof, $v_1\le\frac1{2\lambda}\big(\|x^0-x^\star\|_2^2-\|x^1-x^\star\|_2^2\big)$, so $E_1\le\frac1{2\lambda}\|x^0-x^\star\|_2^2$. Hence $t_k^2v_k\le E_k\le\frac1{2\lambda}\|x^0-x^\star\|_2^2$, and with $t_k\ge(k+1)/2$ and $\lambda=1/L$, $v_k\le2L\|x^0-x^\star\|_2^2/(k+1)^2$. Solving $2L\|x^0-x^\star\|_2^2/(k+1)^2\le\epsilon$ for $k$ gives the iteration count. $\blacksquare$</p>
+<p><strong>What the proofs show.</strong> ISTA's proof uses $F(x^{k})$ itself as the decreasing quantity. FISTA's proof uses $E_k$, a combination of the weighted objective gap and a distance; $F(x^k)$ alone need not decrease, and in practice the objective trace of FISTA shows bumps. Halving the error takes about twice as many ISTA iterations but only about $\sqrt2$ times as many FISTA iterations. Beck and Teboulle's wavelet deblurring experiments show FISTA ahead of ISTA by orders of magnitude in iterations.</p>
+
+<h3>Adaptive restart (O'Donoghue &amp; Candès 2015, §2–4)</h3>
+<p><strong>Momentum and strong convexity.</strong> Consider minimizing a smooth convex $f$ with $L$-Lipschitz gradient that is also strongly convex with parameter $\mu$: $f(x)\ge f^\star+\frac\mu2\|x-x^\star\|_2^2$. The ratio $L/\mu$ is the condition number and $q=\mu/L$ its reciprocal. An accelerated scheme with a gradient step $x^{k+1}=y^k-\frac1L\nabla f(y^k)$ and momentum $y^{k+1}=x^{k+1}+\beta(x^{k+1}-x^k)$ achieves the optimal linear rate when the momentum is fixed at</p>
+$$\beta^\star=\frac{1-\sqrt q}{1+\sqrt q},$$
+<p>with $f(x^k)-f^\star\le L(1-\sqrt q)^k\|x^0-x^\star\|_2^2$, i.e. accuracy $\epsilon$ in $O\big(\sqrt{L/\mu}\log(1/\epsilon)\big)$ iterations. With the $t_k$ sequence of FISTA (which corresponds to assuming $\mu=0$) the momentum grows toward $1$ and only the $O(1/k^2)$ rate is guaranteed, with constant $4L\|x^0-x^\star\|_2^2/(k+2)^2$ in the paper's version of the scheme. $L$ can be estimated by backtracking, but $\mu$ is hard to estimate, and both under- and overestimating it slow the method badly. The common choice $\mu=0$ overestimates the momentum.</p>
+<p><strong>The picture.</strong> The paper's Figure 1 plots $f(x^k)-f^\star$ on a log scale against $k$ for a positive definite quadratic in $200$ dimensions with $q^\star=4.1\times10^{-5}$, for momentum schedules built from $q=0,\ q^\star/10,\ q^\star/3,\ q^\star,\ 3q^\star,\ 10q^\star,\ 1$. The curve with $q=q^\star$ falls fastest and straight. Overestimating $q$ (too little momentum) gives straight but slower curves; $q=1$ is plain gradient descent. Underestimating $q$, including $q=0$, gives curves that decrease with regular ripples, bumps where the objective goes up. Figure 2 shows the two-dimensional trajectories: with $q^\star$ the iterates head to the minimum, with $q=0$ they overshoot and spiral around it.</p>
+<p><strong>Why the ripples: a quadratic analysis.</strong> Take $f(x)=\frac12x^TAx$ with $A\succ0$, so $x^\star=0$, $\mu=\lambda_{\min}(A)$, $L=\lambda_{\max}(A)$. Fix the step $1/L$ and freeze the momentum at a constant $\beta$. In the eigenbasis of $A$ the iteration decouples into scalar recurrences; for an eigenvalue $\lambda_i$ the coordinate $w_i^k$ of $x^k$ obeys</p>
+$$w_i^{k+2}=(1+\beta)(1-\lambda_i/L)\,w_i^{k+1}-\beta(1-\lambda_i/L)\,w_i^k,$$
+<p>with characteristic polynomial $r^2-(1+\beta)(1-\lambda_i/L)r+\beta(1-\lambda_i/L)$. It has a double root exactly when $\beta=\beta_i^\star=(1-\sqrt{\lambda_i/L})/(1+\sqrt{\lambda_i/L})$, and then the root is $1-\sqrt{\lambda_i/L}$. Three regimes follow.</p>
+<ul>
+<li>$\beta\lt\beta_i^\star$: two real roots, the larger one exceeds $1-\sqrt{\lambda_i/L}$; over-damped, slow monotone convergence.</li>
+<li>$\beta=\beta_i^\star$: critically damped, fastest monotone convergence, rate $(1-\sqrt{\lambda_i/L})^k$. For $\lambda_i=\mu$ this is the optimal $\beta^\star$.</li>
+<li>$\beta\gt\beta_i^\star$: complex roots of modulus $\sqrt{\beta(1-\lambda_i/L)}$; under-damped, $w_i^k\approx c_i\big(\beta(1-\lambda_i/L)\big)^{k/2}\cos(k\psi_i-\delta_i)$, with $\psi_i=\cos^{-1}\!\big((1-\lambda_i/L)(1+\beta)/(2\sqrt{\beta(1-\lambda_i/L)})\big)\approx\sqrt{\lambda_i/L}$ when $\lambda_i\ll L$ and $\beta\approx1$.</li>
+</ul>
+<p>The objective $f(x^k)=\frac12\sum_i\lambda_i(w_i^k)^2$ is soon dominated by the slowest mode $\lambda_i=\mu$, so in the high-momentum regime</p>
+$$f(x^k)\approx\text{const}\cdot\beta^k(1-\mu/L)^k\cos^2\!\big(k\sqrt{\mu/L}\big),$$
+<p>an oscillation whose period is proportional to $\sqrt{L/\mu}$. Similarly $\nabla f(y^k)^T(x^{k+1}-x^k)$ oscillates like $\sin\big(2k\sqrt{\mu/L}\big)$. The ripples in the objective therefore reveal the condition number.</p>
+<p><strong>Fixed restart.</strong> To <em>restart</em> is to start the method again from the current point: set $x^0=y^0=x^k$ and reset the momentum ($t=1$, so the next momentum weight is $0$). Restarting every $k$ iterations with the $O(1/k^2)$ guarantee and strong convexity $\|x-x^\star\|_2^2\le\frac2\mu(f(x)-f^\star)$ gives, per cycle,</p>
+$$f(x^{(j+1,0)})-f^\star\le\frac{4L\|x^{(j,0)}-x^\star\|_2^2}{k^2}\le\frac{8L}{\mu k^2}\big(f(x^{(j,0)})-f^\star\big).$$
+<p>Over a budget of $N=jk$ iterations the error shrinks by $(8L/(\mu k^2))^{N/k}$. Minimizing $\frac1k\log\frac{8L}{\mu k^2}$ over $k$ (set its derivative to zero: $\log\frac{8L}{\mu k^2}=-2$) gives the restart interval</p>
+$$k^\star=e\sqrt{8L/\mu},$$
+<p>at which the error falls by a factor $e^{-2}$ per cycle, so accuracy $\epsilon$ needs $O\big(\sqrt{L/\mu}\log(1/\epsilon)\big)$ iterations: the optimal order, recovered without the optimal momentum. The catch is that $k^\star$ depends on the unknown $\mu$, and a global $\mu$ may be pessimistic in regions that are better conditioned.</p>
+<div class="thm"><p><strong>Adaptive restart schemes.</strong> Run the accelerated method with $\mu=0$ (the $t_k$ momentum) and restart whenever</p>
+<ul>
+<li><strong>function scheme:</strong> $f(x^k)\gt f(x^{k-1})$, or</li>
+<li><strong>gradient scheme:</strong> $\nabla f(y^{k-1})^T(x^k-x^{k-1})\gt0$.</li>
+</ul>
+<p>For composite problems (FISTA on $f+g$), use the generalized gradient $G(y)=(y-x^+)/\lambda$, where $x^+$ is the proximal gradient step from $y$, so that the gradient scheme restarts when</p>
+$$(y^{k-1}-x^k)^T(x^k-x^{k-1})\gt0,$$
+<p>and the function scheme uses $F=f+g$.</p></div>
+<p>The function scheme restarts at the bottom of each trough, skipping the iterations that move away from the optimum. The gradient scheme restarts when the momentum direction $x^k-x^{k-1}$ makes an obtuse angle with the negative (generalized) gradient, i.e. when momentum points uphill. The two perform similarly. The gradient scheme uses only quantities the method already computes and is more stable numerically near the optimum; for the lasso the function scheme can also be run without an extra multiplication by $A$.</p>
+<p><strong>Why adaptive restart recovers the optimal rate (quadratic case).</strong> After a restart the momentum weight $\approx1-3/k$ starts at $0$, in the over-damped regime. It exceeds $\beta^\star\approx1-2\sqrt{\mu/L}$ after about $\frac32\sqrt{L/\mu}$ iterations. From then on the objective follows the $\cos^2$ pattern, whose first trough (and the sign change of the gradient test) comes after a further quarter period, about $\frac\pi2\sqrt{L/\mu}$ iterations. So either scheme restarts roughly every</p>
+$$\frac{\pi+3}{2}\sqrt{L/\mu}$$
+<p>iterations, the same order as $k^\star$, and the fixed-restart argument then gives $O\big(\sqrt{L/\mu}\log(1/\epsilon)\big)$ iterations without knowing $\mu$.</p>
+<p><strong>Beyond quadratics.</strong> A smooth function is close to a quadratic near its minimizer, so once the iterates enter that region the analysis applies, with the local curvature $\lambda_{\min}(\nabla^2f(x^\star))$, which may exceed the global $\mu$. Restarting then gives fast local linear convergence even for functions that are not strongly convex. For the lasso, once the support of the solution is identified the problem is essentially a quadratic on that support, so restarted FISTA eventually converges linearly. Far from the optimum the effect of restarting is not covered by the analysis; in experiments it almost always helps, occasionally slowing the early phase a little.</p>
+<p><strong>The pictures.</strong> On a $500$-dimensional quadratic (Figure 3), fixed restarts every $100$, $400$, $700$ (the bound $k^\star$) or $1000$ iterations all beat no restart, with $400$ and $700$ about equally good, while both adaptive schemes perform on the same order as the method that knows the optimal momentum, far better than any fixed interval. On log-sum-exp problems (Figure 5) the restarted methods eventually enter fast linear convergence and beat both gradient descent and plain acceleration. On sparse regression with $n=2000$ (Figure 6), both restart schemes converge linearly once the support is found and reach high accuracy far sooner than plain FISTA, with ISTA slowest of all.</p>
+
+<h3>Evaluating proximal operators (§6)</h3>
+<p>Evaluating a prox means solving a convex problem, so a generic solver, exploiting generic structure such as sparsity, always works. Often a faster specialized method or a closed form exists, and that is what this chapter collects. Proximal methods remain useful even when no closed form is available.</p>
+<p>Projections are the proxes of indicator functions, and there is often a close link between a function's prox and the projection onto a related set (its epigraph, sublevel set or dual-norm ball), so projections and proxes are discussed together. The properties of Chapter 2 extend every example; the Moreau decomposition is used repeatedly. For example, for a product set $C=C_1\times\cdots\times C_k$ and $v=(v_1,\dots,v_k)$ partitioned to match, $(\Pi_C(v))_i=\Pi_{C_i}(v_i)$: apply the separable sum rule to $I_C=I_{C_1}+\cdots+I_{C_k}$. Often a prox can be derived in several different ways.</p>
+
+<h3>Generic methods (§6.1)</h3>
+<p>In general one must solve</p>
+$$\begin{array}{ll}\text{minimize} & f(x)+\tfrac1{2\lambda}\|x-v\|_2^2\\ \text{subject to} & x\in C,\end{array}\qquad(6.1)$$
+<p>with $C=\operatorname{dom}f$ (possibly all of $\mathbf{R}^n$). Unconstrained and nonsmooth: subgradient method. Unconstrained and smooth: gradient, Newton, quasi-Newton (L-BFGS). Constrained: projected subgradient for nonsmooth $f$, projected gradient or interior-point for smooth $f$. If (6.1) can be written in a canonical form, such as an SDP, a modeling tool like CVX can transform it and call a generic cone solver.</p>
+<h4>Quadratic functions (§6.1.1)</h4>
+<div class="thm"><p><strong>Prox of a convex quadratic.</strong> If $f(x)=\frac12x^TAx+b^Tx+c$ with $A\in\mathbf{S}^n_+$, then</p>
+$$\operatorname{prox}_{\lambda f}(v)=(I+\lambda A)^{-1}(v-\lambda b).$$</div>
+<p>Setting the gradient of $\frac12x^TAx+b^Tx+\frac1{2\lambda}\|x-v\|_2^2$ to zero gives $Ax+b+(x-v)/\lambda=0$, i.e. $(I+\lambda A)x=v-\lambda b$. Special cases:</p>
+<ul>
+<li>affine $f(x)=b^Tx+c$: $\operatorname{prox}_{\lambda f}(v)=v-\lambda b$;</li>
+<li>constant $f=c$: the prox is the identity;</li>
+<li>$f=\frac12\|\cdot\|_2^2$: $\operatorname{prox}_{\lambda f}(v)=\frac{1}{1+\lambda}v$, sometimes called a shrinkage operator.</li>
+</ul>
+<p><strong>Making it fast.</strong> In general one solves $(I+\lambda A)x=v-\lambda b$. A naive dense solve costs $O(n^3)$ per evaluation, but much better is often possible.</p>
+<ul>
+<li>Exploit structure in $A$: for tridiagonal $A$ the solve costs $O(n)$.</li>
+<li>Factorization caching: a proximal algorithm evaluates the prox many times with the same $\lambda$ and different $v$. Factor $I+\lambda A$ once and reuse it. For a dense matrix the factorization costs $O(n^3)$ and each later back-solve $O(n^2)$, a discount of a factor $n$ after the first evaluation.</li>
+<li>Warm starting: with an iterative solver such as CG, start each solve at the previous solution (the slides: or at $v$). The number of inner iterations typically drops to a handful as the outer algorithm converges.</li>
+</ul>
+<p>The same comments apply to a convex quadratic restricted to an affine set, whose prox also reduces to a linear system.</p>
+<h4>Smooth functions (§6.1.2)</h4>
+<p>For smooth $f$, any standard method works on (6.1): gradient, L-BFGS, CG and so on. The added quadratic helps convergence and only adds $\frac1\lambda$ to the diagonal of the Hessian, so it does not destroy any Hessian structure. Two improvements:</p>
+<ul>
+<li><strong>Warm start</strong> each evaluation at the previous solution or at $v$; this often gives a very large speed-up.</li>
+<li><strong>Exploit Hessian structure.</strong> In Newton's method the main cost is solving $Hx=-g$ with $H=\nabla^2f(x)$, $g=\nabla f(x)$. A Cholesky factorization $H=LL^T$ costs $\frac13n^3$ flops. If instead $H=D+zz^T$ with $D$ diagonal, the matrix inversion lemma gives
+$$H^{-1}=D^{-1}-\frac{D^{-1}zz^TD^{-1}}{1+z^TD^{-1}z},$$
+and the Newton system can be solved in $O(n)$ flops.</li>
+</ul>
+<p><strong>Where diagonal-plus-rank-one Hessians arise.</strong> Let</p>
+$$f(x)=\gamma\Big(\sum_{i=1}^n\psi_i(x_i)+b\Big)+\sum_{i=1}^n\phi_i(x_i),$$
+<p>with scalar functions $\gamma,\psi_i,\phi_i$. Put $y=\sum_i\psi_i(x_i)+b$, and let $\psi'(x)$ denote the vector with entries $\psi_i'(x_i)$ (similarly $\psi''$, $\phi'$, $\phi''$). By the chain rule,</p>
+$$\nabla f(x)=\gamma'(y)\,\psi'(x)+\phi'(x),\qquad\nabla^2f(x)=\gamma''(y)\,\psi'(x)\psi'(x)^T+\gamma'(y)\operatorname{diag}(\psi''(x))+\operatorname{diag}(\phi''(x)),$$
+<p>visibly a rank-one matrix plus a diagonal one; adding $\frac1\lambda I$ for the prox keeps that form. Example: <strong>log-sum-exp</strong>, $f(x)=\log\sum_i\exp x_i$, has $\gamma=\log$, $\psi_i=\exp$, $b=0$, $\phi_i=0$. With $z_i=\exp x_i$ we have $\psi'=\psi''=z$, $y=\mathbf{1}^Tz$, $\gamma'(y)=1/y$, $\gamma''(y)=-1/y^2$, so</p>
+$$\nabla^2f(x)=\frac{1}{(\mathbf{1}^Tz)^2}\Big((\mathbf{1}^Tz)\operatorname{diag}(z)-zz^T\Big).$$
+<p>The geometric mean has the same form. More generally, diagonal plus rank $p$ can be solved in $O(np^2)$ flops, and banded or sparse structure can be exploited too. Since Newton's method usually needs 10–20 iterations, each $O(n)$ here, the prox of log-sum-exp or of the geometric mean costs $O(n)$ in practice.</p>
+<h4>Scalar function (§6.1.3)</h4>
+<p>By the separable sum rule, the prox of a fully separable function reduces to proxes of scalar convex functions $f:\mathbf{R}\to\mathbf{R}\cup\{+\infty\}$. For some of these the optimality condition $\lambda f'(x)+x=v$, or $v\in\lambda\partial f(x)+x$, can be solved by hand.</p>
+<div class="ex"><p><strong>Negative logarithm.</strong> $f(x)=-\log x$ on $x\gt0$. The condition $-\lambda/x+x=v$ is the quadratic $x^2-vx-\lambda=0$, whose positive root is</p>
+$$\operatorname{prox}_{\lambda f}(v)=\frac{v+\sqrt{v^2+4\lambda}}{2}.\qquad(6.2)$$
+<p>It is positive for every $v$, as it must be. This reappears in §6.7.5.</p></div>
+<div class="ex"><p><strong>Absolute value: soft thresholding.</strong> $f(x)=|x|$, with $\partial f(x)=\{\operatorname{sign}x\}$ for $x\ne0$ and $[-1,1]$ at $0$. Solve $v\in x+\lambda\partial f(x)$ by cases:</p>
+<ul>
+<li>$x\gt0$: $v=x+\lambda$, so $x=v-\lambda$, consistent when $v\gt\lambda$;</li>
+<li>$x\lt0$: $v=x-\lambda$, so $x=v+\lambda$, consistent when $v\lt-\lambda$;</li>
+<li>$x=0$: $v\in[-\lambda,\lambda]$.</li>
+</ul>
+<p>Hence</p>
+$$\operatorname{prox}_{\lambda f}(v)=\begin{cases}v-\lambda & v\ge\lambda\\ 0 & |v|\le\lambda\\ v+\lambda & v\le-\lambda.\end{cases}\qquad(6.3)$$</div>
+<p>Through the Moreau decomposition the proxes of the conjugates of such functions are available too.</p>
+<h4>General scalar function (§6.1.4)</h4>
+<p>Generic methods for a scalar prox, which then apply elementwise to any fully separable function.</p>
+<p><strong>Localization method.</strong> Suppose only a subgradient oracle for $f$ is available. Let $\varphi(x)=f(x)+\frac1{2\lambda}(x-v)^2$ be the full prox objective and $x^\star$ its minimizer. Start with $[l,u]=\operatorname{dom}f$ (possibly $(-\infty,\infty)$). If $v$ lies outside this interval, make the first query at the endpoint nearest to $v$ instead of at $v$. (It is tempting to return that endpoint as the answer, and the monograph does so, but it can be wrong: for $f(x)=100x$ on $[0,1]$ with $v=1.5$ and $\lambda=1$ the prox is $0$, not $1$.) Then repeat until $u-l\lt\epsilon$:</p>
+<ol>
+<li>Query $x=v$ (or the nearest endpoint, as above) in the first iteration and $x=(l+u)/2$ afterwards. Get $h\in\partial f(x)$ and form $g=h+\frac1\lambda(x-v)\in\partial\varphi(x)$.</li>
+<li>Update $[l,u]:=[l,u]\cap[x-\lambda g,\ x]$ if $g\gt0$, and $[l,u]:=[l,u]\cap[x,\ x-\lambda g]$ if $g\lt0$.</li>
+</ol>
+<p>Each step at least halves the interval, so at most $\lceil\log_2(L/\epsilon)\rceil$ iterations are needed, where $2L$ is the interval length after the first step. This beats plain bisection because the first query already confines $x^\star$ to an interval of length $\lambda|g|$.</p>
+<p><em>Why the bounds are valid</em> (case $g\gt0$; the other is symmetric). Since $\varphi(z)\ge\varphi(x)+g(z-x)$, every $z\gt x$ has $\varphi(z)\gt\varphi(x)$, so $x^\star\le x$. Now let $z=x-\lambda g\lt x$ and $h_z\in\partial f(z)$. The subdifferential of a convex function is monotone, so $h_z\le h$. Then the subgradient of $\varphi$ at $z$ is</p>
+$$h_z+\tfrac1\lambda(z-v)=h_z+\tfrac1\lambda\big(x-\lambda h-(x-v)-v\big)=h_z-h\le0,$$
+<p>so $\varphi$ is nonincreasing to the left of $z$ and $x^\star\ge z$. $\blacksquare$</p>
+<p><strong>Guarded Newton method.</strong> If $f$ is twice continuously differentiable, start from the interval obtained after the first localization step, at $x=(l+u)/2$, with a guard parameter $\alpha\in[0,1)$. Proceed as in the localization method, but choose the next query point by a Newton step projected onto a shrunken interval:</p>
+$$x:=\Pi_{\alpha[l,u]}\big(x-\varphi'(x)/\varphi''(x)\big),\qquad\alpha[l,u]=\Big[\tfrac{u+l}2-\alpha\tfrac{u-l}2,\ \tfrac{u+l}2+\alpha\tfrac{u-l}2\Big].$$
+<p>With $\alpha=0$ this is the localization method. Typically Newton needs fewer iterations, each a little more expensive.</p>
+
+<h3>Polyhedra (§6.2)</h3>
+<p>Consider projecting onto the polyhedron $\mathcal C=\{x\in\mathbf{R}^n\mid Ax=b,\ Cx\le d\}$ with $A\in\mathbf{R}^{m\times n}$, $C\in\mathbf{R}^{p\times n}$:</p>
+$$\begin{array}{ll}\text{minimize} & \tfrac12\|x-v\|_2^2\\ \text{subject to} & Ax=b,\quad Cx\le d.\end{array}\qquad(6.4)$$
+<p>This is a QP whose difficulty depends on $n$, $m$, $p$ and the structure of $A$ and $C$. The prox of a convex quadratic restricted to $\mathcal C$ is handled the same way, by adding the quadratic to the objective. There is a large literature on fast projections onto particular polyhedra; a few simple cases follow.</p>
+<h4>Solution via duality (§6.2.1)</h4>
+<p>When $m$ and $p$ are both much smaller than $n$ (a high-dimensional point, a few constraints), solve the dual. With multipliers $\nu\in\mathbf{R}^m$, $\eta\in\mathbf{R}^p$, the Lagrangian is $\frac12\|x-v\|_2^2+\nu^T(Ax-b)+\eta^T(Cx-d)$. It is minimized over $x$ at $x=v-A^T\nu-C^T\eta$, and substituting gives the concave quadratic dual function</p>
+$$g(\nu,\eta)=-\frac12\left\|\begin{bmatrix}A\\ C\end{bmatrix}^T\begin{bmatrix}\nu\\ \eta\end{bmatrix}\right\|_2^2+\left(\begin{bmatrix}A\\ C\end{bmatrix}v-\begin{bmatrix}b\\ d\end{bmatrix}\right)^T\begin{bmatrix}\nu\\ \eta\end{bmatrix}.$$
+<p>The dual problem, maximize $g(\nu,\eta)$ subject to $\eta\ge0$, is a QP in $m+p$ variables instead of $n$. The constraints are affine and the primal is feasible (assumed), so strong duality holds, and the projection is recovered as</p>
+$$x^\star=v-A^T\nu^\star-C^T\eta^\star.\qquad(6.5)$$
+<p><strong>Gram matrix caching.</strong> Let $G=\begin{bmatrix}A\\ C\end{bmatrix}\in\mathbf{R}^{(m+p)\times n}$ and $h=(b,d)$, with $n$ large and $m+p$ modest (say below about $1000$). Compute once the small Gram matrix $GG^T=\sum_{i=1}^ng_ig_i^T$, where $g_i=(a_i,c_i)\in\mathbf{R}^{m+p}$ is the $i$th column of $G$. The outer products can be computed in parallel and summed (an all-reduce in a distributed setting), costing $n(m+p)^2$ flops when dense, much less when sparse. Each projection then needs:</p>
+<ol>
+<li>$Gv$: $n(m+p)$ flops, a factor $m+p$ cheaper than the Gram matrix, and also parallel;</li>
+<li>the small dual QP, written with $w=(\nu,\eta)$ as: maximize $-\frac12w^T(GG^T)w+(Gv-h)^Tw$ subject to $\eta\ge0$;</li>
+<li>reconstruction (6.5): $n(m+p)$ flops, trivially parallel.</li>
+</ol>
+<p>So projections onto polyhedra with a modest number of constraints cost $O(n)$ serially, divided by $k$ on $k$ processors, for essentially any $n$.</p>
+<h4>Affine set (§6.2.2)</h4>
+<div class="thm"><p><strong>Projection onto an affine set.</strong> For $\mathcal C=\{x\in\mathbf{R}^n\mid Ax=b\}$ with $A\in\mathbf{R}^{m\times n}$,</p>
+$$\Pi_{\mathcal C}(v)=v-A^\dagger(Av-b),$$
+<p>with $A^\dagger$ the Moore–Penrose pseudoinverse. If $m\lt n$ and $A$ has full rank, $\Pi_{\mathcal C}(v)=v-A^T(AA^T)^{-1}(Av-b)$.</p></div>
+<p>The full-rank formula is the duality approach above with no inequalities: the dual optimum solves $AA^T\nu=Av-b$. Cache a factorization of $AA^T$; each projection then costs one multiplication by $A$ and one by $A^T$. For a hyperplane $\{x\mid a^Tx=b\}$,</p>
+$$\Pi_{\mathcal C}(v)=v+\frac{b-a^Tv}{\|a\|_2^2}\,a.$$
+<h4>Halfspace (§6.2.3)</h4>
+<p>For $\mathcal C=\{x\mid a^Tx\le b\}$,</p>
+$$\Pi_{\mathcal C}(v)=v-\frac{(a^Tv-b)_+}{\|a\|_2^2}\,a,\qquad(u)_+=\max\{u,0\}.$$
+<p>If $v$ already satisfies the inequality it is left alone; otherwise it is projected onto the boundary hyperplane.</p>
+<h4>Box (§6.2.4)</h4>
+<p>For $\mathcal C=\{x\mid l\le x\le u\}$ the problem separates by coordinates, and each coordinate is clipped to its interval:</p>
+$$(\Pi_{\mathcal C}(v))_k=\begin{cases}l_k & v_k\le l_k\\ v_k & l_k\le v_k\le u_k\\ u_k & v_k\ge u_k.\end{cases}$$
+<p>Entries of $l$ and $u$ may be $-\infty$ or $+\infty$. With $l=0$, $u=\infty$ this is projection onto the nonnegative orthant, $\Pi_{\mathbf{R}^n_+}(v)=v_+$ (elementwise), which replaces negative entries by zero.</p>
+<h4>Simplex (§6.2.5)</h4>
+<p>Some projections need a simple iterative method. Take the probability simplex $\mathcal C=\{z\mid z\ge0,\ \mathbf{1}^Tz=1\}$. With a multiplier $\nu$ for the equality, minimizing $\frac12\|z-v\|_2^2+\nu(\mathbf{1}^Tz-1)$ over $z\ge0$ separates by coordinate: minimize $\frac12(z_i-v_i+\nu)^2$ over $z_i\ge0$, giving $z_i=(v_i-\nu)_+$. So</p>
+$$\Pi_{\mathcal C}(v)=(v-\nu\mathbf{1})_+$$
+<p>for the $\nu$ that makes $\mathbf{1}^T(v-\nu\mathbf{1})_+=1$. Find it by bisection on $[\max_iv_i-1,\ \max_iv_i]$: at the left end the sum is at least $1$ (the largest term alone is $1$), at the right end it is $0$. The function $\nu\mapsto\mathbf{1}^T(v-\nu\mathbf{1})_+$ is piecewise linear and decreasing with breakpoints at $v_1,\dots,v_n$, so once $\nu$ is localized between two adjacent breakpoints, the exact $\nu^\star$ follows by solving a linear equation. (Sorting $v$ gives the same answer in $O(n\log n)$ without bisection.)</p>
+
+<h3>Cones (§6.3)</h3>
+<p>Let $K$ be a proper cone with dual cone $K^*$. For</p>
+$$\begin{array}{ll}\text{minimize} & \|x-v\|_2^2\\ \text{subject to} & x\in K,\end{array}$$
+<p>the optimality conditions, with dual variable $\lambda$ for the cone constraint, are</p>
+$$x\in K,\qquad v=x-\lambda,\qquad\lambda\in K^*,\qquad\lambda^Tx=0.$$
+<p>So projection writes $v$ as the difference of two orthogonal vectors, $x$ nonnegative with respect to $K$ and $\lambda$ nonnegative with respect to $K^*$; with $-\lambda\in K^\circ$ this is the cone form of the Moreau decomposition (§2.5). One consequence: if $-v\in K^*$ (that is, $v\in K^\circ$), then $x=0$, $\lambda=-v$ satisfies all four conditions, so $\Pi_K(v)=0$. Conversely, any splitting $v=x-\lambda$ satisfying the four conditions identifies $x=\Pi_K(v)$, which gives a quick way to verify a projection formula.</p>
+<h4>Nonnegative orthant (§6.3.1)</h4>
+<p>$\Pi_{\mathbf{R}^n_+}(v)=v_+$, elementwise: negative entries become zero. (The box with $l=0$, $u=\infty$.) In the decomposition, $x=v_+$ and $\lambda=v_+-v=(-v)_+$, both nonnegative with disjoint supports.</p>
+<h4>Second-order cone (§6.3.2)</h4>
+<div class="thm"><p><strong>Projection onto the second-order cone</strong> $\mathcal C=\{(x,t)\in\mathbf{R}^{n+1}\mid\|x\|_2\le t\}$ (also called the quadratic or Lorentz cone):</p>
+$$\Pi_{\mathcal C}(v,s)=\begin{cases}0 & \|v\|_2\le-s\\ (v,s) & \|v\|_2\le s\\ \tfrac12\big(1+s/\|v\|_2\big)\big(v,\ \|v\|_2\big) & \|v\|_2\ge|s|.\end{cases}$$</div>
+<p><em>Check</em> (not in the monograph). If $\|v\|_2\le s$ the point is in the cone. If $\|v\|_2\le-s$ the point is in $-\mathcal C=\mathcal C^\circ$ (the cone is self-dual), so the projection is $0$. Otherwise $\|v\|_2\gt|s|$; let $e=v/\|v\|_2$ and note that the vectors $(e,1)$ and $(-e,1)$ are orthogonal and lie on the boundary of $\mathcal C$. Then</p>
+$$(v,s)=\tfrac{\|v\|_2+s}{2}(e,1)+\tfrac{s-\|v\|_2}{2}(-e,1),$$
+<p>where the first coefficient is positive and the second negative. The first term lies in $\mathcal C$, the second in $-\mathcal C=\mathcal C^\circ$, and they are orthogonal, so by the cone decomposition the first term is the projection. It equals $\frac12(1+s/\|v\|_2)(v,\|v\|_2)$. $\blacksquare$</p>
+<h4>Positive semidefinite cone (§6.3.3)</h4>
+<div class="thm"><p><strong>Projection onto $\mathbf{S}^n_+$.</strong> If $V=\sum_{i=1}^n\lambda_iu_iu_i^T$ is the eigenvalue decomposition of $V\in\mathbf{S}^n$, then</p>
+$$\Pi_{\mathbf{S}^n_+}(V)=\sum_{i=1}^n(\lambda_i)_+u_iu_i^T.\qquad(6.6)$$</div>
+<p>Compute the eigendecomposition and drop the terms with negative eigenvalues. (Here the projection is in the Frobenius norm; §6.7 explains why this works: $\mathbf{S}^n_+$ is the spectral set of $\mathbf{R}^n_+$.)</p>
+<h4>Exponential cone (§6.3.4)</h4>
+<p>The exponential cone $K_{\exp}\subset\mathbf{R}^3$ is</p>
+$$K_{\exp}=\{(x,y,z)\mid y\gt0,\ ye^{x/y}\le z\}\cup\{(x,y,z)\mid x\le0,\ y=0,\ z\ge0\},$$
+<p>with dual cone</p>
+$$K_{\exp}^*=\{(u,v,w)\mid u\lt0,\ -ue^{v/u}\le ew\}\cup\{(0,v,w)\mid v\ge0,\ w\ge0\}.$$
+<p>To project $v_0=(r_0,s_0,t_0)$ onto $K_{\exp}$, giving $v=(r,s,t)$:</p>
+<ol>
+<li>If $v_0\in K_{\exp}$, then $v=v_0$.</li>
+<li>If $-v_0\in K_{\exp}^*$, then $v=0$.</li>
+<li>If $r_0\lt0$ and $s_0\lt0$, then $v=(r_0,(s_0)_+,(t_0)_+)=(r_0,0,(t_0)_+)$, a point of the second piece of the cone.</li>
+<li>Otherwise $v$ solves
+$$\begin{array}{ll}\text{minimize} & \tfrac12\|v-v_0\|_2^2\\ \text{subject to} & se^{r/s}=t,\quad s\gt0,\end{array}$$
+the projection onto the curved part of the boundary. ($s\gt0$ is really the domain of the constraint function and is never active at the solution.)</li>
+</ol>
+<p>Case 4 is solved by a primal-dual Newton method. With $f(v)=\frac12\|v-v_0\|_2^2$, $g(v)=se^{r/s}-t$ and a scalar multiplier $\lambda$, the Newton system for the stationarity of $f+\lambda g$ and the constraint $g=0$ is</p>
+$$\begin{bmatrix}\nabla^2f(v)+\lambda\nabla^2g(v) & \nabla g(v)\\ \nabla g(v)^T & 0\end{bmatrix}\begin{bmatrix}\Delta v\\ \Delta\lambda\end{bmatrix}=-\begin{bmatrix}\nabla f(v)+\lambda\nabla g(v)\\ g(v)\end{bmatrix},$$
+<p>which, since $\nabla^2f=I$ and $\nabla f=v-v_0$, is</p>
+$$\begin{bmatrix}I+\lambda\nabla^2g(v) & \nabla g(v)\\ \nabla g(v)^T & 0\end{bmatrix}\begin{bmatrix}\Delta v\\ \Delta\lambda\end{bmatrix}=-\begin{bmatrix}v-v_0+\lambda\nabla g(v)\\ se^{r/s}-t\end{bmatrix}.$$
+<p>Differentiating $g$ (ordering the variables $r,s,t$):</p>
+$$\nabla g(v)=\begin{bmatrix}e^{r/s}\\ e^{r/s}(1-r/s)\\ -1\end{bmatrix},\qquad\nabla^2g(v)=e^{r/s}\begin{bmatrix}1/s & -r/s^2 & 0\\ -r/s^2 & r^2/s^3 & 0\\ 0 & 0 & 0\end{bmatrix}.$$
+<p>(For example $\partial^2g/\partial s^2=\frac{d}{ds}\big[e^{r/s}(1-r/s)\big]=e^{r/s}\big(-\frac{r}{s^2}\big)(1-\frac rs)+e^{r/s}\frac{r}{s^2}=e^{r/s}\frac{r^2}{s^3}$.) In the backtracking line search, backtrack if the usual condition fails or if $s+\Delta s\lt0$, which keeps $s$ positive.</p>
+
+<h3>Pointwise maximum and supremum (§6.4)</h3>
+<h4>Max function (§6.4.1)</h4>
+<p>Let $f(x)=\max_ix_i$. In epigraph form the prox problem is</p>
+$$\begin{array}{ll}\text{minimize} & t+\tfrac1{2\lambda}\|x-v\|_2^2\\ \text{subject to} & x_i\le t,\quad i=1,\dots,n,\end{array}$$
+<p>with variables $x\in\mathbf{R}^n$ and $t\in\mathbf{R}$. The Lagrangian is $L(x,t,\mu)=t+\frac1{2\lambda}\|x-v\|_2^2+\mu^T(x-t\mathbf{1})$, and the optimality conditions are</p>
+$$x_i^\star\le t^\star,\qquad\mu_i^\star\ge0,\qquad\mu_i^\star(x_i^\star-t^\star)=0,\qquad\tfrac1\lambda(x_i^\star-v_i)+\mu_i^\star=0,\qquad\mathbf{1}^T\mu^\star=1.$$
+<p>(The last one is stationarity in $t$.) If $x_i^\star\lt t^\star$, the third condition gives $\mu_i^\star=0$. If $x_i^\star=t^\star$, the fourth gives $\mu_i^\star=\frac1\lambda(v_i-t^\star)$. In both cases, because $\mu_i^\star\ge0$,</p>
+$$\mu_i^\star=\tfrac1\lambda(v_i-t^\star)_+.$$
+<p>Substituting into $\mathbf{1}^T\mu^\star=1$,</p>
+$$\sum_{i=1}^n\tfrac1\lambda(v_i-t^\star)_+=1.$$
+<p>Solve for $t^\star$ by bisection; a valid initial interval is $[\min_iv_i-\lambda/n,\ \max_iv_i]$ (the sum is at least $1$ at the left end and $0$ at the right). This is the same piecewise-linear equation as for the simplex projection, so $t^\star$ can also be found exactly in finitely many steps. Finally the third and fourth conditions give</p>
+$$x_i^\star=\min\{t^\star,v_i\}:$$
+<p>the prox of the max function caps the largest entries at a common level. The shared equation is no accident: $\max_ix_i$ is the support function of the probability simplex, so its conjugate is the simplex indicator, and the Moreau decomposition gives $\operatorname{prox}_{\lambda f}(v)=v-\lambda\Pi_{\Delta}(v/\lambda)$ with $\Delta$ the simplex.</p>
+<h4>Support function (§6.4.2)</h4>
+<p>For a convex set $C$, the support function is $S_C(x)=\sup_{y\in C}y^Tx$. For closed convex $C$ its conjugate is $I_C$, so by the Moreau decomposition (with parameter)</p>
+$$\operatorname{prox}_{\lambda S_C}(v)=v-\lambda\Pi_C(v/\lambda).$$
+<div class="ex"><p><strong>Sum of the $k$ largest entries (Vandenberghe).</strong> Let $f(x)=x_{[1]}+x_{[2]}+\cdots+x_{[k]}$, the sum of the $k$ largest components, which is convex. It is the support function of</p>
+$$C=\{y\mid0\le y\le\mathbf{1},\ \mathbf{1}^Ty=k\}:$$
+<p>maximizing $y^Tx$ over $C$ puts weight $1$ on the $k$ largest entries of $x$. So $\operatorname{prox}_{\lambda f}(v)=v-\lambda\Pi_C(v/\lambda)$, and $\Pi_C$ is a projection onto a box intersected with a hyperplane, computable as in §6.2 (by the same multiplier argument as for the simplex, it is $\operatorname{clip}_{[0,1]}(w-\nu\mathbf{1})$ with a scalar $\nu$ found by bisection).</p></div>
+
+<h3>Norms and norm balls (§6.5)</h3>
+<p>For a norm $f=\|\cdot\|$ on $\mathbf{R}^n$, $f^*=I_B$ with $B$ the unit ball of the dual norm. (Equivalently, by §6.4.2: the support function of a norm's unit ball is the dual norm.) The Moreau decomposition with parameter gives</p>
+$$\begin{aligned}\operatorname{prox}_{\lambda f}(v)&=v-\lambda\operatorname{prox}_{f^*/\lambda}(v/\lambda)\qquad&(6.7)\\&=v-\lambda\Pi_B(v/\lambda).&(6.8)\end{aligned}$$
+<p>(The parameter $1/\lambda$ on an indicator does not matter, which is why the second line is a plain projection.) So proxes of a norm and of its dual norm are tied together, and so are proxes of norms and projections onto unit norm balls. The slides put it as: if $f=\|\cdot\|$ and $B$ is the unit ball of the dual norm, then $\operatorname{prox}_{\lambda f}(v)=v-\lambda\Pi_B(v/\lambda)$.</p>
+<h4>Euclidean norm (§6.5.1)</h4>
+<p>The Euclidean norm is self-dual. Projecting onto its unit ball $B$ rescales any point outside the ball to unit length:</p>
+$$\Pi_B(v)=\begin{cases}v/\|v\|_2 & \|v\|_2\gt1\\ v & \|v\|_2\le1.\end{cases}$$
+<p>By (6.8), if $\|v\|_2\ge\lambda$ then $\|v/\lambda\|_2\ge1$ and $\operatorname{prox}_{\lambda f}(v)=v-\lambda v/\|v\|_2$; otherwise $v-\lambda(v/\lambda)=0$. Hence</p>
+$$\operatorname{prox}_{\lambda\|\cdot\|_2}(v)=\big(1-\lambda/\|v\|_2\big)_+v=\begin{cases}(1-\lambda/\|v\|_2)\,v & \|v\|_2\ge\lambda\\ 0 & \|v\|_2\lt\lambda.\end{cases}$$
+<p>This is <strong>block soft thresholding</strong>: the whole vector is shrunk toward the origin by $\lambda$ in length, and set to zero if it is shorter than $\lambda$.</p>
+<h4>$\ell_1$ and $\ell_\infty$ norms (§6.5.2)</h4>
+<p>The unit ball of the $\ell_\infty$ norm is the box $[-1,1]^n$, so</p>
+$$(\Pi_B(v))_i=\begin{cases}1 & v_i\gt1\\ v_i & |v_i|\le1\\ -1 & v_i\lt-1.\end{cases}$$
+<p>Since $\ell_\infty$ is the dual of $\ell_1$, (6.8) with $f=\|\cdot\|_1$ gives $v_i-\lambda\operatorname{clip}(v_i/\lambda)$: $v_i-\lambda$ when $v_i\ge\lambda$, $0$ when $|v_i|\le\lambda$, $v_i+\lambda$ when $v_i\le-\lambda$. This is elementwise soft thresholding again,</p>
+$$\operatorname{prox}_{\lambda\|\cdot\|_1}(v)=(v-\lambda)_+-(-v-\lambda)_+,\qquad(6.9)$$
+<p>now derived by duality instead of separability (§6.1.3).</p>
+<p>The other direction is less direct. Projection onto the unit $\ell_1$ ball is soft thresholding with a threshold not known in advance: if $\|v\|_1\le1$ it is $v$ itself; otherwise it is soft thresholding at the $\lambda\gt0$ that solves</p>
+$$\sum_{i=1}^n(|v_i|-\lambda)_+=1.$$
+<p>By (6.8), this gives the prox of the $\ell_\infty$ norm; alternatively that prox can be computed by an argument like the one for the max function (§6.4.1). Either way the work is solving a scalar piecewise-linear equation, by bisection or sorting, which is fast despite having no closed form.</p>
+<h4>Elastic net (§6.5.3)</h4>
+<p>The elastic net penalty is $f(x)=\|x\|_1+(\gamma/2)\|x\|_2^2$ with $\gamma\gt0$. Its prox is</p>
+$$\operatorname{prox}_{\lambda f}(v)=\frac{1}{1+\lambda\gamma}\operatorname{prox}_{\lambda\|\cdot\|_1}(v),$$
+<p>soft thresholding followed by a multiplicative shrinkage. <em>Derivation.</em> Coordinatewise the condition is $v_i\in x_i+\lambda\gamma x_i+\lambda\partial|x_i|$, i.e. $v_i\in(1+\lambda\gamma)x_i+\lambda\partial|x_i|$. Put $y_i=(1+\lambda\gamma)x_i$; since $\partial|x_i|=\partial|y_i|$, this is $v_i\in y_i+\lambda\partial|y_i|$, so $y_i$ is the soft threshold of $v_i$ at $\lambda$. $\blacksquare$</p>
+<h4>Sum of norms (§6.5.4)</h4>
+<p>For a partition $\mathcal G$ of $\{1,\dots,n\}$, let $f(x)=\sum_{g\in\mathcal G}\|x_g\|_2$, where $x_g$ is the subvector indexed by $g$. This is the group lasso penalty, also called an $\ell_1/\ell_2$ norm. It is separable across groups, and each group term is a Euclidean norm, so</p>
+$$\big(\operatorname{prox}_{\lambda f}(v)\big)_g=\Big(1-\frac{\lambda}{\|v_g\|_2}\Big)_+v_g\quad\text{for all }g\in\mathcal G,$$
+<p>block soft thresholding group by group: entire groups are set to zero. If the groups overlap ($\mathcal G$ a cover rather than a partition) the prox is harder, but for tree-structured groups (any two are either disjoint or nested) it can still be computed in linear time.</p>
+<h4>Matrix norms (§6.5.5)</h4>
+<p>Proxes of matrix norms and projections onto their unit balls are efficient, sometimes closed form; they are treated in §6.7.</p>
+
+<h3>Sublevel set and epigraph (§6.6)</h3>
+<p>Projections onto a sublevel set or the epigraph of a closed proper convex $f$ can be expressed through the prox of $f$ or of a related function.</p>
+<h4>Sublevel set (§6.6.1)</h4>
+<p>Let $S=\{x\in\mathbf{R}^n\mid f(x)\le t\}$, assumed nonempty, and let $v\notin S$, i.e. $f(v)\gt t$ (otherwise $\Pi_S(v)=v$). The optimality conditions for projecting $v$ onto $S$, with multiplier $\lambda$ for $f(x)\le t$, are</p>
+$$0\in x-v+\lambda\partial f(x),\qquad f(x)=t,\qquad\lambda\gt0.$$
+<p>(The multiplier is positive and the constraint active because $v$ lies outside $S$.) The first condition says $x=\operatorname{prox}_{\lambda f}(v)$. So</p>
+$$\Pi_S(v)=\operatorname{prox}_{\lambda f}(v),\qquad\text{where }\lambda\gt0\text{ solves }f\big(\operatorname{prox}_{\lambda f}(v)\big)=t.$$
+<p>The left side of the last equation decreases in $\lambda$, so $\lambda$ can be found by bisection: projecting onto a sublevel set costs a sequence of prox evaluations. Example: for $f=\|\cdot\|_1$ this is the $\ell_1$-ball projection of §6.5.2, soft thresholding at the level where $\|\cdot\|_1$ equals $t$.</p>
+<h4>Epigraph (§6.6.2)</h4>
+<p>Besides calling a general solver, there are two characterizations of $\Pi_{\operatorname{epi}f}(v,s)$ for $(v,s)\notin\operatorname{epi}f$. First,</p>
+$$\Pi_{\operatorname{epi}f}(v,s)=(x,f(x)),\qquad\text{where }x\text{ is the unique solution of}\quad v\in x+(f(x)-s)\,\partial f(x).$$
+<p>Whether this inclusion is easy depends on $f$. Second, $\Pi_{\operatorname{epi}f}(v,s)=(x,t)$ with $t=\max\{f(x),s\}$ and</p>
+$$x=\operatorname*{argmin}_z\Big(\|z-v\|_2^2+(f(z)-s)_+^2\Big),$$
+<p>that is, $x=\operatorname{prox}_g(v)$ for $g(z)=\frac12(f(z)-s)_+^2$. The reason: for fixed $z$, the best height is $t=\max\{f(z),s\}$, which contributes $(t-s)^2=(f(z)-s)_+^2$ to the squared distance; what remains is the minimization over $z$. (The monograph writes $g=(f-s)_+^2$; with the $\frac12$ in the definition (1.1) of the prox, the factor $\frac12$ is needed, as a numerical check confirms.)</p>
+
+<h3>Matrix functions (§6.7)</h3>
+<p>Two kinds of matrix functions cover most cases of interest: entrywise functions, and functions of the eigenvalues or singular values. Both reduce to the prox of a vector function. Throughout, matrices carry the Frobenius inner product, so $\|X-V\|_F^2$ plays the role of $\|x-v\|_2^2$.</p>
+<h4>Elementwise functions (§6.7.1)</h4>
+<p>An entrywise matrix function treats $A\in\mathbf{R}^{m\times n}$ as a vector in $\mathbf{R}^{mn}$, so its prox is that of the vector function. For example the entrywise $\ell_1$ norm $\|A\|_1=\sum_{i=1}^m\sum_{j=1}^n|a_{ij}|$ has prox equal to elementwise soft thresholding, and the entrywise $\ell_2$ norm (the Frobenius norm) has prox equal to block soft thresholding of the whole matrix.</p>
+<h4>Orthogonally invariant functions (§6.7.2)</h4>
+<div class="thm"><p><strong>Definition (orthogonally invariant).</strong> $F:\mathbf{R}^{m\times n}\to\mathbf{R}$ is orthogonally invariant if $F(VXU)=F(X)$ for all $X\in\mathbf{R}^{m\times n}$ and all orthogonal $U\in\mathbf{R}^{n\times n}$, $V\in\mathbf{R}^{m\times m}$.</p></div>
+<p>Taking $U,V$ from the singular value decomposition shows $F(X)=F(\operatorname{diag}(\sigma_s(X)))$, where $\sigma_s:\mathbf{R}^{m\times n}\to\mathbf{R}^{\min\{m,n\}}$ returns the singular values in nonincreasing order. In fact (results of Lewis, going back to Davis):</p>
+<ul>
+<li>$F$ is orthogonally invariant if and only if $F=f\circ\sigma_s$ with $f$ <strong>absolutely symmetric</strong>: $f(Qx)=f(x)$ for every signed permutation matrix $Q$ (each row and column has exactly one nonzero entry, equal to $\pm1$).</li>
+<li>Properties transfer from $f$ to $F$ (the "transfer principle"): $F$ is convex if and only if $f$ is.</li>
+<li>For convex $F$, $\partial F(X)=\{U\operatorname{diag}(\mu)V^T\mid\mu\in\partial f(\sigma_s(X))\}$, where $X=U\operatorname{diag}(\sigma_s(X))V^T$ is an SVD.</li>
+</ul>
+<p>(The monograph writes the SVD as $V\operatorname{diag}(\sigma)U$; here the standard $U\operatorname{diag}(\sigma)V^T$ of the slides is used.) From the subdifferential formula and the resolvent characterization one obtains</p>
+<div class="thm"><p><strong>Prox of an orthogonally invariant function.</strong> If $A=U\operatorname{diag}(\sigma_s(A))V^T$, then</p>
+$$\operatorname{prox}_{\lambda F}(A)=U\operatorname{diag}\big(\operatorname{prox}_{\lambda f}(\sigma_s(A))\big)V^T.\qquad(6.10)$$</div>
+<p>Compute an SVD, apply the vector prox to the singular values, and reassemble. (The reason is that the candidate $Z=U\operatorname{diag}(z)V^T$, $z=\operatorname{prox}_{\lambda f}(\sigma_s(A))$, shares singular vectors with $A$, so $A-Z=U\operatorname{diag}(\sigma_s(A)-z)V^T$, and $(\sigma_s(A)-z)/\lambda\in\partial f(z)$ makes $(A-Z)/\lambda\in\partial F(Z)$.)</p>
+<p>For symmetric matrices the analogue uses eigenvalues. $F:\mathbf{S}^n\to\mathbf{R}$ is a <strong>spectral function</strong> if $F(UXU^T)=F(X)$ for all $X$ and all orthogonal $U$. Then $F=f\circ\sigma$ with $f$ symmetric (invariant under permutations) and $\sigma$ the eigenvalues in nonincreasing order, and for convex $F$, with $A=U\operatorname{diag}(\sigma(A))U^T$,</p>
+$$\operatorname{prox}_{\lambda F}(A)=U\operatorname{diag}\big(\operatorname{prox}_{\lambda f}(\sigma(A))\big)U^T.\qquad(6.11)$$
+<p><strong>Spectral sets.</strong> A spectral set is $\sigma^{-1}(S)$ for a symmetric set $S\subseteq\mathbf{R}^n$. The domain of a spectral function is a spectral set, and $\sigma^{-1}(S)$ is convex if and only if $S$ is. For a symmetric convex $S$, the projection onto $T=\sigma^{-1}(S)$ is</p>
+$$\Pi_T(A)=U\operatorname{diag}\big(\Pi_S(\sigma(A))\big)U^T:\qquad(6.12)$$
+<p>eigendecompose and project the spectrum onto $S$. (This is (6.11) applied to the indicator $I_T=I_S\circ\sigma$.)</p>
+<h4>Matrix norms (§6.7.3)</h4>
+<p>The <strong>Schatten $p$-norm</strong> of $A\in\mathbf{R}^{m\times n}$ is $\|\sigma_s(A)\|_p$. Special cases: $p=1$, the trace or <strong>nuclear norm</strong>; $p=2$, the Frobenius norm; $p=\infty$, the spectral norm. Each is orthogonally invariant, so (6.10) applies with the corresponding vector norm's prox. For the nuclear norm the vector prox is soft thresholding, and singular values are nonnegative, so</p>
+$$\operatorname{prox}_{\lambda\|\cdot\|_*}(A)=\sum_{i}(\sigma_i-\lambda)_+u_iv_i^T,\qquad(6.13)$$
+<p>where $A=\sum_i\sigma_iu_iv_i^T$ is the SVD. This is <strong>singular value thresholding</strong>: soft thresholding of the singular values rather than the entries; it lowers the rank by discarding singular values below $\lambda$. The <strong>Ky Fan $k$-norm</strong>, the sum of the $k$ largest singular values, is handled by combining (6.10) with the prox of the vector function $\sum_{i=1}^k|x|_{[i]}$, the sum of the $k$ largest <em>absolute values</em>. This is the support function of $\{y\mid\|y\|_\infty\le1,\ \|y\|_1\le k\}$, so §6.4.2 gives its prox by projecting onto that set. (The signed sum of the $k$ largest entries, the example of §6.4.2, is not absolutely symmetric and would be the wrong choice: with $k=n$ its prox gives $\sigma_i-\lambda$ instead of $(\sigma_i-\lambda)_+$.)</p>
+<h4>Projections onto spectral sets (§6.7.4)</h4>
+<ul>
+<li>$\mathbf{S}^n_+=\sigma^{-1}(\mathbf{R}^n_+)$, so projecting onto the PSD cone means projecting the eigenvalues onto $\mathbf{R}^n_+$: this is (6.6).</li>
+<li>The set $T=\{X\succeq0\mid\operatorname{tr}X=1\}$ (density matrices) is $\sigma^{-1}$ of the probability simplex, so project the eigenvalues onto the simplex (§6.2.5).</li>
+<li>The unit ball $B$ of the spectral norm, intersected with $\mathbf{S}^n$, is $\sigma^{-1}(B')$ with $B'$ the unit $\ell_\infty$ ball. For symmetric $A=\sum_id_iu_iu_i^T$,
+$$\Pi_B(A)=\sum_{i=1}^n\operatorname{clip}_{[-1,1]}(d_i)\,u_iu_i^T,\qquad(6.14)$$
+where $\operatorname{clip}_{[-1,1]}(d)=\max\{-1,\min\{d,1\}\}$: eigenvalues are clipped to magnitude at most $1$. (For a general rectangular $A$, use the SVD and replace $\sigma_i$ by $\min\{\sigma_i,1\}$.) Combined with (6.8) and the duality of the nuclear and spectral norms, this gives (6.13) again, just as soft thresholding came from clipping in the vector case.</li>
+</ul>
+<h4>Log barrier (§6.7.5)</h4>
+<p>The spectral function $F(A)=-\log\det A$ corresponds to the vector log barrier $f(x)=-\sum_{i=1}^n\log x_i$, since $\log\det A=\sum_i\log\sigma_i(A)$. This $f$ is fully separable, so by (6.2)</p>
+$$\big(\operatorname{prox}_{\lambda f}(v)\big)_i=\frac{v_i+\sqrt{v_i^2+4\lambda}}{2},\qquad i=1,\dots,n.\qquad(6.15)$$
+<p>By (6.11), the prox of $-\log\det$ at a symmetric $A$ applies (6.15) to the eigenvalues of $A$ and keeps its eigenvectors. The result is always positive definite, even if $A$ is not.</p>
+
+<h3>Notes and references (§6.8)</h3>
+<p>Most examples are standard; general sources include Vandenberghe's notes, Bauschke, Bauschke and Combettes, Combettes and Pesquet, Zarantonello, and Boyd and Vandenberghe. The norm results, especially for $\ell_1$ and its variants, come from statistics and machine learning (lasso, soft thresholding, group lasso, sum-of-norms, $\ell_1$ trend filtering, covariance selection, sparse recovery, basis pursuit, Huber loss, singular value thresholding). Spectral functions and sets are less widely known, though unitarily invariant matrix norms go back to von Neumann in the 1930s, and the results are instances of a general transfer principle between $\mathbf{R}^n$ and $\mathbf{S}^n$.</p>
+
+<h3>Applications (from the slides)</h3>
+<p><strong>Lasso.</strong> For $\text{minimize }\frac12\|Ax-b\|_2^2+\gamma\|x\|_1$ with $A\in\mathbf{R}^{m\times n}$, $\gamma\gt0$, take $f(x)=\frac12\|Ax-b\|_2^2$ (gradient $A^T(Ax-b)$, Lipschitz constant $\lambda_{\max}(A^TA)$) and $g=\gamma\|\cdot\|_1$. Proximal gradient is</p>
+$$x^{k+1}:=\operatorname{prox}_{\lambda^k\gamma\|\cdot\|_1}\big(x^k-\lambda^kA^T(Ax^k-b)\big),$$
+<p>soft thresholding of a gradient step, and the accelerated version is analogous. Ways to make it faster:</p>
+<ul>
+<li>parallel matrix-vector multiplication;</li>
+<li>if $n\ll m$, precompute $A^TA$ and $A^Tb$, since the gradient $A^TAx-A^Tb$ needs nothing else; this is a smaller lasso in $n$ dimensions (with $\tilde A=(A^TA)^{1/2}$ and $\tilde b=(A^TA)^{-1/2}A^Tb$ when $A^TA$ is invertible, so that $\tilde A^T\tilde b=A^Tb$), and the work is then mostly forming $A^TA$ and $A^Tb$;</li>
+<li>form $A^TA=\sum_ia_ia_i^T$ and $A^Tb$ in parallel, holding one row $a_i$ in memory at a time;</li>
+<li>compute a whole regularization path, warm starting each $\gamma$ from the previous solution.</li>
+</ul>
+<p>The approach extends to group lasso, elastic net, GLMs and so on. ADMM with $f=\frac12\|Ax-b\|_2^2$ and $g=\gamma\|\cdot\|_1$ uses the quadratic prox of §6.1.1:</p>
+$$\begin{aligned}x^{k+1}&:=(I+\lambda A^TA)^{-1}(z^k-u^k+\lambda A^Tb)\\ z^{k+1}&:=\operatorname{prox}_{\lambda\gamma\|\cdot\|_1}(x^{k+1}+u^k)\\ u^{k+1}&:=u^k+x^{k+1}-z^{k+1}.\end{aligned}$$
+<p>All the work is in the linear system of the $x$-update: use the matrix inversion lemma if $A$ is fat, cache the factorization with a direct method, warm start an iterative one, and precompute $A^TA$ and $A^Tb$ if $n\ll m$.</p>
+<p>The slides report one lasso instance:</p>
+<table>
+<thead><tr><th>Method</th><th>Iterations</th><th>Time (s)</th><th>$p^\star$</th><th>Error (abs)</th><th>Error (rel)</th></tr></thead>
+<tbody>
+<tr><td>CVX</td><td>15</td><td>26.53</td><td>16.5822</td><td>—</td><td>—</td></tr>
+<tr><td>Proximal gradient</td><td>127</td><td>0.72</td><td>16.5835</td><td>0.09</td><td>0.01</td></tr>
+<tr><td>Accelerated</td><td>23</td><td>0.15</td><td>16.6006</td><td>0.26</td><td>0.04</td></tr>
+<tr><td>ADMM</td><td>20</td><td>0.07</td><td>16.6011</td><td>0.18</td><td>0.03</td></tr>
+</tbody>
+</table>
+<p>The first-order methods reach modest accuracy one to two orders of magnitude faster than the interior-point solver, and acceleration cuts the iteration count of proximal gradient by more than a factor of five.</p>
+<p><strong>Distributed lasso.</strong> A dense $A\in\mathbf{R}^{400000\times8000}$ (about 30 GB) was split into 80 subsystems on 10 eight-core machines (Amazon EC2), with an untuned C/MPI solver. Loading took about 30 s, the factorization 5 minutes, each later ADMM iteration 0.5–2 s, and a full lasso solve (about 15 ADMM iterations) 5–6 minutes.</p>
+<p><strong>Matrix decomposition.</strong> Decompose $A$ into a sum of simple components:</p>
+$$\begin{array}{ll}\text{minimize} & \phi_1(X_1)+\gamma_2\phi_2(X_2)+\cdots+\gamma_N\phi_N(X_N)\\ \text{subject to} & A=X_1+X_2+\cdots+X_N.\end{array}$$
+<p>Penalties can be the squared Frobenius norm (small $X_i$), the entrywise $\ell_1$ norm (sparse), sum of row or column norms (row or column sparsity), indicators of elementwise constraints (known entries, bounds), the indicator of the PSD cone, or the nuclear norm (low rank). A common case is sparse plus low rank. With $X=(X_1,\dots,X_N)$, split as $f(X)=\sum_i\phi_i(X_i)$ (with the weights absorbed) and $g=I_C$, $C=\{X\mid X_1+\cdots+X_N=A\}$. Projection onto $C$ subtracts the same correction from each component, and ADMM simplifies to</p>
+$$\begin{aligned}X_i^{k+1}&:=\operatorname{prox}_{\lambda\phi_i}\big(X_i^k-\overline{X}^k+(1/N)A-U^k\big)\\ U^{k+1}&:=U^k+\overline{X}^{k+1}-(1/N)A,\end{aligned}$$
+<p>where $\overline X$ is the average of the $X_i$. Each step needs only the separate proxes (soft thresholding, singular value thresholding, PSD projection, ...). On "rank 4 + sparse + small Gaussian noise" test problems, ADMM needed 36–45 iterations at every size while CVX needed 15–20; for $m\times n=40\times80$ ADMM took 0.07 s against CVX's 108 s, and ADMM solved a $500\times1000$ instance (1.5 million variables, 500 thousand constraints) in about 36 s.</p>
+<p><strong>Multi-period portfolio optimization.</strong></p>
+$$\text{minimize}\quad\sum_{t=1}^Tf_t(x_t)+\sum_{t=1}^Tg_t(x_t-x_{t-1}),$$
+<p>with $x_t$ the holdings in period $t$, $f_t$ the risk-adjusted negative return (stage cost) and $g_t$ the transaction cost. Put the stage costs in one term and the transaction costs in the other. The first is separable across time, so its prox is $T$ independent single-period problems; the second is separable across assets, so its prox is $n$ independent problems, each solvable in $O(T)$ flops. <strong>The pictures</strong> on the slides show, for an example run, the time series of the $\ell_1$ deviation of the optimal holdings from the static (single-period) optimum, which stays between 0 and about 0.9 over 15 periods, and the time series of the individual asset holdings, which move gradually over the horizon instead of jumping.</p>
+<p><strong>Conclusion of the slides.</strong> The two key ingredients are operator splitting and proximal operators. The practical skill is to transform a problem so that, once split, every piece has a simple, small proximal operator.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>$\operatorname{prox}_{\lambda f}(v)=\operatorname*{argmin}_x\big(f(x)+\frac1{2\lambda}\|x-v\|_2^2\big)$ is always a single point. It is a projection when $f=I_C$, approximately a gradient step $v-\lambda\nabla f(v)$ for small $\lambda$, and exactly a gradient step $x-\lambda\nabla M_{\lambda f}(x)$ on the Moreau envelope.</li>
+<li>Resolvent: $\operatorname{prox}_{\lambda f}=(I+\lambda\partial f)^{-1}$, i.e. $z=\operatorname{prox}_{\lambda f}(x)\iff(x-z)/\lambda\in\partial f(z)$. Fixed points of $\operatorname{prox}_f$ are the minimizers of $f$; the prox is firmly nonexpansive ($\frac12$-averaged), so iterating it converges (Krasnoselskii–Mann).</li>
+<li>Moreau decomposition $v=\operatorname{prox}_f(v)+\operatorname{prox}_{f^*}(v)$; for a norm, $\operatorname{prox}_{\lambda\|\cdot\|}(v)=v-\lambda\Pi_B(v/\lambda)$ with $B$ the dual-norm unit ball. Moreau envelope: smooth, full domain, same minimizers, $\nabla M_{\lambda f}(x)=(x-\operatorname{prox}_{\lambda f}(x))/\lambda$; for $|\cdot|$ it is the Huber function.</li>
+<li>Calculus: separable sums split; $\varphi(\alpha x+b)$, $\varphi+a^Tx$, $\varphi+\frac\rho2\|x-a\|_2^2$ and $\varphi(Qx)$ have proxes in terms of $\operatorname{prox}_\varphi$.</li>
+<li>Proximal point = backward Euler on the gradient flow; with $f=\frac12x^TAx-b^Tx$ it is iterative refinement $x^{k+1}=x^k+(A+\epsilon I)^{-1}(b-Ax^k)$.</li>
+<li>Proximal gradient $x^{k+1}=\operatorname{prox}_{\lambda g}(x^k-\lambda\nabla f(x^k))$: MM with the bound $\hat f_\lambda+g$, a fixed point iteration of the forward-backward operator, forward Euler on $f$ and backward Euler on $g$. With $\lambda\le1/L$ (or backtracking on $f(z)\le\hat f_\lambda(z,x^k)$) it is monotone and $F(x^k)-F^\star\le L\|x^0-x^\star\|_2^2/(2k)$.</li>
+<li>FISTA: $t_{k+1}=\frac12(1+\sqrt{1+4t_k^2})$, $y^{k+1}=x^k+\frac{t_k-1}{t_{k+1}}(x^k-x^{k-1})$ (momentum $\approx(k-1)/(k+2)$), giving $F(x^k)-F^\star\le2L\|x^0-x^\star\|_2^2/(k+1)^2$, proved with the decreasing quantity $t_k^2v_k+\frac L2\|u_k\|_2^2$. The objective is not monotone.</li>
+<li>Adaptive restart: with too much momentum the iterates oscillate with period $\propto\sqrt{L/\mu}$. Resetting momentum when $F$ increases, or when $(y^{k-1}-x^k)^T(x^k-x^{k-1})\gt0$, recovers the optimal linear rate $O(\sqrt{L/\mu}\log(1/\epsilon))$ without knowing $\mu$ (fixed-restart optimum $k^\star=e\sqrt{8L/\mu}$).</li>
+<li>ADMM: $x=\operatorname{prox}_{\lambda f}(z-u)$, $z=\operatorname{prox}_{\lambda g}(x+u)$, $u\mathrel{+}=x-z$; both terms may be nonsmooth; linearized ADMM handles $g(Ax)$ with $\mu\le\lambda/\|A\|_2^2$.</li>
+<li>Catalogue: quadratic $(I+\lambda A)^{-1}(v-\lambda b)$ (cache factorizations); $-\log$: $\frac12(v+\sqrt{v^2+4\lambda})$; soft thresholding for $\ell_1$; block soft thresholding $(1-\lambda/\|v\|_2)_+v$ for $\ell_2$ and group lasso; elastic net = soft threshold then divide by $1+\lambda\gamma$; box = clip; halfspace, hyperplane, affine set closed form; simplex, $\ell_1$ ball, max function and $\ell_\infty$ prox via one scalar piecewise-linear equation; second-order cone closed form; PSD cone and spectral sets by projecting eigenvalues; nuclear norm by singular value thresholding; sublevel sets via a bisection on $\lambda$.</li>
+</ul>

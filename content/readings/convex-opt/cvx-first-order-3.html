@@ -1,0 +1,356 @@
+<p>This lesson covers the EE364b notes <em>Stochastic subgradient methods</em> (Boyd, Mutapcic, Duchi), §§1–6, with the matching slides 1–22; then the EE364b slides <em>Mirror descent and variable metric methods</em> (Boyd, Duchi, Pilanci), slides 2–35; and, from Nemirovski, Juditsky, Lan &amp; Shapiro (2009), the parts of §2.1–2.3 on step sizes, iterate averaging and the simplex comparison. Material that appears only in the slides is marked "(from the slides)".</p>
+
+<h3>Noisy unbiased subgradient (notes §1; slides 1–2)</h3>
+<p>Let $f:\mathbf{R}^n\to\mathbf{R}$ be convex. The subgradient method of an earlier lesson needs, at each iterate, one vector $g\in\partial f(x)$. In many problems such a vector cannot be computed exactly, but a random vector whose <em>average</em> is a subgradient can.</p>
+<div class="thm"><p><strong>Definition (noisy unbiased subgradient).</strong> A random vector $\tilde g\in\mathbf{R}^n$ is a noisy unbiased subgradient of $f$ at $x\in\operatorname{dom}f$ if its mean is a subgradient, $g=\mathbf{E}\,\tilde g\in\partial f(x)$; that is,</p>
+$$f(z)\ge f(x)+(\mathbf{E}\,\tilde g)^T(z-x)\quad\text{for all }z.$$</div>
+<p>Equivalently, $\tilde g=g+v$ with $g\in\partial f(x)$ and $v$ a random vector of mean zero. The noise $v$ can stand for numerical error in computing $g$, for measurement error, or (the most important case below) for the sampling error of a Monte Carlo estimate when $f$ is itself an expectation.</p>
+<p><strong>Random base point.</strong> In an algorithm the point $x$ is itself random, because it was produced from earlier noisy steps. The definition is then made conditionally: $\tilde g$ is a noisy subgradient of $f$ at the random point $x$ if, almost surely,</p>
+$$f(z)\ge f(x)+\mathbf{E}(\tilde g\mid x)^T(z-x)\quad\text{for all }z,$$
+<p>written compactly as $\mathbf{E}(\tilde g\mid x)\in\partial f(x)$, with "almost surely" understood.</p>
+
+<h3>Stochastic subgradient method (notes §2; slide 3)</h3>
+<p>The stochastic subgradient method is the subgradient method run with noisy subgradients. For the unconstrained problem of minimizing a convex $f:\mathbf{R}^n\to\mathbf{R}$ it is</p>
+$$x^{(k+1)}=x^{(k)}-\alpha_k\tilde g^{(k)},\qquad \mathbf{E}\big(\tilde g^{(k)}\mid x^{(k)}\big)=g^{(k)}\in\partial f(x^{(k)}),$$
+<p>with step sizes $\alpha_k\gt0$. As in the deterministic method, $f(x^{(k)})$ can go up from one step to the next (now even more often, because of the noise), so one records the best value seen so far,</p>
+$$f^{(k)}_{\rm best}=\min\{f(x^{(1)}),\dots,f(x^{(k)})\}.$$
+<p>All three sequences $x^{(k)}$, $\tilde g^{(k)}$ and $f^{(k)}_{\rm best}$ are random processes. The admissible step-size rules are narrower than in the deterministic case: rules that depend on $f(x^{(k)})$ or on $\|\tilde g^{(k)}\|$ are not covered by the analysis below, which uses fixed sequences $\alpha_k$.</p>
+<p>Why the method works at all: the subgradient method is slow and takes many small steps. Each step moves only a little in the direction of one noisy vector, so the accumulated displacement over many steps is close to the displacement the true subgradients would have produced. The slowness that is a weakness in the deterministic setting acts as an averaging device here.</p>
+
+<h3>Convergence (notes §3; slides 4–8)</h3>
+<p><strong>Assumptions.</strong></p>
+<ul>
+<li>$f^\star=\inf_xf(x)\gt-\infty$ and it is attained at some $x^\star$.</li>
+<li>The noisy subgradients have bounded second moment: $\mathbf{E}\|\tilde g^{(k)}\|_2^2\le G^2$ for all $k$. (The notes and slides write this with $g^{(k)}$, but the proof uses it for $\tilde g^{(k)}$, and that is the form stated here.)</li>
+<li>The starting point is random or fixed with $\mathbf{E}\|x^{(1)}-x^\star\|_2^2\le R^2$ (for a fixed $x^{(1)}$ one can take equality).</li>
+<li>Steps are square-summable but not summable:
+$$\alpha_k\ge0,\qquad\sum_{k=1}^\infty\alpha_k^2=\|\alpha\|_2^2\lt\infty,\qquad\sum_{k=1}^\infty\alpha_k=\infty.$$</li>
+</ul>
+<p>These assumptions are stronger than necessary; they are chosen to keep the proof short.</p>
+<div class="thm"><p><strong>Theorem (convergence of the stochastic subgradient method).</strong> Under the assumptions above,</p>
+$$\min_{i=1,\dots,k}\big(\mathbf{E}f(x^{(i)})-f^\star\big)\le\frac{R^2+G^2\|\alpha\|_2^2}{2\sum_{i=1}^k\alpha_i}.$$
+<p>Consequently:</p>
+<ul>
+<li>(convergence in expectation) $\lim_{k\to\infty}\mathbf{E}f^{(k)}_{\rm best}=f^\star$;</li>
+<li>(convergence in probability) for every $\epsilon\gt0$, $\lim_{k\to\infty}\mathbf{Prob}\big(f^{(k)}_{\rm best}\ge f^\star+\epsilon\big)=0$.</li>
+</ul>
+<p>Almost sure convergence, $f^{(k)}_{\rm best}\to f^\star$ with probability one, also holds, but needs more sophisticated tools and is not proved in the source.</p></div>
+<p><em>Proof.</em> The key quantity, as in the deterministic proof, is the squared distance to $x^\star$; now we track its expectation.</p>
+<p><em>Step 1: one step, conditionally on $x^{(k)}$.</em> Expanding the square,</p>
+$$\begin{aligned}\mathbf{E}\big(\|x^{(k+1)}-x^\star\|_2^2\mid x^{(k)}\big)&=\mathbf{E}\big(\|x^{(k)}-\alpha_k\tilde g^{(k)}-x^\star\|_2^2\mid x^{(k)}\big)\\&=\|x^{(k)}-x^\star\|_2^2-2\alpha_k\,\mathbf{E}\big(\tilde g^{(k)T}(x^{(k)}-x^\star)\mid x^{(k)}\big)+\alpha_k^2\,\mathbf{E}\big(\|\tilde g^{(k)}\|_2^2\mid x^{(k)}\big)\\&=\|x^{(k)}-x^\star\|_2^2-2\alpha_k\,\mathbf{E}\big(\tilde g^{(k)}\mid x^{(k)}\big)^T(x^{(k)}-x^\star)+\alpha_k^2\,\mathbf{E}\big(\|\tilde g^{(k)}\|_2^2\mid x^{(k)}\big)\\&\le\|x^{(k)}-x^\star\|_2^2-2\alpha_k\big(f(x^{(k)})-f^\star\big)+\alpha_k^2\,\mathbf{E}\big(\|\tilde g^{(k)}\|_2^2\mid x^{(k)}\big).\end{aligned}$$
+<p>The third line pulls $x^{(k)}-x^\star$ out of the conditional expectation, since it is known given $x^{(k)}$. The inequality holds almost surely: $g^{(k)}=\mathbf{E}(\tilde g^{(k)}\mid x^{(k)})$ is a subgradient at $x^{(k)}$, so $f^\star=f(x^\star)\ge f(x^{(k)})+g^{(k)T}(x^\star-x^{(k)})$, i.e. $g^{(k)T}(x^{(k)}-x^\star)\ge f(x^{(k)})-f^\star$.</p>
+<p><em>Step 2: total expectation.</em> Taking expectations of both sides (tower property) and using $\mathbf{E}\|\tilde g^{(k)}\|_2^2\le G^2$,</p>
+$$\mathbf{E}\|x^{(k+1)}-x^\star\|_2^2\le\mathbf{E}\|x^{(k)}-x^\star\|_2^2-2\alpha_k\big(\mathbf{E}f(x^{(k)})-f^\star\big)+\alpha_k^2G^2.$$
+<p>This is exactly the deterministic one-step inequality with every random quantity replaced by its mean. Only two properties of the noise were used: unbiasedness (in step 1) and the second-moment bound (here).</p>
+<p><em>Step 3: telescope.</em> Applying the inequality for $k,k-1,\dots,1$ and adding,</p>
+$$\mathbf{E}\|x^{(k+1)}-x^\star\|_2^2\le\mathbf{E}\|x^{(1)}-x^\star\|_2^2-2\sum_{i=1}^k\alpha_i\big(\mathbf{E}f(x^{(i)})-f^\star\big)+G^2\sum_{i=1}^k\alpha_i^2.$$
+<p>The left side is nonnegative, $\mathbf{E}\|x^{(1)}-x^\star\|_2^2\le R^2$ and $\sum_{i\le k}\alpha_i^2\le\|\alpha\|_2^2$, so</p>
+$$2\sum_{i=1}^k\alpha_i\big(\mathbf{E}f(x^{(i)})-f^\star\big)\le R^2+G^2\|\alpha\|_2^2.$$
+<p>Each $\mathbf{E}f(x^{(i)})-f^\star$ is at least the smallest of them, so the left side is at least $2\big(\sum_i\alpha_i\big)\min_i(\mathbf{E}f(x^{(i)})-f^\star)$; dividing gives the displayed bound. Its right side tends to $0$ because $\sum_i\alpha_i\to\infty$ while the numerator is fixed, so $\min_{i\le k}\mathbf{E}f(x^{(i)})\to f^\star$.</p>
+<p><em>Step 4: from $\min\mathbf{E}$ to $\mathbf{E}\min$.</em> The function $(u_1,\dots,u_k)\mapsto\min_iu_i$ is concave, so Jensen's inequality gives</p>
+$$\mathbf{E}f^{(k)}_{\rm best}=\mathbf{E}\min_{i=1,\dots,k}f(x^{(i)})\le\min_{i=1,\dots,k}\mathbf{E}f(x^{(i)}).$$
+<p>Since also $f^{(k)}_{\rm best}\ge f^\star$, we get $f^\star\le\mathbf{E}f^{(k)}_{\rm best}\le\min_i\mathbf{E}f(x^{(i)})\to f^\star$: convergence in expectation.</p>
+<p><em>Step 5: convergence in probability.</em> The random variable $f^{(k)}_{\rm best}-f^\star$ is nonnegative, so Markov's inequality applies: for $\epsilon\gt0$,</p>
+$$\mathbf{Prob}\big(f^{(k)}_{\rm best}-f^\star\ge\epsilon\big)\le\frac{\mathbf{E}\big(f^{(k)}_{\rm best}-f^\star\big)}{\epsilon}.$$
+<p>The right side tends to zero by step 4, hence so does the left. $\blacksquare$</p>
+<p><strong>Remark (averaged iterate; not in the notes).</strong> The inequality of step 3 also controls a weighted average of the iterates. Put $\bar x^{(k)}=\sum_{i=1}^k\alpha_ix^{(i)}/\sum_{i=1}^k\alpha_i$. By convexity of $f$ (Jensen), $f(\bar x^{(k)})\le\sum_i\alpha_if(x^{(i)})/\sum_i\alpha_i$, so</p>
+$$\mathbf{E}f(\bar x^{(k)})-f^\star\le\frac{R^2+G^2\sum_{i=1}^k\alpha_i^2}{2\sum_{i=1}^k\alpha_i}.$$
+<p>This matters in the stochastic setting because $f^{(k)}_{\rm best}$ requires evaluating $f$ exactly at every iterate, which is often impossible when $f$ is an expectation; the average $\bar x^{(k)}$ needs no function values at all. The section on robust stochastic approximation below develops this.</p>
+
+<h3>Example: piecewise-linear minimization with noisy subgradients (notes §4; slides 9–12)</h3>
+<div class="ex"><p><strong>Noisy subgradients for a max of affine functions.</strong></p>
+<p>The problem is to minimize $f(x)=\max_{i=1,\dots,m}(a_i^Tx+b_i)$ over $x\in\mathbf{R}^n$, the same instance used for the deterministic subgradient method in an earlier lesson: $n=20$, $m=100$, entries of $a_i$ and $b_i$ drawn from a standard normal distribution (the slides report $f^\star\approx1.1$). At each step the method receives $\tilde g^{(k)}=g^{(k)}+v^{(k)}$, where $g^{(k)}\in\partial f(x^{(k)})$ (the $a_i$ of an active term) and the $v^{(k)}$ are independent, zero mean, distributed as $\mathcal N(0,0.5I)$. The vectors $a_i$ have norm around $4$ to $5$ (their root-mean-square norm is $\sqrt{20}\approx4.5$); the source describes the resulting noise as roughly 25% of the true subgradient. The run starts at $x^{(1)}=0$ with $\alpha_k=1/k$, which is square-summable and not summable; $f^\star$ is computed by linear programming for reference.</p>
+<p><strong>The picture (convergence of single runs).</strong> On a log scale, $f^{(k)}_{\rm best}-f^\star$ is plotted against $k$ up to $5000$ for the noise-free method and for two noisy realizations. All three curves fall from about $1$ to the $10^{-2}$–$10^{-3}$ range; the noisy runs are only somewhat slower than the noise-free one, and one of them tracks it closely.</p>
+<p><strong>The picture (mean and spread).</strong> Over 100 realizations, the sample mean of $f^{(k)}_{\rm best}-f^\star$ is shown every 250 iterations with error bars of one standard deviation. The mean decreases steadily to about $10^{-2}$ at $k=5000$, and the bars shrink in absolute terms as $k$ grows.</p>
+<p><strong>The picture (distributions).</strong> Histograms of $f^{(k)}_{\rm best}-f^\star$ over the 100 realizations at $k=250$, $1000$ and $5000$, on a log horizontal axis, move steadily to the left: the whole distribution of the error shrinks, which is what convergence in probability predicts.</p></div>
+
+<h3>Stochastic programming (notes §5; slides 13–14)</h3>
+<p>A stochastic programming problem has the form</p>
+$$\begin{array}{ll}\text{minimize} & \mathbf{E}f_0(x,\omega)\\ \text{subject to} & \mathbf{E}f_i(x,\omega)\le0,\quad i=1,\dots,m,\end{array}$$
+<p>with variable $x\in\mathbf{R}^n$ and a random variable $\omega$. If each $f_i(x,\omega)$ is convex in $x$ for every value of $\omega$, then each expectation is convex in $x$ (an average of convex functions) and the problem is a <strong>convex stochastic program</strong>. Such models describe design or decision problems where some data are uncertain.</p>
+<p><strong>Measures other than the mean.</strong> Replacing $\mathbf{E}f(x,\omega)$ by $\mathbf{E}\,\Phi(f(x,\omega))$ with $\Phi$ convex and increasing keeps convexity (composition rule) and lets one shape how the distribution is penalized. With $\Phi(u)=u_+=\max(u,0)$:</p>
+<ul>
+<li>$\mathbf{E}f_i(x,\omega)_+\le\epsilon$ bounds the <strong>expected violation</strong> of constraint $i$, for a chosen $\epsilon\gt0$;</li>
+<li>$\mathbf{E}\max\big(f_1(x,\omega)_+,\dots,f_m(x,\omega)_+\big)\le\epsilon$ bounds the <strong>expected worst violation</strong> over all constraints.</li>
+</ul>
+<p><strong>Chance constraints.</strong> A constraint $\mathbf{Prob}(f_i(x,\omega)\le0)\ge\eta$ asks that constraint $i$ hold with reliability at least $\eta$. It cannot be written in the form above and is convex only in special cases; one example is $f(x,\omega)=(a+\omega)^Tx-b$ with $\omega$ Gaussian and $\eta\ge0.5$ (a second-order cone constraint, as shown in an earlier lesson). An expected-violation constraint is often a reasonable convex substitute.</p>
+<p><strong>Certainty equivalent.</strong> Replacing $\omega$ by its mean in every function gives</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x,\mathbf{E}\,\omega)\\ \text{subject to} & f_i(x,\mathbf{E}\,\omega)\le0,\quad i=1,\dots,m.\end{array}$$
+<p>The name is traditional; the two problems coincide only in special cases. If, in addition, each $f_i(x,\omega)$ is convex in $\omega$ (the slides state this condition explicitly), Jensen's inequality gives $\mathbf{E}f_i(x,\omega)\ge f_i(x,\mathbf{E}\,\omega)$ for every $x$. So the certainty-equivalent problem has a larger feasible set and a smaller objective, and its optimal value is a <strong>lower bound</strong> on the optimal value of the stochastic problem. The bound can be very loose.</p>
+
+<h3>Noisy subgradient of an expected function value (notes §5.1; slide 15)</h3>
+<p>Let $F:\mathbf{R}^n\times\mathbf{R}^p\to\mathbf{R}$ be convex in $x$ for each $w$, and let $w$ be random with density $p$. Define</p>
+$$f(x)=\mathbf{E}F(x,w)=\int F(x,w)\,p(w)\,dw.$$
+<p>Think of $x$ as a design, $w$ as a random parameter, $F(x,w)$ as the cost of design $x$ when the parameter is $w$, and $f$ as the average cost. Nothing is assumed about the dimension of $w$, how it enters $F$, or its distribution, beyond convexity of $F$ in $x$; so $f$ is convex.</p>
+<p><strong>Evaluating $f$.</strong> Except in special cases $f(x)$ cannot be computed exactly. If samples of $w$ are cheap, the Monte Carlo estimate from $M$ independent samples,</p>
+$$\hat f(x)=\frac1M\sum_{i=1}^MF(x,w_i),$$
+<p>is unbiased, $\mathbf{E}\hat f(x)=f(x)$, with variance $c/M$, where $c$ is the variance of $F(x,w)$. A bound on $c$ gives, for example by Chebyshev's inequality, a bound on $\mathbf{Prob}(|\hat f(x)-f(x)|\ge\epsilon)$. So $f$ can be approximated well, but possibly only with a large $M$.</p>
+<p><strong>A subgradient of $f$.</strong> Let $G(x,w)\in\partial_xF(x,w)$ be any selection of subgradients (if $F$ is differentiable in $x$, necessarily $G=\nabla_xF$).</p>
+<div class="thm"><p><strong>Claim.</strong> $g=\mathbf{E}\,G(x,w)=\int G(x,w)p(w)\,dw\in\partial f(x)$.</p></div>
+<p><em>Proof.</em> For each $w$ and every $z$, the subgradient inequality for $F(\cdot,w)$ gives $F(z,w)\ge F(x,w)+G(x,w)^T(z-x)$. Multiply by $p(w)\ge0$ and integrate over $w$:</p>
+$$f(z)=\int F(z,w)p(w)\,dw\ge\int\big(F(x,w)+G(x,w)^T(z-x)\big)p(w)\,dw=f(x)+g^T(z-x).$$
+<p>This holds for all $z$, which is the definition of $g\in\partial f(x)$. $\blacksquare$</p>
+<p><strong>A noisy unbiased subgradient.</strong> Draw independent $w_1,\dots,w_M$ and set</p>
+$$\tilde g=\frac1M\sum_{i=1}^MG(x,w_i).$$
+<p>Then $\mathbf{E}\,\tilde g=\mathbf{E}\,G(x,w)=g\in\partial f(x)$, so $\tilde g$ is a noisy unbiased subgradient, and $\hat f(x)$ can be computed from the same samples. This holds for every $M$, including $M=1$: the subgradient of $F$ at a single random sample, $\tilde g=G(x,w_1)$, is a crude approximation of $g$ but a perfectly valid noisy unbiased subgradient. Large $M$ gives a low-variance estimate of $g$ at proportionally higher cost.</p>
+
+<h3>Example: expected value of a piecewise-linear function (notes §5.2; slides 16–18)</h3>
+<div class="ex"><p><strong>Stochastic versus certainty-equivalent solutions.</strong></p>
+<p>The problem is to minimize $f(x)=\mathbf{E}\max_{i=1,\dots,m}(a_i^Tx+b_i)$, where the $a_i$ and $b_i$ are random. Data: $n=20$, $m=100$, $a_i\sim\mathcal N(\bar a_i,5I)$, $b\sim\mathcal N(\bar b,5I)$, where the means $\bar a_i,\bar b$ are the (standard normal) data of the previous example. The stochastic subgradient method starts at $x^{(1)}=0$ with $\alpha_k=1/k$, using Monte Carlo subgradients as in the previous section; its result is called $x_{\rm stoch}$ (the slides say it was computed with $M=100$). Two alternatives are compared with it:</p>
+<ul>
+<li>the certainty-equivalent solution $x_{\rm ce}$, which minimizes $f_{\rm ce}(x)=\max_i(\mathbf{E}a_i^Tx+\mathbf{E}b_i)$, the deterministic problem of the previous example;</li>
+<li>a heuristic solution $x_{\rm heur}$, which minimizes $f_{\rm heur}(x)=\max_i(\mathbf{E}a_i^Tx+\mathbf{E}b_i+\lambda\|x\|_2)$ with $\lambda=1$ (chosen by experiment). The term $\lambda\|x\|_2$ is a crude allowance for the spread of $a_i^Tx$ caused by the randomness of $a_i$, which grows with $\|x\|_2$; the problem is an SOCP.</li>
+</ul>
+<p><strong>Numbers.</strong> Certainty-equivalent values: $f_{\rm ce}(x_{\rm ce})=1.12$, $f_{\rm ce}(x_{\rm heur})=1.23$, $f_{\rm ce}(x_{\rm stoch})=1.44$. True objective values, estimated with 1000 Monte Carlo samples: $f(x_{\rm ce})\approx2.12$, $f(x_{\rm heur})\approx1.88$, $f(x_{\rm stoch})\approx1.83$. The certainty-equivalent point is best for the problem it solves and worst for the problem one actually cares about; the heuristic is good but not as good as the stochastic solution; both are much better than $x_{\rm ce}$. Note also $f_{\rm ce}(x)\le f(x)$ at each point, as Jensen's inequality requires (here $\max_i$ is convex in the data).</p>
+<p><strong>The picture (distributions).</strong> Three histograms show the distribution of the random cost $\max_i(a_i^Tx+b_i)$ for $x=x_{\rm ce}$, $x_{\rm heur}$, $x_{\rm stoch}$. Each panel marks $f(x)$ (the mean of the histogram, solid line) and $f_{\rm ce}(x)$ (dotted line, well to the left). For $x_{\rm ce}$ the histogram is centred near $2.1$ with a long right tail; for $x_{\rm heur}$ and $x_{\rm stoch}$ it sits further left, near $1.9$ and $1.8$, and is tighter.</p>
+<p><strong>The picture (effect of $M$).</strong> One run each with $M=1,10,100,1000$ samples per subgradient, plotting $f^{(k)}_{\rm best}-\hat f^\star$ for $k$ up to $2000$; here $f$ is evaluated with $1000$ samples at every iterate and $\hat f^\star$ is an estimate of $f^\star$ obtained from a long run. Per iteration, larger $M$ converges faster, because its subgradients are more accurate. Per unit of work (if an iteration costs in proportion to $M$), $M=1$ looks best, and there is little to gain from $M$ above about $10$.</p></div>
+
+<h3>Minimizing expected maximum violation (notes §6.1)</h3>
+<p>A vector $x\in\mathbf{R}^n$ must satisfy deterministic linear inequalities $Fx\preceq g$ (for example manufacturing or cost limits). We would also like random linear inequalities $Ax\preceq b$ to hold, where $A$ and $b$ come from some distribution. There may be no $x$ with $Ax\preceq b$ almost surely, so the goal becomes: make $Ax\preceq b$ hold often, and when it fails, fail by little.</p>
+<p>The natural objective, the <strong>yield</strong> $\mathbf{Prob}(Ax\preceq b)$, does not give a convex problem in general (only in special cases, such as deterministic $A$ and $b$ with log-concave density, where the yield is log-concave), and it ignores the size of a violation. Instead use the <strong>maximum violation</strong></p>
+$$\max\big((Ax-b)_+\big)=\max_i\,(a_i^Tx-b_i)_+,$$
+<p>with $a_i^T$ the rows of $A$. It is zero exactly when $Ax\preceq b$ and positive otherwise. Its expectation $\mathbf{E}\max_i(a_i^Tx-b_i)_+$ measures both how often and by how much the inequalities fail, and it is convex in $x$ for every distribution of $(A,b)$, since for each sample it is a maximum of convex functions. Other convex violation measures work equally well: the expected total violation $\mathbf{E}\,\mathbf 1^T(Ax-b)_+$, the expected sum of squared violations $\mathbf{E}\|(Ax-b)_+\|_2^2$, or the expected distance to the polyhedron, $\mathbf{E}\operatorname{dist}(x,\{z\mid Az\preceq b\})$. The problem is</p>
+$$\begin{array}{ll}\text{minimize} & \mathbf{E}\max_i(a_i^Tx-b_i)_+\\ \text{subject to} & Fx\preceq g,\end{array}$$
+<p>with data $F$, $g$ and the distribution of $(A,b)$. It is solved by a stochastic <em>projected</em> subgradient method:</p>
+<ol>
+<li>At a feasible $x$, draw a sample $(A,b)$.</li>
+<li>If $Ax\preceq b$, take $\tilde g=0$. Otherwise pick an index $j$ with $a_j^Tx-b_j=\max_i(a_i^Tx-b_i)_+$ and take $\tilde g=a_j$. This is a subgradient of the sampled violation, hence a noisy unbiased subgradient of the objective.</li>
+<li>Set $x_{\rm temp}=x-\alpha_k\tilde g$ and project $x_{\rm temp}$ onto $\{z\mid Fz\preceq g\}$ (a QP).</li>
+</ol>
+<p>A zero noisy subgradient only means that this sample was satisfied; the method does not stop, unlike a deterministic method that hits a zero subgradient. Averaging the $\tilde g$ from several samples gives a lower-variance subgradient and, at the same time, an estimate of the expected violation. A sensible starting point lies well inside the certainty-equivalent inequalities $\mathbf{E}A\,x\preceq\mathbf{E}b$ while satisfying $Fx\preceq g$: for example an analytic, Chebyshev or maximum-volume-ellipsoid centre of that polyhedron, or the point maximizing the smallest margin of $\mathbf{E}b-\mathbf{E}A\,x$ subject to $Fx\preceq g$.</p>
+
+<h3>On-line learning and adaptive signal processing (notes §6.2; slides 19–22)</h3>
+<p>Let $(x,y)\in\mathbf{R}^n\times\mathbf{R}$ have a joint distribution. We want a weight vector $w$ such that $w^Tx$ predicts $y$ well (linear regression; an affine predictor $w^Tx+v$ is obtained by appending a constant component $1$ to $x$). With a convex loss $l:\mathbf{R}\to\mathbf{R}$, the goal is to minimize</p>
+$$J(w)=\mathbf{E}\,l(w^Tx-y),$$
+<p>which is convex in $w$. Examples: $l(u)=u^2$ (mean-square error; here $J$ has an analytic minimizer in terms of the mean and covariance of $(x,y)$), $l(u)=|u|$ (mean-absolute error), the Huber function, or a dead-zone loss $l(u)=\max\{|u|-1,0\}$.</p>
+<p><strong>The on-line setting.</strong> The distribution is unknown; at each step (for instance each time period) one new sample $(x^{(k)},y^{(k)})$ arrives. One could store all samples and repeatedly minimize the empirical average loss, but that needs growing storage and repeated solution of growing problems. The stochastic subgradient method needs only the current $w$ and a few operations per sample, at the price of slow convergence.</p>
+<p>When $(x^{(k+1)},y^{(k+1)})$ arrives, the vector</p>
+$$l'\big(w^{(k)T}x^{(k+1)}-y^{(k+1)}\big)\,x^{(k+1)}$$
+<p>(with $l'$ replaced by any subgradient of $l$ where $l$ is not differentiable) is a noisy unbiased subgradient of $J$ at $w^{(k)}$: it is the subgradient of the loss on a fresh sample independent of $w^{(k)}$, and the previous section shows that its conditional mean is a subgradient of $J$. The update is</p>
+$$w^{(k+1)}=w^{(k)}-\alpha_k\,l'\big(w^{(k)T}x^{(k+1)}-y^{(k+1)}\big)\,x^{(k+1)},$$
+<p>with, for example, $\alpha_k=1/k$. The scalar $w^{(k)T}x^{(k+1)}-y^{(k+1)}$ is the prediction error on the new sample made with the old weights. In adaptive signal processing, $l(u)=u^2$ gives the <strong>LMS</strong> (least mean-square) algorithm and $l(u)=|u|$, for which the update is $w^{(k+1)}=w^{(k)}-\alpha_k\operatorname{sign}(w^{(k)T}x^{(k+1)}-y^{(k+1)})\,x^{(k+1)}$, gives the <strong>sign algorithm</strong>.</p>
+<div class="ex"><p><strong>Mean-absolute error minimization.</strong></p>
+<p>Data: $n=10$, $(x,y)\sim\mathcal N(0,\Sigma)$ with $\Sigma$ chosen at random, so that $\mathbf{E}y^2\approx12$; loss $l(u)=|u|$; $\alpha_k=1/k$. The method is run for 5000 iterations and its final weight is used as $w^\star$.</p>
+<p><strong>The picture (prediction errors along the run).</strong> For the first 300 iterations the prediction error swings widely at first (values out to about $\pm40$ in the first few dozen steps), then settles; after about 150 iterations it stays within a few units of zero.</p>
+<p><strong>The picture (errors of $w^\star$).</strong> A histogram of the prediction error of $w^\star$ on 1000 fresh samples is roughly bell-shaped, centred at zero, with almost all mass between $-1$ and $1$ — small compared with the scale of $y$, whose root-mean-square value is about $\sqrt{12}\approx3.5$.</p></div>
+
+<h3>Large datasets and Monte Carlo methods (notes §6.3)</h3>
+<p>The stochastic programming problem with an expectation over a large finite sample is where stochastic subgradient methods become genuinely effective at scale. The convergence analysis shows that the method's performance barely degrades when subgradients are very noisy; noisy subgradients can be very cheap.</p>
+<p>Concretely, for data pairs $(a_i,b_i)$, $i=1,\dots,m$, let</p>
+$$f(x)=\frac1m\sum_{i=1}^mF\big(x;(a_i,b_i)\big),$$
+<p>with each $F(\cdot;(a,b))$ convex. Choose a batch size $m_0\le m$, draw indices $i_1,\dots,i_{m_0}$ uniformly from $\{1,\dots,m\}$ (with or without replacement), and take</p>
+$$\tilde g\in\frac1{m_0}\sum_{j=1}^{m_0}\partial_xF\big(x;(a_{i_j},b_{i_j})\big).$$
+<p>Each index is uniform, so $\mathbf{E}\,\tilde g$ is the average over all $m$ terms of the selected subgradients, an element of $\partial f(x)$. Computing $\tilde g$ costs a fraction $m_0/m$ of a full subgradient. When only moderate accuracy is needed, $m_0\ll m$ gives large savings.</p>
+<div class="ex"><p><strong>Robust regression with heavy-tailed noise.</strong></p>
+<p>Fix $w^\star\in\mathbf{R}^n$ uniformly distributed on the unit sphere ($\|w^\star\|_2=1$). Draw $a_i\sim\mathcal N(0,I)$ independently and set $b_i=a_i^Tw^\star+\xi_i$ with $\xi_i$ Cauchy distributed. Use the absolute error $F(x;(a,b))=|a^Tx-b|$, so that $f(x)=\frac1m\|Ax-b\|_1$, a natural loss for heavy-tailed data. A subgradient of one term is $a_i\operatorname{sign}(a_i^Tx-b_i)$, costing $O(n)$. With $m=200$ the projected method</p>
+$$x^{(k+1)}=\Pi\big(x^{(k)}-\alpha_k\tilde g^{(k)}\big),$$
+<p>with $\Pi$ the projection onto the Euclidean ball of radius 1 and $\alpha_k=\alpha/\sqrt k$ ($\alpha$ tuned separately for each method), is run with $m_0\in\{1,10,200\}$; $m_0=200$ is the full subgradient. Results are averaged over 50 experiments.</p>
+<p><strong>The picture (per iteration).</strong> Plotting $f(x^{(k)})-f(x^\star)$ against the iteration count (up to 400) on a log scale: the full-gradient method drops fastest, to about $2\cdot10^{-4}$; $m_0=10$ reaches about $10^{-2}$ and $m_0=1$ about $10^{-1}$.</p>
+<p><strong>The picture (per unit of computation).</strong> Plotting the same gap against the total number of individual subgradient evaluations reverses the ranking. By the time the full method has finished its first few iterations, the two subsampled methods are already close to the accuracy at which they level off.</p></div>
+
+<h3>Step sizes and averaging: robust stochastic approximation (Nemirovski, Juditsky, Lan &amp; Shapiro 2009, §2.1–2.2)</h3>
+<p>The paper works with $\min_{x\in X}f(x)$, $f(x)=\mathbf{E}F(x,\xi)$, $X$ compact convex, and the projected method $x_{j+1}=\Pi_X\big(x_j-\gamma_jG(x_j,\xi_j)\big)$ with $\mathbf{E}G(x,\xi)\in\partial f(x)$ and $\mathbf{E}\|G(x,\xi)\|_2^2\le M^2$. Its basic one-step inequality is the one proved above (projection onto $X$ does not increase the distance to $x^\star\in X$).</p>
+<p><strong>Classical step sizes $\gamma_j=\theta/j$.</strong> If $f$ is differentiable and strongly convex with parameter $c$, and $\theta\gt1/(2c)$, then $\mathbf{E}\|x_j-x^\star\|_2^2\le Q(\theta)/j$ with $Q(\theta)=\max\{\theta^2M^2(2c\theta-1)^{-1},\|x_1-x^\star\|_2^2\}$, and, with Lipschitz gradient and interior $x^\star$, $\mathbf{E}f(x_j)-f^\star=O(1/j)$ (cited). The rate is fragile. The paper's example: $f(x)=x^2/10$ on $X=[-1,1]$, no noise, $\theta=1$ (right for $c=1$; the true $c$ is $0.2$). Then $x_{j+1}=(1-\tfrac1{5j})x_j$, and from $x_1=1$ one gets $x_j\gt0.8\,j^{-1/5}$. Exactly, $x_j=\prod_{s=1}^{j-1}(1-\tfrac1{5s})=\Gamma(j-\tfrac15)/\big(\Gamma(\tfrac45)\Gamma(j)\big)\approx0.86\,j^{-1/5}$, so after $10^9$ steps the error is still about $0.014$ (the paper quotes $0.015$), whereas $\theta=5$ solves the problem in one step. Without strong convexity it is worse still: for $f(x)=x^4$ the error decays only like $(\ln j)^{-1/2}$.</p>
+<p><strong>Robust alternative: longer steps plus averaging.</strong> Take larger steps, and report a weighted average of the iterates instead of the last one. From the one-step inequality (exactly as in the remark above), for $1\le i\le j$ and weights $\nu_t=\gamma_t/\sum_{\tau=i}^j\gamma_\tau$, the averaged point $\tilde x_i^j=\sum_{t=i}^j\nu_tx_t\in X$ satisfies</p>
+$$\mathbf{E}f(\tilde x_1^j)-f^\star\le\frac{D_X^2+M^2\sum_{t=1}^j\gamma_t^2}{2\sum_{t=1}^j\gamma_t},\qquad D_X=\max_{x\in X}\|x-x_1\|_2.$$
+<div class="thm"><p><strong>Constant-step efficiency estimate.</strong> If the number of steps $N$ is fixed in advance and $\gamma_t=\gamma$, the bound is $(D_X^2+M^2N\gamma^2)/(2N\gamma)$, minimized by $\gamma=D_X/(M\sqrt N)$, which gives</p>
+$$\mathbf{E}f(\tilde x_1^N)-f^\star\le\frac{D_XM}{\sqrt N}.$$
+<p>With $\gamma=\theta D_X/(M\sqrt N)$ and averaging over the tail $t\ge K$, the paper shows the bound degrades only by a factor $\max\{\theta,\theta^{-1}\}$ times $\big(2N/(N-K+1)+\tfrac12\big)$ (cited).</p></div>
+<p>Check of the minimization: $\frac{D_X^2}{2N\gamma}+\frac{M^2\gamma}2$ is smallest where $D_X^2/(2N\gamma^2)=M^2/2$, i.e. $\gamma=D_X/(M\sqrt N)$, and its value there is $\frac{D_XM}{2\sqrt N}+\frac{D_XM}{2\sqrt N}$. The rate $N^{-1/2}$ is slower than the $1/N$ of the strongly convex case, but it requires no strong convexity, and mis-scaling the step by a factor $\theta$ costs only a factor $\max\{\theta,\theta^{-1}\}$ instead of a change in the exponent. This is the answer to "last iterate or average?": the theory for general convex stochastic problems is for averaged iterates (or $f_{\rm best}$, when $f$ can be evaluated).</p>
+
+<h3>Mirror descent: changing the distance (mirror descent slides 2–3)</h3>
+<p>Mirror descent goes back to Nemirovski and Yudin (1983). Recall that the projected subgradient method for minimizing $f$ over a convex set $C$ can be written as one minimization per step: with $g^{(k)}\in\partial f(x^{(k)})$,</p>
+$$x^{(k+1)}=\operatorname*{argmin}_{x\in C}\Big(g^{(k)T}x+\frac1{2\alpha_k}\|x-x^{(k)}\|_2^2\Big).$$
+<p>(Completing the square shows this is the Euclidean projection of $x^{(k)}-\alpha_kg^{(k)}$ onto $C$.) The step minimizes the linear model of $f$ plus a penalty for moving away from the current point. Mirror descent keeps this structure and replaces $\tfrac12\|x-x^{(k)}\|_2^2$ by another function that behaves like a squared distance.</p>
+<p><strong>Why bother.</strong> For $\min_{x\in C}f(x)$ with $\|g\|_2\le G$ for all subgradients and $\|x^{(1)}-x^\star\|_2\le R$, the projected subgradient method satisfies, as shown in an earlier lesson,</p>
+$$f^{(k)}_{\rm best}-f^\star\le\frac{R^2+G^2\sum_{i=1}^k\alpha_i^2}{2\sum_{i=1}^k\alpha_i},$$
+<p>and the fixed step $\alpha_i=(R/G)/\sqrt k$ for $i=1,\dots,k$ gives $f^{(k)}_{\rm best}-f^\star\le RG/\sqrt k$. Both constants are Euclidean: $G=\max_{x\in C}\|\partial f(x)\|_2$ and, if nothing better is known, $R=\max_{x,y\in C}\|x-y\|_2$. When the geometry of $C$ or of the subgradients is poorly described by the Euclidean norm, $RG$ can be needlessly large. Mirror descent lets the analysis run in a different norm.</p>
+
+<h3>Bregman divergence, strong convexity and Bregman projection (mirror descent slides 4–7)</h3>
+<div class="thm"><p><strong>Definition (Bregman divergence).</strong> Let $h$ be convex and differentiable on an open convex set containing $C$. The Bregman divergence of $h$ is</p>
+$$D_h(x,y)=h(x)-\big(h(y)+\nabla h(y)^T(x-y)\big).$$</div>
+<p>It is the gap at $x$ between $h$ and its first-order approximation built at $y$: distance from $y$ to $x$ "as seen by $h$". It is nonnegative by convexity, zero when $x=y$, and generally not symmetric. Geometrically, it is the vertical gap above $x$ between the graph of $h$ and the tangent line (hyperplane) to the graph at $y$. For $h(x)=\|x\|_2^2$ the divergence is $D_h(x,y)=\|x\|_2^2-\|y\|_2^2-2y^T(x-y)=\|x-y\|_2^2$.</p>
+<div class="thm"><p><strong>Definition (strong convexity with respect to a norm).</strong> $h$ is $\lambda$-strongly convex with respect to a norm $\|\cdot\|$ if</p>
+$$h(x)\ge h(y)+\nabla h(y)^T(x-y)+\frac\lambda2\|x-y\|^2\quad\text{for all }x,y.$$</div>
+<p>Rearranging the definition gives immediately</p>
+$$D_h(x,y)\ge\frac\lambda2\|x-y\|^2\ge0.$$
+<p>So the divergence of a strongly convex $h$ dominates a genuine squared norm; this is what replaces $\tfrac12\|x-y\|_2^2$ in the proofs. The norm need not be Euclidean, and this is the source of the gains below.</p>
+<div class="thm"><p><strong>Definition (Bregman projection).</strong> $P^h_C(y)=\operatorname*{argmin}_{x\in C}D_h(x,y)$.</p>
+<p><strong>Pythagorean inequality.</strong> For $x\in C$,</p>
+$$D_h(x,y)\ge D_h\big(x,P^h_C(y)\big)+D_h\big(P^h_C(y),y\big).$$</div>
+<p>(The slides state this without proof. It follows from the optimality condition of the projection, $\nabla_xD_h(p,y)^T(x-p)\ge0$ for $p=P^h_C(y)$ and all $x\in C$, together with the three-point identity proved in the analysis section below.) As with Euclidean projection, projecting can only bring a point closer, in the divergence, to every point of $C$.</p>
+
+<h3>The mirror descent update (mirror descent slides 8–11)</h3>
+<p>Projected (sub)gradient descent can be written as "minimize the linear model plus a Euclidean proximity term, then project":</p>
+$$x^{(k+1)}=P_C\Big(\operatorname*{argmin}_x\Big(f(x^{(k)})+g^{(k)T}(x-x^{(k)})+\frac1{2\alpha_k}\|x-x^{(k)}\|_2^2\Big)\Big).$$
+<p>Mirror descent replaces both the proximity term and the projection by their Bregman versions, with $h$ strongly convex with respect to some norm $\|\cdot\|$:</p>
+$$x^{(k+1)}=P^h_C\Big(\operatorname*{argmin}_x\Big(f(x^{(k)})+g^{(k)T}(x-x^{(k)})+\frac1{\alpha_k}D_h(x,x^{(k)})\Big)\Big).$$
+<p><strong>Simplifying.</strong> Constants in $x$ do not affect the argmin, and $D_h(x,x^{(k)})=h(x)-\nabla h(x^{(k)})^Tx+\text{const}$, so the inner step is</p>
+$$y=\operatorname*{argmin}_x\Big(g^{(k)T}x+\frac1{\alpha_k}h(x)-\frac1{\alpha_k}\nabla h(x^{(k)})^Tx\Big),\qquad\text{optimality: }\ g^{(k)}+\frac1{\alpha_k}\nabla h(y)-\frac1{\alpha_k}\nabla h(x^{(k)})=0,$$
+<p>i.e. $\nabla h(y)=\nabla h(x^{(k)})-\alpha_kg^{(k)}$. The projection of $y$ is</p>
+$$P^h_C(y)=\operatorname*{argmin}_{x\in C}\big(h(x)-\nabla h(y)^Tx\big)=\operatorname*{argmin}_{x\in C}\big(h(x)-(\nabla h(x^{(k)})-\alpha_kg^{(k)})^Tx\big)=\operatorname*{argmin}_{x\in C}\big(D_h(x,x^{(k)})+\alpha_kg^{(k)T}x\big).$$
+<p>(The first equality drops the terms of $D_h(x,y)$ not depending on $x$; the last adds back terms not depending on $x$.) So the two-stage update collapses into one:</p>
+<div class="thm"><p><strong>Mirror descent update.</strong></p>
+$$x^{(k+1)}=\operatorname*{argmin}_{x\in C}\Big(D_h(x,x^{(k)})+\alpha_kg^{(k)T}x\Big).$$</div>
+<p>With $h=\tfrac12\|\cdot\|_2^2$ this is exactly the projected subgradient step written at the start.</p>
+
+<h3>Convergence guarantees (mirror descent slide 12)</h3>
+<p>Assume $h$ is $\lambda$-strongly convex with respect to $\|\cdot\|$, and measure subgradients in the <strong>dual norm</strong> $\|g\|_*=\sup_{\|u\|\le1}g^Tu$: let $\|g\|_*\le G_{\|\cdot\|}$ for all $g\in\partial f(x)$, $x\in C$. This is equivalent to the Lipschitz condition $|f(x)-f(y)|\le G_{\|\cdot\|}\|x-y\|$ on $C$. Let $x_h=\operatorname*{argmin}_{x\in C}h(x)$ be the starting point, and define a radius through the divergence,</p>
+$$R^h_{\|\cdot\|}=\Big(\frac2\lambda\max_{y\in C}D_h(y,x_h)\Big)^{1/2}.$$
+<p>(The slide writes the arguments of $D_h$ in the other order; the order used here is the one the proof needs, since the bound involves $D_h(x^\star,x^{(1)})$.) Strong convexity gives $\tfrac\lambda2\|y-x_h\|^2\le D_h(y,x_h)\le\tfrac\lambda2(R^h_{\|\cdot\|})^2$, so every $y\in C$ satisfies $\|y-x_h\|\le R^h_{\|\cdot\|}$.</p>
+<div class="thm"><p><strong>General guarantee.</strong> For $\lambda=1$ (the case proved below),</p>
+$$\sum_{i=1}^k\alpha_i\big[f(x^{(i)})-f(x^\star)\big]\le D_h(x^\star,x^{(1)})+\frac12\sum_{i=1}^k\alpha_i^2\|g^{(i)}\|_*^2.$$
+<p>For general $\lambda$ the last term is divided by $\lambda$.</p>
+<p><strong>Rate.</strong> With $x^{(1)}=x_h$ and the fixed step $\alpha_i=\lambda R^h_{\|\cdot\|}/(G_{\|\cdot\|}\sqrt k)$ for $i=1,\dots,k$,</p>
+$$f^{(k)}_{\rm best}-f^\star\le\frac{R^h_{\|\cdot\|}G_{\|\cdot\|}}{\sqrt k}.$$</div>
+<p><em>Derivation of the rate from the general guarantee.</em> Write $R=R^h_{\|\cdot\|}$, $G=G_{\|\cdot\|}$. Dividing the guarantee (with the $1/\lambda$ factor) by $\sum_i\alpha_i$ and using $f^{(k)}_{\rm best}\le f(x^{(i)})$,</p>
+$$f^{(k)}_{\rm best}-f^\star\le\frac{\lambda R^2/2+(G^2/2\lambda)\sum_i\alpha_i^2}{\sum_i\alpha_i}.$$
+<p>With $\alpha_i=\lambda R/(G\sqrt k)$: $\sum_i\alpha_i=\lambda R\sqrt k/G$ and $\sum_i\alpha_i^2=\lambda^2R^2/G^2$, so the numerator is $\lambda R^2$ and the ratio is $RG/\sqrt k$. (The slide writes the step as depending on the current index, $\alpha_k\propto1/\sqrt k$; with a decreasing step $\propto1/\sqrt i$ the same computation gives an extra factor of order $\log k$.) $\blacksquare$</p>
+<p>The Euclidean result is the special case $h=\tfrac12\|\cdot\|_2^2$, $\lambda=1$; the gain from a different $h$ is entirely in the product $R^h_{\|\cdot\|}G_{\|\cdot\|}$.</p>
+
+<h3>Standard setups: Euclidean and negative entropy (mirror descent slides 13–14)</h3>
+<p><strong>Euclidean.</strong> $h(x)=\tfrac12\|x\|_2^2$ is 1-strongly convex with respect to $\|\cdot\|_2$, with $D_h(x,y)=\tfrac12\|x-y\|_2^2$ (the slide omits the factor $\tfrac12$). Mirror descent is then projected subgradient descent.</p>
+<p><strong>Negative entropy.</strong> On the positive orthant let $h(x)=\sum_{i=1}^nx_i\log x_i$. Then $\nabla h(x)_i=\log x_i+1$ and</p>
+$$D_h(x,y)=\sum_{i=1}^n\Big(x_i\log\frac{x_i}{y_i}-(x_i-y_i)\Big),$$
+<p>the <strong>generalized Kullback–Leibler divergence</strong>. (Check: $h(x)-h(y)-\sum_i(\log y_i+1)(x_i-y_i)=\sum_ix_i\log x_i-\sum_iy_i\log y_i-\sum_i(x_i-y_i)\log y_i-\sum_i(x_i-y_i)$, and the $\log y_i$ terms combine to $-\sum_ix_i\log y_i$.) On the unit simplex</p>
+$$C=\Delta_n=\{x\in\mathbf{R}^n_+\mid\textstyle\sum_ix_i=1\},$$
+<p>$h$ is 1-strongly convex with respect to $\|\cdot\|_1$; this is Pinsker's inequality, $D_h(x,y)\ge\tfrac12\|x-y\|_1^2$ for $x,y\in\Delta_n$.</p>
+<div class="ex"><p><strong>Entropic mirror descent on the simplex.</strong></p>
+<p><em>Bregman projection onto $\Delta_n$ is renormalization.</em> For $y\gt0$, minimize $D_h(x,y)$ subject to $\mathbf 1^Tx=1$ (positivity will hold automatically). The Lagrangian condition is $\log(x_i/y_i)+\nu=0$, so $x_i=y_ie^{-\nu}$, and the constraint fixes $e^{-\nu}=1/\sum_jy_j$:</p>
+$$P^h_{\Delta_n}(y)=\frac{y}{\|y\|_1}.$$
+<p><em>The unconstrained step.</em> From the optimality condition of the previous section, $\nabla h(y)=\nabla h(x^{(k)})-\alpha_kg^{(k)}$ reads $\log y_i+1=\log x_i^{(k)}+1-\alpha_kg_i^{(k)}$, i.e. $y_i=x_i^{(k)}\exp(-\alpha_kg_i^{(k)})$.</p>
+<p><em>The update.</em> Combining,</p>
+$$x_i^{(k+1)}=\frac{x_i^{(k)}\exp(-\alpha_kg_i^{(k)})}{\sum_{j=1}^nx_j^{(k)}\exp(-\alpha_kg_j^{(k)})},\qquad i=1,\dots,n.$$
+<p>This is a multiplicative, or <strong>exponentiated-gradient</strong>, update: each weight is scaled by a factor that shrinks it if its subgradient component is large, then all weights are renormalized. Iterates stay strictly positive, and the cost per step is $O(n)$, with no sorting or projection subproblem.</p></div>
+
+<h3>Mirror descent on the simplex: the $\log n$ bound (mirror descent slide 15)</h3>
+<p>For $C=\Delta_n$ with negative entropy:</p>
+<ol>
+<li>$h$ is 1-strongly convex with respect to $\|\cdot\|_1$, whose dual norm is $\|\cdot\|_\infty$.</li>
+<li>Starting at the uniform point $x^{(1)}=\mathbf 1/n$ (which is $x_h$, the minimizer of $h$ on $\Delta_n$): for $x^\star\in\Delta_n$, $D_h(x^\star,x^{(1)})=\sum_ix_i^\star\log(nx_i^\star)=\log n+\sum_ix_i^\star\log x_i^\star\le\log n$, since the entropy term is $\le0$ (the linear terms of $D_h$ cancel because both points sum to 1).</li>
+<li>If $\|g\|_\infty\le G_\infty$ for all subgradients on $C$, the general guarantee with a fixed step $\alpha$ gives
+$$f^{(k)}_{\rm best}-f^\star\le\frac{\log n}{\alpha k}+\frac\alpha2G_\infty^2.$$</li>
+<li>Choosing $\alpha=\sqrt{2\log n}/(G_\infty\sqrt k)$ balances the two terms and gives $f^{(k)}_{\rm best}-f^\star\le G_\infty\sqrt{2\log n/k}$.</li>
+</ol>
+<p><strong>Comparison with projected subgradient (the slides say "can be much better"; the quantitative statement is Nemirovski et al. §2.3).</strong> For the Euclidean method on $\Delta_n$ the relevant constants are the Euclidean diameter, $\sqrt2$, and $G_2\ge\|g\|_2$. Since $\|g\|_\infty\le\|g\|_2\le\sqrt n\|g\|_\infty$, the ratio $G_2/G_\infty$ lies between $1$ and $\sqrt n$. When subgradients are dense (all components of similar size), $G_2\approx\sqrt nG_\infty$, and the Euclidean bound is of order $\sqrt{n}\,G_\infty/\sqrt k$ against $\sqrt{\log n}\,G_\infty/\sqrt k$ for entropy, an improvement by a factor of about $\sqrt{n/\log n}$. In the other extreme the entropic bound is worse by at most a factor of about $\sqrt{\log n}$. The paper states the same comparison for the stochastic version, with $M_*^2=\sup_x\mathbf{E}\|G(x,\xi)\|_\infty^2$ in place of $M^2=\sup_x\mathbf{E}\|G(x,\xi)\|_2^2$: the ratio of the Euclidean to the entropic bound lies between about $1/\sqrt{\log n}$ and $\sqrt{n/\log n}$, and both ends are attained.</p>
+
+<h3>Example: robust regression on the simplex (mirror descent slides 16–17)</h3>
+<div class="ex"><p><strong>An LP solved by entropic mirror descent.</strong></p>
+<p>The problem is</p>
+$$\begin{array}{ll}\text{minimize} & f(x)=\|Ax-b\|_1=\sum_{i=1}^m|a_i^Tx-b_i|\\ \text{subject to} & x\in C=\{x\in\mathbf{R}^n_+\mid\mathbf 1^Tx=1\},\end{array}$$
+<p>which is an LP. A subgradient is $g=\sum_{i=1}^m\operatorname{sign}(a_i^Tx-b_i)\,a_i$. Projected subgradient descent needs a Euclidean projection onto the simplex (left as homework in the course). Entropic mirror descent uses the multiplicative update of the previous section with this $g$.</p>
+<p>Data: $a_i\sim\mathcal N(0,I_{n\times n})$, $b_i=(a_{i,1}+a_{i,2})/2+\varepsilon_i$ with $\varepsilon_i\sim\mathcal N(0,10^{-2})$, $m=20$, $n=3000$. So the solution puts weight near $\tfrac12$ on each of the first two coordinates, and the dimension is large. Step sizes are chosen according to the best bounds for each method (the results remain sensitive to that choice).</p>
+<p><strong>The picture.</strong> $f^{(k)}_{\rm best}-f^\star$ against $k\le60$ on a log scale. The Euclidean ("Gradient") curve drops a little and then stays flat at about $10^{0}$; the entropic curve falls steadily, roughly linearly on the log scale, to about $10^{-6}$ by $k=60$. With $n=3000$ the $\sqrt{n/\log n}$ gap between the bounds is about $19$, and in this instance the practical difference is far larger.</p></div>
+
+<h3>Example: the spectrahedron (mirror descent slides 18–19)</h3>
+<p>The matrix analogue of the simplex is the <strong>spectrahedron</strong></p>
+$$\mathcal S_n=\{X\in\mathbf S^n_+\mid\operatorname{tr}X=1\},$$
+<p>positive semidefinite matrices of unit trace (the eigenvalues of such an $X$ form a point of $\Delta_n$). The matching distance-generating function is the <strong>von Neumann entropy</strong></p>
+$$h(X)=\sum_{i=1}^n\lambda_i(X)\log\lambda_i(X),$$
+<p>with $\lambda_i(X)$ the eigenvalues. The slides state that it is $\tfrac12$-strongly convex with respect to the trace norm $\|X\|_{\rm tr}=\sum_i|\lambda_i(X)|$ (cited, not proved). The mirror descent update mirrors the vector case with matrix logarithm and exponential:</p>
+$$Y_{t+1}=\exp\big(\log X_t-\alpha_t\nabla f(X_t)\big),\qquad X_{t+1}=P^h_{\mathcal S_n}(Y_{t+1})=\frac{Y_{t+1}}{\operatorname{tr}Y_{t+1}}.$$
+<p>$Y_{t+1}$ is automatically symmetric positive definite, and the projection is again a renormalization (by the trace).</p>
+
+<h3>Mirror descent analysis (mirror descent slides 20–23)</h3>
+<p>Take $h$ 1-strongly convex with respect to $\|\cdot\|$ (the <strong>distance-generating function</strong>):</p>
+$$h(y)\ge h(x)+\nabla h(x)^T(y-x)+\tfrac12\|x-y\|^2.$$
+<p>Its conjugate, restricted to $C$, is</p>
+$$h^*(\theta)=\sup_{x\in C}\big(\theta^Tx-h(x)\big),\qquad\nabla h^*(\theta)=\operatorname*{argmax}_{x\in C}\big(\theta^Tx-h(x)\big).$$
+<p>The maps $\nabla h$ (from points $x$ to "dual" points $\theta$) and $\nabla h^*$ (back) take us "through the mirror" and back; this is the origin of the name. For $C=\mathbf{R}^n$ and $h$ differentiable, strictly convex and with $\nabla h$ onto (as for $\tfrac12\|\cdot\|_2^2$), they are inverse to each other, and the mirror descent step becomes</p>
+$$x^{(k+1)}=\operatorname*{argmin}_x\Big(\alpha_kg^{(k)T}x+D_h(x,x^{(k)})\Big)=\nabla h^*\big(\nabla h(x^{(k)})-\alpha_kg^{(k)}\big):$$
+<p>map to the dual, take a gradient step there, map back. With $h=\tfrac12\|\cdot\|_2^2$ both maps are the identity and this is the ordinary subgradient step.</p>
+<p>In dual variables: $\theta^{(k+1)}=\theta^{(k)}-\alpha_kg^{(k)}$, $x^{(k+1)}=\nabla h^*(\theta^{(k+1)})$, with $g^{(k)}\in\partial f(x^{(k)})$. Let $\theta^\star=\nabla h(x^\star)$, so that $\nabla h^*(\theta^\star)=x^\star$.</p>
+<div class="thm"><p><strong>Two facts used in the proof.</strong></p>
+<ol>
+<li><em>Three-point identity.</em> For any differentiable convex $\phi$ and points $a,b,c$: $D_\phi(a,c)=D_\phi(b,c)+(a-b)^T(\nabla\phi(b)-\nabla\phi(c))+D_\phi(a,b)$.</li>
+<li><em>Duality of strong convexity and smoothness (cited).</em> $h$ is 1-strongly convex with respect to $\|\cdot\|$ $\iff$ $D_h(x',x)\ge\tfrac12\|x'-x\|^2$ $\iff$ $h^*$ is 1-smooth with respect to $\|\cdot\|_*$ $\iff$ $D_{h^*}(\theta',\theta)\le\tfrac12\|\theta'-\theta\|_*^2$.</li>
+</ol></div>
+<p><em>Proof of the three-point identity.</em> Expand the right side minus the left: the $\phi(a)$, $\phi(b)$, $\phi(c)$ terms cancel, leaving $-\nabla\phi(c)^T(b-c)+(a-b)^T(\nabla\phi(b)-\nabla\phi(c))-\nabla\phi(b)^T(a-b)+\nabla\phi(c)^T(a-c)$, which is $\nabla\phi(c)^T\big((a-c)-(b-c)-(a-b)\big)=0$. $\blacksquare$</p>
+<div class="thm"><p><strong>Theorem (mirror descent guarantee).</strong> With the setup above,</p>
+$$\sum_{i=1}^k\alpha_i\big[f(x^{(i)})-f(x^\star)\big]\le D_h(x^\star,x^{(1)})+\frac12\sum_{i=1}^k\alpha_i^2\|g^{(i)}\|_*^2.$$</div>
+<p><em>Proof (the slides' dual argument).</em> Apply the three-point identity to $\phi=h^*$ with $a=\theta^{(k+1)}$, $b=\theta^{(k)}$, $c=\theta^\star$:</p>
+$$D_{h^*}(\theta^{(k+1)},\theta^\star)=D_{h^*}(\theta^{(k)},\theta^\star)+(\theta^{(k+1)}-\theta^{(k)})^T\big(\nabla h^*(\theta^{(k)})-\nabla h^*(\theta^\star)\big)+D_{h^*}(\theta^{(k+1)},\theta^{(k)}).$$
+<p>The middle term is $(-\alpha_kg^{(k)})^T(x^{(k)}-x^\star)$. By convexity, $f(x^{(k)})-f(x^\star)\le g^{(k)T}(x^{(k)}-x^\star)$, so rearranging,</p>
+$$\alpha_k\big[f(x^{(k)})-f(x^\star)\big]\le D_{h^*}(\theta^{(k)},\theta^\star)-D_{h^*}(\theta^{(k+1)},\theta^\star)+D_{h^*}(\theta^{(k+1)},\theta^{(k)}).$$
+<p>By fact 2, $D_{h^*}(\theta^{(k+1)},\theta^{(k)})\le\tfrac12\|\alpha_kg^{(k)}\|_*^2$. Summing over $k=1,\dots,K$ telescopes the first two terms to $D_{h^*}(\theta^{(1)},\theta^\star)-D_{h^*}(\theta^{(K+1)},\theta^\star)\le D_{h^*}(\theta^{(1)},\theta^\star)$. Finally, for $\theta^{(1)}=\nabla h(x^{(1)})$, the conjugate relations ($h^*(\nabla h(x))=\nabla h(x)^Tx-h(x)$, $\nabla h^*(\nabla h(x))=x$) give $D_{h^*}(\theta^{(1)},\theta^\star)=D_h(x^\star,x^{(1)})$. $\blacksquare$</p>
+<p><em>A primal proof that handles the constraint set directly (not in the slides).</em> The optimality condition of $x^{(k+1)}=\operatorname{argmin}_{x\in C}(\alpha_kg^{(k)T}x+D_h(x,x^{(k)}))$ is</p>
+$$\big(\alpha_kg^{(k)}+\nabla h(x^{(k+1)})-\nabla h(x^{(k)})\big)^T(x-x^{(k+1)})\ge0\quad\text{for all }x\in C.$$
+<p>Take $x=x^\star$ and split $x^{(k)}-x^\star=(x^{(k+1)}-x^\star)+(x^{(k)}-x^{(k+1)})$:</p>
+$$\alpha_kg^{(k)T}(x^{(k)}-x^\star)\le\big(\nabla h(x^{(k)})-\nabla h(x^{(k+1)})\big)^T(x^{(k+1)}-x^\star)+\alpha_kg^{(k)T}(x^{(k)}-x^{(k+1)}).$$
+<p>By the three-point identity (with $\phi=h$, $a=x^\star$, $b=x^{(k+1)}$, $c=x^{(k)}$), the first term equals $D_h(x^\star,x^{(k)})-D_h(x^\star,x^{(k+1)})-D_h(x^{(k+1)},x^{(k)})$. The second term is at most $\alpha_k\|g^{(k)}\|_*\|x^{(k)}-x^{(k+1)}\|\le\tfrac12\|x^{(k)}-x^{(k+1)}\|^2+\tfrac12\alpha_k^2\|g^{(k)}\|_*^2$, and the squared-norm part is cancelled by $-D_h(x^{(k+1)},x^{(k)})\le-\tfrac12\|x^{(k+1)}-x^{(k)}\|^2$. With $f(x^{(k)})-f^\star\le g^{(k)T}(x^{(k)}-x^\star)$,</p>
+$$\alpha_k\big[f(x^{(k)})-f^\star\big]\le D_h(x^\star,x^{(k)})-D_h(x^\star,x^{(k+1)})+\tfrac12\alpha_k^2\|g^{(k)}\|_*^2,$$
+<p>and summing gives the theorem. $\blacksquare$</p>
+<p><strong>Consequences.</strong> With a fixed step $\alpha_i=\alpha$, dividing by $\alpha k$ and using convexity,</p>
+$$\frac1k\sum_{i=1}^kf(x^{(i)})-f(x^\star)\le\frac1{\alpha k}D_h(x^\star,x^{(1)})+\frac\alpha2\max_i\|g^{(i)}\|_*^2.$$
+<p>In general the method converges (in $f_{\rm best}$ or in the average) when $D_h(x^\star,x^{(1)})\lt\infty$, $\sum_k\alpha_k=\infty$ with $\alpha_k\to0$, and $\|g\|_*\le G\lt\infty$ for all $g\in\partial f(x)$, $x\in C$. <strong>Stochastic gradients are fine:</strong> the proof uses $g^{(k)}$ only through $g^{(k)T}(x^{(k)}-x^\star)\ge f(x^{(k)})-f^\star$ and through $\|g^{(k)}\|_*^2$. With a noisy unbiased $\tilde g^{(k)}$ one takes conditional expectations exactly as in the stochastic subgradient proof, and $\max_i\|g^{(i)}\|_*^2$ is replaced by a bound on $\mathbf{E}\|\tilde g^{(i)}\|_*^2$.</p>
+
+<h3>Variable metric subgradient methods (mirror descent slides 24–25)</h3>
+<p>A second way to change the geometry is to change the metric at every step. With a positive definite matrix $H_k\succ0$:</p>
+<ol>
+<li>get a subgradient $g^{(k)}\in\partial f(x^{(k)})$;</li>
+<li>update the (usually diagonal) metric $H_k$;</li>
+<li>set $x^{(k+1)}=x^{(k)}-H_k^{-1}g^{(k)}$.</li>
+</ol>
+<p>The matrix $H_k$ generalizes the scalar step length: $H_k=(1/\alpha_k)I$ is the ordinary method. Many methods have this form, among them the ellipsoid method and AdaGrad below. With a constraint set $X$, the projection is done in the same metric:</p>
+$$x^{(k+1)}=\Pi^{H_k}_X\big(x^{(k)}-H_k^{-1}g^{(k)}\big),\qquad\Pi^H_X(y)=\operatorname*{argmin}_{x\in X}\|x-y\|_H^2,\qquad\|x\|_H=\sqrt{x^THx}.$$
+<p>This is mirror descent with the quadratic $h_k(x)=\tfrac12x^TH_kx$, which changes with $k$; $D_{h_k}(x,y)=\tfrac12\|x-y\|_{H_k}^2$.</p>
+
+<h3>Convergence analysis of variable metric methods (mirror descent slides 26–29)</h3>
+<p><strong>One step.</strong> The projection $\Pi^{H_k}_X$ is non-expansive in $\|\cdot\|_{H_k}$ (it is a Euclidean projection after the change of variables $u=H_k^{1/2}x$), and $\Pi^{H_k}_X(x^\star)=x^\star$. Hence</p>
+$$\begin{aligned}\|x^{(k+1)}-x^\star\|_{H_k}^2&=\big\|\Pi^{H_k}_X(x^{(k)}-H_k^{-1}g^{(k)})-\Pi^{H_k}_X(x^\star)\big\|_{H_k}^2\\&\le\|x^{(k)}-H_k^{-1}g^{(k)}-x^\star\|_{H_k}^2\\&=\|x^{(k)}-x^\star\|_{H_k}^2-2g^{(k)T}(x^{(k)}-x^\star)+\|g^{(k)}\|_{H_k^{-1}}^2\\&\le\|x^{(k)}-x^\star\|_{H_k}^2-2\big(f(x^{(k)})-f^\star\big)+\|g^{(k)}\|_{H_k^{-1}}^2.\end{aligned}$$
+<p>The equality expands the square: the cross term is $-2(x^{(k)}-x^\star)^TH_kH_k^{-1}g^{(k)}$ and the last term is $g^{(k)T}H_k^{-1}H_kH_k^{-1}g^{(k)}=\|g^{(k)}\|^2_{H_k^{-1}}$. The final inequality is the subgradient inequality $f^\star\ge f(x^{(k)})+g^{(k)T}(x^\star-x^{(k)})$.</p>
+<p><strong>Summing.</strong> Unlike the fixed-metric case, the left side at step $i$ is measured in $H_i$ but the right side at step $i+1$ in $H_{i+1}$. Adding the inequalities for $i=1,\dots,k$ and moving terms,</p>
+$$2\sum_{i=1}^k\big(f(x^{(i)})-f^\star\big)\le\|x^{(1)}-x^\star\|_{H_1}^2+\sum_{i=1}^k\|g^{(i)}\|_{H_i^{-1}}^2+\sum_{i=2}^k\Big(\|x^{(i)}-x^\star\|_{H_i}^2-\|x^{(i)}-x^\star\|_{H_{i-1}}^2\Big),$$
+<p>after dropping $-\|x^{(k+1)}-x^\star\|^2_{H_k}\le0$. With $\sum_i(f(x^{(i)})-f^\star)\ge k(f^{(k)}_{\rm best}-f^\star)$:</p>
+<div class="thm"><p><strong>Variable metric bound.</strong></p>
+$$f^{(k)}_{\rm best}-f^\star\le\frac{\|x^{(1)}-x^\star\|_{H_1}^2+\sum_{i=1}^k\|g^{(i)}\|_{H_i^{-1}}^2}{2k}+\frac{\sum_{i=2}^k\big(\|x^{(i)}-x^\star\|_{H_i}^2-\|x^{(i)}-x^\star\|_{H_{i-1}}^2\big)}{2k}.$$</div>
+<p><strong>Diagonal metrics.</strong> Let $H_k=\operatorname{diag}(h_k)$ and $\max_{1\le i\le k}\|x^{(i)}-x^\star\|_\infty\le R_\infty$. Then $\|x-x^\star\|^2_{H}=\sum_jh_j(x_j-x^\star_j)^2$, so $\|x^{(1)}-x^\star\|^2_{H_1}\le R_\infty^2\|h_1\|_1$ and each difference term is $\sum_j(h_{i,j}-h_{i-1,j})(x^{(i)}_j-x^\star_j)^2\le R_\infty^2\|h_i-h_{i-1}\|_1$. This gives</p>
+$$f^{(k)}_{\rm best}-f^\star\le\frac{R_\infty^2\|h_1\|_1+\sum_{i=1}^k\|g^{(i)}\|_{H_i^{-1}}^2}{2k}+\frac{R_\infty^2\sum_{i=2}^k\|h_i-h_{i-1}\|_1}{2k}.$$
+<p>If the metric only grows, $h_i\succeq h_{i-1}$ componentwise, then $\|h_1\|_1+\sum_{i\ge2}\|h_i-h_{i-1}\|_1=\|h_k\|_1$ telescopes, and</p>
+$$f^{(k)}_{\rm best}-f^\star\le\frac{\sum_{i=1}^k\|g^{(i)}\|_{H_i^{-1}}^2}{2k}+\frac{R_\infty^2\|h_k\|_1}{2k}.$$
+<p><strong>When it converges.</strong> The bound tends to zero if $R_\infty\lt\infty$ (for example $X$ compact), $\sum_{i\le k}\|g^{(i)}\|^2_{H_i^{-1}}$ grows more slowly than $k$, and either $\sum_{i\le k}\|h_i-h_{i-1}\|_1$ grows more slowly than $k$, or the $h_i$ are nondecreasing and $\|h_k\|_1$ grows more slowly than $k$. A metric that keeps oscillating can violate the third condition even if it stays bounded; this point returns in the next lesson.</p>
+
+<h3>AdaGrad (mirror descent slides 30–32)</h3>
+<div class="thm"><p><strong>AdaGrad (adaptive subgradient method).</strong> With a step-size parameter $\alpha\gt0$:</p>
+<ol>
+<li>get a subgradient $g^{(k)}\in\partial f(x^{(k)})$;</li>
+<li>set $S_k=\sum_{i=1}^k\operatorname{diag}(g^{(i)})^2$ and $H_k=\frac1\alpha S_k^{1/2}$;</li>
+<li>update $x^{(k+1)}=\Pi^{H_k}_X\big(x^{(k)}-H_k^{-1}g^{(k)}\big)$.</li>
+</ol></div>
+<p>Coordinate $j$ is thus stepped by $\alpha g^{(k)}_j/\sqrt{\sum_{i\le k}(g_j^{(i)})^2}$: each coordinate has its own step, inversely proportional to the root of its accumulated squared subgradients. (In practice a small constant is added inside $H_k$ to avoid division by zero before a coordinate has seen a nonzero subgradient.) This answers the question "which $H_k$ gives AdaGrad?": the root of the running diagonal second-moment sum, scaled by $1/\alpha$.</p>
+<p><strong>Motivation: the best fixed diagonal metric in hindsight.</strong> For a fixed metric $H_k=H$ the difference terms vanish and the bound is</p>
+$$f^{(k)}_{\rm best}-f^\star\le\frac1{2k}(x^{(1)}-x^\star)^TH(x^{(1)}-x^\star)+\frac1{2k}\sum_{i=1}^k\|g^{(i)}\|^2_{H^{-1}}.$$
+<p>Ideally one would pick the diagonal $H=\operatorname{diag}(h)\succ0$ minimizing the worst case of this over the feasible set:</p>
+$$\min_{h\succ0}\ \max_{x,y\in C}(x-y)^T\operatorname{diag}(h)(x-y)+\sum_{i=1}^k\|g^{(i)}\|^2_{\operatorname{diag}(h)^{-1}}.$$
+<p>If $C$ is a box with $\ell_\infty$-diameter $R_\infty$, the first term is $R_\infty^2\sum_jh_j$ and the second is $\sum_j\big(\sum_i(g^{(i)}_j)^2\big)/h_j$. The problem separates by coordinate; minimizing $R_\infty^2h_j+c_j/h_j$ with $c_j=\sum_i(g_j^{(i)})^2$ gives $h_j=\sqrt{c_j}/R_\infty$:</p>
+$$H_k^{\rm opt}=\frac1{R_\infty}\operatorname{diag}\Big(\sqrt{\textstyle\sum_{i=1}^k(g^{(i)}_1)^2},\dots,\sqrt{\textstyle\sum_{i=1}^k(g^{(i)}_n)^2}\Big).$$
+<p>This is AdaGrad's metric with $\alpha=R_\infty$. It cannot be used in hindsight, so AdaGrad uses at step $k$ the version built from the subgradients seen so far: step lengths adapt to the history of subgradient sizes, coordinate by coordinate.</p>
+<div class="thm"><p><strong>AdaGrad bound.</strong> Write $H_i=\frac1\alpha\operatorname{diag}(h_i)$ with $h_{i,j}=\sqrt{\sum_{l\le i}(g^{(l)}_j)^2}$, which is nondecreasing in $i$. Then</p>
+$$f^{(k)}_{\rm best}-f^\star\le\frac1{2k}\sum_{i=1}^k\|g^{(i)}\|^2_{H_i^{-1}}+\frac{R_\infty^2\|h_k\|_1}{2k\alpha}\le\frac\alpha k\|h_k\|_1+\frac{R_\infty^2\|h_k\|_1}{2k\alpha}.$$</div>
+<p><em>Proof.</em> The first inequality is the monotone-metric bound above with $H_k=\frac1\alpha\operatorname{diag}(h_k)$, whose trace is $\|h_k\|_1/\alpha$. The second inequality (the slides call it "a theorem") is the following scalar lemma, applied to each coordinate: for real numbers $a_1,\dots,a_k$ (with the convention $0/0=0$),</p>
+$$\sum_{i=1}^k\frac{a_i^2}{\sqrt{\sum_{l\le i}a_l^2}}\le2\sqrt{\sum_{i=1}^ka_i^2}.$$
+<p>Proof of the lemma by induction: $k=1$ reads $|a_1|\le2|a_1|$. For the step, let $b=\sum_{l\le k}a_l^2$; by the induction hypothesis the sum is at most $2\sqrt{b-a_k^2}+a_k^2/\sqrt b$. Concavity of the square root gives $\sqrt{b-a_k^2}\le\sqrt b-a_k^2/(2\sqrt b)$, so the total is at most $2\sqrt b$. Now $\|g^{(i)}\|^2_{H_i^{-1}}=\alpha\sum_j(g^{(i)}_j)^2/h_{i,j}$, and the lemma with $a_i=g^{(i)}_j$ gives $\sum_i(g^{(i)}_j)^2/h_{i,j}\le2h_{k,j}$; summing over $j$, $\sum_i\|g^{(i)}\|^2_{H_i^{-1}}\le2\alpha\|h_k\|_1$. $\blacksquare$</p>
+<p>The right side is minimized at $\alpha=R_\infty/\sqrt2$, giving $f^{(k)}_{\rm best}-f^\star\le\sqrt2R_\infty\|h_k\|_1/k$. Since $\|h_k\|_1=\sum_j\sqrt{\sum_{i\le k}(g^{(i)}_j)^2}\le n\,G_\infty\sqrt k$, this is never worse than order $\sqrt n R_\infty\cdot\sqrt n G_\infty/\sqrt k$, and it is much smaller when many coordinates of the subgradients are usually zero or small.</p>
+<p><strong>Comparison with the best metric in hindsight.</strong> The slides also state (for compact $C$, with $\alpha$ of order $R_\infty$; the slide writes "$\alpha=R_\infty^2$")</p>
+$$f^{(k)}_{\rm best}-f^\star\le\frac2k\inf_{h\succeq0}\Big\{\sup_{x,y\in C}(x-y)^T\operatorname{diag}(h)(x-y)+\sum_{i=1}^k\|g^{(i)}\|^2_{\operatorname{diag}(h)^{-1}}\Big\}:$$
+<p>AdaGrad does, up to a factor 2, as well as the best fixed diagonal metric chosen after seeing all the subgradients. For a box $C$ this follows from what was proved: the infimum equals $2R_\infty\|h_k\|_1$ (computed above), and with $\alpha=R_\infty$ the AdaGrad bound is $\tfrac32R_\infty\|h_k\|_1/k\le\tfrac2k\cdot2R_\infty\|h_k\|_1$. For a general compact $C$ the statement is cited (Duchi, Hazan &amp; Singer 2011), and the next lesson treats that paper.</p>
+
+<h3>Example: hinge-loss classification (mirror descent slides 33–35)</h3>
+<div class="ex"><p><strong>Best subgradient method versus best AdaGrad.</strong></p>
+<p>Data: pairs $(a_i,b_i)$, $i=1,\dots,50000$, with $a_i\in\mathbf{R}^{1000}$ and labels $b_i\in\{-1,1\}$, generated so that 5% of the labels are wrong relative to the classifier $w=\mathbf 1$, $v=0$. The aim is a classifier $(w,v)\in\mathbf{R}^{1000}\times\mathbf{R}$ with $a_i^Tw+v\ge1$ when $b_i=1$ and $a_i^Tw+v\le-1$ when $b_i=-1$, found by minimizing the hinge loss</p>
+$$\sum_i\max\big(0,1-b_i(a_i^Tw+v)\big).$$
+<p>Both methods are stochastic: each step picks one example uniformly at random and takes a subgradient step on that example's term (a noisy unbiased subgradient of the average loss).</p>
+<p><strong>The picture (best versus best).</strong> Relative convergence on a log scale over 5000 iterations, each method with its best step size. AdaGrad's curve lies below the subgradient method's throughout, by roughly a factor of 2 to 3 at the end (around $6\cdot10^{-2}$ against $1.2\cdot10^{-1}$).</p>
+<p><strong>The picture (sensitivity).</strong> AdaGrad run with four different values of $\alpha$ produces clearly different curves: like the plain subgradient method, it is sensitive to the step-size parameter.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>A noisy unbiased subgradient satisfies $\mathbf{E}(\tilde g\mid x)\in\partial f(x)$. The stochastic subgradient method $x^{(k+1)}=x^{(k)}-\alpha_k\tilde g^{(k)}$ converges in expectation and in probability under square-summable, non-summable steps, with $\min_i\mathbf{E}f(x^{(i)})-f^\star\le(R^2+G^2\|\alpha\|_2^2)/(2\sum_i\alpha_i)$. The proof is the deterministic one with conditional expectations; it uses only unbiasedness and $\mathbf{E}\|\tilde g\|_2^2\le G^2$.</li>
+<li>For $f(x)=\mathbf{E}F(x,w)$, the average of $G(x,w_i)\in\partial_xF(x,w_i)$ over any number of samples (even one) is a noisy unbiased subgradient. Mini-batches over a large dataset are the special case of the empirical distribution; small batches win per unit of computation.</li>
+<li>Stochastic programs can penalize expected violations ($\mathbf{E}f_i(x,\omega)_+$) convexly; the certainty-equivalent problem gives a lower bound when the $f_i$ are convex in $\omega$, and its solution can be poor for the true objective ($2.12$ versus $1.83$ in the example).</li>
+<li>Robust stochastic approximation: steps of order $1/\sqrt N$ plus averaging of iterates give $\mathbf{E}f(\tilde x)-f^\star\le D_XM/\sqrt N$ without strong convexity, and mis-scaled steps cost only a constant factor. Classical $\theta/j$ steps can be catastrophically slow when $\theta$ is too small.</li>
+<li>Mirror descent: $x^{(k+1)}=\operatorname{argmin}_{x\in C}\big(D_h(x,x^{(k)})+\alpha_kg^{(k)T}x\big)$ with $h$ strongly convex in some norm; guarantee $\sum_i\alpha_i[f(x^{(i)})-f^\star]\le D_h(x^\star,x^{(1)})+\tfrac12\sum_i\alpha_i^2\|g^{(i)}\|_*^2$, proved with the three-point identity. Stochastic subgradients are allowed.</li>
+<li>On the simplex with negative entropy: multiplicative updates $x_i\propto x_i e^{-\alpha g_i}$, $D_h(x^\star,\mathbf 1/n)\le\log n$, and $f_{\rm best}-f^\star\le G_\infty\sqrt{2\log n/k}$. Compared with the Euclidean method, the gain can be a factor of about $\sqrt{n/\log n}$ and the loss at most about $\sqrt{\log n}$.</li>
+<li>Variable metric methods $x^{(k+1)}=\Pi^{H_k}_X(x^{(k)}-H_k^{-1}g^{(k)})$ pay an extra term $\sum_i(\|x^{(i)}-x^\star\|^2_{H_i}-\|x^{(i)}-x^\star\|^2_{H_{i-1}})$, which telescopes to $R_\infty^2\|h_k\|_1$ when the diagonal metric only grows.</li>
+<li>AdaGrad: $H_k=\frac1\alpha\operatorname{diag}\big(\sum_{i\le k}(g^{(i)})^2\big)^{1/2}$. With the lemma $\sum_ia_i^2/\sqrt{\sum_{l\le i}a_l^2}\le2\sqrt{\sum_ia_i^2}$, $f_{\rm best}-f^\star\le(\alpha+R_\infty^2/(2\alpha))\|h_k\|_1/k$, within a factor 2 of the best diagonal metric in hindsight; in practice better than the subgradient method, but still step-size sensitive.</li>
+</ul>

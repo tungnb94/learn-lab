@@ -57,5 +57,7 @@ window.LAB_FILES = [
   "ai-agents/q/agt-self-improving.js",
   "convex-opt/r/cvx-functions.js",
   "convex-opt/r/cvx-problems.js",
-  "convex-opt/r/cvx-sets.js"
+  "convex-opt/r/cvx-sets.js",
+  "convex-opt/r/cvx-algorithms.js",
+  "convex-opt/r/cvx-first-order.js"
 ];

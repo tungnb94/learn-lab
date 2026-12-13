@@ -1,0 +1,287 @@
+<p>This lesson covers Boyd &amp; Vandenberghe Appendix C.1–C.4 (numerical linear algebra background), section by section, in the book's notation. The matching EE364a slides are deck B, "Numerical linear algebra background" (flop counts through the matrix inversion lemma). Appendix C.5, on underdetermined equations, is not part of this lesson.</p>
+<p>Every algorithm in the rest of the course spends almost all of its time solving linear equations: a Newton step is the solution of a symmetric positive definite system, an interior-point step is the solution of a KKT system. The appendix is about how much such a solve costs and how the cost can be reduced by exploiting structure. Only <em>direct</em> methods are considered, that is, methods that compute the exact solution in a finite number of operations (up to rounding). Numerical stability, the internals of factorization algorithms, parallel computation and iterative methods are deliberately left out.</p>
+
+<h3>Matrix structure and algorithm complexity (§C.1)</h3>
+<p>The basic problem is the system</p>
+$$Ax=b,\qquad\text{(C.1)}$$
+<p>with $A\in\mathbf{R}^{n\times n}$ nonsingular and $b\in\mathbf{R}^n$, so that the solution $x=A^{-1}b$ exists and is unique for every $b$. $A$ is called the <strong>coefficient matrix</strong> and $b$ the <strong>righthand side</strong>.</p>
+<p><strong>Generic methods.</strong> A method that assumes nothing about $A$ except nonsingularity needs work that grows roughly like $n^3$. For $n$ up to a few hundred such a method is usually the right choice (unless the application is real-time and very demanding). Once $n$ passes a thousand or so, generic methods start to become impractical.</p>
+<p><strong>Coefficient matrix structure.</strong> Often $A$ has a special form that a tailored method can use. A mild example: the Newton system $\nabla^2f(x)\Delta x_{\mathrm{nt}}=-\nabla f(x)$ has a symmetric positive definite coefficient matrix, which allows a method about twice as fast as the generic one (with better behaviour under rounding). Much bigger savings are common: for many structures the cost drops from order $n^3$ to order $n^2$, or even to order $n$. Since these methods are used when $n$ is at least about a hundred and often much larger, the difference can be enormous. Structures that come from the <em>sparsity pattern</em> (which entries are zero) include banded, block diagonal and general sparse matrices. A less obvious structure is <em>diagonal plus low rank</em>. Common convex problems generate linear systems with exactly these structures. (Toeplitz, Hankel and circulant structure can also be exploited but are not treated.)</p>
+<p>Terminology: a method that ignores any sparsity pattern is a method for <strong>dense</strong> matrices; a method that ignores every kind of structure is one for <strong>unstructured</strong> matrices.</p>
+
+<h3>Complexity analysis via flop count (§C.1.1)</h3>
+<div class="thm"><p><strong>Definition (flop).</strong> A <strong>flop</strong> (floating-point operation) is one addition, subtraction, multiplication or division of two floating-point numbers.</p></div>
+<p>Some authors count a multiplication followed by an addition as a single flop; their counts are then smaller by up to a factor of two. The cost of an algorithm is measured by its total flop count written as a function, usually a polynomial, of the problem dimensions, and then simplified by keeping only the leading (highest-order) terms.</p>
+<div class="ex"><p><strong>Keeping leading terms.</strong> An algorithm that needs</p>
+$$m^3+3m^2n+mn+4mn^2+5m+22$$
+<p>flops would be described as costing $m^3+3m^2n+4mn^2$ flops: the terms $mn$, $5m$ and $22$ are of lower order in the dimensions $m,n$ and are dropped. If it is also known that $m\ll n$, the term $4mn^2$ dominates the other two (since $m^3\ll mn^2$ and $m^2n\ll mn^2$), and the cost is simply $4mn^2$.</p></div>
+<p><strong>How seriously to take flop counts.</strong> Flop counts became popular when arithmetic was slow, so that the count predicted the run time well. On modern hardware the run time also depends heavily on memory traffic (cache boundaries, locality of reference), so a flop count no longer predicts time accurately. It is still a good rough guide to the time and, especially, to how the time grows with problem size. The practical rule is to attend mainly to the order (the largest exponents) and to treat counts within a factor of about two as equal. So $5n^2$ and $4n^2$ are comparable, and both are faster than $(1/3)n^3$.</p>
+
+<h3>Cost of basic matrix-vector operations (§C.1.2)</h3>
+<h4>Vector operations</h4>
+<p>An inner product $x^Ty$ of $x,y\in\mathbf{R}^n$ forms $n$ products $x_iy_i$ and adds them, which is $n$ multiplications and $n-1$ additions: $2n-1$ flops. Keeping the leading term, the inner product costs $2n$ flops, or "order $n$". A scalar times a vector, $\alpha x$, costs $n$ flops, and a vector sum $x+y$ costs $n$ flops.</p>
+<p>Sparse vectors, stored so that only nonzeros are kept, are cheaper: if $x$ has $N$ nonzero entries then $x^Ty$ needs only $2N$ flops.</p>
+<h4>Matrix-vector multiplication</h4>
+<p>For $A\in\mathbf{R}^{m\times n}$, computing $y=Ax$ costs $2mn$ flops: each of the $m$ entries of $y$ is an inner product of a row of $A$ with $x$, at $2n$ flops each.</p>
+<p>Structure in $A$ can cut this down:</p>
+<ul>
+<li>$A$ diagonal: $Ax$ costs $n$ flops instead of $2n^2$.</li>
+<li>$A$ sparse with $N$ nonzeros (out of $mn$): $2N$ flops, since products and sums involving zeros are skipped.</li>
+<li>$A$ of low rank $p\ll\min\{m,n\}$ and stored in factored form $A=UV$ with $U\in\mathbf{R}^{m\times p}$, $V\in\mathbf{R}^{p\times n}$: compute $Vx$ first ($2pn$ flops), then $U(Vx)$ ($2mp$ flops). The total $2p(m+n)$ is small compared with $2mn$. The point is to never form the $m\times n$ product $UV$.</li>
+</ul>
+<h4>Matrix-matrix multiplication</h4>
+<p>For $A\in\mathbf{R}^{m\times n}$ and $B\in\mathbf{R}^{n\times p}$, the product $C=AB$ costs $2mnp$ flops: $C$ has $mp$ entries, each an inner product of length $n$. Sparsity in $A$ or $B$ again allows skipping zero operations. If $m=p$ and $C$ is known to be symmetric, only the $(1/2)m(m+1)$ entries of the lower triangle need computing, and the cost drops to $m^2n$ flops.</p>
+<p><strong>Order of multiplication.</strong> A product of several matrices can be evaluated in different orders, with different costs. Take $D=ABC$ with $A\in\mathbf{R}^{m\times n}$, $B\in\mathbf{R}^{n\times p}$, $C\in\mathbf{R}^{p\times q}$.</p>
+<ul>
+<li>$(AB)C$: forming $AB$ costs $2mnp$ and multiplying by $C$ costs $2mpq$, total $2mp(n+q)$.</li>
+<li>$A(BC)$: forming $BC$ costs $2npq$ and multiplying by $A$ costs $2mnq$, total $2nq(m+p)$.</li>
+</ul>
+<p>The first order is cheaper when $2mp(n+q)\lt2nq(m+p)$. Dividing both sides by $2mnpq$ gives the symmetric form</p>
+$$\frac1n+\frac1q\lt\frac1m+\frac1p.$$
+<p>(This assumes no structure in the factors is used.) With more than three factors there are many ways to parenthesize. An algorithm to find the cheapest parsing from the dimensions is not hard to write, but in most applications the best order is obvious, as in the low-rank example above where $U(Vx)$ beats $(UV)x$.</p>
+
+<h3>Linear equations that are easy to solve (§C.2.1)</h3>
+<p>Some coefficient matrices make $x=A^{-1}b$ cheap to compute directly. These are the building blocks of everything that follows.</p>
+<h4>Diagonal matrices</h4>
+<p>If $A$ is diagonal and nonsingular ($a_{ii}\ne0$ for every $i$), the equations decouple into $a_{ii}x_i=b_i$, so $x_i=b_i/a_{ii}$. Cost: $n$ flops.</p>
+<h4>Lower triangular matrices</h4>
+<p>$A\in\mathbf{R}^{n\times n}$ is <strong>lower triangular</strong> if $a_{ij}=0$ whenever $j\gt i$, and <strong>unit lower triangular</strong> if in addition every diagonal entry equals one. A lower triangular matrix is nonsingular exactly when all its diagonal entries are nonzero (its determinant is their product).</p>
+<p>Written out, $Ax=b$ is</p>
+$$\begin{bmatrix}a_{11} & 0 & \cdots & 0\\ a_{21} & a_{22} & \cdots & 0\\ \vdots & \vdots & \ddots & \vdots\\ a_{n1} & a_{n2} & \cdots & a_{nn}\end{bmatrix}\begin{bmatrix}x_1\\ x_2\\ \vdots\\ x_n\end{bmatrix}=\begin{bmatrix}b_1\\ b_2\\ \vdots\\ b_n\end{bmatrix}.$$
+<p>The first row involves only $x_1$, so $x_1=b_1/a_{11}$. The second row involves $x_1$ (now known) and $x_2$, so $x_2=(b_2-a_{21}x_1)/a_{22}$. Each row in turn introduces one new unknown, which can be computed from the ones already found:</p>
+$$\begin{aligned}x_1&:=b_1/a_{11}\\ x_2&:=(b_2-a_{21}x_1)/a_{22}\\ x_3&:=(b_3-a_{31}x_1-a_{32}x_2)/a_{33}\\ &\ \ \vdots\\ x_n&:=(b_n-a_{n1}x_1-a_{n2}x_2-\cdots-a_{n,n-1}x_{n-1})/a_{nn}.\end{aligned}$$
+<p>This is <strong>forward substitution</strong>. Flop count: step $i$ has $i-1$ multiplications, $i-1$ subtractions and one division, $2i-1$ flops. Summing the odd numbers,</p>
+$$1+3+5+\cdots+(2n-1)=n^2.$$
+<p>So a nonsingular lower triangular system is solved in $n^2$ flops. If $A$ is also sparse or banded, with at most $k$ nonzeros per row, step $i$ needs at most $2k+1$ flops, so the total is at most $2(k+1)n$ flops (counting generously), or $2kn$ after dropping the $2n$ term.</p>
+<h4>Upper triangular matrices</h4>
+<p>$A$ is <strong>upper triangular</strong> if $A^T$ is lower triangular, that is, $a_{ij}=0$ for $j\lt i$. The same idea runs from the bottom up: the last row involves only $x_n$, the next-to-last row involves $x_{n-1}$ and $x_n$, and so on:</p>
+$$\begin{aligned}x_n&:=b_n/a_{nn}\\ x_{n-1}&:=(b_{n-1}-a_{n-1,n}x_n)/a_{n-1,n-1}\\ x_{n-2}&:=(b_{n-2}-a_{n-2,n-1}x_{n-1}-a_{n-2,n}x_n)/a_{n-2,n-2}\\ &\ \ \vdots\\ x_1&:=(b_1-a_{12}x_2-a_{13}x_3-\cdots-a_{1n}x_n)/a_{11}.\end{aligned}$$
+<p>This is <strong>backward substitution</strong> (or back substitution). It costs $n^2$ flops in general, and $2kn$ flops if $A$ is sparse or banded with at most $k$ nonzeros per row.</p>
+<h4>Orthogonal matrices</h4>
+<p>$A$ is <strong>orthogonal</strong> if $A^TA=I$, so $A^{-1}=A^T$. Solving $Ax=b$ is then the matrix-vector product $x=A^Tb$, $2n^2$ flops in general. With extra structure it is cheaper. For example, for $A=I-2uu^T$ with $\|u\|_2=1$ (a reflection),</p>
+$$x=A^{-1}b=(I-2uu^T)^Tb=b-2(u^Tb)u,$$
+<p>computed by first forming the scalar $u^Tb$ ($2n$ flops) and then $b-2(u^Tb)u$ (about $2n$ flops), $4n$ flops in all.</p>
+<h4>Permutation matrices</h4>
+<p>Let $\pi=(\pi_1,\dots,\pi_n)$ be a permutation of $(1,2,\dots,n)$. The associated <strong>permutation matrix</strong> $A\in\mathbf{R}^{n\times n}$ has entries</p>
+$$A_{ij}=\begin{cases}1 & j=\pi_i\\ 0 & \text{otherwise}.\end{cases}$$
+<p>Each row and each column contains a single one, everything else is zero. Multiplying by $A$ just reorders a vector: $Ax=(x_{\pi_1},\dots,x_{\pi_n})$. The inverse of $A$ is the permutation matrix of the inverse permutation $\pi^{-1}$, and this turns out to be $A^T$; so permutation matrices are orthogonal. Solving $Ax=b$ amounts to reordering the entries of $b$ by $\pi^{-1}$. Under the definition of a flop this costs nothing (an implementation may copy numbers, but performs no arithmetic). The same conclusion comes from $x=A^Tb$: every row of $A^T$ has a single nonzero, equal to one, so there are no additions and only multiplications by one.</p>
+
+<h3>The factor-solve method (§C.2.2)</h3>
+<p>The basic strategy for a general $A$ is to write it as a product of nonsingular matrices that are each easy to solve with,</p>
+$$A=A_1A_2\cdots A_k,$$
+<p>so that $x=A^{-1}b=A_k^{-1}A_{k-1}^{-1}\cdots A_1^{-1}b$. This is evaluated from right to left:</p>
+$$\begin{aligned}z_1&:=A_1^{-1}b\\ z_2&:=A_2^{-1}z_1=A_2^{-1}A_1^{-1}b\\ &\ \ \vdots\\ z_{k-1}&:=A_{k-1}^{-1}z_{k-2}=A_{k-1}^{-1}\cdots A_1^{-1}b\\ x&:=A_k^{-1}z_{k-1}=A_k^{-1}\cdots A_1^{-1}b.\end{aligned}$$
+<p>Step $i$ solves $A_iz_i=z_{i-1}$, which is cheap when $A_i$ is diagonal, triangular, a permutation and so on. No inverse is ever formed; each "$A_i^{-1}$" means "solve a system with $A_i$".</p>
+<div class="thm"><p><strong>Definition (factorization and solve steps).</strong> Computing the factors $A_i$ is the <strong>factorization step</strong>. Computing $x=A^{-1}b$ by the sequence of easy solves $A_iz_i=z_{i-1}$ is the <strong>solve step</strong>. If $f$ is the flop count of the factorization and $s$ that of the solve step, the factor-solve method costs $f+s$ flops.</p></div>
+<p>In many cases $f$ dominates $s$, and the cost of solving $Ax=b$ is essentially $f$.</p>
+<h4>Solving equations with multiple righthand sides</h4>
+<p>Suppose $m$ systems with the same nonsingular coefficient matrix must be solved,</p>
+$$Ax_1=b_1,\quad Ax_2=b_2,\quad\dots,\quad Ax_m=b_m.$$
+<p>Equivalently, compute $X=A^{-1}B$ where $X=\begin{bmatrix}x_1 & x_2 & \cdots & x_m\end{bmatrix}\in\mathbf{R}^{n\times m}$ and $B=\begin{bmatrix}b_1 & b_2 & \cdots & b_m\end{bmatrix}\in\mathbf{R}^{n\times m}$. Factor $A$ once (cost $f$), then run the solve step for each $b_i$. The total is</p>
+$$f+ms,$$
+<p>instead of $m(f+s)$ if the factorization were (needlessly) redone for each righthand side. The factorization cost is spread, or <em>amortized</em>, over the $m$ solves. When $f\gg s$, a handful of systems with a common coefficient matrix cost about as much as one.</p>
+<p>A special case is computing the inverse: $A^{-1}=A^{-1}I$ is obtained by solving $Ax=e_i$ for $i=1,\dots,n$, at cost $f+ns$.</p>
+
+<h3>LU factorization (§C.3.1)</h3>
+<div class="thm"><p><strong>Result (LU factorization).</strong> Every nonsingular $A\in\mathbf{R}^{n\times n}$ can be factored as</p>
+$$A=PLU,$$
+<p>with $P\in\mathbf{R}^{n\times n}$ a permutation matrix, $L\in\mathbf{R}^{n\times n}$ unit lower triangular, and $U\in\mathbf{R}^{n\times n}$ upper triangular and nonsingular. Equivalently $P^TA=LU$: after reordering the rows of $A$ it has an LU factorization.</p></div>
+<p>The standard algorithm is <strong>Gaussian elimination with partial pivoting</strong> (row pivoting). For an unstructured $A$ it costs $(2/3)n^3$ flops.</p>
+<h4>Solving sets of linear equations using the LU factorization</h4>
+<p>LU combined with factor-solve is the standard method for a general system.</p>
+<div class="thm"><p><strong>Algorithm C.1 (solving linear equations by LU factorization).</strong></p>
+<p><strong>given</strong> a set of linear equations $Ax=b$, with $A$ nonsingular.<br>1. <em>LU factorization.</em> Factor $A$ as $A=PLU$ ($(2/3)n^3$ flops).<br>2. <em>Permutation.</em> Solve $Pz_1=b$ (0 flops).<br>3. <em>Forward substitution.</em> Solve $Lz_2=z_1$ ($n^2$ flops).<br>4. <em>Backward substitution.</em> Solve $Ux=z_2$ ($n^2$ flops).</p></div>
+<p>The total is $(2/3)n^3+2n^2$, or $(2/3)n^3$ keeping only the leading term. With $m$ righthand sides, one factorization and $m$ forward/backward pairs cost</p>
+$$(2/3)n^3+2mn^2.$$
+<p>So two systems with the same matrix cost essentially as much as one. The inverse, obtained by solving $Ax_i=e_i$ for its columns $x_i$, costs $(2/3)n^3+2n\cdot n^2=(8/3)n^3$, roughly $3n^3$ flops. (That is four times the cost of the factorization itself, and a later product $A^{-1}b$ would still cost $2n^2$, the same as a forward and a backward substitution. Forming an inverse just to solve systems is never worthwhile.) When $A$ is banded or sparse, both the factorization and the substitutions can be cheaper.</p>
+<h4>LU factorization of banded matrices</h4>
+<p>$A$ is <strong>banded</strong> with <strong>bandwidth</strong> $k$ if $a_{ij}=0$ for $|i-j|\gt k$ (with $k\lt n-1$). Of interest is $k\ll n$. Then an LU factorization costs roughly $4nk^2$ flops. The resulting $U$ has bandwidth at most $2k$ (pivoting can push the upper band out from $k$ to $2k$), and $L$ has at most $k+1$ nonzeros per column, so the forward and backward substitutions cost on the order of $6nk$ flops. Overall a banded system is solved in about $4nk^2$ flops: linear in $n$ for fixed $k$.</p>
+<h4>LU factorization of sparse matrices</h4>
+<p>For sparse $A$ the factorization normally permutes both rows and columns,</p>
+$$A=P_1LUP_2,$$
+<p>with $P_1,P_2$ permutation matrices, $L$ lower triangular and $U$ upper triangular. If $L$ and $U$ are sparse, the substitutions are cheap. How sparse the factors are depends on $P_1$ and $P_2$, which are chosen partly with this aim. The cost of a sparse LU factorization depends in a complicated way on $n$, the number of nonzeros, the sparsity pattern and the algorithm, but it is often much lower than for a dense factorization; for large $n$ it frequently grows roughly linearly in $n$. Sparse systems can therefore often be solved in order $n$ work.</p>
+
+<h3>Cholesky factorization (§C.3.2)</h3>
+<div class="thm"><p><strong>Result (Cholesky factorization).</strong> If $A\in\mathbf{R}^{n\times n}$ is symmetric and positive definite, then</p>
+$$A=LL^T,$$
+<p>where $L$ is lower triangular and nonsingular with positive diagonal entries. $L$ is uniquely determined by $A$ and is called the <strong>Cholesky factor</strong> of $A$.</p></div>
+<p>This is a symmetric version of LU, with $L=U^T$ and no pivoting needed. For a dense matrix it costs $(1/3)n^3$ flops, half the cost of LU, because symmetry means only half the matrix has to be processed.</p>
+<h4>Solving positive definite sets of equations using Cholesky factorization</h4>
+<div class="thm"><p><strong>Algorithm C.2 (solving linear equations by Cholesky factorization).</strong></p>
+<p><strong>given</strong> a set of linear equations $Ax=b$, with $A\in\mathbf{S}^n_{++}$.<br>1. <em>Cholesky factorization.</em> Factor $A$ as $A=LL^T$ ($(1/3)n^3$ flops).<br>2. <em>Forward substitution.</em> Solve $Lz_1=b$ ($n^2$ flops).<br>3. <em>Backward substitution.</em> Solve $L^Tx=z_1$ ($n^2$ flops).</p></div>
+<p>The total is $(1/3)n^3+2n^2$, roughly $(1/3)n^3$. This is the method of choice for Newton systems, whose matrices are positive definite. Banded and sparse matrices again admit much cheaper specialized algorithms.</p>
+<h4>Cholesky factorization of banded matrices</h4>
+<p>If $A$ is symmetric positive definite and banded with bandwidth $k$, its Cholesky factor $L$ is banded with bandwidth $k$ (no fill outside the band, since no pivoting is needed). It is computed in $nk^2$ flops, and the solve step costs $4nk$ flops.</p>
+<h4>Cholesky factorization of sparse matrices</h4>
+<p>For sparse positive definite $A$ the usual factorization is</p>
+$$A=PLL^TP^T,$$
+<p>with $P$ a permutation and $L$ lower triangular with positive diagonal. Equivalently $P^TAP=LL^T$: reorder the variables and the equations in the same way, then take the ordinary Cholesky factorization of the permuted matrix. Because $P^TAP$ is positive definite for every permutation $P$, any $P$ may be used, and each $P$ gives its own unique Cholesky factor. The choice matters a great deal: it controls the sparsity of $L$ and hence the cost. Heuristics are used to pick a $P$ that gives a sparse $L$.</p>
+<div class="ex"><p><strong>Cholesky factorization with an arrow sparsity pattern (Example C.1).</strong> Consider</p>
+$$A=\begin{bmatrix}1 & u^T\\ u & D\end{bmatrix},$$
+<p>with $D\in\mathbf{R}^{n\times n}$ diagonal with positive entries and $u\in\mathbf{R}^n$. One can show that $A$ is positive definite if $u^TD^{-1}u\lt1$. (The Schur complement of the $D$ block is $1-u^TD^{-1}u$; an earlier lesson showed that $A\succ0$ exactly when $D\succ0$ and this Schur complement is positive.)</p>
+<p><em>Natural ordering.</em> Try a Cholesky factor of the form $\begin{bmatrix}1 & 0\\ u & L\end{bmatrix}$. Multiplying it by its transpose,</p>
+$$\begin{bmatrix}1 & u^T\\ u & D\end{bmatrix}=\begin{bmatrix}1 & 0\\ u & L\end{bmatrix}\begin{bmatrix}1 & u^T\\ 0 & L^T\end{bmatrix},\qquad\text{(C.2)}$$
+<p>and comparing the $(2,2)$ blocks gives $uu^T+LL^T=D$, so $L$ must be the Cholesky factor of $D-uu^T$. For a general $u$ this matrix is dense (every entry $-u_iu_j$ off the diagonal is nonzero), so $L$ will be dense too. $A$ itself is very sparse, with most rows containing only two nonzeros, yet its Cholesky factor is almost completely full.</p>
+<p><em>Reordered.</em> Move the first row and column to the end. The permuted matrix and its Cholesky factorization are</p>
+$$\begin{bmatrix}D & u\\ u^T & 1\end{bmatrix}=\begin{bmatrix}D^{1/2} & 0\\ u^TD^{-1/2} & \sqrt{1-u^TD^{-1}u}\end{bmatrix}\begin{bmatrix}D^{1/2} & D^{-1/2}u\\ 0 & \sqrt{1-u^TD^{-1}u}\end{bmatrix}.$$
+<p>Check: the $(1,1)$ block is $D^{1/2}D^{1/2}=D$; the $(2,1)$ block is $u^TD^{-1/2}D^{1/2}=u^T$; the $(2,2)$ entry is $u^TD^{-1}u+(1-u^TD^{-1}u)=1$. The square root is real precisely because $u^TD^{-1}u\lt1$. Now the factor has a diagonal $(1,1)$ block and one dense last row: it has about $2n$ nonzeros instead of about $n^2/2$.</p>
+<p>The ordering makes all the difference. Here the best ordering is plain to see, and every reasonable heuristic would put the dense row and column last. For complicated patterns finding the ordering with the fewest nonzeros in $L$ is very hard, but heuristics give good suboptimal orderings.</p></div>
+<p><strong>Symbolic and numerical factorization.</strong> In sparse Cholesky the permutation $P$ is often chosen from the sparsity pattern of $A$ alone, without looking at the numerical values. Once $P$ is fixed, the sparsity pattern of $L$ can also be worked out from the pattern alone. These two steps together are the <strong>symbolic factorization</strong>, the first stage of a sparse Cholesky factorization. (This is different from sparse LU, whose permutations depend on the numerical values too, because pivoting is needed for stability.) The second stage, the <strong>numerical factorization</strong>, computes the values of the nonzeros of $L$. Sparse Cholesky packages usually provide the two stages as separate routines, which matters because the symbolic stage is expensive, often comparable to the numerical one.</p>
+<p>Suppose $m$ systems</p>
+$$A_1x=b_1,\quad A_2x=b_2,\quad\dots,\quad A_mx=b_m$$
+<p>must be solved, where the $A_i$ are symmetric positive definite with different values but the <em>same</em> sparsity pattern. This is exactly the situation in Newton's method or an interior-point method, where the Hessian changes in value but not in pattern from one iteration to the next. With costs $f_{\mathrm{symb}}$, $f_{\mathrm{num}}$ and $s$ for the symbolic factorization, numerical factorization and solve, doing the symbolic step once costs</p>
+$$f_{\mathrm{symb}}+m(f_{\mathrm{num}}+s)$$
+<p>flops, against $m(f_{\mathrm{symb}}+f_{\mathrm{num}}+s)$ if it were repeated for every system.</p>
+
+<h3>LDLᵀ factorization (§C.3.3)</h3>
+<div class="thm"><p><strong>Result (LDLᵀ factorization).</strong> Every nonsingular symmetric matrix $A$ can be factored as</p>
+$$A=PLDL^TP^T,$$
+<p>with $P$ a permutation matrix, $L$ lower triangular with positive diagonal entries, and $D$ block diagonal with nonsingular $1\times1$ and $2\times2$ diagonal blocks.</p></div>
+<p>(The book states the condition on $L$ as "positive diagonal elements"; the standard implementations normalize $L$ to be <em>unit</em> lower triangular, which is equivalent since a positive diagonal scaling can be absorbed into $D$.) Cholesky is the special case $P=I$, $D=I$. The $2\times2$ blocks are what make the factorization exist for <em>indefinite</em> matrices: a matrix such as $\begin{bmatrix}0 & 1\\ 1 & 0\end{bmatrix}$ has no factorization with a $1\times1$ pivot first, but is itself an acceptable $2\times2$ block. For an unstructured $A$ the cost is $(1/3)n^3$ flops, the same as Cholesky. This is the factorization used for KKT systems, which are symmetric but indefinite.</p>
+<div class="thm"><p><strong>Algorithm C.3 (solving linear equations by LDLᵀ factorization).</strong></p>
+<p><strong>given</strong> a set of linear equations $Ax=b$, with $A\in\mathbf{S}^n$ nonsingular.<br>1. <em>LDLᵀ factorization.</em> Factor $A$ as $A=PLDL^TP^T$ ($(1/3)n^3$ flops).<br>2. <em>Permutation.</em> Solve $Pz_1=b$ (0 flops).<br>3. <em>Forward substitution.</em> Solve $Lz_2=z_1$ ($n^2$ flops).<br>4. <em>(Block) diagonal solve.</em> Solve $Dz_3=z_2$ (order $n$ flops).<br>5. <em>Backward substitution.</em> Solve $L^Tz_4=z_3$ ($n^2$ flops).<br>6. <em>Permutation.</em> Solve $P^Tx=z_4$ (0 flops).</p></div>
+<p>Keeping the dominant term, the cost is $(1/3)n^3$ flops. The diagonal solve in step 4 costs order $n$ because each $1\times1$ or $2\times2$ block is inverted on its own.</p>
+<h4>LDLᵀ factorization of banded and sparse matrices</h4>
+<p>As for LU and Cholesky, specialized methods exist for banded and sparse matrices, similar to those for Cholesky with the extra factor $D$. One difference from sparse Cholesky: the permutation $P$ in a sparse LDLᵀ factorization cannot be chosen from the sparsity pattern alone, because the choice of pivots (and of which pivots are $2\times2$) also depends on the numerical values of the entries.</p>
+
+<h3>Eliminating a block of variables (§C.4.1)</h3>
+<p>The idea of this section is to solve $Ax=b$ by first eliminating some of the variables and then solving a smaller system for the rest. For a dense unstructured matrix this gains nothing. It pays off when the part of $A$ belonging to the eliminated variables is easy to factor, for example diagonal, block diagonal or banded.</p>
+<p>Split $x\in\mathbf{R}^n$ into two subvectors $x=(x_1,x_2)$ with $x_1\in\mathbf{R}^{n_1}$, $x_2\in\mathbf{R}^{n_2}$, and partition the equations to match:</p>
+$$\begin{bmatrix}A_{11} & A_{12}\\ A_{21} & A_{22}\end{bmatrix}\begin{bmatrix}x_1\\ x_2\end{bmatrix}=\begin{bmatrix}b_1\\ b_2\end{bmatrix},\qquad\text{(C.3)}$$
+<p>with $A_{11}\in\mathbf{R}^{n_1\times n_1}$ and $A_{22}\in\mathbf{R}^{n_2\times n_2}$. Assume $A_{11}$ is invertible. The first block row $A_{11}x_1+A_{12}x_2=b_1$ gives $x_1$ in terms of $x_2$:</p>
+$$x_1=A_{11}^{-1}(b_1-A_{12}x_2).\qquad\text{(C.4)}$$
+<p>Putting this into the second block row $A_{21}x_1+A_{22}x_2=b_2$ and collecting the $x_2$ terms,</p>
+$$(A_{22}-A_{21}A_{11}^{-1}A_{12})x_2=b_2-A_{21}A_{11}^{-1}b_1.\qquad\text{(C.5)}$$
+<p>This is the <strong>reduced equation</strong>, obtained by eliminating $x_1$. Together, (C.4) and (C.5) are equivalent to (C.3): every solution of one pair is a solution of the other.</p>
+<div class="thm"><p><strong>Definition (Schur complement).</strong> The matrix in the reduced equation,</p>
+$$S=A_{22}-A_{21}A_{11}^{-1}A_{12},$$
+<p>is the <strong>Schur complement</strong> of the first block $A_{11}$ in $A$ (see also the appendix on Schur complements, §A.5.5). When $A_{11}$ is nonsingular, $S$ is nonsingular if and only if $A$ is nonsingular.</p></div>
+<p>The last claim follows from the block factorization in Remark C.1 below: it gives $\det A=\det A_{11}\det S$, and $\det A_{11}\ne0$. The two equations give an alternative way to solve (C.3): form $S$, solve (C.5) for $x_2$, then recover $x_1$ from (C.4).</p>
+<div class="thm"><p><strong>Algorithm C.4 (solving linear equations by block elimination).</strong></p>
+<p><strong>given</strong> a nonsingular set of linear equations (C.3), with $A_{11}$ nonsingular.<br>1. Form $A_{11}^{-1}A_{12}$ and $A_{11}^{-1}b_1$.<br>2. Form $S=A_{22}-A_{21}A_{11}^{-1}A_{12}$ and $\tilde b=b_2-A_{21}A_{11}^{-1}b_1$.<br>3. Determine $x_2$ by solving $Sx_2=\tilde b$.<br>4. Determine $x_1$ by solving $A_{11}x_1=b_1-A_{12}x_2$.</p></div>
+<div class="thm"><p><strong>Remark C.1 (interpretation as block factor-solve).</strong> Block elimination is factor-solve applied to the factorization</p>
+$$\begin{bmatrix}A_{11} & A_{12}\\ A_{21} & A_{22}\end{bmatrix}=\begin{bmatrix}A_{11} & 0\\ A_{21} & S\end{bmatrix}\begin{bmatrix}I & A_{11}^{-1}A_{12}\\ 0 & I\end{bmatrix},$$
+<p>a <strong>block LU factorization</strong>. (Multiply out: the $(2,2)$ block is $A_{21}A_{11}^{-1}A_{12}+S=A_{22}$.) First a "block forward substitution" solves</p>
+$$\begin{bmatrix}A_{11} & 0\\ A_{21} & S\end{bmatrix}\begin{bmatrix}z_1\\ z_2\end{bmatrix}=\begin{bmatrix}b_1\\ b_2\end{bmatrix},$$
+<p>and then a "block backward substitution" solves</p>
+$$\begin{bmatrix}I & A_{11}^{-1}A_{12}\\ 0 & I\end{bmatrix}\begin{bmatrix}x_1\\ x_2\end{bmatrix}=\begin{bmatrix}z_1\\ z_2\end{bmatrix}.$$
+<p>The result is exactly the block elimination formulas:</p>
+$$z_1=A_{11}^{-1}b_1,\qquad z_2=S^{-1}(b_2-A_{21}z_1),\qquad x_2=z_2,\qquad x_1=z_1-A_{11}^{-1}A_{12}z_2.$$</div>
+<p>Modern dense factor-solve codes are in fact organized around block steps of this kind, with the block sizes tuned to the processor and its cache.</p>
+<h4>Complexity analysis of block elimination method</h4>
+<p>Let $f$ and $s$ be the costs of factoring $A_{11}$ and of one solve with that factorization. For now treat $A_{12}$, $A_{21}$ and $A_{22}$ as dense and unstructured. The four steps cost:</p>
+<ol>
+<li>$A_{11}^{-1}A_{12}$ and $A_{11}^{-1}b_1$: one factorization of $A_{11}$ and $n_2+1$ solves (one per column of $A_{12}$, plus $b_1$), $f+(n_2+1)s$, or $f+n_2s$ after dropping the single $s$.</li>
+<li>$S$: the product $A_{21}(A_{11}^{-1}A_{12})$ of an $n_2\times n_1$ and an $n_1\times n_2$ matrix costs $2n_2^2n_1$; the subtraction from $A_{22}$ costs $n_2^2$ and is dropped. Forming $\tilde b$ is cheaper than forming $S$ and is ignored. Total: $2n_2^2n_1$.</li>
+<li>$x_2=S^{-1}\tilde b$: factor the dense $n_2\times n_2$ matrix $S$ and solve, $(2/3)n_2^3$.</li>
+<li>$b_1-A_{12}x_2$ costs $2n_1n_2+n_1$; $x_1$ then needs one solve with the factorization of $A_{11}$ already available from step 1, cost $s$. Both are dominated and dropped.</li>
+</ol>
+<p>The total is</p>
+$$f+n_2s+2n_2^2n_1+(2/3)n_2^3\qquad\text{(C.6)}$$
+<p>flops. What matters now is how cheap $f$ and $s$ are for the structure of $A_{11}$.</p>
+<h4>Eliminating an unstructured matrix</h4>
+<p>With a standard LU factorization of $A_{11}$, $f=(2/3)n_1^3$ and $s=2n_1^2$. Then (C.6) becomes</p>
+$$(2/3)n_1^3+n_2(2n_1^2)+2n_2^2n_1+(2/3)n_2^3=(2/3)(n_1+n_2)^3,$$
+<p>as one checks by expanding $(n_1+n_2)^3=n_1^3+3n_1^2n_2+3n_1n_2^2+n_2^3$. This is exactly the cost of a standard LU factorization of the whole $n\times n$ matrix. Block elimination gains nothing if the structure of $A_{11}$ is not used; it gains whenever $A_{11}$ can be factored and solved more cheaply than by the standard method.</p>
+<h4>Eliminating a diagonal matrix</h4>
+<p>If $A_{11}$ is diagonal there is nothing to factor and a solve costs $n_1$ flops: $f=0$, $s=n_1$. Then (C.6) gives, after dropping $n_2n_1$,</p>
+$$2n_2^2n_1+(2/3)n_2^3$$
+<p>flops, far less than $(2/3)(n_1+n_2)^3$. The standard method grows like $n_1^3$; block elimination grows only linearly in $n_1$.</p>
+<h4>Eliminating a banded matrix</h4>
+<p>If $A_{11}$ is banded with bandwidth $k$, then $f\approx4k^2n_1$ and $s\approx6kn_1$, and the total is</p>
+$$4k^2n_1+6n_2kn_1+2n_2^2n_1+(2/3)n_2^3.$$
+<p>If $k$ is small compared with $n_1$ and $n_2$, the first two terms are dominated (they are $4k^2n_1$ and $6kn_2n_1$ against $2n_2^2n_1$), leaving $2n_2^2n_1+(2/3)n_2^3$, the same as the diagonal case: again linear in $n_1$ instead of cubic. A matrix whose $A_{11}$ block is banded is sometimes called an <strong>arrow matrix</strong>: when $n_1\gg n_2$ its sparsity pattern (a thin band down the diagonal plus a few dense rows at the bottom and columns at the right) looks like an arrow pointing down and to the right. Block elimination handles arrow structure far more efficiently than the standard method.</p>
+<h4>Eliminating a block diagonal matrix</h4>
+<p>Let $A_{11}$ be block diagonal with square blocks of sizes $m_1,\dots,m_k$, $n_1=m_1+\cdots+m_k$. Each block is factored and solved on its own, so with standard methods</p>
+$$f=(2/3)m_1^3+\cdots+(2/3)m_k^3,\qquad s=2m_1^2+\cdots+2m_k^2,$$
+<p>and (C.6) becomes</p>
+$$(2/3)\sum_{i=1}^km_i^3+2n_2\sum_{i=1}^km_i^2+2n_2^2\sum_{i=1}^km_i+(2/3)n_2^3.$$
+<p>When the blocks are small compared with $n_1$ and $n_1\gg n_2$, this is a dramatic saving over $(2/3)(n_1+n_2)^3$.</p>
+<p>Equations of this form are called <strong>partially separable</strong>. Once $x_2$ is fixed, the remaining equations split into $k$ independent systems, one per block, that can be solved separately. For that reason $x_2$ is sometimes called the <strong>complicating variable</strong>: without it the problem would fall apart into small pieces. Block elimination solves partially separable equations far more efficiently than a standard method.</p>
+<h4>Eliminating a sparse matrix</h4>
+<p>If $A_{11}$ is sparse, it can be eliminated with a sparse factorization and sparse solves, making $f$ and $s$ in (C.6) much smaller than for unstructured $A_{11}$. When $A_{11}$ is sparse, the other blocks dense, and $n_2\ll n_1$, $A$ is described as <strong>sparse with a few dense rows and columns</strong>. Eliminating the sparse block is an efficient way to solve such systems.</p>
+<p>The alternative is to hand the whole of $A$ to a sparse factorization routine. Most sparse solvers cope with a few dense rows and columns and choose a permutation that keeps the factors sparse (in the spirit of Example C.1, by ordering the dense rows and columns last). This is simpler to implement than block elimination but often slower, particularly when the other blocks have structure that block elimination can exploit (Example C.4 below is a case in point).</p>
+<div class="thm"><p><strong>Remark C.2.</strong> The two approaches are closely related, as Remark C.1 already suggested. If block elimination factors $A_{11}$ and $S$ as</p>
+$$A_{11}=P_1L_1U_1P_2,\qquad S=P_3L_2U_2,$$
+<p>this amounts to factoring $A$ as</p>
+$$\begin{bmatrix}A_{11} & A_{12}\\ A_{21} & A_{22}\end{bmatrix}=\begin{bmatrix}P_1 & 0\\ 0 & P_3\end{bmatrix}\begin{bmatrix}L_1 & 0\\ P_3^TA_{21}P_2^TU_1^{-1} & L_2\end{bmatrix}\begin{bmatrix}U_1 & L_1^{-1}P_1^TA_{12}\\ 0 & U_2\end{bmatrix}\begin{bmatrix}P_2 & 0\\ 0 & I\end{bmatrix},$$
+<p>followed by forward and backward substitutions: a sparse LU factorization of the whole matrix with a particular choice of permutations.</p></div>
+<p>To verify the identity, multiply the first two factors to get $\begin{bmatrix}P_1L_1 & 0\\ A_{21}P_2^TU_1^{-1} & P_3L_2\end{bmatrix}$ and the last two to get $\begin{bmatrix}U_1P_2 & L_1^{-1}P_1^TA_{12}\\ 0 & U_2\end{bmatrix}$. Their product has blocks $P_1L_1U_1P_2=A_{11}$, $P_1L_1L_1^{-1}P_1^TA_{12}=A_{12}$, $A_{21}P_2^TU_1^{-1}U_1P_2=A_{21}$, and $A_{21}P_2^TU_1^{-1}L_1^{-1}P_1^TA_{12}+P_3L_2U_2=A_{21}A_{11}^{-1}A_{12}+S=A_{22}$, using $A_{11}^{-1}=P_2^TU_1^{-1}L_1^{-1}P_1^T$.</p>
+
+<h3>Block elimination and structure (§C.4.2)</h3>
+<h4>Symmetry and positive definiteness</h4>
+<p>If $A$ is symmetric, then so are $A_{11}$ and $S$ (since $A_{21}=A_{12}^T$, $S=A_{22}-A_{12}^TA_{11}^{-1}A_{12}$), so symmetric factorizations can be used for both, and symmetry can also be used in the other operations such as the matrix products. Overall this saves about a factor of two over the nonsymmetric case. If $A$ is symmetric positive definite, then $A_{11}$ and $S$ are positive definite too, and Cholesky factorizations can be used for both.</p>
+<h4>Exploiting structure in other blocks</h4>
+<p>The analysis above treated $A_{12}$, $A_{21}$, $A_{22}$ and $S$ as dense. Often they have structure that can be used when forming $S$, factoring it and carrying out the solves, which makes block elimination even more advantageous.</p>
+<div class="ex"><p><strong>Block triangular equations (Example C.2).</strong> Suppose $A_{12}=0$, so the system is block lower triangular:</p>
+$$\begin{bmatrix}A_{11} & 0\\ A_{21} & A_{22}\end{bmatrix}\begin{bmatrix}x_1\\ x_2\end{bmatrix}=\begin{bmatrix}b_1\\ b_2\end{bmatrix}.$$
+<p>The Schur complement is just $S=A_{22}$, and block elimination becomes block forward substitution:</p>
+$$x_1:=A_{11}^{-1}b_1,\qquad x_2:=A_{22}^{-1}(b_2-A_{21}x_1).$$</div>
+<div class="ex"><p><strong>Block diagonal and banded systems (Example C.3).</strong> Let $A_{11}$ be block diagonal with blocks of size at most $l\times l$, and let $A_{12}$, $A_{21}$, $A_{22}$ be banded with bandwidth $k$. Then:</p>
+<ul>
+<li>$A_{11}^{-1}$ is block diagonal with the same block sizes as $A_{11}$;</li>
+<li>so $A_{11}^{-1}A_{12}$ is banded with bandwidth $k+l$ (multiplying by a block diagonal matrix with blocks of size $l$ can spread each column's nonzeros by up to $l$ positions);</li>
+<li>and $S=A_{22}-A_{21}A_{11}^{-1}A_{12}$ is banded with bandwidth $2k+l$ (the product of matrices with bandwidths $k$ and $k+l$ has bandwidth at most $2k+l$).</li>
+</ul>
+<p>So $S$ can be formed cheaply, and factored and solved with banded methods. For fixed maximum block size $l$ and bandwidth $k$, $Ax=b$ is solved in a number of flops that grows linearly with $n$.</p></div>
+<div class="ex"><p><strong>KKT structure (Example C.4).</strong> Suppose $A$ has KKT structure,</p>
+$$A=\begin{bmatrix}A_{11} & A_{12}\\ A_{12}^T & 0\end{bmatrix},$$
+<p>with $A_{11}\in\mathbf{S}^p_{++}$ and $A_{12}\in\mathbf{R}^{p\times m}$ of rank $m$. Since $A_{11}\succ0$ it can be factored by Cholesky. The Schur complement</p>
+$$S=-A_{12}^TA_{11}^{-1}A_{12}$$
+<p>is negative definite: for $v\ne0$, $A_{12}v\ne0$ by the rank assumption, so $v^TSv=-(A_{12}v)^TA_{11}^{-1}(A_{12}v)\lt0$. Hence $-S$ is positive definite and can also be factored by Cholesky. The indefinite KKT matrix is thus solved with two Cholesky factorizations and no need for a general LDLᵀ factorization.</p></div>
+
+<h3>The matrix inversion lemma (§C.4.3)</h3>
+<p>Block elimination removes variables and leaves a smaller system whose matrix is a Schur complement. The same idea can be run backwards. If a matrix is recognized as a Schur complement, new variables can be introduced to produce a <em>larger</em> system. Usually that is pointless, since bigger systems cost more. But if the larger system has structure that can be exploited, typically because a <em>different</em> block of variables can then be eliminated cheaply, the detour can pay off.</p>
+<p>Start from</p>
+$$(A+BC)x=b,\qquad\text{(C.7)}$$
+<p>with $A\in\mathbf{R}^{n\times n}$ nonsingular, $B\in\mathbf{R}^{n\times p}$ and $C\in\mathbf{R}^{p\times n}$. Introduce the new variable $y=Cx\in\mathbf{R}^p$. The equations become $Ax+By=b$, $y=Cx$, or in matrix form</p>
+$$\begin{bmatrix}A & B\\ C & -I\end{bmatrix}\begin{bmatrix}x\\ y\end{bmatrix}=\begin{bmatrix}b\\ 0\end{bmatrix}.\qquad\text{(C.8)}$$
+<p>The original matrix $A+BC$ is the Schur complement of the block $-I$ in this larger matrix: eliminating $y=Cx$ from (C.8) returns (C.7), since $A-B(-I)^{-1}C=A+BC$. Solving the larger system can be the better option, for example when $A$, $B$ and $C$ are fairly sparse while $A+BC$ is much denser.</p>
+<p><strong>Eliminating $x$ instead.</strong> Now eliminate the <em>original</em> variable from (C.8). The first block row gives $x=A^{-1}(b-By)$. Substituting into $y=Cx$,</p>
+$$y=CA^{-1}b-CA^{-1}By\quad\Longrightarrow\quad(I+CA^{-1}B)y=CA^{-1}b,$$
+<p>so $y=(I+CA^{-1}B)^{-1}CA^{-1}b$ (the matrix $I+CA^{-1}B$ is the Schur complement of $A$ in (C.8), up to sign, and is nonsingular because $A+BC$ is). Then $x=A^{-1}(b-By)$ gives</p>
+$$x=\big(A^{-1}-A^{-1}B(I+CA^{-1}B)^{-1}CA^{-1}\big)b.\qquad\text{(C.9)}$$
+<p>This holds for every $b$, so the matrices agree.</p>
+<div class="thm"><p><strong>Matrix inversion lemma (Sherman-Woodbury-Morrison formula).</strong> If $A$ and $A+BC$ are nonsingular, then</p>
+$$(A+BC)^{-1}=A^{-1}-A^{-1}B\big(I+CA^{-1}B\big)^{-1}CA^{-1}.$$</div>
+<p>(A direct check: multiply the right side by $A+BC$ and simplify; the terms collapse to $I$.) Its main use: if $p$ is small, or merely not very large, it reduces a solve with $A+BC$ to solves with $A$ plus a $p\times p$ system, so it is effective whenever systems $Au=v$ are cheap.</p>
+<h4>Diagonal or sparse plus low rank</h4>
+<p><strong>Diagonal plus low rank.</strong> Let $A$ be diagonal with nonzero diagonal entries and consider (C.7).</p>
+<ul>
+<li><em>Straightforward method.</em> Form $D=A+BC$ and solve $Dx=b$. If $BC$ is dense, forming it costs $2pn^2$ and the LU factorization of $D$ costs $(2/3)n^3$: total $2pn^2+(2/3)n^3$ flops.</li>
+<li><em>Via the lemma.</em> Evaluate (C.9) from right to left. (a) $z=A^{-1}b$: $n$ flops since $A$ is diagonal. (b) $E=I+CA^{-1}B$: scaling the rows of $B$ by $A^{-1}$ costs $pn$, and the product of $C$ ($p\times n$) with $A^{-1}B$ ($n\times p$) costs $2p^2n$. (c) Solve $Ew=Cz$: forming $Cz$ costs $2pn$, and the dense $p\times p$ solve costs $(2/3)p^3$. (d) $x=z-A^{-1}Bw$: $2pn$ flops for the product with $A^{-1}B$, plus lower-order terms. Total, dropping dominated terms:</li>
+</ul>
+$$2p^2n+(2/3)p^3$$
+<p>flops. This beats the first method whenever $p\lt n$, and for small fixed $p$ the cost grows only linearly in $n$.</p>
+<p><strong>Sparse plus low rank.</strong> Let $A$ be sparse and nonsingular, and $B$, $C$ dense.</p>
+<ul>
+<li><em>Dense method.</em> Form $A+BC$ (dense) and use a dense LU factorization: $2pn^2+(2/3)n^3$ flops.</li>
+<li><em>Via the lemma with a sparse factorization.</em> Let $f$ be the cost of a sparse factorization $A=P_1LUP_2$ and $s$ the cost of one solve $P_1LUP_2x=d$ with it. Factor $A$ and solve the $p+1$ systems</li>
+</ul>
+$$Az=b,\qquad AD=B,$$
+<p>for $z\in\mathbf{R}^n$ and $D\in\mathbf{R}^{n\times p}$ (here $D=A^{-1}B$; the letter is reused), at cost $f+(p+1)s$. Form $E=I+CD$ and solve the $p\times p$ system $Ew=Cz$: $2p^2n+(2/3)p^3$ plus lower-order terms. Finally $x=z-Dw$ costs $2pn$. In total</p>
+$$f+ps+2p^2n+(2/3)p^3$$
+<p>flops. If $f\ll(2/3)n^3$ and $s\ll2n^2$, as is typical for a sparse $A$, this is far below the cost of the dense method.</p>
+<div class="thm"><p><strong>Remark C.3 (the augmented system approach).</strong> Sparse plus low rank structure can also be exploited without the lemma, by handing (C.8) itself to a sparse LU solver. This set of $n+p$ equations in $n+p$ unknowns is known as the <strong>augmented system</strong> of (C.7). When $p$ is small and $A$ is very sparse, a sparse solver applied to the augmented system can beat a dense solver applied to (C.7) by a wide margin.</p>
+<p>This is closely related to the method based on the lemma. If $A=P_1LUP_2$ is a sparse LU factorization of $A$ and $I+CA^{-1}B=P_3\tilde L\tilde U$ is a dense LU factorization, then</p>
+$$\begin{bmatrix}A & B\\ C & -I\end{bmatrix}=\begin{bmatrix}P_1 & 0\\ 0 & P_3\end{bmatrix}\begin{bmatrix}L & 0\\ P_3^TCP_2^TU^{-1} & -\tilde L\end{bmatrix}\begin{bmatrix}U & L^{-1}P_1^TB\\ 0 & \tilde U\end{bmatrix}\begin{bmatrix}P_2 & 0\\ 0 & I\end{bmatrix},\qquad\text{(C.10)}$$
+<p>and solving the augmented system with this factorization is equivalent to the lemma-based method above.</p></div>
+<p>(The check is the same as for Remark C.2: the $(2,2)$ block of the product is $CP_2^TU^{-1}L^{-1}P_1^TB-P_3\tilde L\tilde U=CA^{-1}B-(I+CA^{-1}B)=-I$.) A general sparse LU solver applied to (C.8) chooses its own permutations, which may give a factorization other than (C.10) and possibly a more expensive one. Even so the augmented system approach is attractive: it is easier to implement than the lemma-based method, and it is <em>numerically more stable</em>. The lemma subtracts two terms that can be large and nearly cancel, and forming $I+CA^{-1}B$ can lose accuracy when $A$ is badly conditioned.</p>
+<h4>Low rank updates</h4>
+<p>Let $A\in\mathbf{R}^{n\times n}$ be nonsingular and $u,v\in\mathbf{R}^n$ with $1+v^TA^{-1}u\ne0$. Suppose both</p>
+$$Ax=b,\qquad(A+uv^T)\tilde x=b$$
+<p>must be solved. The solution $\tilde x$ of the second system is called a <strong>rank-one update</strong> of $x$. The lemma with $B=u$, $C=v^T$, $p=1$ (so that $I+CA^{-1}B$ is the scalar $1+v^TA^{-1}u$) gives</p>
+$$\begin{aligned}\tilde x&=(A+uv^T)^{-1}b\\&=\Big(A^{-1}-\frac{1}{1+v^TA^{-1}u}A^{-1}uv^TA^{-1}\Big)b\\&=x-\frac{v^Tx}{1+v^TA^{-1}u}A^{-1}u,\end{aligned}$$
+<p>using $A^{-1}b=x$ in the last step. So both systems are solved by factoring $A$ once, computing $x=A^{-1}b$ and $w=A^{-1}u$, and then evaluating</p>
+$$\tilde x=x-\frac{v^Tx}{1+v^Tw}w.$$
+<p>The cost is $f+2s$ (plus order $n$ for the inner products and the update), against $2(f+s)$ for solving the second system from scratch. When $f\gg s$, the update is almost free.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Costs are counted in flops (one $+,-,\times,\div$), keeping only leading terms and ignoring factors of about two. Inner product $2n$; $Ax$ costs $2mn$ (or $2N$ if sparse, $2p(m+n)$ if $A=UV$ of rank $p$); $AB$ costs $2mnp$. The order of a matrix chain matters: $(AB)C$ beats $A(BC)$ iff $1/n+1/q\lt1/m+1/p$.</li>
+<li>Easy systems: diagonal ($n$), triangular by forward/back substitution ($n^2$, or $2kn$ if banded), orthogonal ($2n^2$), permutation ($0$).</li>
+<li>Factor-solve: write $A=A_1\cdots A_k$ with easy factors. Cost $f+s$; with $m$ righthand sides $f+ms$, so reusing a factorization makes extra solves nearly free.</li>
+<li>Dense costs: LU $A=PLU$ in $(2/3)n^3$; Cholesky $A=LL^T$ for $A\succ0$ in $(1/3)n^3$; LDLᵀ $A=PLDL^TP^T$ for symmetric nonsingular $A$ in $(1/3)n^3$. Banded: LU $\approx4nk^2$, Cholesky $nk^2$. Sparse: the ordering decides the fill-in (arrow example); sparse Cholesky splits into a symbolic step (pattern only, reusable across matrices with the same pattern) and a numerical step.</li>
+<li>Block elimination: $x_1=A_{11}^{-1}(b_1-A_{12}x_2)$ and $Sx_2=b_2-A_{21}A_{11}^{-1}b_1$ with Schur complement $S=A_{22}-A_{21}A_{11}^{-1}A_{12}$. Cost (C.6) $f+n_2s+2n_2^2n_1+(2/3)n_2^3$: no gain for unstructured $A_{11}$, linear in $n_1$ when $A_{11}$ is diagonal, banded or block diagonal. Equivalent to a block LU factorization.</li>
+<li>Matrix inversion lemma: $(A+BC)^{-1}=A^{-1}-A^{-1}B(I+CA^{-1}B)^{-1}CA^{-1}$. Diagonal plus rank $p$ costs $2p^2n+(2/3)p^3$ instead of $(2/3)n^3$. The augmented system (C.8) is a simpler and more stable alternative. Rank-one updates cost $f+2s$.</li>
+</ul>

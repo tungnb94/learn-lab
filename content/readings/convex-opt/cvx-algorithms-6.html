@@ -1,0 +1,290 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §11.1–11.4 section by section, in the book's notation: the logarithmic barrier and the central path, the dual points that come with it, the barrier method, and phase I methods for finding a strictly feasible starting point. The matching EE364a material is the first part of the slide deck on interior-point methods (logarithmic barrier, central path, barrier method, phase I).</p>
+
+<h3>Inequality constrained minimization problems (§11.1)</h3>
+<p>The problem of this and the next two lessons is the convex problem with inequality and linear equality constraints,</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)\\ \text{subject to} & f_i(x)\le0,\quad i=1,\dots,m\\ & Ax=b,\end{array}\qquad(11.1)$$
+<p>with standing assumptions:</p>
+<ul>
+<li>$f_0,\dots,f_m:\mathbf{R}^n\to\mathbf{R}$ are convex and twice continuously differentiable;</li>
+<li>$A\in\mathbf{R}^{p\times n}$ with $\operatorname{rank}A=p\lt n$;</li>
+<li>the problem is solvable: an optimal $x^\star$ exists, and $p^\star=f_0(x^\star)$;</li>
+<li>the problem is <strong>strictly feasible</strong>: some $x\in\mathcal D$ satisfies $Ax=b$ and $f_i(x)\lt0$ for all $i$.</li>
+</ul>
+<p>Strict feasibility is Slater's condition, so strong duality holds and the dual optimum is attained: there are $\lambda^\star\in\mathbf{R}^m$, $\nu^\star\in\mathbf{R}^p$ which, together with $x^\star$, satisfy the KKT conditions</p>
+$$\begin{aligned}Ax^\star=b,\qquad f_i(x^\star)&\le0,\quad i=1,\dots,m\\ \lambda^\star&\succeq0\\ \nabla f_0(x^\star)+\sum_{i=1}^m\lambda_i^\star\nabla f_i(x^\star)+A^T\nu^\star&=0\\ \lambda_i^\star f_i(x^\star)&=0,\quad i=1,\dots,m.\end{aligned}\qquad(11.2)$$
+<p><strong>What interior-point methods do.</strong> They solve (11.1), or equivalently the KKT system (11.2), by running Newton's method on a sequence of equality constrained problems, or on a sequence of perturbed versions of the KKT conditions. The main object here is one such algorithm, the <em>barrier method</em>, for which a convergence proof and a complexity bound will be given. A simple primal-dual method (§11.7) is described in a later lesson, without analysis.</p>
+<p><strong>A hierarchy of methods.</strong> It helps to see interior-point methods as the third rung of a ladder, each rung reducing a problem to a sequence of problems on the rung below.</p>
+<ol>
+<li>Quadratic minimization with linear equality constraints: the KKT conditions are linear equations, solved directly.</li>
+<li>Newton's method for a twice differentiable objective with linear equality constraints: each step solves one quadratic problem of rung 1 (minimize the second-order model subject to $Ax=b$).</li>
+<li>Interior-point methods for problems with inequality as well as equality constraints: each stage solves one problem of rung 2.</li>
+</ol>
+<p><strong>Which problems fit.</strong> Many problems are already of the form (11.1) with twice differentiable data: LPs, QPs, QCQPs, GPs in convex form, and, for example, linear inequality constrained entropy maximization,</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^nx_i\log x_i\\ \text{subject to} & Fx\preceq g\\ & Ax=b,\end{array}\qquad\mathcal D=\mathbf{R}^n_{++}.$$
+<p>Others can be brought to this form by a reformulation seen in earlier lessons. The standard example is the piecewise-linear problem of minimizing $\max_{i=1,\dots,m}(a_i^Tx+b_i)$, whose objective is not differentiable, which becomes the LP</p>
+$$\begin{array}{ll}\text{minimize} & t\\ \text{subject to} & a_i^Tx+b_i\le t,\quad i=1,\dots,m,\end{array}$$
+<p>with linear (hence twice differentiable) objective and constraints. Still other problems, such as SOCPs and SDPs, do not fit (11.1) naturally; they are handled by extending the method to generalized inequalities, which is the subject of a later lesson (§11.6).</p>
+
+<h3>Logarithmic barrier function and central path (§11.2)</h3>
+<p>The aim is to replace (11.1), at least approximately, by an equality constrained problem to which Newton's method applies. The first move is to push the inequality constraints into the objective with an indicator function:</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)+\sum_{i=1}^mI_-(f_i(x))\\ \text{subject to} & Ax=b,\end{array}\qquad(11.3)$$
+<p>where $I_-:\mathbf{R}\to\mathbf{R}$ is the indicator of the nonpositive reals,</p>
+$$I_-(u)=\begin{cases}0 & u\le0\\ \infty & u\gt0.\end{cases}$$
+<p>Problem (11.3) is equivalent to (11.1) and has only equality constraints, but its objective is not differentiable (it jumps to $+\infty$ at the boundary), so Newton's method cannot be used on it.</p>
+
+<h3>Logarithmic barrier (§11.2.1)</h3>
+<p>The idea of the barrier method is to replace the jump of $I_-$ by a smooth wall:</p>
+$$\widehat I_-(u)=-(1/t)\log(-u),\qquad\operatorname{dom}\widehat I_-=-\mathbf{R}_{++},$$
+<p>where $t\gt0$ controls how good the approximation is. The approximation shares the key qualitative features of $I_-$: it is convex, nondecreasing, and equal to $+\infty$ for $u\gt0$ (by the extended-value convention). The difference is that $\widehat I_-$ is differentiable and closed: as $u$ rises to $0$, $\widehat I_-(u)$ rises to $+\infty$.</p>
+<p><strong>The picture.</strong> Figure 11.1 plots $u$ from $-3$ to $1$. The indicator $I_-$ is drawn dashed: it is zero for $u\le0$ and then shoots up vertically at $u=0$. The three solid curves are $-(1/t)\log(-u)$ for $t=0.5$, $1$ and $2$. Each is negative for $u\lt-1$, crosses zero at $u=-1$, and climbs to $+\infty$ as $u\to0^-$. The larger $t$, the flatter the curve over most of the negative axis and the more abruptly it turns up near zero, so the curve for $t=2$ hugs the indicator most closely.</p>
+<p>Substituting $\widehat I_-$ for $I_-$ in (11.3) gives the approximate problem</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)+\sum_{i=1}^m-(1/t)\log(-f_i(x))\\ \text{subject to} & Ax=b.\end{array}\qquad(11.4)$$
+<p>Its objective is convex, because $-(1/t)\log(-u)$ is convex and increasing in $u$ and each $f_i$ is convex (composition rule), and it is differentiable. Under a suitable closedness condition, Newton's method can therefore be applied to it.</p>
+<div class="thm"><p><strong>Definition (logarithmic barrier).</strong> The function</p>
+$$\phi(x)=-\sum_{i=1}^m\log(-f_i(x)),\qquad\operatorname{dom}\phi=\{x\in\mathbf{R}^n\mid f_i(x)\lt0,\ i=1,\dots,m\},\qquad(11.5)$$
+<p>is the <strong>logarithmic barrier</strong> (or log barrier) of problem (11.1). Its domain is the set of points that satisfy all inequality constraints strictly.</p></div>
+<p>Whatever the value of $t\gt0$, $\phi(x)\to\infty$ as any $f_i(x)\to0$: the barrier keeps every iterate strictly inside the feasible set, which is where the name <em>interior-point</em> comes from.</p>
+<p><strong>The basic tension.</strong> Problem (11.4) is only an approximation of (11.3). One expects, and will soon prove, that the approximation improves as $t$ grows. But for large $t$ the function $f_0+(1/t)\phi$ is hard for Newton's method, because its Hessian changes very quickly near the boundary of the feasible set, so the quadratic model is trusted only over tiny regions. The way out, developed below, is to solve a <em>sequence</em> of problems (11.4), increasing $t$ each time and warm-starting each Newton minimization at the solution for the previous $t$.</p>
+<p><strong>Derivatives of the barrier.</strong> By the chain rule, for $x\in\operatorname{dom}\phi$,</p>
+$$\nabla\phi(x)=\sum_{i=1}^m\frac{1}{-f_i(x)}\nabla f_i(x),\qquad\nabla^2\phi(x)=\sum_{i=1}^m\frac{1}{f_i(x)^2}\nabla f_i(x)\nabla f_i(x)^T+\sum_{i=1}^m\frac{1}{-f_i(x)}\nabla^2f_i(x).$$
+<p>The first Hessian term comes from differentiating the factor $1/(-f_i)$, whose gradient is $\nabla f_i/f_i^2$; the second from differentiating $\nabla f_i$. Both terms are positive semidefinite on $\operatorname{dom}\phi$, and the first blows up like $1/f_i^2$ near the boundary: this is the rapid variation of the Hessian mentioned above.</p>
+
+<h3>Central path (§11.2.2)</h3>
+<p>It is notationally convenient to multiply the objective of (11.4) by $t$. The problem</p>
+$$\begin{array}{ll}\text{minimize} & tf_0(x)+\phi(x)\\ \text{subject to} & Ax=b\end{array}\qquad(11.6)$$
+<p>has the same minimizers as (11.4). Assume for now that (11.6) can be solved by Newton's method and in particular has a unique solution for every $t\gt0$; this assumption is discussed in §11.3.3.</p>
+<div class="thm"><p><strong>Definition (central path).</strong> For $t\gt0$ let $x^\star(t)$ be the solution of (11.6). The set of points $x^\star(t)$, $t\gt0$, is the <strong>central path</strong> of (11.1), and its elements are the <strong>central points</strong>.</p>
+<p><strong>Centrality conditions.</strong> A point is $x^\star(t)$ if and only if it is strictly feasible,</p>
+$$Ax^\star(t)=b,\qquad f_i(x^\star(t))\lt0,\quad i=1,\dots,m,$$
+<p>and there is a $\hat\nu\in\mathbf{R}^p$ with</p>
+$$0=t\nabla f_0(x^\star(t))+\nabla\phi(x^\star(t))+A^T\hat\nu=t\nabla f_0(x^\star(t))+\sum_{i=1}^m\frac{1}{-f_i(x^\star(t))}\nabla f_i(x^\star(t))+A^T\hat\nu.\qquad(11.7)$$</div>
+<p>This is just the optimality condition for an equality constrained problem with differentiable convex objective (an earlier lesson): feasibility, plus the gradient of the objective lying in the range of $A^T$. Strict feasibility is automatic, because the objective of (11.6) is $+\infty$ outside $\operatorname{dom}\phi$.</p>
+<div class="ex"><p><strong>Inequality form linear programming (Example 11.1).</strong> For the LP</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx\\ \text{subject to} & Ax\preceq b,\end{array}\qquad(11.8)$$
+<p>with $a_1^T,\dots,a_m^T$ the rows of $A$, the log barrier is</p>
+$$\phi(x)=-\sum_{i=1}^m\log(b_i-a_i^Tx),\qquad\operatorname{dom}\phi=\{x\mid Ax\prec b\}.$$
+<p>Here $f_i(x)=a_i^Tx-b_i$ has $\nabla f_i=a_i$ and $\nabla^2f_i=0$, so the general formulas give</p>
+$$\nabla\phi(x)=\sum_{i=1}^m\frac{1}{b_i-a_i^Tx}a_i,\qquad\nabla^2\phi(x)=\sum_{i=1}^m\frac{1}{(b_i-a_i^Tx)^2}a_ia_i^T.$$
+<p>With the vector $d\in\mathbf{R}^m$, $d_i=1/(b_i-a_i^Tx)$, these are compactly</p>
+$$\nabla\phi(x)=A^Td,\qquad\nabla^2\phi(x)=A^T\operatorname{diag}(d)^2A.$$
+<p>Strict feasibility of $x$ gives $d\succ0$, so $\nabla^2\phi(x)$ is nonsingular exactly when $A$ has rank $n$ (then $v^TA^T\operatorname{diag}(d)^2Av=\|\operatorname{diag}(d)Av\|_2^2\gt0$ for $v\ne0$). There are no equality constraints, so the centrality condition (11.7) reads</p>
+$$tc+\sum_{i=1}^m\frac{1}{b_i-a_i^Tx}a_i=tc+A^Td=0.\qquad(11.9)$$
+<p><strong>Geometric reading.</strong> At $x^\star(t)$ the gradient $\nabla\phi(x^\star(t))$, which is normal to the level set of $\phi$ through that point, must be a positive multiple of $-c$. Equivalently, the hyperplane $c^Tx=c^Tx^\star(t)$ is tangent to the level set of $\phi$ through $x^\star(t)$.</p>
+<p><strong>The picture.</strong> Figure 11.2 shows an LP in the plane ($n=2$) with $m=6$ constraints. The feasible polygon is drawn with three dashed contour lines of $\phi$, which look like nested rounded copies of the polygon shrinking towards its "center" (the minimizer of $\phi$, which is $x^\star(t)$ in the limit $t\to0$). The central path is a curve starting deep inside and bending towards the optimal vertex $x^\star$, which it reaches as $t\to\infty$. The point $x^\star(10)$ is marked, and the line $c^Tx=c^Tx^\star(10)$ just touches the contour of $\phi$ through it: this is condition (11.9) seen geometrically.</p></div>
+<h4>Dual points from the central path</h4>
+<p>Condition (11.7) has a remarkable consequence: <em>every central point comes with a dual feasible point</em>, hence with a lower bound on $p^\star$. Define</p>
+$$\lambda_i^\star(t)=-\frac{1}{tf_i(x^\star(t))},\quad i=1,\dots,m,\qquad\nu^\star(t)=\hat\nu/t.\qquad(11.10)$$
+<div class="thm"><p><strong>Result (duality gap on the central path).</strong> For every $t\gt0$ the pair $(\lambda^\star(t),\nu^\star(t))$ is dual feasible, and</p>
+$$g(\lambda^\star(t),\nu^\star(t))=f_0(x^\star(t))-m/t.$$
+<p>So the duality gap associated with $x^\star(t)$ and $(\lambda^\star(t),\nu^\star(t))$ is exactly $m/t$, and</p>
+$$f_0(x^\star(t))-p^\star\le m/t.$$</div>
+<p><em>Proof.</em> <em>Positivity.</em> Since $x^\star(t)$ is strictly feasible, $f_i(x^\star(t))\lt0$, so $\lambda_i^\star(t)=1/(t\,(-f_i(x^\star(t))))\gt0$: in fact $\lambda^\star(t)\succ0$.</p>
+<p><em>$x^\star(t)$ minimizes the Lagrangian.</em> Divide (11.7) by $t$ and use the definitions (11.10): $\frac{1}{t}\cdot\frac{1}{-f_i(x^\star(t))}=\lambda_i^\star(t)$ and $\hat\nu/t=\nu^\star(t)$. This gives</p>
+$$\nabla f_0(x^\star(t))+\sum_{i=1}^m\lambda_i^\star(t)\nabla f_i(x^\star(t))+A^T\nu^\star(t)=0.$$
+<p>The left side is the gradient at $x=x^\star(t)$ of the Lagrangian</p>
+$$L(x,\lambda,\nu)=f_0(x)+\sum_{i=1}^m\lambda_if_i(x)+\nu^T(Ax-b)$$
+<p>with $\lambda=\lambda^\star(t)$, $\nu=\nu^\star(t)$. For these multipliers $L(\cdot,\lambda,\nu)$ is convex in $x$ (nonnegative combination of convex $f_i$ plus an affine term), so a point where its gradient vanishes is a global minimizer. Hence $g(\lambda^\star(t),\nu^\star(t))=\inf_xL(x,\lambda^\star(t),\nu^\star(t))$ is finite and attained at $x^\star(t)$, which means $(\lambda^\star(t),\nu^\star(t))$ is dual feasible.</p>
+<p><em>The value.</em> Evaluate the Lagrangian at its minimizer:</p>
+$$\begin{aligned}g(\lambda^\star(t),\nu^\star(t))&=f_0(x^\star(t))+\sum_{i=1}^m\lambda_i^\star(t)f_i(x^\star(t))+\nu^\star(t)^T(Ax^\star(t)-b)\\&=f_0(x^\star(t))+\sum_{i=1}^m\Big(-\frac{1}{t}\Big)+0\\&=f_0(x^\star(t))-m/t.\end{aligned}$$
+<p>Each product $\lambda_i^\star(t)f_i(x^\star(t))$ equals $-1/t$ by the definition of $\lambda_i^\star(t)$, and the last term vanishes because $Ax^\star(t)=b$. Finally weak duality gives $p^\star\ge g(\lambda^\star(t),\nu^\star(t))=f_0(x^\star(t))-m/t$. $\blacksquare$</p>
+<p>So $x^\star(t)$ is at most $m/t$-suboptimal, and the dual point is a certificate of this. In particular $f_0(x^\star(t))\to p^\star$ as $t\to\infty$, which confirms that the central path leads to an optimal point. Note how little the gap depends on: not on $n$, $p$, or the problem data, only on the number $m$ of inequalities and on $t$.</p>
+<div class="ex"><p><strong>Inequality form linear programming, continued (Example 11.2).</strong> The dual of the LP (11.8) is</p>
+$$\begin{array}{ll}\text{maximize} & -b^T\lambda\\ \text{subject to} & A^T\lambda+c=0\\ & \lambda\succeq0.\end{array}$$
+<p>Divide the centrality condition (11.9) by $t$: with</p>
+$$\lambda_i^\star(t)=\frac{1}{t(b_i-a_i^Tx^\star(t))},\quad i=1,\dots,m,$$
+<p>it says $c+A^T\lambda^\star(t)=0$, and clearly $\lambda^\star(t)\succ0$, so $\lambda^\star(t)$ is dual feasible. Its dual objective is computed by adding and subtracting $\lambda^\star(t)^TAx^\star(t)$ and using $A^T\lambda^\star(t)=-c$:</p>
+$$-b^T\lambda^\star(t)=c^Tx^\star(t)+(Ax^\star(t)-b)^T\lambda^\star(t)=c^Tx^\star(t)-m/t,$$
+<p>since each term $(a_i^Tx^\star(t)-b_i)\lambda_i^\star(t)$ equals $-1/t$.</p></div>
+<h4>Interpretation via KKT conditions</h4>
+<p>The centrality conditions can also be seen as a continuous deformation of the KKT conditions (11.2). A point $x$ equals $x^\star(t)$ if and only if there exist $\lambda,\nu$ such that</p>
+$$\begin{aligned}Ax=b,\qquad f_i(x)&\le0,\quad i=1,\dots,m\\ \lambda&\succeq0\\ \nabla f_0(x)+\sum_{i=1}^m\lambda_i\nabla f_i(x)+A^T\nu&=0\\ -\lambda_if_i(x)&=1/t,\quad i=1,\dots,m.\end{aligned}\qquad(11.11)$$
+<p>(If $x=x^\star(t)$, take $\lambda=\lambda^\star(t)$, $\nu=\nu^\star(t)$. Conversely, the last condition forces $f_i(x)\lt0$ and $\lambda_i=1/(-tf_i(x))$, and substituting into the gradient condition and multiplying by $t$ gives (11.7).) The only change from (11.2) is in complementary slackness: $-\lambda_if_i(x)=0$ has become $-\lambda_if_i(x)=1/t$. For large $t$, then, $x^\star(t)$ together with $(\lambda^\star(t),\nu^\star(t))$ "almost" satisfies the KKT conditions of (11.1), and the total violation of complementary slackness, $\sum_i(-\lambda_if_i)=m/t$, is precisely the duality gap.</p>
+<h4>Force field interpretation</h4>
+<p>There is also a mechanical picture. Assume for simplicity no equality constraints, and think of a particle that moves in the strictly feasible set $C$.</p>
+<ul>
+<li>Each constraint exerts on the particle at position $x$ the force
+$$F_i(x)=-\nabla\big(-\log(-f_i(x))\big)=\frac{1}{f_i(x)}\nabla f_i(x).$$
+The total constraint force derives from the potential $\phi$. Since $f_i(x)\lt0$, $F_i$ points along $-\nabla f_i$, that is, towards decreasing $f_i$, away from the boundary $f_i=0$, and its size grows without bound as the boundary is approached.</li>
+<li>The objective exerts the force $F_0(x)=-t\nabla f_0(x)$, which pulls the particle towards smaller values of $f_0$. The parameter $t$ sets the strength of this pull relative to the constraint forces.</li>
+</ul>
+<p>The central point $x^\star(t)$ is the equilibrium position, where the forces balance: $F_0+\sum_iF_i=0$ is exactly (11.7) without $A$. As $t$ increases the particle is pulled harder towards the optimum, but it can never escape $C$ because the barrier potential is infinite on the boundary.</p>
+<div class="ex"><p><strong>Force field interpretation for inequality form LP (Example 11.3).</strong> For the LP (11.8) the force of the $i$th constraint is</p>
+$$F_i(x)=\frac{-a_i}{b_i-a_i^Tx}.$$
+<p>It points along $-a_i$, the inward normal of the constraint hyperplane $H_i=\{x\mid a_i^Tx=b_i\}$, and its magnitude is inversely proportional to the distance to $H_i$:</p>
+$$\|F_i(x)\|_2=\frac{\|a_i\|_2}{b_i-a_i^Tx}=\frac{1}{\operatorname{dist}(x,H_i)},$$
+<p>because the distance from a point $x$ with $a_i^Tx\lt b_i$ to $H_i$ is $(b_i-a_i^Tx)/\|a_i\|_2$. So each constraint hyperplane repels the particle with an inverse-distance force. The term $tc^Tx$ is the potential of the constant force $-tc$, which pushes the particle towards low cost. The central point $x^\star(t)$ is the equilibrium of the particle under the inverse-distance repulsions and the constant objective force $-tc$. When $t$ is large the particle is pushed nearly to the optimal point; the large objective force is then balanced by large constraint forces, which are large because the particle is close to the boundary.</p>
+<p><strong>The picture.</strong> Figure 11.3 shows a small LP with $n=2$ and $m=5$ in two panels, with the central path dashed. The left panel shows $x^\star(1)$ with the objective force $-c$ as a heavy arrow and the five constraint forces as thinner arrows, longer for the nearer constraints, adding up to cancel $-c$. The right panel shows $x^\star(3)$ with objective force $-3c$: the particle sits further along the path, closer to the optimal vertex, and the forces of the nearby constraints are correspondingly larger. Varying the strength of the objective force traces out the central path.</p></div>
+
+<h3>The barrier method (§11.3)</h3>
+<p>Since $x^\star(t)$ is $m/t$-suboptimal, with the dual point $(\lambda^\star(t),\nu^\star(t))$ as certificate, there is an obvious one-shot method for a target accuracy $\epsilon$: set $t=m/\epsilon$ and solve</p>
+$$\begin{array}{ll}\text{minimize} & (m/\epsilon)f_0(x)+\phi(x)\\ \text{subject to} & Ax=b\end{array}$$
+<p>with Newton's method. This might be called the <em>unconstrained minimization method</em>: an inequality constrained problem is solved to guaranteed accuracy by a single unconstrained (or linearly constrained) minimization. It is fine for small problems with a good starting point and modest accuracy, but otherwise it performs poorly (for small $\epsilon$ it faces the badly behaved objective with large $t$ from the start), and it is essentially never used.</p>
+
+<h3>The barrier method (§11.3.1)</h3>
+<p>A simple extension works well: compute $x^\star(t)$ for an increasing sequence of values of $t$, each time starting Newton's method at the previous central point, until $t\ge m/\epsilon$, at which point an $\epsilon$-suboptimal point is guaranteed. Fiacco and McCormick proposed this in the 1960s under the name <em>sequential unconstrained minimization technique</em> (SUMT); today it is called the <strong>barrier method</strong> or <strong>path-following method</strong>.</p>
+<div class="thm"><p><strong>Algorithm 11.1 (barrier method).</strong></p>
+<p><strong>given</strong> strictly feasible $x$, $t:=t^{(0)}\gt0$, $\mu\gt1$, tolerance $\epsilon\gt0$.<br><strong>repeat</strong></p>
+<ol>
+<li><em>Centering step.</em> Compute $x^\star(t)$ by minimizing $tf_0+\phi$ subject to $Ax=b$, starting at $x$.</li>
+<li><em>Update.</em> $x:=x^\star(t)$.</li>
+<li><em>Stopping criterion.</em> Quit if $m/t\lt\epsilon$.</li>
+<li><em>Increase $t$.</em> $t:=\mu t$.</li>
+</ol></div>
+<p>Every centering step after the first starts from the previous central point; then $t$ is multiplied by $\mu\gt1$. On exit the method can also return $\lambda=\lambda^\star(t)$, $\nu=\nu^\star(t)$, an $\epsilon$-suboptimal dual point that certifies the accuracy of $x$.</p>
+<p><strong>Terminology.</strong> Each execution of step 1 is a <em>centering step</em> or <em>outer iteration</em>; the first one, computing $x^\star(t^{(0)})$, is the <em>initial centering step</em>. (The one-shot method above is the special case $t^{(0)}=m/\epsilon$: only the initial centering step.) Any method for linearly constrained minimization could do step 1, but Newton's method is assumed throughout, and its steps are the <em>inner iterations</em>. Every inner iterate is primal feasible, but a dual feasible point is available only at the end of each outer iteration, when the iterate is central.</p>
+<h4>Accuracy of centering</h4>
+<p>The central path matters only because it leads to a solution as $t\to\infty$, so computing $x^\star(t)$ exactly is not essential: inexact centering still produces iterates $x^{(k)}$ that converge to an optimal point. What is lost is exact dual feasibility of $(\lambda^\star(t),\nu^\star(t))$ computed from (11.10) at a point that is not exactly central. This can be repaired with a correction term in (11.10) that gives a dual feasible point when $x$ is close to $x^\star(t)$ (exercise 11.9 of the book). On the other hand, thanks to the quadratic convergence of Newton's method near the minimizer, a very accurate minimizer costs only a few more Newton steps than a reasonably good one. It is therefore not unreasonable to assume exact centering.</p>
+<h4>Choice of $\mu$</h4>
+<p>The update factor $\mu$ trades inner iterations against outer iterations.</p>
+<ul>
+<li><strong>$\mu$ close to 1.</strong> $t$ grows by a small factor per outer iteration, so the previous central point is an excellent starting point for the next centering and few Newton steps are needed. But each outer iteration shrinks the gap only by the factor $\mu$, so many outer iterations are needed. The iterates, inner ones included, stay close to the central path, which explains the name path-following.</li>
+<li><strong>$\mu$ large.</strong> Each outer iteration cuts the gap by a large factor, so few outer iterations are needed, but the old central point is a poor guess for the new one and each centering takes more Newton steps. The outer iterates are far apart along the path and the inner iterates wander well away from it.</li>
+</ul>
+<p>Both practice and theory (§11.5, in a later lesson) confirm this trade-off. In practice, $\mu$ near one gives many outer iterations of a few Newton steps each, while for $\mu$ in a broad range, from about 3 up to 100 or so, the two effects nearly cancel and the total number of Newton steps is roughly constant. So $\mu$ is not a critical parameter; values around 10 to 20 work well. (The choice that gives the best <em>worst-case</em> bound is, by contrast, very close to one.)</p>
+<h4>Choice of $t^{(0)}$</h4>
+<p>If $t^{(0)}$ is too large, the first centering step needs too many Newton steps (it is close to the one-shot method). If it is too small, extra outer iterations are spent, and possibly too many Newton steps in the first centering. Since $m/t^{(0)}$ is the duality gap after the first centering, a sensible rule is to make $m/t^{(0)}$ of the same order as $f_0(x^{(0)})-p^\star$, or $\mu$ times that. For instance, if a dual feasible $(\lambda,\nu)$ is known with duality gap $\eta=f_0(x^{(0)})-g(\lambda,\nu)$, take $t^{(0)}=m/\eta$: the first outer iteration then just produces a central pair with the same gap as the initial primal and dual points.</p>
+<p>A second rule uses the centrality condition (11.7). The quantity</p>
+$$\inf_\nu\big\|t\nabla f_0(x^{(0)})+\nabla\phi(x^{(0)})+A^T\nu\big\|_2\qquad(11.12)$$
+<p>measures how far $x^{(0)}$ is from being the central point $x^\star(t)$, since it is zero exactly when $x^{(0)}=x^\star(t)$ (for feasible $x^{(0)}$). Choose $t^{(0)}$ to minimize it; the residual is affine in $(t,\nu)$, so the minimizing $t$ and $\nu$ solve a least-squares problem.</p>
+<p>A variant replaces the Euclidean norm by an affine-invariant measure: choose $t$ and $\nu$ to minimize</p>
+$$\alpha(t,\nu)=\big(t\nabla f_0(x^{(0)})+\nabla\phi(x^{(0)})+A^T\nu\big)^TH_0^{-1}\big(t\nabla f_0(x^{(0)})+\nabla\phi(x^{(0)})+A^T\nu\big),\qquad H_0=t\nabla^2f_0(x^{(0)})+\nabla^2\phi(x^{(0)}).$$
+<p>One can show that $\inf_\nu\alpha(t,\nu)$ equals the square of the Newton decrement of $tf_0+\phi$ at $x^{(0)}$ (for the equality constrained problem). Because $H_0$ is affine in $t$, $\alpha$ is a quadratic-over-linear function of $(t,\nu)$ and therefore convex, so this choice is also easy to compute.</p>
+<h4>Infeasible start Newton method</h4>
+<p>A variant uses the infeasible start Newton method of an earlier lesson (§10.3) for the centering steps. The barrier method can then start from any $x^{(0)}$ with $x^{(0)}\in\operatorname{dom}f_0$ and $f_i(x^{(0)})\lt0$ for all $i$, without requiring $Ax^{(0)}=b$. If the problem is strictly feasible, at some point during the first centering step a full Newton step is taken; from then on the iterates satisfy $Ax=b$ and the method coincides with the standard barrier method.</p>
+
+<h3>Examples (§11.3.2)</h3>
+<p>All examples use Newton's method with backtracking parameters $\alpha=0.01$, $\beta=0.5$ for the centering steps, stopped when $\lambda(x)^2/2\le10^{-5}$, where $\lambda(x)$ is the Newton decrement of the centering objective.</p>
+<div class="ex"><p><strong>Linear programming in inequality form.</strong> A small LP, minimize $c^Tx$ subject to $Ax\preceq b$, with $A\in\mathbf{R}^{100\times50}$, randomly generated so that it is strictly primal and dual feasible with $p^\star=1$. The barrier method starts on the central path with duality gap $100$ and stops when the gap is below $10^{-6}$; the centering objective is $tc^Tx+\phi(x)$.</p>
+<p><strong>The picture.</strong> Figure 11.4 plots the duality gap (log scale, $10^{-6}$ to $10^2$) against the cumulative number of Newton steps (0 to 80) for $\mu=2$, $50$ and $150$. Each curve is a staircase: one stair per outer iteration, the horizontal tread being the number of Newton steps that centering took and the vertical riser being exactly a factor $\mu$, since the gap drops from $m/t$ to $m/(\mu t)$ at the end of each outer iteration.</p>
+<p>What the figure shows:</p>
+<ul>
+<li>The method works very well, and the gap converges approximately linearly (a straight line on the log scale) as a function of total Newton steps. This is because re-centering takes roughly the same number of Newton steps every time.</li>
+<li>For $\mu=50$ and $\mu=150$ the whole solve takes between 35 and 40 Newton steps.</li>
+<li>The trade-off in $\mu$ is visible: for $\mu=2$ the treads are short (2 or 3 Newton steps per re-centering) but so are the risers (a factor 2); for $\mu=150$ the treads are longer (around 7 Newton steps) but each riser is a factor 150.</li>
+</ul>
+<p><strong>The picture.</strong> Figure 11.5 examines the trade-off directly: the same LP is solved to gap $10^{-3}$ (from $100$) for 25 values of $\mu$ between $1.2$ and $200$, and the total number of Newton steps is plotted against $\mu$. The count is large (above 100) for $\mu$ near 1, falls steeply, and for $\mu$ above about 3 stays roughly flat (in the range of a few tens) all the way to 200. So as $\mu$ increases over that range, fewer outer iterations are offset by more Newton steps per outer iteration. For much larger $\mu$ the behaviour becomes less predictable, depending more on the particular instance. Since nothing is gained beyond moderate values, a good choice is $\mu$ between 10 and 100.</p></div>
+<div class="ex"><p><strong>Geometric programming.</strong> A GP in convex form,</p>
+$$\begin{array}{ll}\text{minimize} & \log\Big(\sum_{k=1}^{K_0}\exp(a_{0k}^Tx+b_{0k})\Big)\\ \text{subject to} & \log\Big(\sum_{k=1}^{K_i}\exp(a_{ik}^Tx+b_{ik})\Big)\le0,\quad i=1,\dots,m,\end{array}$$
+<p>with variable $x\in\mathbf{R}^n$ and log barrier</p>
+$$\phi(x)=-\sum_{i=1}^m\log\Big(-\log\sum_{k=1}^{K_i}\exp(a_{ik}^Tx+b_{ik})\Big).$$
+<p>The instance has $n=50$, $m=100$ (the same sizes as the LP), and $K_i=5$ terms in every function, generated randomly to be strictly primal and dual feasible with optimal value one. The method starts on the central path with gap $100$, runs with $\mu=2$, $50$, $150$, and stops at gap $10^{-6}$, with the same centering parameters as for the LP.</p>
+<p><strong>The picture.</strong> Figure 11.6 (gap against cumulative Newton steps, up to about 120) looks very much like figure 11.4: staircases with nearly constant treads, hence approximately linear convergence. The dependence on $\mu$ is also similar to the LP case: to reduce the gap below $10^{-3}$ takes about 30 Newton steps (between roughly 20 and 40) for $\mu$ between 10 and 200, so again $\mu$ in the range 10 to 100 is a good choice.</p></div>
+<div class="ex"><p><strong>A family of standard form LPs.</strong> The two examples above (LP and GP of similar size) behave almost identically: about 30 Newton steps to bring the gap from $10^2$ to $10^{-6}$ for $\mu$ above about 10, with $\mu$ hardly mattering. The next question is how the effort depends on problem size. Consider standard form LPs</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx\\ \text{subject to} & Ax=b,\quad x\succeq0,\end{array}\qquad A\in\mathbf{R}^{m\times n},\quad n=2m.$$
+<p><em>Generating the instances.</em></p>
+<ul>
+<li>The entries of $A$ are i.i.d. $\mathcal N(0,1)$.</li>
+<li>$b=Ax^{(0)}$ with entries of $x^{(0)}$ i.i.d. uniform on $[0,1]$. Then $x^{(0)}\succ0$ is feasible, so the problem is strictly primal feasible.</li>
+<li>$c=A^Tz+s$ with $z\in\mathbf{R}^m$ having i.i.d. $\mathcal N(0,1)$ entries and $s\in\mathbf{R}^n$ having i.i.d. uniform $[0,1]$ entries. Then $A^Tz\prec c$, so $z$ is strictly feasible for the dual (whose constraint is $A^Tz\preceq c$), and the problem is strictly dual feasible.</li>
+</ul>
+<p><em>Algorithm settings.</em> $\mu=100$, the same centering parameters as before, start on the central path with $t^{(0)}=1$ (gap $n$, since there are $n$ inequalities $x\succeq0$), stop when the gap has been reduced by a factor $10^4$, that is, after two outer iterations ($100^2=10^4$).</p>
+<p><strong>The picture.</strong> Figure 11.7 shows gap against cumulative Newton steps (up to about 50) for one instance each with $m=50$, $500$ and $1000$. The curves look like the earlier ones, with approximately linear convergence and only a slight increase in Newton steps for the larger problems.</p>
+<p><strong>The picture.</strong> For figure 11.8, 100 instances are generated for each of 20 values of $m$ between 10 and 1000 (2000 problems in all), and the mean number of Newton steps, with error bars of one standard deviation, is plotted against $m$ on a log axis. The standard deviation is about 2 steps, roughly independent of size; with a mean near 25 this means the count varies only by about $\pm10\%$. The mean grows only from about 21 to about 27 while the dimensions grow a hundredfold.</p>
+<p>This is typical of the barrier method: the number of Newton steps grows very slowly with problem size and is almost always a few tens. The cost of <em>each</em> Newton step, of course, does grow with the dimensions.</p></div>
+
+<h3>Convergence analysis (§11.3.3)</h3>
+<p>Suppose $tf_0+\phi$ can be minimized by Newton's method for $t=t^{(0)},\mu t^{(0)},\mu^2t^{(0)},\dots$. After the initial centering and $k$ further centering steps, the duality gap is $m/(\mu^kt^{(0)})$. Requiring $m/(\mu^kt^{(0)})\le\epsilon$, i.e. $k\ge\log(m/(\epsilon t^{(0)}))/\log\mu$, shows that the accuracy $\epsilon$ is reached after exactly</p>
+$$\left\lceil\frac{\log(m/(\epsilon t^{(0)}))}{\log\mu}\right\rceil\qquad(11.13)$$
+<p>centering steps, plus the initial one.</p>
+<p>So the barrier method works as long as each centering problem (11.6), $t\ge t^{(0)}$, can be solved by Newton's method. For the standard (feasible start) Newton method it is enough that, for $t\ge t^{(0)}$, $tf_0+\phi$ meets the conditions of the equality constrained Newton analysis of an earlier lesson (§10.2.4): the initial sublevel set is closed, the inverse KKT matrix is bounded on it, and the Hessian is Lipschitz. (A different set of sufficient conditions, based on self-concordance, is the subject of §11.5 in a later lesson.) If the infeasible start Newton method is used, its convergence conditions (§10.3.3) suffice.</p>
+<p>If $f_0,\dots,f_m$ are closed, a simple modification of the problem guarantees these conditions: add a constraint $\|x\|_2^2\le R^2$. Its barrier term $-\log(R^2-\|x\|_2^2)$ is strongly convex, so $tf_0+\phi$ is strongly convex for every $t\ge0$, and convergence of Newton's method in the centering steps is guaranteed (exercise 11.4 of the book).</p>
+<p><strong>The question left open.</strong> This shows convergence, but not whether the centering problems get <em>harder</em> as $t$ grows, needing more and more Newton steps. The numerical evidence says no: across many problems the centering steps take a nearly constant number of Newton steps even as $t$ increases. For problems with suitable self-concordance properties, §11.5 proves this.</p>
+
+<h3>Newton step for modified KKT equations (§11.3.4)</h3>
+<p>In the barrier method the Newton step $\Delta x_{\rm nt}$ and the associated dual variable $\nu_{\rm nt}$ for the centering problem (11.6) solve</p>
+$$\begin{bmatrix}t\nabla^2f_0(x)+\nabla^2\phi(x) & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\rm nt}\\ \nu_{\rm nt}\end{bmatrix}=-\begin{bmatrix}t\nabla f_0(x)+\nabla\phi(x)\\ 0\end{bmatrix}.\qquad(11.14)$$
+<p>These steps can also be read as Newton steps for solving the modified KKT equations (11.11) directly,</p>
+$$\begin{aligned}\nabla f_0(x)+\sum_{i=1}^m\lambda_i\nabla f_i(x)+A^T\nu&=0\\ -\lambda_if_i(x)&=1/t,\quad i=1,\dots,m\\ Ax&=b,\end{aligned}\qquad(11.15)$$
+<p>in one particular way. System (11.15) consists of $n+p+m$ nonlinear equations in the $n+p+m$ unknowns $x,\nu,\lambda$.</p>
+<p><em>Step 1: eliminate $\lambda$.</em> The middle equations give $\lambda_i=-1/(tf_i(x))$. Substituting leaves $n+p$ equations in $x$ and $\nu$:</p>
+$$\nabla f_0(x)+\sum_{i=1}^m\frac{1}{-tf_i(x)}\nabla f_i(x)+A^T\nu=0,\qquad Ax=b.\qquad(11.16)$$
+<p><em>Step 2: linearize.</em> For small $v$, a first-order Taylor expansion of the nonlinear term gives</p>
+$$\begin{aligned}\nabla f_0(x+v)+\sum_{i=1}^m\frac{1}{-tf_i(x+v)}\nabla f_i(x+v)\approx{}&\nabla f_0(x)+\sum_{i=1}^m\frac{1}{-tf_i(x)}\nabla f_i(x)+\nabla^2f_0(x)v\\&+\sum_{i=1}^m\frac{1}{-tf_i(x)}\nabla^2f_i(x)v+\sum_{i=1}^m\frac{1}{tf_i(x)^2}\nabla f_i(x)\nabla f_i(x)^Tv.\end{aligned}$$
+<p>The last sum is the derivative of the scalar factor: the gradient of $-1/(tf_i)$ is $\nabla f_i/(tf_i^2)$. Replacing the nonlinear term of (11.16) by this approximation (and requiring the new point to satisfy $A(x+v)=b$ when $Ax=b$) gives the linear Newton equations</p>
+$$Hv+A^T\nu=-g,\qquad Av=0,\qquad(11.17)$$
+<p>with</p>
+$$H=\nabla^2f_0(x)+\sum_{i=1}^m\frac{1}{-tf_i(x)}\nabla^2f_i(x)+\sum_{i=1}^m\frac{1}{tf_i(x)^2}\nabla f_i(x)\nabla f_i(x)^T,\qquad g=\nabla f_0(x)+\sum_{i=1}^m\frac{1}{-tf_i(x)}\nabla f_i(x).$$
+<p><em>Step 3: compare.</em> By the formulas for $\nabla\phi$ and $\nabla^2\phi$ in §11.2.1,</p>
+$$H=\nabla^2f_0(x)+(1/t)\nabla^2\phi(x),\qquad g=\nabla f_0(x)+(1/t)\nabla\phi(x).$$
+<p>So (11.14) can be written $tH\Delta x_{\rm nt}+A^T\nu_{\rm nt}=-tg$, $A\Delta x_{\rm nt}=0$. Dividing the first equation by $t$ and comparing with (11.17) shows</p>
+$$v=\Delta x_{\rm nt},\qquad\nu=(1/t)\nu_{\rm nt}.$$
+<p><strong>Conclusion.</strong> The barrier method's Newton step for the centering problem is, up to scaling the dual variable by $1/t$, the Newton step for the modified KKT equations after $\lambda$ has been eliminated. Applying Newton's method to (11.15) <em>without</em> first eliminating $\lambda$ gives a different direction, the primal-dual search direction of §11.7, treated in a later lesson.</p>
+
+<h3>Feasibility and phase I methods (§11.4)</h3>
+<p>The barrier method needs a strictly feasible starting point $x^{(0)}$. When none is known, it is preceded by a preliminary stage, <strong>phase I</strong>, which either computes a strictly feasible point or finds that the constraints are infeasible. The barrier method started from the phase I point is then called <strong>phase II</strong>.</p>
+
+<h3>Basic phase I method (§11.4.1)</h3>
+<p>Consider the system of inequalities and equalities in $x\in\mathbf{R}^n$</p>
+$$f_i(x)\le0,\quad i=1,\dots,m,\qquad Ax=b,\qquad(11.18)$$
+<p>with $f_i$ convex and twice continuously differentiable, and suppose a point $x^{(0)}\in\operatorname{dom}f_1\cap\cdots\cap\operatorname{dom}f_m$ with $Ax^{(0)}=b$ is available. The goal is a strictly feasible solution of (11.18), or a proof that none exists. Form the <strong>phase I optimization problem</strong></p>
+$$\begin{array}{ll}\text{minimize} & s\\ \text{subject to} & f_i(x)\le s,\quad i=1,\dots,m\\ & Ax=b\end{array}\qquad(11.19)$$
+<p>in the variables $x\in\mathbf{R}^n$ and $s\in\mathbf{R}$. The variable $s$ bounds the largest infeasibility $\max_if_i(x)$, and the aim is to push that below zero.</p>
+<p>Problem (11.19) is always strictly feasible, and a strictly feasible point is known: take $x=x^{(0)}$ and any $s\gt\max_{i}f_i(x^{(0)})$. So the barrier method can be applied to it directly. Let $\bar p^\star$ be its optimal value. Three cases arise.</p>
+<ol>
+<li><strong>$\bar p^\star\lt0$.</strong> Then (11.18) has a strictly feasible solution. Moreover any feasible $(x,s)$ for (11.19) with $s\lt0$ has $f_i(x)\le s\lt0$, so $x$ is strictly feasible for (11.18). There is no need to solve (11.19) accurately: stop as soon as $s\lt0$.</li>
+<li><strong>$\bar p^\star\gt0$.</strong> Then (11.18) is infeasible. Again high accuracy is unnecessary: stop when a dual feasible point with positive dual objective is found, which proves $\bar p^\star\gt0$. From that dual point one can build the theorem-of-alternatives certificate that (11.18) is infeasible.</li>
+<li><strong>$\bar p^\star=0$.</strong> If the minimum is attained at some $x^\star$ with $s^\star=0$, the inequalities are feasible but not strictly feasible. If $\bar p^\star=0$ but the minimum is not attained, the inequalities are infeasible.</li>
+</ol>
+<p>In practice one cannot establish $\bar p^\star=0$ exactly. An algorithm will end with $|\bar p^\star|\lt\epsilon$ for some small $\epsilon\gt0$, from which one concludes that $f_i(x)\le-\epsilon$ is infeasible and $f_i(x)\le\epsilon$ is feasible.</p>
+<h4>Sum of infeasibilities</h4>
+<p>Many variations exist. One minimizes the <em>sum</em> of the infeasibilities instead of the maximum:</p>
+$$\begin{array}{ll}\text{minimize} & \mathbf{1}^Ts\\ \text{subject to} & f_i(x)\le s_i,\quad i=1,\dots,m\\ & Ax=b\\ & s\succeq0.\end{array}\qquad(11.20)$$
+<p>For fixed $x$ the best choice of $s_i$ is $\max\{f_i(x),0\}$, so the objective is indeed the total infeasibility $\sum_i\max\{f_i(x),0\}$. The optimal value is zero, and attained, if and only if (11.18) is feasible.</p>
+<p>This formulation has an interesting property when the system is infeasible: the optimal point often violates only a small number $r$ of the inequalities. The phase I solution then satisfies the other $m-r$ inequalities, identifying a large feasible subset. And since the dual variables of the strictly satisfied inequalities are zero, the dual solution proves infeasibility of a small subset of the inequalities, which is more informative than learning that all $m$ together are inconsistent. This is closely related to $\ell_1$-norm regularization (basis pursuit) for finding sparse solutions (§6.1.2 and §6.5.4): the sum of infeasibilities is an $\ell_1$ norm of the violation vector, and $\ell_1$ minimization tends to produce sparse vectors, here few violated constraints.</p>
+<div class="ex"><p><strong>Comparison of phase I methods (Example 11.4).</strong> Take an infeasible set of linear inequalities $Ax\preceq b$ with $m=100$, $n=50$. The basic phase I method minimizes the maximum infeasibility,</p>
+$$\begin{array}{ll}\text{minimize} & s\\ \text{subject to} & Ax\preceq b+\mathbf{1}s,\end{array}$$
+<p>giving a point $x_{\max}$. The sum of infeasibilities method solves the LP</p>
+$$\begin{array}{ll}\text{minimize} & \mathbf{1}^Ts\\ \text{subject to} & Ax\preceq b+s\\ & s\succeq0,\end{array}$$
+<p>giving a point $x_{\rm sum}$. The point $x_{\max}$ satisfies 39 of the 100 inequalities; $x_{\rm sum}$ satisfies 79.</p>
+<p><strong>The picture.</strong> Figure 11.9 shows two histograms of the slacks $b_i-a_i^Tx$ (horizontal range about $-1$ to $1.5$; positive means the inequality holds). For $x_{\max}$ (left) the violated inequalities all pile up at the same negative value, the common maximum violation $-s$, in one tall bar: minimizing the maximum spreads the violation evenly over many constraints. For $x_{\rm sum}$ (right) the tallest bar, more than half of all constraints, sits at zero (constraints satisfied with equality), and the 21 violated inequalities are scattered over small negative values: the violation is confined to a minority of the constraints.</p></div>
+<h4>Termination near the phase II central path</h4>
+<p>A small change to the basic phase I problem, combined with the barrier method, makes the phase I central path cross the central path of the original problem (11.1) (when the problem is strictly feasible). Then phase I can hand phase II a point that is already central. Assume a point $x^{(0)}\in\mathcal D=\operatorname{dom}f_0\cap\operatorname{dom}f_1\cap\cdots\cap\operatorname{dom}f_m$ with $Ax^{(0)}=b$ is given, and form</p>
+$$\begin{array}{ll}\text{minimize} & s\\ \text{subject to} & f_i(x)\le s,\quad i=1,\dots,m\\ & f_0(x)\le M\\ & Ax=b,\end{array}\qquad(11.21)$$
+<p>where the constant $M$ exceeds $\max\{f_0(x^{(0)}),p^\star\}$, so the extra constraint is strictly satisfied at $x^{(0)}$ and does not cut off the optimum. Assume (11.1) is strictly feasible, so the optimal value $\bar p^\star$ of (11.21) is negative.</p>
+<p>The centering problem for (11.21) with parameter $\bar t$ is to minimize $\bar ts-\sum_{i=1}^m\log(s-f_i(x))-\log(M-f_0(x))$ subject to $Ax=b$. Setting the derivative in $s$ and the gradient in $x$ (plus $A^T\nu$) to zero, the central path of (11.21) is characterized by</p>
+$$\sum_{i=1}^m\frac{1}{s-f_i(x)}=\bar t,\qquad\frac{1}{M-f_0(x)}\nabla f_0(x)+\sum_{i=1}^m\frac{1}{s-f_i(x)}\nabla f_i(x)+A^T\nu=0.$$
+<p>Suppose $(x,s)$ is on this path with $s=0$. Then the second condition becomes</p>
+$$t\nabla f_0(x)+\sum_{i=1}^m\frac{1}{-f_i(x)}\nabla f_i(x)+A^T\nu=0\qquad\text{with }t=\frac{1}{M-f_0(x)},$$
+<p>which is the centrality condition (11.7) of the original problem. So $x=x^\star(t)$ for this $t$, and its duality gap is</p>
+$$m/t=m(M-f_0(x))\le m(M-p^\star),\qquad(11.22)$$
+<p>where the inequality uses $f_0(x)\ge p^\star$ for the feasible point $x$. Phase I can thus stop at the point where $s$ crosses zero and start phase II from a central point with a known gap.</p>
+
+<h3>Phase I via infeasible start Newton method (§11.4.2)</h3>
+<p>Phase I can also be done with the infeasible start Newton method, applied to a modified form of the original problem. First rewrite (11.1) in the obviously equivalent form</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)\\ \text{subject to} & f_i(x)\le s,\quad i=1,\dots,m\\ & Ax=b,\quad s=0,\end{array}$$
+<p>with an extra variable $s\in\mathbf{R}$. To start the barrier method, solve with the infeasible start Newton method</p>
+$$\begin{array}{ll}\text{minimize} & t^{(0)}f_0(x)-\sum_{i=1}^m\log(s-f_i(x))\\ \text{subject to} & Ax=b,\quad s=0.\end{array}$$
+<p>This can be initialized at any $x\in\mathcal D$ and any $s\gt\max_if_i(x)$: the barrier is finite there, and the equality constraints, including $s=0$, are allowed to be violated. If the problem is strictly feasible, the infeasible start Newton method eventually takes an undamped step, after which $s=0$ holds and $x$ is strictly feasible.</p>
+<p>The same trick handles the case where not even a point of $\mathcal D$, the common domain, is known. Apply the infeasible start Newton method to</p>
+$$\begin{array}{ll}\text{minimize} & t^{(0)}f_0(x+z_0)-\sum_{i=1}^m\log(s-f_i(x+z_i))\\ \text{subject to} & Ax=b,\quad s=0,\quad z_0=0,\ \dots,\ z_m=0,\end{array}$$
+<p>with variables $x,z_0,\dots,z_m$ and $s\in\mathbf{R}$, initializing each $z_i$ so that $x+z_i\in\operatorname{dom}f_i$.</p>
+<p>The main drawback of this approach is the lack of a good stopping criterion for infeasible problems: the residual simply fails to converge to zero, and nothing certifies infeasibility.</p>
+
+<h3>Examples (§11.4.3)</h3>
+<div class="ex"><p><strong>A family of linear feasibility problems.</strong> Consider</p>
+$$Ax\preceq b(\gamma),\qquad A\in\mathbf{R}^{50\times20},\qquad b(\gamma)=b+\gamma\Delta b,$$
+<p>with data chosen so that the inequalities are strictly feasible for $\gamma\gt0$, infeasible for $\gamma\lt0$, and feasible but not strictly feasible for $\gamma=0$. The parameter $\gamma$ thus measures, with sign, how far the problem is from the boundary between feasibility and infeasibility.</p>
+<p><em>Basic phase I.</em> For each $\gamma$, solve the LP</p>
+$$\begin{array}{ll}\text{minimize} & s\\ \text{subject to} & Ax\preceq b(\gamma)+s\mathbf{1}\end{array}$$
+<p>by the barrier method with $\mu=10$, starting at $x=0$, $s=-\min_ib_i(\gamma)+1$ (strictly feasible, since then $b_i(\gamma)+s\ge1\gt0=a_i^T0$). Stop when a point with $s\lt0$ is found, or when a feasible $z$ of the dual problem</p>
+$$\begin{array}{ll}\text{maximize} & -b(\gamma)^Tz\\ \text{subject to} & A^Tz=0\\ & \mathbf{1}^Tz=1\\ & z\succeq0\end{array}$$
+<p>is found with $-b(\gamma)^Tz\gt0$. Such a $z$ proves infeasibility: if $Ax\preceq b(\gamma)$ held, then $0=z^TAx\le z^Tb(\gamma)\lt0$, a contradiction.</p>
+<p><strong>The picture.</strong> Figure 11.10 plots the total number of Newton steps for 40 values of $\gamma$ in $[-1,1]$, with the infeasible region on the left and the feasible one on the right. When the problem is feasible with some margin ($\gamma$ above about $0.2$), about 25 to 30 steps produce a strictly feasible point. When it is infeasible with some margin ($\gamma$ below about $-0.5$), about 35 steps produce a certificate of infeasibility. In between the count rises, and very close to $\gamma=0$ it shoots up to more than 80.</p>
+<p><strong>The picture.</strong> Figure 11.11 zooms in near zero with a logarithmic $\gamma$ axis: on the left, steps to prove infeasibility for $\gamma$ from $-1$ to $-10^{-6}$; on the right, steps to find a strictly feasible point for $\gamma$ from $10^{-6}$ to $1$. In both panels the count grows roughly linearly in $\log(1/|\gamma|)$, from about 30 to 40 at $|\gamma|=1$ to about 80 at $|\gamma|=10^{-6}$, that is, logarithmically as the problem approaches the boundary.</p>
+<p>This is typical. Solving a system of convex inequalities and linear equalities with the barrier method costs a modest, roughly constant number of Newton steps, unless the system is very close to the boundary between feasible and infeasible. Near the boundary the cost grows, and exactly on it (for example, feasible but not strictly feasible) it becomes infinite.</p>
+<p><em>Infeasible start Newton method.</em> The same feasibility problems are solved by applying the infeasible start Newton method to</p>
+$$\begin{array}{ll}\text{minimize} & -\sum_{i=1}^m\log s_i\\ \text{subject to} & Ax+s=b(\gamma),\end{array}$$
+<p>with backtracking parameters $\alpha=0.01$, $\beta=0.9$, initialized at $x^{(0)}=0$, $s^{(0)}=\mathbf{1}$, $\nu^{(0)}=0$, and stopped as soon as a feasible point is found. Only feasible instances ($\gamma\gt0$) are run, because for infeasible ones the residual just converges to a positive number.</p>
+<p><strong>The picture.</strong> Figure 11.12 plots, on log-log axes, the number of Newton steps against $\gamma$ from $10^{-2}$ to $10$. For $\gamma=10$ the starting point $x^{(0)}=0$ happens to be feasible (zero steps). For $\gamma$ above about $0.3$ fewer than 20 steps suffice, which beats phase I (about 30 steps in total). But for smaller $\gamma$ the count explodes, roughly like $1/\gamma$; at $\gamma=0.01$ several thousand iterations are needed, while phase I needs only about 40.</p>
+<p>Again this is typical. The infeasible start Newton method is excellent when the inequalities are feasible and not close to the boundary. When the feasible set is barely nonempty, a phase I method is far better; and phase I also handles infeasible problems gracefully, while the infeasible start method simply fails to converge.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Problem (11.1): convex, twice differentiable $f_i$, $\operatorname{rank}A=p$, solvable and strictly feasible, so KKT (11.2) holds with attained dual optimum.</li>
+<li>Log barrier $\phi(x)=-\sum_i\log(-f_i(x))$ on the strictly feasible set, with $\nabla\phi=\sum_i\frac{1}{-f_i}\nabla f_i$ and $\nabla^2\phi=\sum_i\frac{1}{f_i^2}\nabla f_i\nabla f_i^T+\sum_i\frac{1}{-f_i}\nabla^2f_i$. It replaces the indicator $I_-$ by $-(1/t)\log(-u)$.</li>
+<li>Central path: $x^\star(t)$ minimizes $tf_0+\phi$ subject to $Ax=b$; centrality condition $t\nabla f_0+\nabla\phi+A^T\hat\nu=0$.</li>
+<li>Every central point gives a dual feasible point $\lambda_i^\star(t)=-1/(tf_i(x^\star(t)))$, $\nu^\star(t)=\hat\nu/t$ with duality gap exactly $m/t$, so $f_0(x^\star(t))-p^\star\le m/t$. Equivalently, centrality is KKT with complementary slackness relaxed to $-\lambda_if_i=1/t$. Mechanically, $x^\star(t)$ balances the objective force $-t\nabla f_0$ against the barrier forces.</li>
+<li>Barrier method: center, stop if $m/t\lt\epsilon$, set $t:=\mu t$. Exactly $\lceil\log(m/(\epsilon t^{(0)}))/\log\mu\rceil$ centering steps after the initial one. Total Newton steps is flat for $\mu$ from about 3 to 100+; use $\mu\approx10$–$100$. In experiments, a few tens of Newton steps regardless of problem size.</li>
+<li>The barrier Newton step equals the Newton step on the modified KKT equations after eliminating $\lambda$ (with $\nu=\nu_{\rm nt}/t$); not eliminating $\lambda$ gives the primal-dual direction.</li>
+<li>Phase I: minimize $s$ subject to $f_i(x)\le s$, $Ax=b$; the sign of $\bar p^\star$ decides strict feasibility, with early termination at $s\lt0$ or at a dual point of positive value. Minimizing the sum of infeasibilities tends to violate few constraints. Adding $f_0(x)\le M$ makes the phase I path hit the phase II central path with gap at most $m(M-p^\star)$. Phase I cost is modest unless the problem is near the feasible/infeasible boundary, where it grows like $\log(1/|\gamma|)$; the infeasible start Newton alternative degrades like $1/\gamma$ and cannot certify infeasibility.</li>
+</ul>

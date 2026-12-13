@@ -1,0 +1,552 @@
+<p>This lesson covers Boyd, Parikh, Chu, Peleato &amp; Eckstein (2011), <em>Distributed Optimization and Statistical Learning via the Alternating Direction Method of Multipliers</em>, §2 (precursors), §3 (the algorithm, with the convergence proof of their Appendix A), §4 (general patterns), §5 (constrained convex optimization) and §7 (consensus and sharing), in that order. It also covers the EE364b ADMM slides (slides 4–59), the EE364b monotone operator splitting slides (slides 2–19), and Stellato, Banjac, Goulart, Bemporad &amp; Boyd (2020), <em>OSQP: an operator splitting solver for quadratic programs</em>, §1.1 and §2–3, with short notes on its §5.2 and §6. Material that appears only in the slides is marked "(from the slides)". The paper's §6 (ℓ1-norm problems) is not covered, apart from the two examples the slides present.</p>
+<p>Notation: $\|\cdot\|$ is the Euclidean norm unless a subscript says otherwise, $(v)_+$ is the componentwise positive part, $\Pi_C$ is Euclidean projection onto a closed convex set $C$, and $I_C$ is the indicator function of $C$ (zero on $C$, $+\infty$ off it). As in the paper, $\operatorname*{argmin}_xF(x)$ denotes <em>any</em> minimizer of $F$, even when there are several.</p>
+
+<h3>Precursors (§2)</h3>
+<p>Two older algorithms lead to ADMM. Each has one of the two properties ADMM combines: dual ascent decomposes, and the method of multipliers is robust. Seeing why each lacks the other property is the best motivation for ADMM.</p>
+
+<h4>Dual ascent (§2.1)</h4>
+<p>Start from the equality-constrained convex problem</p>
+$$\begin{array}{ll}\text{minimize} & f(x)\\ \text{subject to} & Ax=b,\end{array}\qquad(2.1)$$
+<p>with variable $x\in\mathbf{R}^n$, data $A\in\mathbf{R}^{m\times n}$, and $f:\mathbf{R}^n\to\mathbf{R}$ convex. The Lagrangian and dual function are</p>
+$$L(x,y)=f(x)+y^T(Ax-b),\qquad g(y)=\inf_xL(x,y)=-f^*(-A^Ty)-b^Ty,$$
+<p>where $y\in\mathbf{R}^m$ is the dual variable (Lagrange multiplier) and $f^*$ is the convex conjugate of $f$. The second formula follows from $\inf_x\big(f(x)+(A^Ty)^Tx\big)=-\sup_x\big((-A^Ty)^Tx-f(x)\big)$. The dual problem is to maximize $g(y)$ over $y\in\mathbf{R}^m$. Under strong duality the primal and dual optimal values coincide, and a primal optimal point can be read off a dual optimal $y^\star$ as</p>
+$$x^\star=\operatorname*{argmin}_xL(x,y^\star),$$
+<p>provided this minimizer is unique (true, for example, when $f$ is strictly convex). An earlier lesson explained why uniqueness matters: every primal optimum minimizes $L(\cdot,y^\star)$, but not every minimizer of $L(\cdot,y^\star)$ need be feasible.</p>
+<p><strong>Gradient of the dual.</strong> Suppose $g$ is differentiable at $y$. Let $x^+$ minimize $L(x,y)$. Then $g(y')\le L(x^+,y')=g(y)+(Ax^+-b)^T(y'-y)$ for every $y'$, so $Ax^+-b$ is a supergradient of the concave function $g$ at $y$; when $g$ is differentiable this means $\nabla g(y)=Ax^+-b$. The gradient of the dual function is the residual of the equality constraint at the Lagrangian minimizer.</p>
+<p><strong>The method.</strong> Gradient ascent on the dual gives <em>dual ascent</em>:</p>
+$$\begin{aligned}x^{k+1}&:=\operatorname*{argmin}_xL(x,y^k)&&(2.2)\\ y^{k+1}&:=y^k+\alpha^k(Ax^{k+1}-b),&&(2.3)\end{aligned}$$
+<p>with step size $\alpha^k\gt0$ and $k$ the iteration counter. Step (2.2) is the $x$-minimization; step (2.3) is the dual update. If $y$ is read as a vector of prices for violating the constraints, (2.3) raises the price of a constraint whose left side overshoots and lowers it otherwise, so it is also called a <em>price update</em>. With a suitable $\alpha^k$ the dual objective increases at every step, $g(y^{k+1})\gt g(y^k)$, hence the name.</p>
+<p>If $g$ is not differentiable, $-(Ax^{k+1}-b)$ is still a subgradient of $-g$ at $y^k$, and the same iteration is the subgradient method applied to the dual (the <em>dual subgradient method</em>). It needs the step-size rules of the subgradient method, and $g(y^k)$ no longer increases monotonically.</p>
+<p><strong>The weakness.</strong> Convergence of $x^k$ and $y^k$ to optimal points holds only under fairly strong assumptions that often fail in practice. The simplest failure: if $f$ is a nonzero affine function of some component of $x$ (for instance $f(x)=c^Tx$, as in a linear program), then $L(x,y)$ is affine in that component and is unbounded below for almost every $y$. The $x$-update (2.2) then has no solution at all.</p>
+<p><em>(From the slides.)</em> The slides summarize dual ascent as "works, with lots of strong assumptions".</p>
+
+<h4>Dual decomposition (§2.2)</h4>
+<p>The attraction of dual ascent is that it can decentralize. Suppose $f$ is <em>separable</em> across a partition of the variable, $x=(x_1,\dots,x_N)$ with $x_i\in\mathbf{R}^{n_i}$:</p>
+$$f(x)=\sum_{i=1}^Nf_i(x_i).$$
+<p>Partition $A$ by columns conformably, $A=[A_1\ \cdots\ A_N]$, so that $Ax=\sum_iA_ix_i$. Then the Lagrangian splits as well:</p>
+$$L(x,y)=\sum_{i=1}^NL_i(x_i,y),\qquad L_i(x_i,y)=f_i(x_i)+y^TA_ix_i-(1/N)y^Tb.$$
+<p>(The constant $-y^Tb$ has been shared equally among the $N$ pieces; any split works.) Minimizing a sum of functions of disjoint blocks of variables is the same as minimizing each term separately, so the $x$-update breaks into $N$ independent problems:</p>
+$$\begin{aligned}x_i^{k+1}&:=\operatorname*{argmin}_{x_i}L_i(x_i,y^k),\quad i=1,\dots,N,&&(2.4)\\ y^{k+1}&:=y^k+\alpha^k(Ax^{k+1}-b).&&(2.5)\end{aligned}$$
+<p>This is <em>dual decomposition</em>. The $N$ minimizations in (2.4) can run in parallel, on separate processors.</p>
+<p><strong>Communication pattern.</strong> Each iteration needs one <em>gather</em> and one <em>broadcast</em>. To form the residual $Ax^{k+1}-b=\sum_iA_ix_i^{k+1}-b$ in (2.5), the contributions $A_ix_i^{k+1}$ are collected from the processors. The new price vector $y^{k+1}$ is then sent back to all of them for the next round of (2.4). The slides put it as: scatter $y^k$, update the $x_i$ in parallel, gather the $A_ix_i^{k+1}$. The dual variable is the only thing that coordinates the subproblems.</p>
+<p><strong>History.</strong> The idea goes back at least to the early 1960s: Everett's work on Lagrange multipliers, and Dantzig–Wolfe and Benders decomposition for large linear programs. Using subgradient methods on the dual is due to Shor. Decentralized optimization more broadly (for example Tsitsiklis and co-authors' work on consensus) has been studied since the 1980s.</p>
+<p><em>(From the slides.)</em> Dual decomposition solves a large problem by iteratively solving small ones in parallel, but it inherits all the assumptions of dual ascent and is often slow.</p>
+
+<h4>Augmented Lagrangians and the method of multipliers (§2.3)</h4>
+<p>The fragility of dual ascent (it needs, for instance, $f$ strictly convex and finite) is what augmented Lagrangian methods were designed to remove. For $\rho\gt0$, the <em>augmented Lagrangian</em> of (2.1) is</p>
+$$L_\rho(x,y)=f(x)+y^T(Ax-b)+(\rho/2)\|Ax-b\|_2^2.\qquad(2.6)$$
+<p>The number $\rho$ is the <em>penalty parameter</em>; $L_0$ is the ordinary Lagrangian. A useful way to see $L_\rho$: it is the ordinary Lagrangian of the problem</p>
+$$\begin{array}{ll}\text{minimize} & f(x)+(\rho/2)\|Ax-b\|_2^2\\ \text{subject to} & Ax=b,\end{array}$$
+<p>which is equivalent to (2.1) because the added term vanishes at every feasible point. Its dual function is $g_\rho(y)=\inf_xL_\rho(x,y)$. The point of the penalty is that $g_\rho$ is differentiable under mild conditions on the original problem, and its gradient is computed exactly as before: minimize $L_\rho$ over $x$ and evaluate the constraint residual. Dual ascent on this modified problem, with step size equal to $\rho$, is the <em>method of multipliers</em>:</p>
+$$\begin{aligned}x^{k+1}&:=\operatorname*{argmin}_xL_\rho(x,y^k)&&(2.7)\\ y^{k+1}&:=y^k+\rho(Ax^{k+1}-b).&&(2.8)\end{aligned}$$
+<p>It differs from dual ascent in two places only: the $x$-step minimizes the augmented Lagrangian, and the step size is fixed at $\rho$. It converges under far more general conditions, including $f$ that takes the value $+\infty$ or is not strictly convex. (The slides credit Hestenes and Powell, 1969, with the method and Bertsekas, 1982, with its analysis.)</p>
+<p><strong>Why the step size is $\rho$.</strong> Assume, for this argument only, that $f$ is differentiable. The optimality conditions for (2.1) are primal feasibility and dual feasibility,</p>
+$$Ax^\star-b=0,\qquad\nabla f(x^\star)+A^Ty^\star=0.$$
+<p>Because $x^{k+1}$ minimizes $L_\rho(x,y^k)$, the gradient vanishes there:</p>
+$$\begin{aligned}0&=\nabla_xL_\rho(x^{k+1},y^k)\\&=\nabla f(x^{k+1})+A^T\big(y^k+\rho(Ax^{k+1}-b)\big)\\&=\nabla f(x^{k+1})+A^Ty^{k+1}.\end{aligned}$$
+<p>The last line uses the update (2.8). So with step size $\rho$, every pair $(x^{k+1},y^{k+1})$ satisfies the dual feasibility condition exactly. Optimality then only requires the primal residual $Ax^{k+1}-b$ to go to zero, which it does as the method proceeds. Any other step size would leave a dual feasibility error.</p>
+<p><strong>The price paid.</strong> If $f$ is separable, $L_\rho$ is not: the term $\|Ax-b\|_2^2=\|\sum_iA_ix_i-b\|_2^2$ contains cross products $x_i^TA_i^TA_jx_j$. So (2.7) cannot be split into parallel subproblems, and the method of multipliers cannot be used for decomposition. Augmented Lagrangians were proposed by Hestenes and Powell in the late 1960s; Bertsekas's monograph consolidates the early work.</p>
+<p><em>(From the slides.)</em> Good news: convergence under much weaker conditions ($f$ may be nondifferentiable or take the value $+\infty$). Bad news: the quadratic penalty destroys the splitting of the $x$-update.</p>
+
+<h3>Alternating direction method of multipliers (§3)</h3>
+
+<h4>Algorithm (§3.1)</h4>
+<p>ADMM aims to keep the decomposability of dual ascent and the convergence properties of the method of multipliers. (The slides call it "robust dual decomposition" or a "decomposable method of multipliers", and credit Gabay, Mercier, Glowinski and Marrocco, 1975–76.) It solves problems of the form</p>
+$$\begin{array}{ll}\text{minimize} & f(x)+g(z)\\ \text{subject to} & Ax+Bz=c,\end{array}\qquad(3.1)$$
+<p>with variables $x\in\mathbf{R}^n$, $z\in\mathbf{R}^m$, data $A\in\mathbf{R}^{p\times n}$, $B\in\mathbf{R}^{p\times m}$, $c\in\mathbf{R}^p$, and $f$, $g$ convex. Compared with (2.1), the variable has been split into two blocks $x$ and $z$, and the objective is separable across that split. The optimal value is</p>
+$$p^\star=\inf\{f(x)+g(z)\mid Ax+Bz=c\}.$$
+<p>The augmented Lagrangian is</p>
+$$L_\rho(x,z,y)=f(x)+g(z)+y^T(Ax+Bz-c)+(\rho/2)\|Ax+Bz-c\|_2^2,$$
+<p>and ADMM is the iteration</p>
+$$\begin{aligned}x^{k+1}&:=\operatorname*{argmin}_xL_\rho(x,z^k,y^k)&&(3.2)\\ z^{k+1}&:=\operatorname*{argmin}_zL_\rho(x^{k+1},z,y^k)&&(3.3)\\ y^{k+1}&:=y^k+\rho(Ax^{k+1}+Bz^{k+1}-c),&&(3.4)\end{aligned}$$
+<p>with $\rho\gt0$: an $x$-minimization, a $z$-minimization, and a dual update whose step size is again the penalty parameter.</p>
+<p><strong>Relation to the method of multipliers.</strong> The method of multipliers for (3.1) would minimize jointly,</p>
+$$(x^{k+1},z^{k+1}):=\operatorname*{argmin}_{x,z}L_\rho(x,z,y^k),\qquad y^{k+1}:=y^k+\rho(Ax^{k+1}+Bz^{k+1}-c).$$
+<p>ADMM instead minimizes over $x$ with $z$ fixed, then over $z$ with the new $x$ fixed. This is one pass of the Gauss–Seidel (block coordinate) method on $L_\rho(\cdot,\cdot,y^k)$, in place of an exact joint minimization; the word "alternating" refers to it. The point is that the coupling term in $L_\rho$ couples $x$ and $z$, but when one of them is held fixed each subproblem involves only $f$ or only $g$. This is what lets the updates decompose when $f$ or $g$ is separable.</p>
+<p><strong>State.</strong> The pair $(z^k,y^k)$ is the state of the algorithm: $(z^{k+1},y^{k+1})$ is a function of $(z^k,y^k)$ alone. The iterate $x^{k+1}$ is an intermediate quantity computed from $(z^k,y^k)$; $x^k$ is not needed to continue.</p>
+<p><strong>Near symmetry.</strong> Exchanging the names of $x$ and $z$, $f$ and $g$, $A$ and $B$ gives a version of ADMM that updates $z$ first. The two blocks play almost, but not exactly, symmetric roles, because the dual update sits after the $z$-update and before the next $x$-update.</p>
+
+<h4>Scaled form (§3.1.1)</h4>
+<p>Combining the linear and quadratic terms of $L_\rho$ gives a shorter form. Write $r=Ax+Bz-c$ for the residual and $u=(1/\rho)y$ for the <em>scaled dual variable</em>. Completing the square,</p>
+$$y^Tr+(\rho/2)\|r\|_2^2=(\rho/2)\|r+(1/\rho)y\|_2^2-\frac{1}{2\rho}\|y\|_2^2=(\rho/2)\|r+u\|_2^2-(\rho/2)\|u\|_2^2.$$
+<p>(Expand the right side: $(\rho/2)(\|r\|^2+2r^Tu+\|u\|^2)-(\rho/2)\|u\|^2=(\rho/2)\|r\|^2+y^Tr$.) The last term does not depend on $x$ or $z$, so it drops out of the minimizations, and ADMM becomes</p>
+$$\begin{aligned}x^{k+1}&:=\operatorname*{argmin}_x\Big(f(x)+(\rho/2)\|Ax+Bz^k-c+u^k\|_2^2\Big)&&(3.5)\\ z^{k+1}&:=\operatorname*{argmin}_z\Big(g(z)+(\rho/2)\|Ax^{k+1}+Bz-c+u^k\|_2^2\Big)&&(3.6)\\ u^{k+1}&:=u^k+Ax^{k+1}+Bz^{k+1}-c.&&(3.7)\end{aligned}$$
+<p>With $r^k=Ax^k+Bz^k-c$ the residual at iteration $k$, unrolling (3.7) gives</p>
+$$u^k=u^0+\sum_{j=1}^kr^j:$$
+<p>the scaled dual variable is the running sum of the residuals. This is the integral action of a controller: a persistent violation of the constraint keeps adding to $u$, which shifts the centre of the quadratic penalty until the violation is removed.</p>
+<p>The form (3.2)–(3.4) is the <em>unscaled</em> form, and (3.5)–(3.7) the <em>scaled</em> form. They are equivalent. The scaled form usually gives shorter formulas and is used from here on; the unscaled form is used when the dual variable itself has a meaning (prices, for example).</p>
+
+<h4>Convergence: the assumptions (§3.2)</h4>
+<p>Many convergence results for ADMM exist. The paper proves one basic result that is general enough for every example in it. It needs one assumption on the functions and one on the problem.</p>
+<div class="thm"><p><strong>Assumption 1.</strong> The extended-real-valued functions $f:\mathbf{R}^n\to\mathbf{R}\cup\{+\infty\}$ and $g:\mathbf{R}^m\to\mathbf{R}\cup\{+\infty\}$ are closed, proper and convex.</p></div>
+<p>Equivalently, the epigraph $\operatorname{epi}f=\{(x,t)\in\mathbf{R}^n\times\mathbf{R}\mid f(x)\le t\}$ is a nonempty closed convex set, and likewise for $g$. The paper takes this assumption to guarantee that the subproblems (3.2) and (3.3) have minimizers (not necessarily unique without assumptions on $A$ and $B$). Strictly, a little more is needed: $f(x)=e^{x_1}$ with $A=[0\ \ 1]$ satisfies the assumption, yet $f(x)+(\rho/2)(x_2-v)^2$ has no minimizer. In every example below the minimizers exist. The assumption allows $f$ and $g$ to be nondifferentiable and to take the value $+\infty$. For instance $f$ may be the indicator function of a closed nonempty convex set $C$; then the $x$-update is a constrained quadratic minimization over $C$.</p>
+<div class="thm"><p><strong>Assumption 2.</strong> The unaugmented Lagrangian $L_0$ has a saddle point: there exist $(x^\star,z^\star,y^\star)$, not necessarily unique, with</p>
+$$L_0(x^\star,z^\star,y)\le L_0(x^\star,z^\star,y^\star)\le L_0(x,z,y^\star)\quad\text{for all }x,z,y.$$</div>
+<p>With Assumption 1, $L_0(x^\star,z^\star,y^\star)$ is finite at a saddle point. The left inequality, holding for all $y$, forces $Ax^\star+Bz^\star=c$ (otherwise $L_0$ would grow without bound in $y$), and finiteness gives $f(x^\star)\lt\infty$, $g(z^\star)\lt\infty$. The right inequality then says $(x^\star,z^\star)$ is optimal for (3.1), $y^\star$ is dual optimal, and the optimal values of the primal and dual problems are equal. So Assumption 2 is a compact way of saying "a primal and a dual solution exist and strong duality holds". Nothing is assumed about $A$, $B$ or $c$ beyond what Assumption 2 implies; in particular neither $A$ nor $B$ needs full rank.</p>
+<h4>Convergence (§3.2.1)</h4>
+<div class="thm"><p><strong>Convergence of ADMM.</strong> Under Assumptions 1 and 2, the ADMM iterates satisfy:</p>
+<ul>
+<li><em>Residual convergence:</em> $r^k\to0$ as $k\to\infty$; the iterates approach feasibility.</li>
+<li><em>Objective convergence:</em> $f(x^k)+g(z^k)\to p^\star$; the objective approaches the optimal value.</li>
+<li><em>Dual variable convergence:</em> $y^k\to y^\star$, where $y^\star$ is a dual optimal point.</li>
+</ul></div>
+<p>The iterates $x^k$ and $z^k$ themselves need not converge to optimal points without further assumptions. The paper proves the first two statements in its Appendix A; that argument is reproduced next, since the stopping criterion below comes out of it. (The dual convergence statement is quoted without proof.)</p>
+<p><em>Proof (Appendix A of the paper).</em> Fix a saddle point $(x^\star,z^\star,y^\star)$. Write $p^k=f(x^k)+g(z^k)$, and define the Lyapunov function</p>
+$$V^k=(1/\rho)\|y^k-y^\star\|_2^2+\rho\|B(z^k-z^\star)\|_2^2.$$
+<p>The proof establishes three inequalities and combines them.</p>
+<p><em>Step 1: two subgradient facts about the iterates.</em> Because $z^{k+1}$ minimizes $L_\rho(x^{k+1},z,y^k)$,</p>
+$$0\in\partial g(z^{k+1})+B^Ty^k+\rho B^T(Ax^{k+1}+Bz^{k+1}-c)=\partial g(z^{k+1})+B^Ty^{k+1}.$$
+<p>So $z^{k+1}$ minimizes the convex function $g(z)+y^{k+1T}Bz$. Because $x^{k+1}$ minimizes $L_\rho(x,z^k,y^k)$,</p>
+$$0\in\partial f(x^{k+1})+A^T\big(y^k+\rho(Ax^{k+1}+Bz^k-c)\big)=\partial f(x^{k+1})+A^T\big(y^{k+1}-\rho B(z^{k+1}-z^k)\big),$$
+<p>where $y^k+\rho(Ax^{k+1}+Bz^k-c)=y^k+\rho r^{k+1}-\rho B(z^{k+1}-z^k)$ was used. So $x^{k+1}$ minimizes $f(x)+\big(y^{k+1}-\rho B(z^{k+1}-z^k)\big)^TAx$.</p>
+<p><em>Step 2: a lower bound on the objective (A.2).</em> The right half of the saddle point inequality at $(x,z)=(x^{k+1},z^{k+1})$ reads $p^\star=L_0(x^\star,z^\star,y^\star)\le L_0(x^{k+1},z^{k+1},y^\star)=p^{k+1}+y^{\star T}r^{k+1}$. Hence</p>
+$$p^\star-p^{k+1}\le y^{\star T}r^{k+1}.\qquad(\text{A.2})$$
+<p><em>Step 3: an upper bound on the objective (A.3).</em> Compare each minimizer of Step 1 with the point $x^\star$ or $z^\star$:</p>
+$$\begin{aligned}f(x^{k+1})+\big(y^{k+1}-\rho B(z^{k+1}-z^k)\big)^TAx^{k+1}&\le f(x^\star)+\big(y^{k+1}-\rho B(z^{k+1}-z^k)\big)^TAx^\star,\\ g(z^{k+1})+y^{k+1T}Bz^{k+1}&\le g(z^\star)+y^{k+1T}Bz^\star.\end{aligned}$$
+<p>Add them and use $Ax^\star+Bz^\star=c$. The $y^{k+1}$ terms combine into $y^{k+1T}(Ax^{k+1}+Bz^{k+1}-c)=y^{k+1T}r^{k+1}$, and</p>
+$$p^{k+1}-p^\star\le-y^{k+1T}r^{k+1}+\rho\big(B(z^{k+1}-z^k)\big)^TA(x^{k+1}-x^\star).$$
+<p>Since $Ax^{k+1}=r^{k+1}-Bz^{k+1}+c$ and $Ax^\star=c-Bz^\star$, we have $A(x^{k+1}-x^\star)=r^{k+1}-B(z^{k+1}-z^\star)$, so</p>
+$$p^{k+1}-p^\star\le-y^{k+1T}r^{k+1}-\rho\big(B(z^{k+1}-z^k)\big)^T\big(-r^{k+1}+B(z^{k+1}-z^\star)\big).\qquad(\text{A.3})$$
+<p><em>Step 4: the Lyapunov function decreases (A.1).</em> Add (A.2) and (A.3) and multiply by 2:</p>
+$$2(y^{k+1}-y^\star)^Tr^{k+1}-2\rho\big(B(z^{k+1}-z^k)\big)^Tr^{k+1}+2\rho\big(B(z^{k+1}-z^k)\big)^TB(z^{k+1}-z^\star)\le0.$$
+<p>Rewrite the first term with $y^{k+1}=y^k+\rho r^{k+1}$ and $r^{k+1}=(1/\rho)(y^{k+1}-y^k)$:</p>
+$$2(y^{k+1}-y^\star)^Tr^{k+1}=\tfrac{2}{\rho}(y^k-y^\star)^T(y^{k+1}-y^k)+\tfrac1\rho\|y^{k+1}-y^k\|_2^2+\rho\|r^{k+1}\|_2^2=\tfrac1\rho\big(\|y^{k+1}-y^\star\|_2^2-\|y^k-y^\star\|_2^2\big)+\rho\|r^{k+1}\|_2^2,$$
+<p>using $\|b+d\|^2-\|b\|^2=2b^Td+\|d\|^2$ with $b=y^k-y^\star$, $d=y^{k+1}-y^k$. In the remaining terms, write $B(z^{k+1}-z^\star)=B(z^{k+1}-z^k)+B(z^k-z^\star)$ and abbreviate $\Delta=B(z^{k+1}-z^k)$:</p>
+$$\rho\|r^{k+1}\|^2-2\rho\Delta^Tr^{k+1}+2\rho\|\Delta\|^2+2\rho\Delta^TB(z^k-z^\star)=\rho\|r^{k+1}-\Delta\|^2+\rho\big(\|B(z^{k+1}-z^\star)\|^2-\|B(z^k-z^\star)\|^2\big).$$
+<p>(The last identity is again $\|b+d\|^2-\|b\|^2=2b^Td+\|d\|^2$, now with $b=B(z^k-z^\star)$, $d=\Delta$.) Together the inequality says</p>
+$$V^{k+1}-V^k+\rho\|r^{k+1}-B(z^{k+1}-z^k)\|_2^2\le0.$$
+<p>Expand $\|r^{k+1}-\Delta\|^2=\|r^{k+1}\|^2+\|\Delta\|^2-2r^{k+1T}\Delta$. The cross term has a sign: from Step 1, $z^{k+1}$ minimizes $g(z)+y^{k+1T}Bz$ and $z^k$ minimizes $g(z)+y^{kT}Bz$ (for $k\ge1$), so</p>
+$$g(z^{k+1})+y^{k+1T}Bz^{k+1}\le g(z^k)+y^{k+1T}Bz^k,\qquad g(z^k)+y^{kT}Bz^k\le g(z^{k+1})+y^{kT}Bz^{k+1}.$$
+<p>Adding gives $(y^{k+1}-y^k)^T(Bz^{k+1}-Bz^k)\le0$, that is, $\rho\,r^{k+1T}B(z^{k+1}-z^k)\le0$. Hence $-2r^{k+1T}\Delta\ge0$, and</p>
+$$V^{k+1}\le V^k-\rho\|r^{k+1}\|_2^2-\rho\|B(z^{k+1}-z^k)\|_2^2.\qquad(\text{A.1})$$
+<p><em>Step 5: conclusions.</em> The inequality $V^{k+1}\le V^k-\rho\|r^{k+1}-B(z^{k+1}-z^k)\|_2^2$ holds for every $k\ge0$, so $V^k$ is nonincreasing, $V^k\le V^0$, and the sequences $y^k$ and $Bz^k$ are bounded. Summing (A.1) over $k\ge1$ (the sign of the cross term needed $k\ge1$, because $z^0$ is an arbitrary starting point) gives</p>
+$$\rho\sum_{k=1}^\infty\Big(\|r^{k+1}\|_2^2+\|B(z^{k+1}-z^k)\|_2^2\Big)\le V^1\le V^0\lt\infty,$$
+<p>so $r^k\to0$ and $B(z^{k+1}-z^k)\to0$. This is residual convergence. In (A.3), $y^{k+1}$ and $B(z^{k+1}-z^\star)$ stay bounded while $r^{k+1}$ and $B(z^{k+1}-z^k)$ go to zero, so the right side tends to zero and $\limsup_k p^k\le p^\star$. In (A.2), the right side $y^{\star T}r^{k+1}$ tends to zero, so $\liminf_kp^k\ge p^\star$. Hence $p^k\to p^\star$. $\blacksquare$</p>
+<p>Two by-products are used below. First, $B(z^{k+1}-z^k)\to0$, which will make the dual residual vanish. Second, (A.3) shifted by one index is a computable-looking bound on suboptimality.</p>
+<p><em>(From the slides.)</em> The slides state the theorem in the form "assume very little: $f$, $g$ convex, closed and proper, and $L_0$ has a saddle point; then $Ax^k+Bz^k-c\to0$ and $f(x^k)+g(z^k)\to p^\star$."</p>
+
+<h4>Convergence in practice (§3.2.2)</h4>
+<p>ADMM's typical behaviour is quick early progress followed by a long tail. A few tens of iterations usually give an answer of modest accuracy, much as with the conjugate gradient method; pushing on to many digits can take very long, which is where Newton's method and interior-point methods do better. A low-accuracy ADMM solution can sometimes be handed to another method for refinement, but the natural use of ADMM is where modest accuracy is enough. That covers most large-scale fitting problems: extra digits in the estimated parameters do not usually make the predictions any better.</p>
+
+<h4>Optimality conditions and stopping criterion (§3.3)</h4>
+<p>The necessary and sufficient optimality conditions for (3.1) are primal feasibility</p>
+$$Ax^\star+Bz^\star-c=0\qquad(3.8)$$
+<p>and dual feasibility</p>
+$$0\in\partial f(x^\star)+A^Ty^\star,\qquad(3.9)$$
+$$0\in\partial g(z^\star)+B^Ty^\star,\qquad(3.10)$$
+<p>where $\partial$ is the subdifferential. (For differentiable $f$ and $g$, replace $\partial$ by $\nabla$ and $\in$ by $=$.)</p>
+<p><strong>The second dual condition always holds.</strong> Step 1 of the proof showed that $0\in\partial g(z^{k+1})+B^Ty^{k+1}$. So every $(z^{k+1},y^{k+1})$ satisfies (3.10) exactly, and optimality comes down to (3.8) and (3.9). This mirrors the method of multipliers, whose iterates are always dual feasible.</p>
+<p><strong>The dual residual.</strong> Step 1 also showed $0\in\partial f(x^{k+1})+A^Ty^{k+1}+\rho A^TB(z^k-z^{k+1})$, or</p>
+$$\rho A^TB(z^{k+1}-z^k)\in\partial f(x^{k+1})+A^Ty^{k+1}.$$
+<p>So condition (3.9) fails at iteration $k+1$ by exactly the vector</p>
+$$s^{k+1}=\rho A^TB(z^{k+1}-z^k),$$
+<p>called the <em>dual residual</em>; $r^{k+1}=Ax^{k+1}+Bz^{k+1}-c$ is the <em>primal residual</em>. Both go to zero: $r^k\to0$ was proved, and $B(z^{k+1}-z^k)\to0$ implies $s^k\to0$.</p>
+<p><em>(From the slides.)</em> In the differentiable case: since $z^{k+1}$ minimizes $L_\rho(x^{k+1},z,y^k)$, $0=\nabla g(z^{k+1})+B^Ty^k+\rho B^T(Ax^{k+1}+Bz^{k+1}-c)=\nabla g(z^{k+1})+B^Ty^{k+1}$; so the dual update makes the second dual feasibility condition hold, and primal feasibility and the first dual condition are reached as $k\to\infty$.</p>
+
+<h4>Stopping criteria (§3.3.1)</h4>
+<p>The residuals bound the suboptimality of the current point. Inequality (A.3), with $k+1$ replaced by $k$, can be rewritten using $\rho(B(z^k-z^{k-1}))^TA(x^k-x^\star)=(x^k-x^\star)^Ts^k$:</p>
+$$f(x^k)+g(z^k)-p^\star\le-(y^k)^Tr^k+(x^k-x^\star)^Ts^k.\qquad(3.11)$$
+<p>Small residuals therefore mean small suboptimality. The bound contains the unknown $x^\star$, so it cannot be evaluated directly. If we are willing to guess a radius $d$ with $\|x^k-x^\star\|_2\le d$, Cauchy–Schwarz gives</p>
+$$f(x^k)+g(z^k)-p^\star\le-(y^k)^Tr^k+d\|s^k\|_2\le\|y^k\|_2\|r^k\|_2+d\|s^k\|_2,$$
+<p>and either of the last two expressions is an approximate suboptimality bound (only as good as the guess $d$). This suggests stopping when both residuals are small:</p>
+$$\|r^k\|_2\le\epsilon^{\rm pri}\quad\text{and}\quad\|s^k\|_2\le\epsilon^{\rm dual},\qquad(3.12)$$
+<p>with feasibility tolerances $\epsilon^{\rm pri},\epsilon^{\rm dual}\gt0$ for (3.8) and (3.9). A sensible choice mixes absolute and relative tolerances:</p>
+$$\epsilon^{\rm pri}=\sqrt p\,\epsilon^{\rm abs}+\epsilon^{\rm rel}\max\{\|Ax^k\|_2,\|Bz^k\|_2,\|c\|_2\},\qquad\epsilon^{\rm dual}=\sqrt n\,\epsilon^{\rm abs}+\epsilon^{\rm rel}\|A^Ty^k\|_2.$$
+<p>The factors $\sqrt p$ and $\sqrt n$ appear because $r^k\in\mathbf{R}^p$ and $s^k\in\mathbf{R}^n$: a vector of dimension $p$ whose entries are each about $\epsilon^{\rm abs}$ has Euclidean norm about $\sqrt p\,\epsilon^{\rm abs}$. The relative parts compare each residual with the size of the terms whose cancellation it measures. A relative tolerance of $10^{-3}$ or $10^{-4}$ is typical; the absolute tolerance depends on the scale of the variables.</p>
+
+<h4>Extensions and variations (§3.4)</h4>
+<p>Many variants of ADMM have been studied, several with better practical performance, and most with proofs that the convergence result above still holds (sometimes under extra conditions).</p>
+<p><strong>Varying penalty parameter (§3.4.1).</strong> One can use a different $\rho^k$ in each iteration, to speed convergence and to reduce sensitivity to the initial choice of $\rho$. For the method of multipliers, letting $\rho^k\to\infty$ can give superlinear convergence. Convergence of ADMM with $\rho$ varying at every iteration is hard to prove, but the fixed-$\rho$ theory applies as soon as $\rho$ stops changing after finitely many iterations. One simple rule, often effective, is</p>
+$$\rho^{k+1}:=\begin{cases}\tau^{\rm incr}\rho^k & \|r^k\|_2\gt\mu\|s^k\|_2\\ \rho^k/\tau^{\rm decr} & \|s^k\|_2\gt\mu\|r^k\|_2\\ \rho^k & \text{otherwise,}\end{cases}\qquad(3.13)$$
+<p>with $\mu\gt1$, $\tau^{\rm incr}\gt1$, $\tau^{\rm decr}\gt1$; typical values are $\mu=10$ and $\tau^{\rm incr}=\tau^{\rm decr}=2$. The scheme tries to keep the two residual norms within a factor $\mu$ of each other as both go to zero. The reasoning: a large $\rho$ penalizes constraint violation heavily and so tends to give a small primal residual; but $s^{k+1}=\rho A^TB(z^{k+1}-z^k)$ is proportional to $\rho$, so a small $\rho$ tends to give a small dual residual, at the cost of a weaker push toward feasibility. The rule raises $\rho$ when the primal residual lags and lowers it when the dual residual lags. It can be refined to account for the relative sizes of $\epsilon^{\rm pri}$ and $\epsilon^{\rm dual}$.</p>
+<p>In the scaled form, changing $\rho$ requires rescaling $u=y/\rho$ so that the unscaled $y$ is unchanged: if $\rho$ is halved, $u$ must be doubled.</p>
+<p><strong>More general augmenting terms (§3.4.2).</strong> One can use a different penalty for each constraint, or replace $(\rho/2)\|r\|_2^2$ by $(1/2)r^TPr$ with $P$ symmetric positive definite. For constant $P$ this is ordinary ADMM applied to the problem with constraint $r=0$ rewritten as $Fr=0$, where $F^TF=P$.</p>
+<p><strong>Over-relaxation (§3.4.3).</strong> In the $z$- and $y$-updates, replace $Ax^{k+1}$ by</p>
+$$\alpha^kAx^{k+1}-(1-\alpha^k)(Bz^k-c),$$
+<p>with relaxation parameter $\alpha^k\in(0,2)$. For $\alpha^k\gt1$ this is <em>over-relaxation</em>, for $\alpha^k\lt1$ <em>under-relaxation</em>. Written out in scaled form (with $\hat x^{k+1}$ the relaxed quantity):</p>
+$$\hat x^{k+1}=\alpha^kAx^{k+1}-(1-\alpha^k)(Bz^k-c),\quad z^{k+1}:=\operatorname*{argmin}_z\Big(g(z)+(\rho/2)\|\hat x^{k+1}+Bz-c+u^k\|_2^2\Big),\quad u^{k+1}:=u^k+\hat x^{k+1}+Bz^{k+1}-c.$$
+<p>With $\alpha^k=1$ this is plain ADMM. The relaxed quantity is an affine combination of the new $Ax^{k+1}$ and of $-(Bz^k-c)=c-Bz^k$, the value $Ax$ would need to take for the constraint to hold with the old $z$. For $\alpha^k\gt1$ it extrapolates beyond $Ax^{k+1}$, away from $c-Bz^k$. Experiments suggest $\alpha^k\in[1.5,1.8]$ can speed convergence.</p>
+<p><strong>Inexact minimization (§3.4.4).</strong> ADMM still converges if the $x$- and $z$-minimizations are solved only approximately, provided the errors satisfy a suitable condition such as being summable (Eckstein and Bertsekas, building on Gol'shtein and Tret'yakov). This matters when an iterative method performs the updates: the subproblems can be solved loosely at first and more accurately later.</p>
+<p><strong>Update ordering (§3.4.5).</strong> The updates can be reordered or repeated. One can split the variables into more than two blocks and update each in turn, possibly several times, before each dual update. Several Gauss–Seidel sweeps before each dual update move the algorithm toward the exact joint minimization of the method of multipliers. Another variant inserts an extra $y$-update, with half the step length, between the $x$- and $z$-updates.</p>
+<p><strong>Related algorithms (§3.4.6).</strong> Applying ADMM to a dual formulation gives a "dual ADMM" (Fukushima), equivalent to a primal Douglas–Rachford method. Distributed variants cope with noisy messages and asynchronous or failing processors. Others combine ADMM with the proximal method of multipliers.</p>
+
+<h4>Notes and references (§3.5)</h4>
+<p>ADMM was proposed in the mid-1970s by Glowinski and Marrocco and by Gabay and Mercier; its convergence was studied by Gabay, by Eckstein and Bertsekas, and others. It has been applied to constrained sparse regression, sparse signal recovery, image restoration, trace-norm regularized least squares, sparse inverse covariance selection, the Dantzig selector and support vector machines.</p>
+<p>Much of the analysis uses <em>maximal monotone operators</em>. Many problems can be posed as finding a zero of such an operator; for a closed proper convex $f$, the subdifferential $\partial f$ is maximal monotone and a zero of $\partial f$ is a minimizer of $f$ (with constraints built in when $f$ takes the value $+\infty$). Rockafellar's <em>proximal point algorithm</em> finds zeros of maximal monotone operators, and proximal minimization, the method of multipliers and ADMM are all special cases. The chain is: the method of multipliers is a proximal point method (Rockafellar); ADMM is a special case of <em>Douglas–Rachford splitting</em> (Gabay); and Douglas–Rachford splitting is a special case of the proximal point algorithm (Eckstein and Bertsekas). The variant with the extra half-step $y$-update is <em>Peaceman–Rachford</em> splitting instead. The value of these equivalences is that the general theory of the proximal point algorithm applies to ADMM, and that many apparently different algorithms are the same; the paper's own proof (above) avoids this machinery. A later section of this lesson takes the operator view. For generalizations replacing the quadratic penalty by a Bregman divergence, the paper reports that no convergence proof for ADMM was known when it was written.</p>
+<p><em>(From the slides.)</em> The slides list related algorithms with dates: operator splitting methods (Douglas, Peaceman, Rachford, Lions, Mercier; 1950s and 1979), the proximal point algorithm (Rockafellar 1976), Dykstra's alternating projections (1983), Spingarn's method of partial inverses (1985), Rockafellar–Wets progressive hedging (1991), proximal methods (1976 onward), and Bregman iterative methods (2008 onward). Most are special cases of the proximal point algorithm.</p>
+
+<h3>General patterns (§4)</h3>
+<p>Structure in $f$, $g$, $A$ and $B$ can make the updates cheap. The discussion is for the $x$-update; the $z$-update is handled the same way by symmetry. In scaled form the $x$-update is</p>
+$$x^+=\operatorname*{argmin}_x\Big(f(x)+(\rho/2)\|Ax-v\|_2^2\Big),\qquad v=-Bz+c-u,$$
+<p>where $v$ is a known constant during the $x$-update. (This is (3.5) with $Ax+Bz^k-c+u^k=Ax-v$.)</p>
+
+<h4>Proximity operator (§4.1)</h4>
+<p>When $A=I$, the $x$-update is</p>
+$$x^+=\operatorname*{argmin}_x\Big(f(x)+(\rho/2)\|x-v\|_2^2\Big)=\operatorname{prox}_{f,\rho}(v),$$
+<p>the <em>proximity operator</em> of $f$ with penalty $\rho$. The optimal value of this minimization, as a function of $v$,</p>
+$$\tilde f(v)=\inf_x\Big(f(x)+(\rho/2)\|x-v\|_2^2\Big),$$
+<p>is the <em>Moreau envelope</em> (Moreau–Yosida regularization) of $f$, which ties the $x$-step to the proximal point algorithm. An earlier lesson studied proximal operators in detail. When $f$ is simple, the prox has a closed form. The basic case: if $f=I_C$ for a closed nonempty convex $C$, the objective is $(\rho/2)\|x-v\|^2$ restricted to $C$, so</p>
+$$x^+=\Pi_C(v),$$
+<p>for every $\rho$. For example, for $C=\mathbf{R}^n_+$ (the nonnegative orthant), $x^+=(v)_+$.</p>
+<p><em>(From the slides.)</em> Two prox operators come up constantly: for $f=I_C$, $x^+=\Pi_C(v)$; for $f=\lambda\|\cdot\|_1$, $x_i^+=S_{\lambda/\rho}(v_i)$ (soft thresholding, derived in §4.4.3 below).</p>
+
+<h4>Quadratic objective terms (§4.2)</h4>
+<p>Let $f$ be a convex quadratic,</p>
+$$f(x)=(1/2)x^TPx+q^Tx+r,\qquad P\in\mathbf{S}^n_+,$$
+<p>which includes linear ($P=0$) and constant ($P=0$, $q=0$) functions. Setting the gradient of $f(x)+(\rho/2)\|Ax-v\|^2$ to zero gives $Px+q+\rho A^T(Ax-v)=0$, so, if $P+\rho A^TA$ is invertible,</p>
+$$x^+=(P+\rho A^TA)^{-1}(\rho A^Tv-q).\qquad(4.1)$$
+<p>The update is an affine function of $v$: one linear solve with the positive definite matrix $P+\rho A^TA$. Numerical linear algebra can make this much cheaper than it looks.</p>
+<p><strong>Direct methods (§4.2.1).</strong> A direct method solves $Fx=g$ by factoring $F=F_1F_2\cdots F_k$ into simple factors (triangular, diagonal, permutation) and then solving $F_1z_1=g$, $F_2z_2=z_1$, …, $F_kx=z_{k-1}$ in turn; the second stage is the <em>back-solve</em>. Cost = factorization + back-solve, both depending on the sparsity and structure of $F$. Here $F=P+\rho A^TA$ with $A\in\mathbf{R}^{p\times n}$, and $g=\rho A^Tv-q$. Exploiting no structure: forming $F$ costs $O(pn^2)$ flops, a Cholesky factorization $O(n^3)$, a back-solve $O(n^2)$; forming $g$ is negligible. When $p$ is of order $n$ or larger, the total is $O(pn^2)$. When $p$ is smaller than $n$, the matrix inversion lemma below brings it to $O(p^2n)$.</p>
+<p><strong>Exploiting sparsity (§4.2.2).</strong> If $F$ is sparse, specialized factorizations are much cheaper. Extreme case: $P$ and $A$ diagonal $n\times n$, so factor and solve cost $O(n)$. If $P$ and $A$ are banded, so is $F$; with bandwidth $k$, factorization costs $O(nk^2)$ and back-solve $O(nk)$. For general sparsity patterns a permuted Cholesky factorization, with the permutation chosen to limit fill-in, is used.</p>
+<p><strong>Caching factorizations (§4.2.3).</strong> Suppose many systems $Fx^{(i)}=g^{(i)}$, $i=1,\dots,N$, share one coefficient matrix. Factor once, then back-solve for each right side. With factorization cost $t$ and back-solve cost $s$, the total is $t+Ns$ instead of $N(t+s)$. In ADMM the matrix $P+\rho A^TA$ is the same at every iteration as long as $\rho$ is fixed, so it is factored once and the factors are reused. With dense Cholesky ($t=O(n^3)$, $s=O(n^2)$) each subsequent $x$-update is a factor $n$ cheaper than refactoring. With structure, $t/s$ is smaller but often still large. This is the trade-off against varying $\rho$: every change of $\rho$ forces a new factorization. An implementation should cache the factorization of $P+\rho A^TA$ and recompute it only when $\rho$ changes.</p>
+<p><strong>Matrix inversion lemma (§4.2.4).</strong> When all the inverses exist,</p>
+$$(P+\rho A^TA)^{-1}=P^{-1}-\rho P^{-1}A^T(I+\rho AP^{-1}A^T)^{-1}AP^{-1}.$$
+<p>(This is the Woodbury identity $(P+UCV)^{-1}=P^{-1}-P^{-1}U(C^{-1}+VP^{-1}U)^{-1}VP^{-1}$ with $U=A^T$, $C=\rho I$, $V=A$, after writing $(\rho^{-1}I+AP^{-1}A^T)^{-1}=\rho(I+\rho AP^{-1}A^T)^{-1}$.) It replaces an $n\times n$ system by a $p\times p$ one, which pays off when systems with $P$ are cheap and $p$ is not larger than $n$ in order. The factorization of $I+\rho AP^{-1}A^T$ can be cached in the same way.</p>
+<p>Example: $P$ diagonal and $p\le n$. The naive approach costs $O(n^3)$ for the first update and $O(n^2)$ for later ones (with cached factors of $P+\rho A^TA$). With the lemma, the first update costs $O(np^2)$, dominated by forming $AP^{-1}A^T$, which is a factor $(n/p)^2$ better; caching the factors of $I+\rho AP^{-1}A^T$, later updates cost $O(np)$, a further factor $p$. The lemma also makes varying $\rho$ cheaper: with $P$ diagonal, form $AP^{-1}A^T$ once; at iteration $k$, form and factor $I+\rho^kAP^{-1}A^T$ for $O(p^3)$ flops. If $p^2$ is at most of order $n$ this costs nothing extra in order, so $\rho$ can change every iteration for free.</p>
+<p><strong>Quadratic function restricted to an affine set (§4.2.5).</strong> The same applies to</p>
+$$f(x)=(1/2)x^TPx+q^Tx+r,\qquad\operatorname{dom}f=\{x\mid Fx=g\}.$$
+<p>Now $x^+$ solves an equality-constrained quadratic minimization, and is still affine in $v$. Written for the case $A=I$, $v=z^k-u^k$ (the constraint $x-z=0$ of the next section), its KKT system is</p>
+$$\begin{bmatrix}P+\rho I & F^T\\ F & 0\end{bmatrix}\begin{bmatrix}x^{k+1}\\ \nu\end{bmatrix}+\begin{bmatrix}q-\rho(z^k-u^k)\\ -g\end{bmatrix}=0,$$
+<p>where $\nu$ is the multiplier for $Fx=g$. (The first row is the gradient of $f(x)+(\rho/2)\|x-z^k+u^k\|^2+\nu^T(Fx-g)$; the second is $Fx=g$.) Factorization caching and structure exploitation work as before.</p>
+<p><em>(From the slides.)</em> The slides summarize: for quadratic $f$, $x^+=(P+\rho A^TA)^{-1}(\rho A^Tv-q)$; use the matrix inversion lemma when it helps; with a direct method, cache the factorization of $P+\rho A^TA$ (or of $I+\rho AP^{-1}A^T$); with an iterative method, warm start, stop early, and tighten tolerances as ADMM proceeds.</p>
+
+<h4>Smooth objective terms (§4.3)</h4>
+<p><strong>Iterative solvers (§4.3.1).</strong> When $f$ is smooth, the $x$-update can be done by any method that needs only $\nabla f(x)$ and products with $A$ and $A^T$: the gradient method, nonlinear conjugate gradients, or limited-memory BFGS. These scale to large problems. Their speed depends on conditioning, and the added term $(\rho/2)\|Ax-v\|_2^2$ tends to improve it (it adds $\rho A^TA$ to the Hessian). One way to choose $\rho$ is to raise it until the inner iterative method converges fast enough.</p>
+<p><strong>Early termination (§4.3.2).</strong> Stop the inner iterative method before the gradient of $f(x)+(\rho/2)\|Ax-v\|_2^2$ is very small. The inexact-minimization theory of §3.4.4 justifies this. Use loose tolerances in early ADMM iterations and tighten them steadily. ADMM may need more iterations, but each is much cheaper.</p>
+<p><strong>Warm start (§4.3.3).</strong> Start the inner method at the previous $x^k$ instead of at zero. Near convergence of ADMM successive updates change little, so warm starts save many inner iterations.</p>
+<p><strong>Quadratic objective terms (§4.3.4).</strong> Even for quadratic $f$, an iterative method (possibly preconditioned conjugate gradients) may beat a direct one: when a factorization needs too much memory, or when $A$ is dense but has a fast multiply, as for the discrete Fourier transform.</p>
+<p><em>(From the slides.)</em> For smooth $f$: gradient, Newton or quasi-Newton methods, preconditioned CG, L-BFGS; exploit warm starts and early stopping with tolerances that decrease as ADMM proceeds.</p>
+
+<h4>Decomposition (§4.4)</h4>
+<p><strong>Block separability (§4.4.1).</strong> Let $x=(x_1,\dots,x_N)$ and $f(x)=f_1(x_1)+\cdots+f_N(x_N)$. If the quadratic term $\|Ax\|_2^2$ is also separable across the partition, that is, if $A^TA$ is block diagonal conformably with it, then the whole $x$-objective $f(x)+(\rho/2)\|Ax-v\|_2^2$ splits into $N$ independent pieces (the cross term $-\rho v^TAx$ is linear, hence always separable). The $x_i$ are then updated by $N$ separate, parallel minimizations. This is how ADMM recovers the decomposition that the method of multipliers lost: the splitting is arranged so that the coupling sits in $z$, not inside the $x$-update.</p>
+<p><strong>Component separability (§4.4.2).</strong> In the extreme case $f(x)=f_1(x_1)+\cdots+f_n(x_n)$ with scalar $f_i:\mathbf{R}\to\mathbf{R}$ and $A^TA$ diagonal, the $x$-update is $n$ scalar minimizations, often in closed form and always cheap.</p>
+<p><strong>Soft thresholding (§4.4.3).</strong> Take $f(x)=\lambda\|x\|_1$ with $\lambda\gt0$ and $A=I$. The update separates into scalar problems</p>
+$$x_i^+:=\operatorname*{argmin}_{x_i}\Big(\lambda|x_i|+(\rho/2)(x_i-v_i)^2\Big).$$
+<p>The objective is not differentiable at $0$, but subdifferential calculus solves it. The optimality condition is $0\in\lambda\,\partial|x_i|+\rho(x_i-v_i)$, where $\partial|x|=\{\operatorname{sign}x\}$ for $x\ne0$ and $[-1,1]$ for $x=0$. If $x_i\gt0$ this gives $x_i=v_i-\lambda/\rho$, consistent only when $v_i\gt\lambda/\rho$; if $x_i\lt0$, $x_i=v_i+\lambda/\rho$, consistent only when $v_i\lt-\lambda/\rho$; and $x_i=0$ is optimal exactly when $\rho v_i\in[-\lambda,\lambda]$. So $x_i^+=S_{\lambda/\rho}(v_i)$, where the <em>soft thresholding operator</em> is</p>
+$$S_\kappa(a)=\begin{cases}a-\kappa & a\gt\kappa\\ 0 & |a|\le\kappa\\ a+\kappa & a\lt-\kappa,\end{cases}\qquad\text{equivalently}\qquad S_\kappa(a)=(a-\kappa)_+-(-a-\kappa)_+.$$
+<p>A third form shows it is a <em>shrinkage</em> operator, moving its argument toward zero:</p>
+$$S_\kappa(a)=(1-\kappa/|a|)_+a\quad(a\ne0).\qquad(4.2)$$
+<p>Updates of this form are called elementwise soft thresholding. In the language of §4.1, soft thresholding is the proximity operator of the ℓ1 norm.</p>
+<p><em>(From the slides.)</em> The slides phrase the decomposition condition as "$f$ block separable and $A$ conformably block separable, i.e. $A^TA$ block diagonal; then the $x$-update splits into $N$ parallel updates of the $x_i$".</p>
+
+<h3>Constrained convex optimization (§5)</h3>
+<p>The generic constrained convex problem</p>
+$$\begin{array}{ll}\text{minimize} & f(x)\\ \text{subject to} & x\in C,\end{array}\qquad(5.1)$$
+<p>with $x\in\mathbf{R}^n$ and $f$, $C$ convex, is put in ADMM form by copying the variable:</p>
+$$\begin{array}{ll}\text{minimize} & f(x)+g(z)\\ \text{subject to} & x-z=0,\end{array}\qquad g=I_C.$$
+<p>The scaled augmented Lagrangian is $L_\rho(x,z,u)=f(x)+g(z)+(\rho/2)\|x-z+u\|_2^2$, and scaled ADMM is</p>
+$$\begin{aligned}x^{k+1}&:=\operatorname*{argmin}_x\Big(f(x)+(\rho/2)\|x-z^k+u^k\|_2^2\Big)\\ z^{k+1}&:=\Pi_C(x^{k+1}+u^k)\\ u^{k+1}&:=u^k+x^{k+1}-z^{k+1}.\end{aligned}$$
+<p>The $x$-update is a prox evaluation of $f$; the $z$-update is a projection onto $C$ (§4.1). $f$ need not be smooth. Extra constraints can be folded into $f$ by setting it to $+\infty$ where they fail; the $x$-update then becomes a constrained problem over $\operatorname{dom}f=\{x\mid f(x)\lt\infty\}$. This flexibility is the point: put the "hard" constraints wherever the corresponding subproblem stays easy.</p>
+<p>For every problem with constraint $x-z=0$ (so $A=I$, $B=-I$, $c=0$), the residuals take the simple form</p>
+$$r^k=x^k-z^k,\qquad s^k=-\rho(z^k-z^{k-1}).$$
+<p><em>(From the slides.)</em> The slides present this algorithm as "constrained convex optimization", the first example of ADMM.</p>
+
+<h4>Convex feasibility (§5.1)</h4>
+<p><strong>Alternating projections (§5.1.1).</strong> To find a point in the intersection of two closed nonempty convex sets $C$ and $D$, the classical method (von Neumann, 1930s) is</p>
+$$x^{k+1}:=\Pi_C(z^k),\qquad z^{k+1}:=\Pi_D(x^{k+1}).$$
+<p>In ADMM form, take $f=I_C$ and $g=I_D$ with constraint $x-z=0$. Both updates become projections:</p>
+$$\begin{aligned}x^{k+1}&:=\Pi_C(z^k-u^k)\\ z^{k+1}&:=\Pi_D(x^{k+1}+u^k)\\ u^{k+1}&:=u^k+x^{k+1}-z^{k+1}.\end{aligned}\qquad(5.2)$$
+<p>The paper identifies this with <em>Dykstra's alternating projections method</em> and reports it to be far more efficient than the classical method. Compared with the classical method, it projects shifted points, the shift being the running sum $u$ of past discrepancies. (Strictly, Dykstra's method as usually stated keeps a separate correction vector for each set and converges to the projection of the starting point onto $C\cap D$; iteration (5.2) keeps the single vector $u$, and in general it produces different iterates and a different point of $C\cap D$.)</p>
+<p>Here the primal residual has a geometric meaning. Since $x^k\in C$ and $z^k\in D$, $\|x^k-z^k\|_2$ is an upper bound on $\operatorname{dist}(C,D)$. Stopping with $\|r^k\|_2\le\epsilon^{\rm pri}$ gives a point of $C$ and a point of $D$ at most $\epsilon^{\rm pri}$ apart, and their midpoint $(1/2)(x^k+z^k)$ lies within $\epsilon^{\rm pri}/2$ of both sets.</p>
+<p><strong>Parallel projections (§5.1.2).</strong> To find a point in $A_1\cap\cdots\cap A_N$ (closed convex sets in $\mathbf{R}^n$), run the two-set method in $\mathbf{R}^{nN}$ with</p>
+$$C=A_1\times\cdots\times A_N,\qquad D=\{(x_1,\dots,x_N)\in\mathbf{R}^{nN}\mid x_1=x_2=\cdots=x_N\}.$$
+<p>Projection onto a product set is componentwise, $\Pi_C(x)=(\Pi_{A_1}(x_1),\dots,\Pi_{A_N}(x_N))$. Projection onto the "diagonal" $D$ replaces every block by the average: $\Pi_D(x)=(\bar x,\dots,\bar x)$ with $\bar x=(1/N)\sum_ix_i$ (minimize $\sum_i\|x_i-w\|^2$ over a common $w$). So each step projects onto every $A_i$ in parallel and then averages:</p>
+$$\begin{aligned}x_i^{k+1}&:=\Pi_{A_i}(z^k-u_i^k)\\ z^{k+1}&:=\frac1N\sum_{i=1}^N(x_i^{k+1}+u_i^k)\\ u_i^{k+1}&:=u_i^k+x_i^{k+1}-z^{k+1},\end{aligned}$$
+<p>with the first and third steps done in parallel over $i$. (Since all blocks of $z$ are equal, a single $z$ is written.) This is the decomposition of §4.4 at work: the indicator of $A_1\cap\cdots\cap A_N$ splits into the sum of the indicators of the $A_i$.</p>
+<p><strong>Simplification.</strong> Average the $u$-update over $i$: $\bar u^{k+1}=\bar u^k+\bar x^{k+1}-z^{k+1}$. The $z$-update says $z^{k+1}=\bar x^{k+1}+\bar u^k$. Substituting, $\bar u^{k+1}=0$. So after the first step the $u_i$ average to zero, and then $z^{k+1}=\bar x^{k+1}$. The algorithm becomes</p>
+$$x_i^{k+1}:=\Pi_{A_i}(\bar x^k-u_i^k),\qquad u_i^{k+1}:=u_i^k+(x_i^{k+1}-\bar x^{k+1}).$$
+<p>So $u_i^k$ is the running sum of the discrepancies $x_i^k-\bar x^k$ (if $u^0=0$). Each iteration projects onto the sets in parallel and averages the projected points. There is a large literature on such successive projection methods (Bauschke and Borwein's survey; applications in image processing; parallel optimization).</p>
+
+<h4>Linear and quadratic programming (§5.2)</h4>
+<p>The standard form quadratic program is</p>
+$$\begin{array}{ll}\text{minimize} & (1/2)x^TPx+q^Tx\\ \text{subject to} & Ax=b,\quad x\ge0,\end{array}\qquad(5.3)$$
+<p>with $x\in\mathbf{R}^n$ and $P\in\mathbf{S}^n_+$; with $P=0$ it is the standard form LP. In ADMM form, keep the equality constraints with the objective and give the nonnegativity to $g$:</p>
+$$f(x)=(1/2)x^TPx+q^Tx,\quad\operatorname{dom}f=\{x\mid Ax=b\},\qquad g=I_{\mathbf{R}^n_+},\qquad\text{constraint }x-z=0.$$
+<p>Scaled ADMM:</p>
+$$\begin{aligned}x^{k+1}&:=\operatorname*{argmin}_x\Big(f(x)+(\rho/2)\|x-z^k+u^k\|_2^2\Big)\\ z^{k+1}&:=(x^{k+1}+u^k)_+\\ u^{k+1}&:=u^k+x^{k+1}-z^{k+1}.\end{aligned}$$
+<p>By §4.2.5 the $x$-update is an equality-constrained least squares problem whose optimality conditions are the linear system</p>
+$$\begin{bmatrix}P+\rho I & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}x^{k+1}\\ \nu\end{bmatrix}+\begin{bmatrix}q-\rho(z^k-u^k)\\ -b\end{bmatrix}=0.$$
+<p>The coefficient matrix does not change across iterations (for fixed $\rho$), so it is factored once. For example, with $P$ diagonal (possibly zero) and $p$ equality constraints, the first $x$-update costs $O(np^2)$ flops and later ones $O(np)$. Each iteration is then one cached KKT solve plus a componentwise positive part. A later section shows how OSQP refines exactly this idea.</p>
+<p><strong>Linear and quadratic cone programming (§5.2.1).</strong> Replacing $x\ge0$ by a conic constraint $x\in K$ turns (5.3) into a quadratic cone program. The only change to ADMM is the $z$-update, which becomes projection onto $K$. For a semidefinite program with $x\in\mathbf{S}^n_+$, project $x^{k+1}+u^k$ onto $\mathbf{S}^n_+$ by an eigenvalue decomposition, keeping the nonnegative eigenvalues and zeroing the negative ones.</p>
+
+<h3>Two examples from the slides: lasso and sparse inverse covariance selection (from the slides)</h3>
+<p>The slides illustrate the patterns with two problems that the paper treats in its §6.</p>
+<div class="ex"><p><strong>Lasso (slides 28–29).</strong> The lasso is</p>
+$$\text{minimize}\quad(1/2)\|Ax-b\|_2^2+\lambda\|x\|_1.$$
+<p>Split it as $f(x)=(1/2)\|Ax-b\|_2^2$, $g(z)=\lambda\|z\|_1$, with constraint $x-z=0$. The $x$-update is a quadratic prox (§4.2) with $P=A^TA$, $q=-A^Tb$ and the identity in place of $A$, and the $z$-update is soft thresholding (§4.4.3). In unscaled form:</p>
+$$\begin{aligned}x^{k+1}&:=(A^TA+\rho I)^{-1}(A^Tb+\rho z^k-y^k)\\ z^{k+1}&:=S_{\lambda/\rho}(x^{k+1}+y^k/\rho)\\ y^{k+1}&:=y^k+\rho(x^{k+1}-z^{k+1}).\end{aligned}$$
+<p>(With $u=y/\rho$ the first line is $(A^TA+\rho I)^{-1}(A^Tb+\rho(z^k-u^k))$.) $A^TA+\rho I$ is always invertible because $\rho\gt0$; the $x$-update is a ridge regression, so ADMM solves the lasso by repeated ridge regressions with a cached factorization.</p>
+<p>Timings reported for a dense $A\in\mathbf{R}^{1500\times5000}$ (1500 measurements, 5000 regressors), from a short Matlab script: factorization (the same as one ridge regression) 1.3 s; each subsequent ADMM iteration 0.03 s; a lasso solve of about 50 iterations 2.9 s; a full regularization path of 30 values of $\lambda$ 4.4 s. The path is cheap because the factorization does not depend on $\lambda$ and each solve is warm-started.</p></div>
+<div class="ex"><p><strong>Sparse inverse covariance selection (slides 30–33).</strong> Let $S$ be the empirical covariance of samples from $\mathcal N(0,\Sigma)$ where $\Sigma^{-1}$ is believed sparse (a Gaussian Markov random field: a zero in $\Sigma^{-1}$ means conditional independence of two components given the rest). Estimate $X=\Sigma^{-1}$ by ℓ1-regularized maximum likelihood,</p>
+$$\text{minimize}\quad\operatorname{Tr}(SX)-\log\det X+\lambda\|X\|_1,$$
+<p>with $\|X\|_1$ the sum of absolute values of the entries. Existing methods include COVSEL and the graphical lasso. In ADMM form, the constraint is $X-Z=0$ with $f(X)=\operatorname{Tr}(SX)-\log\det X$ and $g(Z)=\lambda\|Z\|_1$:</p>
+$$\begin{aligned}X^{k+1}&:=\operatorname*{argmin}_X\Big(\operatorname{Tr}(SX)-\log\det X+(\rho/2)\|X-Z^k+U^k\|_F^2\Big)\\ Z^{k+1}&:=S_{\lambda/\rho}(X^{k+1}+U^k)\\ U^{k+1}&:=U^k+(X^{k+1}-Z^{k+1}),\end{aligned}$$
+<p>with soft thresholding applied entrywise.</p>
+<p><em>The $X$-update in closed form.</em> Setting the gradient to zero (with the implicit constraint $X\succ0$): $S-X^{-1}+\rho(X-Z^k+U^k)=0$, that is,</p>
+$$\rho X-X^{-1}=\rho(Z^k-U^k)-S.$$
+<p>Take the eigendecomposition $\rho(Z^k-U^k)-S=Q\Lambda Q^T$, $\Lambda=\operatorname{diag}(\lambda_1,\dots,\lambda_n)$ (here $\lambda_i$ are eigenvalues, not the regularization weight). Multiplying by $Q^T$ on the left and $Q$ on the right, the equation becomes $\rho\tilde X-\tilde X^{-1}=\Lambda$ for $\tilde X=Q^TXQ$. Look for a diagonal solution: each diagonal entry must solve $\rho t-1/t=\lambda_i$, i.e. $\rho t^2-\lambda_it-1=0$, whose positive root is</p>
+$$\tilde X_{ii}=\frac{\lambda_i+\sqrt{\lambda_i^2+4\rho}}{2\rho}\gt0.$$
+<p>Then $X^{k+1}=Q\tilde XQ^T$ is positive definite and satisfies the optimality condition, so it is the minimizer. The cost of an $X$-update is one symmetric eigendecomposition.</p>
+<p>Reported experiment: $\Sigma^{-1}$ of size $1000\times1000$ with $10^4$ nonzeros. The graphical lasso (Fortran) took 20 seconds to 3 minutes, ADMM (Matlab) 3 to 10 minutes, depending on $\lambda$; for comparison COVSEL took over 25 minutes on a $400\times400$ tridiagonal $\Sigma^{-1}$. A rough experiment, but untuned ADMM is in the same range as specialized methods.</p></div>
+
+<h3>Consensus and sharing (§7)</h3>
+<p>This section treats two generic problems, consensus and sharing, with ADMM methods that are naturally distributed. Distributed consensus via ADMM goes back to Bertsekas and Tsitsiklis in the 1980s; more recent work includes the survey of Nedić and Ozdaglar and applications in signal processing and wireless communications.</p>
+
+<h4>Global variable consensus optimization (§7.1)</h4>
+<p>Consider a single variable and an objective split into $N$ terms:</p>
+$$\text{minimize}\quad f(x)=\sum_{i=1}^Nf_i(x),$$
+<p>with $x\in\mathbf{R}^n$ and $f_i:\mathbf{R}^n\to\mathbf{R}\cup\{+\infty\}$ convex. Each term can encode constraints by taking the value $+\infty$. The goal is to let each term be handled by its own processor. In model fitting, $x$ is the parameter vector and $f_i$ the loss on the $i$th block of data; the data sources jointly fit one global model.</p>
+<p>Introduce local copies $x_i\in\mathbf{R}^n$ and a global variable $z$:</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^Nf_i(x_i)\\ \text{subject to} & x_i-z=0,\quad i=1,\dots,N.\end{array}\qquad(7.1)$$
+<p>This is the <em>global consensus problem</em>: all local variables must agree. It turns an additive objective $\sum_if_i(x)$, which does not split because every term shares $x$, into a separable one $\sum_if_i(x_i)$. ADMM can be derived from the augmented Lagrangian</p>
+$$L_\rho(x_1,\dots,x_N,z,y)=\sum_{i=1}^N\Big(f_i(x_i)+y_i^T(x_i-z)+(\rho/2)\|x_i-z\|_2^2\Big),$$
+<p>or read off from §5 with variable $(x_1,\dots,x_N)\in\mathbf{R}^{nN}$ and $C=\{(x_1,\dots,x_N)\mid x_1=\cdots=x_N\}$. The algorithm is</p>
+$$\begin{aligned}x_i^{k+1}&:=\operatorname*{argmin}_{x_i}\Big(f_i(x_i)+y_i^{kT}(x_i-z^k)+(\rho/2)\|x_i-z^k\|_2^2\Big)\\ z^{k+1}&:=\frac1N\sum_{i=1}^N\Big(x_i^{k+1}+(1/\rho)y_i^k\Big)\\ y_i^{k+1}&:=y_i^k+\rho(x_i^{k+1}-z^{k+1}).\end{aligned}$$
+<p>($y_i^{kT}$ means $(y_i^k)^T$.) The $x_i$- and $y_i$-steps run independently for each $i$. The $z$-update, done by a <em>central collector</em> or <em>fusion center</em>, comes from minimizing $\sum_i\big(-y_i^{kT}z+(\rho/2)\|x_i^{k+1}-z\|^2\big)$ over $z$; it is the projection of $x^{k+1}+(1/\rho)y^k$ onto the set $C$ of block-constant vectors.</p>
+<p><strong>Simplification.</strong> Write $\bar w$ for the average over $i$. The $z$-update is $z^{k+1}=\bar x^{k+1}+(1/\rho)\bar y^k$, and averaging the $y$-update gives $\bar y^{k+1}=\bar y^k+\rho(\bar x^{k+1}-z^{k+1})$. Substituting the first into the second, $\bar y^{k+1}=0$: after one iteration the dual variables average to zero, and then $z^k=\bar x^k$. ADMM becomes</p>
+$$\begin{aligned}x_i^{k+1}&:=\operatorname*{argmin}_{x_i}\Big(f_i(x_i)+y_i^{kT}(x_i-\bar x^k)+(\rho/2)\|x_i-\bar x^k\|_2^2\Big)\\ y_i^{k+1}&:=y_i^k+\rho(x_i^{k+1}-\bar x^{k+1}).\end{aligned}$$
+<p>Parallel projections (§5.1.2) is the special case in which every $f_i$ is the indicator of a convex set. The algorithm is intuitive: each dual variable $y_i$ accumulates processor $i$'s past disagreement with the average and pushes it toward consensus, while the quadratic term pulls $x_i$ toward the current average and $f_i$ pulls it toward its own preferred value. Each processor handles only its own term plus a quadratic whose linear part is updated every iteration; the updates are arranged so that the local variables converge to a common value, which solves the full problem.</p>
+<p><strong>Residuals.</strong> For consensus ADMM,</p>
+$$r^k=(x_1^k-\bar x^k,\dots,x_N^k-\bar x^k),\qquad s^k=-\rho(\bar x^k-\bar x^{k-1},\dots,\bar x^k-\bar x^{k-1}),$$
+$$\|r^k\|_2^2=\sum_{i=1}^N\|x_i^k-\bar x^k\|_2^2,\qquad\|s^k\|_2^2=N\rho^2\|\bar x^k-\bar x^{k-1}\|_2^2.$$
+<p>The primal residual norm squared is $N$ times the empirical variance of $x_1^k,\dots,x_N^k$ around their mean: a natural measure of lack of consensus. The dual residual measures how much the average is still moving.</p>
+<p><strong>Statistical interpretation.</strong> Let $f_i$ be the negative log-likelihood of the parameter given processor $i$'s data. Completing the square in the $x_i$-update,</p>
+$$y_i^{kT}(x_i-\bar x^k)+(\rho/2)\|x_i-\bar x^k\|_2^2=(\rho/2)\big\|x_i-(\bar x^k-(1/\rho)y_i^k)\big\|_2^2+\text{const},$$
+<p>which is, up to a constant, the negative log-density of a Gaussian prior centred at $\bar x^k-(1/\rho)y_i^k$ with covariance $(1/\rho)I$. So $x_i^{k+1}$ is the <em>maximum a posteriori</em> estimate from processor $i$'s data under that prior. The prior mean is the previous consensus, shifted by the "price" $y_i^k$ of processor $i$'s past disagreement. (The paper and slides write this prior as $\mathcal N(\bar x^k+(1/\rho)y_i^k,\rho I)$; the expression above is what the completed square gives with the sign conventions used here, and the conclusion is the same.) A matrix penalty in place of $\rho$ (§3.4.2) changes the prior covariance accordingly. Each processor needs only a Gaussian-prior MAP routine, whatever its data look like, and the protocol produces the global maximum likelihood estimate.</p>
+
+<h4>Global variable consensus with regularization (§7.1.1)</h4>
+<p>Let the central collector handle an extra term $g$ (a regularizer or simple constraint):</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^Nf_i(x_i)+g(z)\\ \text{subject to} & x_i-z=0,\quad i=1,\dots,N.\end{array}\qquad(7.2)$$
+<p>ADMM is</p>
+$$\begin{aligned}x_i^{k+1}&:=\operatorname*{argmin}_{x_i}\Big(f_i(x_i)+y_i^{kT}(x_i-z^k)+(\rho/2)\|x_i-z^k\|_2^2\Big)&&(7.3)\\ z^{k+1}&:=\operatorname*{argmin}_z\Big(g(z)+\sum_{i=1}^N\big(-y_i^{kT}z+(\rho/2)\|x_i^{k+1}-z\|_2^2\big)\Big)&&(7.4)\\ y_i^{k+1}&:=y_i^k+\rho(x_i^{k+1}-z^{k+1}).&&(7.5)\end{aligned}$$
+<p>Collecting terms, $\sum_i\big(-y_i^{kT}z+(\rho/2)\|x_i^{k+1}-z\|^2\big)=(N\rho/2)\|z-\bar x^{k+1}-(1/\rho)\bar y^k\|^2+\text{const}$, so the $z$-update is averaging followed by a prox step:</p>
+$$z^{k+1}:=\operatorname*{argmin}_z\Big(g(z)+(N\rho/2)\|z-\bar x^{k+1}-(1/\rho)\bar y^k\|_2^2\Big).$$
+<p>Now $\bar y^k$ is not zero in general, so it cannot be dropped. For $g(z)=\lambda\|z\|_1$ the update is soft thresholding, $z^{k+1}:=S_{\lambda/(N\rho)}(\bar x^{k+1}+(1/\rho)\bar y^k)$; for $g=I_{\mathbf{R}^n_+}$ it is $z^{k+1}:=(\bar x^{k+1}+(1/\rho)\bar y^k)_+$. (The paper prints a minus sign inside these two formulas; the plus sign is the one that follows from the averaging formula just above it and from the scaled form below.) The scaled form is often simpler:</p>
+$$\begin{aligned}x_i^{k+1}&:=\operatorname*{argmin}_{x_i}\Big(f_i(x_i)+(\rho/2)\|x_i-z^k+u_i^k\|_2^2\Big)&&(7.6)\\ z^{k+1}&:=\operatorname*{argmin}_z\Big(g(z)+(N\rho/2)\|z-\bar x^{k+1}-\bar u^k\|_2^2\Big)&&(7.7)\\ u_i^{k+1}&:=u_i^k+x_i^{k+1}-z^{k+1}.&&(7.8)\end{aligned}$$
+
+<h4>General form consensus optimization (§7.2)</h4>
+<p>Now each local variable $x_i\in\mathbf{R}^{n_i}$ holds only a <em>selection</em> of the components of a global $z\in\mathbf{R}^n$, and the objective $f_1(x_1)+\cdots+f_N(x_N)$ is separable. A map $g=\mathcal G(i,j)$ says that local component $(x_i)_j$ corresponds to global component $z_g$. Consensus means</p>
+$$(x_i)_j=z_{\mathcal G(i,j)},\quad i=1,\dots,N,\quad j=1,\dots,n_i.$$
+<p>If $\mathcal G(i,j)=j$ for all $i$, each $x_i$ is a full copy of $z$ and this is global consensus. The general form is useful when $n_i\ll n$. In model fitting, $z$ is the full parameter vector and the data are spread over $N$ processors; $x_i$ holds only the coefficients of features that actually appear (nonzero) in block $i$. With documents as examples and words as features, each processor deals only with the words in its own corpus. High-dimensional sparse data benefit most.</p>
+<p>Define $\tilde z_i\in\mathbf{R}^{n_i}$ by $(\tilde z_i)_j=z_{\mathcal G(i,j)}$: the global variable's view of what $x_i$ should be. The problem is</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^Nf_i(x_i)\\ \text{subject to} & x_i-\tilde z_i=0,\quad i=1,\dots,N,\end{array}\qquad(7.9)$$
+<p>with variables $x_1,\dots,x_N$ and $z$ (each $\tilde z_i$ is linear in $z$).</p>
+<p><strong>The picture (Fig. 7.1).</strong> A bipartite graph. On the left are $N=3$ boxes for the objective terms $f_1,f_2,f_3$, each with small terminals for the components of its local variable: four for $x_1$ ($n_1=4$), two for $x_2$ ($n_2=2$), three for $x_3$ ($n_3=3$). On the right are the $n=4$ global components $z_1,\dots,z_4$. Each line joins one local component to the global component it must equal; every edge is one scalar consensus constraint. $x_1$ connects to all four global components, while $x_2$ and $x_3$ connect to only some of them, so several lines converge on each $z_g$.</p>
+<p>The augmented Lagrangian is</p>
+$$L_\rho(x,z,y)=\sum_{i=1}^N\Big(f_i(x_i)+y_i^T(x_i-\tilde z_i)+(\rho/2)\|x_i-\tilde z_i\|_2^2\Big),$$
+<p>with $y_i\in\mathbf{R}^{n_i}$, and ADMM is</p>
+$$\begin{aligned}x_i^{k+1}&:=\operatorname*{argmin}_{x_i}\Big(f_i(x_i)+y_i^{kT}x_i+(\rho/2)\|x_i-\tilde z_i^k\|_2^2\Big)\\ z^{k+1}&:=\operatorname*{argmin}_z\sum_{i=1}^N\Big(-y_i^{kT}\tilde z_i+(\rho/2)\|x_i^{k+1}-\tilde z_i\|_2^2\Big)\\ y_i^{k+1}&:=y_i^k+\rho(x_i^{k+1}-\tilde z_i^{k+1}),\end{aligned}$$
+<p>with the $x_i$- and $y_i$-updates in parallel. (In the $x$-update the term $-y_i^{kT}\tilde z_i^k$ is constant and has been dropped.) The $z$-objective is a sum over edges of terms each involving one component $z_g$, so it separates by component. Setting the derivative in $z_g$ to zero,</p>
+$$z_g^{k+1}:=\frac{\sum_{\mathcal G(i,j)=g}\Big((x_i^{k+1})_j+(1/\rho)(y_i^k)_j\Big)}{\sum_{\mathcal G(i,j)=g}1}:$$
+<p>$z_g$ is the average of all entries of $x_i^{k+1}+(1/\rho)y_i^k$ that map to $g$. The argument used for global consensus shows that after the first iteration $\sum_{\mathcal G(i,j)=g}(y_i^k)_j=0$ for every $g$, so</p>
+$$z_g^{k+1}:=\frac1{k_g}\sum_{\mathcal G(i,j)=g}(x_i^{k+1})_j,$$
+<p>where $k_g$ is the number of local entries mapped to $z_g$. The $z$-update is <em>local</em> averaging: only the processors that have an opinion about feature $g$ vote on it.</p>
+<p><strong>General form consensus with regularization (§7.2.1).</strong> Adding $g(z)$ to the objective,</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^Nf_i(x_i)+g(z)\\ \text{subject to} & x_i-\tilde z_i=0,\quad i=1,\dots,N,\end{array}\qquad(7.10)$$
+<p>the $z$-update becomes the local averaging step (of the entries of $x_i^{k+1}+(1/\rho)y_i^k$, since the dual variables no longer sum to zero) followed by the proximity operator $\operatorname{prox}_{g,k_g\rho}$, exactly as in the global case (for separable $g$, component by component).</p>
+
+<h4>Sharing (§7.3)</h4>
+<p>The <em>sharing problem</em> is</p>
+$$\text{minimize}\quad\sum_{i=1}^Nf_i(x_i)+g\Big(\sum_{i=1}^Nx_i\Big),\qquad(7.11)$$
+<p>with $x_i\in\mathbf{R}^n$, local costs $f_i$, and a shared objective $g$ of the sum. Think of $x_i$ as agent $i$'s choice: each agent minimizes its own cost while sharing the cost $g$ of the aggregate. The problem matters both because many problems take this form and because it is dual to consensus. Copy the variables:</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^Nf_i(x_i)+g\big(\sum_{i=1}^Nz_i\big)\\ \text{subject to} & x_i-z_i=0,\quad i=1,\dots,N.\end{array}\qquad(7.12)$$
+<p>Scaled ADMM:</p>
+$$\begin{aligned}x_i^{k+1}&:=\operatorname*{argmin}_{x_i}\Big(f_i(x_i)+(\rho/2)\|x_i-z_i^k+u_i^k\|_2^2\Big)\\ z^{k+1}&:=\operatorname*{argmin}_z\Big(g\big(\textstyle\sum_iz_i\big)+(\rho/2)\sum_{i=1}^N\|z_i-u_i^k-x_i^{k+1}\|_2^2\Big)\\ u_i^{k+1}&:=u_i^k+x_i^{k+1}-z_i^{k+1}.\end{aligned}$$
+<p>The first and last steps are parallel over $i$. The $z$-update has $Nn$ variables, but it reduces to $n$.</p>
+<p><strong>Reducing the $z$-update.</strong> Write $a_i=u_i^k+x_i^{k+1}$ and add the variable $\bar z=(1/N)\sum_iz_i$, so that $\sum_iz_i=N\bar z$:</p>
+$$\begin{array}{ll}\text{minimize} & g(N\bar z)+(\rho/2)\sum_{i=1}^N\|z_i-a_i\|_2^2\\ \text{subject to} & \bar z=(1/N)\sum_{i=1}^Nz_i.\end{array}$$
+<p>For fixed $\bar z$, minimizing $\sum_i\|z_i-a_i\|^2$ subject to the average of the $z_i$ being $\bar z$ is a projection onto an affine set: shift every $a_i$ by the same vector so that the average moves from $\bar a$ to $\bar z$,</p>
+$$z_i=a_i+\bar z-\bar a.\qquad(7.13)$$
+<p>Then $\sum_i\|z_i-a_i\|^2=N\|\bar z-\bar a\|^2$, and $\bar z$ solves the $n$-variable problem $\text{minimize}\ g(N\bar z)+(N\rho/2)\|\bar z-\bar a\|_2^2$, after which (7.13) recovers the $z_i$.</p>
+<p><strong>The dual variables agree.</strong> Substituting (7.13) into the $u$-update,</p>
+$$u_i^{k+1}=a_i-z_i^{k+1}=\bar a-\bar z^{k+1}=\bar u^k+\bar x^{k+1}-\bar z^{k+1},\qquad(7.14)$$
+<p>which does not depend on $i$. So all the $u_i$ are equal and can be replaced by one $u\in\mathbf{R}^n$. Also $z_i^k=x_i^k+\bar z^k-\bar x^k$ (from (7.13) with $a_i=u^{k-1}+x_i^k$). Substituting into the $x$-update, the algorithm is</p>
+$$\begin{aligned}x_i^{k+1}&:=\operatorname*{argmin}_{x_i}\Big(f_i(x_i)+(\rho/2)\|x_i-x_i^k+\bar x^k-\bar z^k+u^k\|_2^2\Big)\\ \bar z^{k+1}&:=\operatorname*{argmin}_{\bar z}\Big(g(N\bar z)+(N\rho/2)\|\bar z-u^k-\bar x^{k+1}\|_2^2\Big)\\ u^{k+1}&:=u^k+\bar x^{k+1}-\bar z^{k+1}.\end{aligned}$$
+<p>The $x$-updates run in parallel. The $\bar z$-update gathers the $x_i^{k+1}$ to form $\bar x^{k+1}$ and solves one problem in $n$ variables. After the $u$-update, the vector $\bar x^{k+1}-\bar z^{k+1}+u^{k+1}$ is broadcast to the agents, which is all they need for their next update.</p>
+<p><strong>Duality (§7.3.1).</strong> Attach multipliers $\nu_i$ to $x_i-z_i=0$ in (7.12). Minimizing the Lagrangian over $x_i$ gives $-f_i^*(-\nu_i)$. Minimizing $g(\sum_iz_i)-\sum_i\nu_i^Tz_i$ over the $z_i$ gives $-g^*(\nu)$ if all $\nu_i$ equal a common $\nu$, and $-\infty$ otherwise (if two $\nu_i$ differ, move the $z_i$ in opposite directions keeping their sum fixed and the Lagrangian decreases without bound). So the dual function is</p>
+$$\Gamma(\nu_1,\dots,\nu_N)=\begin{cases}-g^*(\nu_1)-\sum_if_i^*(-\nu_i) & \nu_1=\nu_2=\cdots=\nu_N\\ -\infty & \text{otherwise.}\end{cases}$$
+<p>With $\psi=g^*$ and $h_i(\nu)=f_i^*(-\nu)$, maximizing $\Gamma$ is the problem</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^Nh_i(\nu_i)+\psi(\nu)\\ \text{subject to} & \nu_i-\nu=0,\end{array}\qquad(7.15)$$
+<p>in variables $\nu,\nu_1,\dots,\nu_N\in\mathbf{R}^n$, which is precisely a regularized global consensus problem (7.2). Under strong duality, the ADMM dual iterates for sharing converge to its solution: $y^k=\rho u^k\to\nu^\star$. In the other direction, attaching multipliers $d_i$ to $\nu_i-\nu=0$ in (7.15) and dualizing gives</p>
+$$\text{minimize}\quad\sum_{i=1}^Nf_i(d_i)+g\Big(\sum_{i=1}^Nd_i\Big),$$
+<p>the sharing problem again, because closed convex functions equal their biconjugates ($f^{**}=f$, $g^{**}=g$). So running ADMM on the consensus problem gives dual iterates $d_i^k\to x_i^\star$. Consensus and sharing are dual to each other, and either can be solved by running ADMM on the other (related to Fukushima's "dual ADMM").</p>
+<p><strong>Optimal exchange (§7.3.2).</strong> The <em>exchange problem</em> is</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^Nf_i(x_i)\\ \text{subject to} & \sum_{i=1}^Nx_i=0,\end{array}\qquad(7.16)$$
+<p>the sharing problem with $g=I_{\{0\}}$. Component $j$ of $x_i$ is a quantity of commodity $j$: if $(x_i)_j\ge0$, agent $i$ receives that amount from the exchange; if $(x_i)_j\lt0$, it contributes $|(x_i)_j|$. The constraint $\sum_ix_i=0$ is market clearing: every commodity balances. Such problems have a long history in economics (Walras, Arrow–Debreu, Uzawa). Either specialize the sharing algorithm (with $g=I_{\{0\}}$ the $\bar z$-update returns $\bar z=0$) or treat (7.16) as a constrained problem (5.1) with $C=\{x\in\mathbf{R}^{nN}\mid x_1+\cdots+x_N=0\}$. Either way, <em>exchange ADMM</em> is</p>
+$$x_i^{k+1}:=\operatorname*{argmin}_{x_i}\Big(f_i(x_i)+(\rho/2)\|x_i-x_i^k+\bar x^k+u^k\|_2^2\Big),\qquad u^{k+1}:=u^k+\bar x^{k+1}.$$
+<p>The unscaled form is instructive. With $y=\rho u$ and expanding the square,</p>
+$$x_i^{k+1}:=\operatorname*{argmin}_{x_i}\Big(f_i(x_i)+y^{kT}x_i+(\rho/2)\|x_i-(x_i^k-\bar x^k)\|_2^2\Big),\qquad y^{k+1}:=y^k+\rho\bar x^{k+1}.$$
+<p>The vector $y^k$ converges to an optimal dual variable, a vector of clearing prices. The proximal term penalizes $x_i$ for moving away from $x_i^k-\bar x^k$, which is agent $i$'s previous trade after removing its share of the excess, i.e. the previous trade projected onto the market-clearing set. The $x_i$-updates run in parallel; the $u$-update gathers (or averages) the $x_i^{k+1}$ and broadcasts $\bar x^{k+1}+u^{k+1}$.</p>
+<p><strong>Tâtonnement.</strong> Exchange ADMM is a form of Walrasian <em>tâtonnement</em>: a market reaches equilibrium by raising the price of goods in excess demand and lowering the price of goods in excess supply. Dual decomposition is the simplest version: each agent minimizes $f_i(x_i)+y^Tx_i$ (its cost plus the cost of its trades at prices $y$), and a "secretary of the market" adjusts prices according to the imbalance. The one thing ADMM adds is the proximal term in each agent's problem, a penalty for departing from its previous market-clearing trade. Once the prices $y^k$ have settled, that penalty no longer matters.</p>
+<p><em>(From the slides.)</em> The slides add: the exchange problem is the dual of consensus; the optimal $y^\star$ is a set of valid prices, suggesting a real or virtual payment $(y^\star)^Tx_i$ by agent $i$; ADMM adds proximal regularization to the simplest tâtonnement process and converges far more robustly than dual decomposition.</p>
+
+<h4>Consensus and exchange examples (from the slides)</h4>
+<p><strong>Consensus classification (slides 39–43).</strong> Data $(a_i,b_i)$, $i=1,\dots,N$, with $a_i\in\mathbf{R}^n$ and labels $b_i\in\{-1,+1\}$. A linear classifier $\operatorname{sign}(a^Tw+v)$ has weight $w$ and offset $v$; example $i$ has margin $b_i(a_i^Tw+v)$, which should be positive. Choose $(w,v)$ to minimize</p>
+$$\frac1N\sum_{i=1}^Nl\big(b_i(a_i^Tw+v)\big)+r(w),$$
+<p>where $l$ is a loss (hinge, logistic, probit, exponential, …) and $r$ a regularizer (ℓ2, ℓ1, …). Split the data into blocks and solve by consensus ADMM, with $r$ handled by the collector as in §7.1.1. The example uses the hinge loss $l(u)=(1-u)_+$ with ℓ2 regularization, $n=2$ and $N=400$ points, split into 20 groups in the worst possible way: each group contains only positive or only negative examples, so no group alone can locate the boundary.</p>
+<p><strong>The picture.</strong> Three scatter plots (iterations 1, 5 and 40) show the two classes as blue circles on the left and green crosses on the right of the plane. Red dashed lines are the 20 local classifiers; a solid black line is the consensus classifier. At iteration 1 the local lines fan out in all directions through the middle of the data and the consensus line is tilted badly. By iteration 40 the local and consensus lines coincide, nearly vertical, in the gap between the classes.</p>
+<p><strong>Distributed lasso (slide 44).</strong> A dense $A\in\mathbf{R}^{400000\times8000}$ (about 30 GB), split into 80 subsystems on 10 eight-core machines (Amazon EC2), with a C/MPI solver and no tuned linear algebra. Loading data 30 s; factorization 5 min; each subsequent ADMM iteration 0.5–2 s; a lasso solve (about 15 iterations) 5–6 min.</p>
+<p><strong>Distributed dynamic energy management (slides 48–57).</strong> $N$ devices exchange power over periods $t=1,\dots,T$. $x_i\in\mathbf{R}^T$ is device $i$'s power flow profile, $f_i(x_i)$ its cost (with constraints encoded as $+\infty$), and $x_1+\cdots+x_N=0$ is energy balance in every period. This is an exchange problem, and exchange ADMM gives a distributed method: each device optimizes its own profile with a quadratic regularization for coordination, and the energy imbalance (the residual) is driven to zero. The example has 10 devices: three generators (costs, limits, ramp constraints), two fixed loads (infinite cost for not supplying the load), a shiftable load (a minimum total energy over an interval, per-period limits), an electric vehicle charging system (a shortfall cost for missing the desired charge), a battery (capacity and charge/discharge limits), an HVAC thermal load (temperature limits), and an external tie that buys or sells at price $p^{\rm ext}(t)\pm\gamma(t)$. <strong>The picture.</strong> The convergence slides show, iteration by iteration, the generator profiles at iteration $k$ (dashed) against the optimal profiles (solid) on the left, and the imbalance vector $\bar x^k$ over the 24 periods on the right. As $k$ grows the dashed curves settle onto the solid ones; by $k=50$ they coincide and the imbalance is flat at zero.</p>
+
+<h3>Monotone operator splitting (from the slides)</h3>
+<p>The monotone operator slides give a second derivation of ADMM, as an instance of Douglas–Rachford splitting.</p>
+<p><strong>Background.</strong> These definitions come from the EE364b lecture that precedes these slides and are recalled here. A set-valued map $F$ on $\mathbf{R}^n$ is <em>monotone</em> if $(u-v)^T(x-y)\ge0$ whenever $u\in F(x)$ and $v\in F(y)$, and <em>maximal monotone</em> if its graph is not properly contained in the graph of another monotone map. The subdifferential $\partial f$ of a closed proper convex $f$ is maximal monotone, and $0\in\partial f(x)$ means $x$ minimizes $f$. For $\lambda\gt0$ the <em>resolvent</em> of $F$ is $R_F=(I+\lambda F)^{-1}$ and its <em>Cayley operator</em> is $C_F=2R_F-I$. For maximal monotone $F$, $R_F$ is single-valued and defined everywhere, and $C_F$ is nonexpansive (Lipschitz with constant 1). For $F=\partial f$, $R_F(v)=\operatorname*{argmin}_x\big(f(x)+(1/2\lambda)\|x-v\|_2^2\big)=\operatorname{prox}_{\lambda f}(v)$: $z=R_F(v)$ means $v\in z+\lambda\partial f(z)$, which is the optimality condition of that prox problem. For $F=\partial I_C=N_C$ (the normal cone), $R_F=\Pi_C$.</p>
+
+<h4>Operator splitting and the main result</h4>
+<p>We want to solve $0\in F(x)$ with $F$ maximal monotone. <em>Operator splitting</em> writes $F=A+B$ with $A$ and $B$ maximal monotone and uses only the resolvents</p>
+$$R_A=(I+\lambda A)^{-1},\qquad R_B=(I+\lambda B)^{-1}$$
+<p>(or the Cayley operators $C_A=2R_A-I$, $C_B=2R_B-I$). This pays off when $R_A$ and $R_B$ are much easier to evaluate than $R_F$, just as $\operatorname{prox}_f$ and $\operatorname{prox}_g$ may each be easy while $\operatorname{prox}_{f+g}$ is not. Since $C_A$ and $C_B$ are nonexpansive, so is their composition $C_AC_B$.</p>
+<div class="thm"><p><strong>Main result.</strong> For $A$, $B$ maximal monotone and $\lambda\gt0$,</p>
+$$0\in A(x)+B(x)\quad\Longleftrightarrow\quad C_AC_B(z)=z,\ \ x=R_B(z)\ \text{for some }z.$$
+<p>So solutions of the inclusion are obtained from fixed points of the nonexpansive operator $C_AC_B$.</p></div>
+<p><em>Proof.</em> ($\Leftarrow$, the direction the slides prove.) Write $C_AC_B(z)=z$ and $x=R_B(z)$ as four equations:</p>
+$$x=R_B(z),\qquad\tilde z=2x-z,\qquad\tilde x=R_A(\tilde z),\qquad z=2\tilde x-\tilde z.$$
+<p>(The second is $\tilde z=C_B(z)$; the third and fourth say $C_A(\tilde z)=z$.) Subtracting the fourth from the second gives $\tilde z-z=2x-z-2\tilde x+\tilde z$, so $x=\tilde x$. The fourth equation then reads $2x=\tilde z+z$. By the definition of resolvents, $x=R_B(z)$ means $z\in x+\lambda B(x)$, and $x=\tilde x=R_A(\tilde z)$ means $\tilde z\in x+\lambda A(x)$. Adding,</p>
+$$\tilde z+z\in2x+\lambda\big(A(x)+B(x)\big),\quad\text{and}\quad\tilde z+z=2x,$$
+<p>so $0\in A(x)+B(x)$. ($\Rightarrow$, not needed for the algorithm and added here for completeness.) If $0\in A(x)+B(x)$, pick $b\in B(x)$ with $-b\in A(x)$ and set $z=x+\lambda b$. Then $R_B(z)=x$, $C_B(z)=2x-z=x-\lambda b$, and since $x-\lambda b\in x+\lambda A(x)$, $R_A(x-\lambda b)=x$ and $C_A(x-\lambda b)=2x-(x-\lambda b)=z$. $\blacksquare$</p>
+
+<h4>Peaceman–Rachford and Douglas–Rachford splitting</h4>
+<p>The undamped iteration $z^{k+1}=C_AC_B(z^k)$ is <em>Peaceman–Rachford splitting</em>. A composition of nonexpansive maps need not converge under iteration (a rotation is nonexpansive), so Peaceman–Rachford needs $C_A$ or $C_B$ to be a contraction. The damped iteration</p>
+$$z^{k+1}:=(1/2)(I+C_AC_B)(z^k)$$
+<p>is <em>Douglas–Rachford splitting</em>. Averaging a nonexpansive map with the identity makes the iteration converge to a fixed point whenever one exists, so D-R always converges when $0\in A(x)+B(x)$ has a solution. Both methods date from the mid-1950s.</p>
+<p><strong>Unrolled form.</strong> D-R can be written as</p>
+$$\begin{aligned}x^{k+1/2}&:=R_B(z^k)\\ z^{k+1/2}&:=2x^{k+1/2}-z^k\\ x^{k+1}&:=R_A(z^{k+1/2})\\ z^{k+1}&:=z^k+x^{k+1}-x^{k+1/2}.\end{aligned}$$
+<p>The first two lines compute $z^{k+1/2}=C_B(z^k)$, and $C_A(z^{k+1/2})=2x^{k+1}-z^{k+1/2}$. The last line follows from</p>
+$$z^{k+1}=\tfrac12\big(2x^{k+1}-z^{k+1/2}\big)+\tfrac12z^k=x^{k+1}-\tfrac12(2x^{k+1/2}-z^k)+\tfrac12z^k=z^k+x^{k+1}-x^{k+1/2}.$$
+<p>The difference $x^{k+1}-x^{k+1/2}$ acts as a residual (at a solution the two half-steps agree), and $z^k$ is the running sum of residuals, just like the scaled dual variable in ADMM. The D-R algorithm can be rearranged in many ways and is equivalent to many other algorithms, often not obviously. It needs very little (maximal monotone $A$, $B$ and existence of a solution), and handles $A$ and $B$ separately, through $R_A$ and $R_B$ only.</p>
+
+<h4>ADMM as Douglas–Rachford</h4>
+<p>To minimize $f(x)+g(x)$, solve $0\in\partial f(x)+\partial g(x)$. With $A=\partial g$ and $B=\partial f$, the resolvents are proximal operators and D-R becomes</p>
+$$\begin{aligned}x^{k+1/2}&:=\operatorname*{argmin}_x\Big(f(x)+(1/2\lambda)\|x-z^k\|_2^2\Big)\\ z^{k+1/2}&:=2x^{k+1/2}-z^k\\ x^{k+1}&:=\operatorname*{argmin}_x\Big(g(x)+(1/2\lambda)\|x-z^{k+1/2}\|_2^2\Big)\\ z^{k+1}&:=z^k+x^{k+1}-x^{k+1/2}.\end{aligned}$$
+<p>The slides call this a special case of ADMM. The correspondence can be checked by substitution (this check is an addition to the slides). Write $a^k=x^{k+1/2}$ and $b^k=x^{k+1}$ for the outputs of the $f$-prox and the $g$-prox, and set $w^k=a^k-z^k$. The last D-R line gives $z^{k+1}=b^k-w^k$, and then $2a^{k+1}-z^{k+1}=a^{k+1}+w^{k+1}$ with $w^{k+1}=w^k+a^{k+1}-b^k$. So D-R is</p>
+$$a^{k+1}=\operatorname{prox}_{\lambda f}(b^k-w^k),\qquad w^{k+1}=w^k+a^{k+1}-b^k,\qquad b^{k+1}=\operatorname{prox}_{\lambda g}(a^{k+1}+w^{k+1}).$$
+<p>Compare scaled ADMM for minimize $f(x)+g(z)$ subject to $x-z=0$ with $\rho=1/\lambda$ (§5): $x^{k+1}=\operatorname{prox}_{\lambda f}(z^k-u^k)$, $z^{k+1}=\operatorname{prox}_{\lambda g}(x^{k+1}+u^k)$, $u^{k+1}=u^k+x^{k+1}-z^{k+1}$. The same two prox steps appear, and $w$ is the same kind of running sum of differences between the $f$-output and the $g$-output. The only difference is where the dual update sits: between the two prox steps instead of after the second. The cyclic order ($f$-step, dual update, $g$-step) is the ADMM order ($g$-step, $f$-step, dual update) with the roles of $f$ and $g$ exchanged, started at a different point; with that ADMM's scaled dual variable equal to $-w$, the two iterations coincide step by step.</p>
+<p><strong>Constrained optimization.</strong> For minimize $f(x)$ subject to $x\in C$, take $B=\partial f$ and $A=\partial I_C=N_C$, so $R_B=\operatorname{prox}_f$ and $R_A=\Pi_C$:</p>
+$$x^{k+1/2}:=\operatorname{prox}_f(z^k),\quad z^{k+1/2}:=2x^{k+1/2}-z^k,\quad x^{k+1}:=\Pi_C(z^{k+1/2}),\quad z^{k+1}:=z^k+x^{k+1}-x^{k+1/2}.$$
+<p>(Here $\operatorname{prox}_f$ includes the parameter $\lambda$.) <strong>Dykstra's alternating projections.</strong> To find a point in $C\cap D$, use $\Pi_C$ for the first prox and $\Pi_D$ for the second:</p>
+$$x^{k+1/2}:=\Pi_C(z^k),\quad z^{k+1/2}:=2x^{k+1/2}-z^k,\quad x^{k+1}:=\Pi_D(z^{k+1/2}),\quad z^{k+1}:=z^k+x^{k+1}-x^{k+1/2}.$$
+<p>The slides call this Dykstra's method again (compare (5.2), and the caveat there), and state that it is much faster than classical alternating projections, converging in a finite number of steps for polyhedral $C$ and $D$.</p>
+<div class="ex"><p><strong>Positive semidefinite matrix completion (slides 11–13).</strong> Some entries of a symmetric matrix are known; fill in the others so that the result is positive semidefinite. Take $C=\mathbf{S}^n_+$ and $D=\{X\mid X_{ij}=X_{ij}^{\rm known},\ (i,j)\in\mathcal K\}$, where $\mathcal K$ is the set of known positions. Projection onto $C$: compute $X=\sum_i\lambda_iq_iq_i^T$ and return $\sum_i\max\{0,\lambda_i\}q_iq_i^T$. Projection onto $D$: reset the specified entries to their known values. The example is a $50\times50$ matrix with about half its entries missing, started from $Z^0=0$.</p>
+<p><strong>The picture.</strong> A semilog plot of $\|X^{k+1}-X^{k+1/2}\|_F$ (the gap between the point in $D$ and the point in $C$) against iteration $k$ up to 100. Classical alternating projections (blue) decreases steadily along a straight line on the log scale, passing $10^{-4}$ shortly before iteration 100. Douglas–Rachford (red) starts above $10^2$, wanders between $10^0$ and $10^1$ for about fifteen iterations and then drops vertically off the bottom of the plot at around iteration 17: an exact completion has been found.</p></div>
+
+<h4>Consensus optimization by Douglas–Rachford</h4>
+<p>To minimize $\sum_{i=1}^Nf_i(x)$, write it as minimizing $\sum_if_i(x_i)$ subject to $x\in C=\{(x_1,\dots,x_N)\mid x_1=\cdots=x_N\}$, and apply the constrained D-R with $f(x_1,\dots,x_N)=\sum_if_i(x_i)$. Then:</p>
+<ul>
+<li>The $x^{k+1/2}$-update splits into $N$ parallel problems, $x_i^{k+1/2}:=\operatorname*{argmin}_{x_i}\big(f_i(x_i)+(1/2\lambda)\|x_i-z_i^k\|_2^2\big)$.</li>
+<li>The $x^{k+1}$-update is averaging: $x_i^{k+1}:=\bar z^{k+1/2}=(1/N)\sum_iz_i^{k+1/2}$ for every $i$.</li>
+<li>Since $\bar z^{k+1/2}=2\bar x^{k+1/2}-\bar z^k$, the $z$-update becomes
+$$z_i^{k+1}=z_i^k+2\bar x^{k+1/2}-\bar z^k-x_i^{k+1/2}=z_i^k+(\bar x^{k+1/2}-x_i^{k+1/2})+(\bar x^{k+1/2}-\bar z^k).$$</li>
+<li>Averaging this over $i$: the middle term averages to zero, so $\bar z^{k+1}=\bar x^{k+1/2}$.</li>
+</ul>
+<p>Renaming $x^{k+1/2}$ as $x^{k+1}$ and using $\bar z^k=\bar x^k$, D-R consensus is</p>
+$$x_i^{k+1}:=\operatorname{prox}_{f_i}(z_i^k),\qquad z_i^{k+1}:=z_i^k+(\bar x^{k+1}-x_i^{k+1})+(\bar x^{k+1}-\bar x^k).$$
+<p>Each subsystem keeps $\bar x$, $z_i$ and $x_i$ as local state; per iteration the $x_i$ are gathered, averaged, and $\bar x$ is scattered back.</p>
+<div class="ex"><p><strong>Distributed QP (slides 17–19).</strong> Solve</p>
+$$\begin{array}{ll}\text{minimize} & f(x)=\sum_{i=1}^N(1/2)\|A_ix-b_i\|_2^2\\ \text{subject to} & F_ix\le g_i,\quad i=1,\dots,N,\end{array}$$
+<p>with $x\in\mathbf{R}^n$, where processor $i$ handles one objective term and one block of constraints. D-R consensus with $f_i$ including the indicator of $\{F_ix_i\le g_i\}$ is</p>
+$$x_i^{k+1}:=\operatorname*{argmin}_{F_ix_i\le g_i}\Big((1/2)\|A_ix_i-b_i\|_2^2+(1/2\lambda)\|x_i-z_i^k\|_2^2\Big),\qquad z_i^{k+1}:=z_i^k+(\bar x^{k+1}-x_i^{k+1})+(\bar x^{k+1}-\bar x^k).$$
+<p>The first step is $N$ small QPs solved in parallel; the second coordinates them into a solution of the big QP. Progress is measured by the inequality residual $\mathbf 1^T(F\bar x^k-g)_+$ of the averaged point.</p>
+<p><strong>The picture.</strong> With $n=100$ and $N=10$: the top panel (log scale) shows the constraint residual $\mathbf 1^T(F\bar x^k-g)_+$ falling from about $10^2$ to about $10^{-2}$ over 50 iterations, quickly at first and then slowly; the bottom panel shows $f(\bar x^k)$ falling from about 2000 to the optimal value (dashed, about 500) within roughly 15 iterations and staying there.</p></div>
+
+<h3>OSQP: ADMM for quadratic programs (Stellato et al., 2020)</h3>
+<p>OSQP is a general-purpose QP solver built on ADMM. Its design answers the weaknesses of the plain QP splitting of §5.2: it needs no assumptions on the data (the linear system is always solvable), factors one matrix and reuses it, and detects infeasibility from the iterates.</p>
+
+<h4>The problem (§1.1)</h4>
+<p>OSQP solves</p>
+$$\begin{array}{ll}\text{minimize} & (1/2)x^TPx+q^Tx\\ \text{subject to} & Ax\in\mathcal C,\end{array}\qquad(1)$$
+<p>with $x\in\mathbf{R}^n$, $P\in\mathbf{S}^n_+$, $q\in\mathbf{R}^n$, $A\in\mathbf{R}^{m\times n}$ and $\mathcal C\subseteq\mathbf{R}^m$ nonempty, closed and convex. When $\mathcal C$ is a box $[l,u]=\{z\mid l_i\le z_i\le u_i\}$ with $l_i\in\{-\infty\}\cup\mathbf{R}$ and $u_i\in\mathbf{R}\cup\{+\infty\}$, this is the QP</p>
+$$\begin{array}{ll}\text{minimize} & (1/2)x^TPx+q^Tx\\ \text{subject to} & l\le Ax\le u.\end{array}\qquad(2)$$
+<p>Equality constraints are rows with $l_i=u_i$, and $P=0$ gives an LP. Problem size is described by $(n,m,N)$ with $N=\operatorname{nnz}(P)+\operatorname{nnz}(A)$. Applications include SVMs, the lasso, Huber fitting, portfolio optimization, model predictive control and moving-horizon estimation, signal processing, and QP subproblems inside SQP and branch-and-bound. The paper contrasts three solver families: active-set methods (warm-start well but have exponential worst-case complexity), interior-point methods (robust and accurate but hard to warm start and to scale), and first-order operator splitting methods (cheap iterations, modest accuracy, traditionally unable to detect infeasibility and sensitive to step-size choice).</p>
+
+<h4>Optimality conditions and infeasibility certificates (§2)</h4>
+<p>Introduce $z\in\mathbf{R}^m$:</p>
+$$\begin{array}{ll}\text{minimize} & (1/2)x^TPx+q^Tx\\ \text{subject to} & Ax=z,\quad z\in\mathcal C.\end{array}\qquad(3)$$
+<p>With $y\in\mathbf{R}^m$ the multiplier of $Ax=z$, the optimality conditions are</p>
+$$Ax=z,\qquad(4)$$
+$$Px+q+A^Ty=0,\qquad(5)$$
+$$z\in\mathcal C,\qquad y\in N_{\mathcal C}(z),\qquad(6)$$
+<p>where $N_{\mathcal C}(z)$ is the normal cone of $\mathcal C$ at $z$. The primal and dual residuals are</p>
+$$r_{\rm prim}=Ax-z,\qquad r_{\rm dual}=Px+q+A^Ty.\qquad(7,8)$$
+<p>For a box, (6) becomes $l\le z\le u$ with $y_+^T(z-u)=0$ and $y_-^T(z-l)=0$, where $y_+=\max(y,0)$ and $y_-=\min(y,0)$: a positive multiplier means the upper bound is active, a negative one the lower bound. This is complementary slackness for two-sided constraints with a single signed multiplier.</p>
+<p><strong>Certificates (§2.1).</strong> By a theorem of alternatives (under a constraint qualification), exactly one of the sets</p>
+$$\mathcal P=\{x\in\mathbf{R}^n\mid Ax\in\mathcal C\},\qquad\mathcal D=\{y\in\mathbf{R}^m\mid A^Ty=0,\ S_{\mathcal C}(y)\lt0\}$$
+<p>is nonempty, where $S_{\mathcal C}(y)=\sup_{z\in\mathcal C}y^Tz$ is the support function. Any $y\in\mathcal D$ certifies primal infeasibility: if $Ax\in\mathcal C$ then $0=x^TA^Ty=y^T(Ax)\le S_{\mathcal C}(y)\lt0$, a contradiction. For a box, $S_{[l,u]}(y)=u^Ty_++l^Ty_-$ (each component of $z$ goes to the bound favoured by the sign of $y_i$), so the certificate is</p>
+$$A^Ty=0,\qquad u^Ty_++l^Ty_-\lt0.\qquad(12)$$
+<p>Similarly, $x\in\mathbf{R}^n$ certifies <em>dual</em> infeasibility (the objective is unbounded below on the feasible set, if that set is nonempty) when</p>
+$$Px=0,\qquad q^Tx\lt0,\qquad(Ax)_i\begin{cases}=0 & l_i,u_i\in\mathbf{R}\\ \ge0 & u_i=+\infty,\ l_i\in\mathbf{R}\\ \le0 & l_i=-\infty,\ u_i\in\mathbf{R}.\end{cases}\qquad(13)$$
+<p>Such an $x$ is a direction along which every feasible point stays feasible (the conditions on $Ax$ say it lies in the recession cone of the box) and the objective $\tfrac12(x_0+tx)^TP(x_0+tx)+q^T(x_0+tx)$ decreases linearly in $t$, because $Px=0$ removes the quadratic growth and $q^Tx\lt0$.</p>
+
+<h4>The ADMM splitting (§3)</h4>
+<p>OSQP applies ADMM to a reformulation of (3) with extra copies $\tilde x\in\mathbf{R}^n$, $\tilde z\in\mathbf{R}^m$:</p>
+$$\begin{array}{ll}\text{minimize} & (1/2)\tilde x^TP\tilde x+q^T\tilde x+I_{Ax=z}(\tilde x,\tilde z)+I_{\mathcal C}(z)\\ \text{subject to} & (\tilde x,\tilde z)=(x,z),\end{array}\qquad(14)$$
+<p>where $I_{Ax=z}(x,z)$ is zero if $Ax=z$ and $+\infty$ otherwise. In the language of §3, the first ADMM block is $(\tilde x,\tilde z)$ with $f$ the quadratic plus the indicator of the subspace $\{Ax=z\}$, and the second block is $(x,z)$ with $g=I_{\mathcal C}(z)$ (and no cost on $x$). The constraint is a copy constraint as in §5, with separate penalties $\sigma$ on the $x$-copy and $\rho$ on the $z$-copy, and dual variables $w$ and $y$ for them. With over-relaxation (§3.4.3) by $\alpha$, one iteration is</p>
+$$\begin{aligned}(\tilde x^{k+1},\tilde z^{k+1})&\leftarrow\operatorname*{argmin}_{(\tilde x,\tilde z):A\tilde x=\tilde z}\ (1/2)\tilde x^TP\tilde x+q^T\tilde x+(\sigma/2)\|\tilde x-x^k+\sigma^{-1}w^k\|_2^2+(\rho/2)\|\tilde z-z^k+\rho^{-1}y^k\|_2^2&&(15)\\ x^{k+1}&\leftarrow\alpha\tilde x^{k+1}+(1-\alpha)x^k+\sigma^{-1}w^k&&(16)\\ z^{k+1}&\leftarrow\Pi\big(\alpha\tilde z^{k+1}+(1-\alpha)z^k+\rho^{-1}y^k\big)&&(17)\\ w^{k+1}&\leftarrow w^k+\sigma\big(\alpha\tilde x^{k+1}+(1-\alpha)x^k-x^{k+1}\big)&&(18)\\ y^{k+1}&\leftarrow y^k+\rho\big(\alpha\tilde z^{k+1}+(1-\alpha)z^k-z^{k+1}\big)&&(19)\end{aligned}$$
+<p>with step sizes $\sigma,\rho\gt0$, $\alpha\in(0,2)$, and $\Pi$ the projection onto $\mathcal C$. (Steps (16)–(17) are the second-block minimizations: with no cost on $x$, the minimizer is the relaxed point shifted by the scaled dual; with cost $I_{\mathcal C}$ on $z$, it is the projection of the same.) Everything also works with $\sigma$ and $\rho$ positive definite diagonal matrices.</p>
+<p><strong>Why the extra copy $\tilde x$.</strong> The term $(\sigma/2)\|\tilde x-\cdots\|^2$ makes the objective of (15) strongly convex in $\tilde x$ for every $P\in\mathbf{S}^n_+$, including $P=0$ (an LP). So (15) always has a unique solution, with no strict convexity assumption on the problem.</p>
+<p><strong>The $w$-iterate vanishes.</strong> Substituting (16) into (18): $w^{k+1}=w^k+\sigma(-\sigma^{-1}w^k)=0$. So $w^{k+1}=0$ for all $k\ge0$, and $w$ and step (18) can be dropped; (16) becomes $x^{k+1}=\alpha\tilde x^{k+1}+(1-\alpha)x^k$.</p>
+
+<h4>Solving the linear system (§3.1)</h4>
+<p>With $w=0$, step (15) is the equality-constrained QP</p>
+$$\begin{array}{ll}\text{minimize} & (1/2)\tilde x^TP\tilde x+q^T\tilde x+(\sigma/2)\|\tilde x-x^k\|_2^2+(\rho/2)\|\tilde z-z^k+\rho^{-1}y^k\|_2^2\\ \text{subject to} & A\tilde x=\tilde z.\end{array}\qquad(20)$$
+<p>With multiplier $\nu^{k+1}\in\mathbf{R}^m$ for $A\tilde x=\tilde z$, its optimality conditions are</p>
+$$\begin{aligned}P\tilde x^{k+1}+q+\sigma(\tilde x^{k+1}-x^k)+A^T\nu^{k+1}&=0,&&(21)\\ \rho(\tilde z^{k+1}-z^k)+y^k-\nu^{k+1}&=0,&&(22)\\ A\tilde x^{k+1}-\tilde z^{k+1}&=0.&&(23)\end{aligned}$$
+<p>From (22), $\tilde z^{k+1}=z^k+\rho^{-1}(\nu^{k+1}-y^k)$. Substituting into (23) gives $A\tilde x^{k+1}-\rho^{-1}\nu^{k+1}=z^k-\rho^{-1}y^k$, and (21) is $(P+\sigma I)\tilde x^{k+1}+A^T\nu^{k+1}=\sigma x^k-q$. Together:</p>
+$$\begin{bmatrix}P+\sigma I & A^T\\ A & -\rho^{-1}I\end{bmatrix}\begin{bmatrix}\tilde x^{k+1}\\ \nu^{k+1}\end{bmatrix}=\begin{bmatrix}\sigma x^k-q\\ z^k-\rho^{-1}y^k\end{bmatrix},\qquad(24)$$
+<p>with $\tilde z^{k+1}$ recovered from (22). The coefficient matrix, the <em>KKT matrix</em>, is always nonsingular because $\sigma,\rho\gt0$: no strong convexity of the objective and no linear independence of the constraints is needed.</p>
+<p><strong>Direct method.</strong> Factor the KKT matrix and solve by forward and backward substitution. The matrix is the same at every iteration (as long as $\rho$ and $\sigma$ are fixed), so it is factored once before the first iteration and the factors are cached (§4.2.3); only changing $\rho$ or $\sigma$ forces a refactorization. The splitting makes the matrix <em>quasi-definite</em>: symmetric, with positive definite $(1,1)$ block $P+\sigma I$ and negative definite $(2,2)$ block $-\rho^{-1}I$. A quasi-definite matrix has an $LDL^T$ factorization, for any symmetric permutation, with $L$ unit lower triangular and $D$ diagonal with nonzero entries. Storing $D^{-1}$ makes every subsequent solve division-free, which suits embedded hardware. For sparse matrices, a fill-reducing permutation can be chosen from the sparsity pattern alone, ignoring the numerical values. The factorization then has two phases: a <em>symbolic</em> factorization (the sparsity pattern of $L$, which depends only on the pattern of the KKT matrix) and a <em>numerical</em> factorization (the values in $L$ and $D$). If entries change but the pattern does not, only the numerical phase is redone.</p>
+<p><strong>Indirect method.</strong> For very large problems, eliminate $\nu^{k+1}$ instead: from the second row, $\nu^{k+1}=\rho A\tilde x^{k+1}-\rho z^k+y^k$, and the first row becomes</p>
+$$(P+\sigma I+\rho A^TA)\tilde x^{k+1}=\sigma x^k-q+A^T(\rho z^k-y^k),$$
+<p>after which $\tilde z^{k+1}=A\tilde x^{k+1}$. The matrix is positive definite, so conjugate gradients applies, warm-started from the previous iterate and stopped at a set accuracy. No factorization is involved, so $\rho$ and $\sigma$ can change freely.</p>
+
+<h4>The final algorithm (§3.2)</h4>
+<div class="thm"><p><strong>Algorithm 1 (OSQP).</strong> Given $x^0,z^0,y^0$ and $\rho\gt0$, $\sigma\gt0$, $\alpha\in(0,2)$, repeat until termination:</p>
+$$\begin{aligned}&(\tilde x^{k+1},\nu^{k+1})\leftarrow\text{solve (24)}\\ &\tilde z^{k+1}\leftarrow z^k+\rho^{-1}(\nu^{k+1}-y^k)\\ &x^{k+1}\leftarrow\alpha\tilde x^{k+1}+(1-\alpha)x^k\\ &z^{k+1}\leftarrow\Pi\big(\alpha\tilde z^{k+1}+(1-\alpha)z^k+\rho^{-1}y^k\big)\\ &y^{k+1}\leftarrow y^k+\rho\big(\alpha\tilde z^{k+1}+(1-\alpha)z^k-z^{k+1}\big).\end{aligned}$$</div>
+<p>Apart from the linear solve, every step is a vector addition, scalar multiplication or projection onto a box, componentwise and trivially parallel. The cost of an iteration is one pair of triangular solves with the cached factors.</p>
+
+<h4>Convergence and infeasibility detection (§3.3)</h4>
+<p>Let $v^{k+1}$ be the argument of the projection in the $z$-step. Then</p>
+$$z^k=\Pi(v^k),\qquad y^k=\rho\big(v^k-\Pi(v^k)\big).\qquad(25)$$
+<p>(The second identity follows by substituting the $z$-step into the $y$-step.) For any $v$, the vector $v-\Pi(v)$ lies in the normal cone of $\mathcal C$ at $\Pi(v)$; that is the characterization of Euclidean projection. So condition (6) holds at every iterate by construction, and only (4) and (5) need to hold in the limit. The paper cites two results from Banjac et al.:</p>
+<ul>
+<li>If problem (2) is solvable, the iterates $(x^k,z^k,y^k)$ converge and $r^k_{\rm prim}\to0$, $r^k_{\rm dual}\to0$.</li>
+<li>If it is primal and/or dual infeasible, the iterates do not converge, but the successive differences $(\delta x^k,\delta z^k,\delta y^k)=(x^k-x^{k-1},z^k-z^{k-1},y^k-y^{k-1})$ always converge. If the problem is primal infeasible, $\delta y=\lim_k\delta y^k$ satisfies the certificate (12); if it is dual infeasible, $\delta x=\lim_k\delta x^k$ satisfies (13).</li>
+</ul>
+<p>So the divergence of ADMM on an infeasible problem is not a failure but information: the iterates drift linearly, and the drift direction is the certificate.</p>
+
+<h4>Termination criteria (§3.4)</h4>
+<p>Stop with an optimal solution when</p>
+$$\|r^k_{\rm prim}\|_\infty\le\varepsilon_{\rm prim},\qquad\|r^k_{\rm dual}\|_\infty\le\varepsilon_{\rm dual},\qquad(26)$$
+$$\varepsilon_{\rm prim}=\varepsilon_{\rm abs}+\varepsilon_{\rm rel}\max\{\|Ax^k\|_\infty,\|z^k\|_\infty\},\qquad\varepsilon_{\rm dual}=\varepsilon_{\rm abs}+\varepsilon_{\rm rel}\max\{\|Px^k\|_\infty,\|A^Ty^k\|_\infty,\|q\|_\infty\}.$$
+<p>This is §3.3.1 of Boyd et al. in the ∞-norm, with each residual compared to the size of the terms whose cancellation it measures. For a box, declare primal infeasibility when</p>
+$$\|A^T\delta y^k\|_\infty\le\varepsilon_{\rm pinf}\|\delta y^k\|_\infty,\qquad u^T(\delta y^k)_++l^T(\delta y^k)_-\le\varepsilon_{\rm pinf}\|\delta y^k\|_\infty,$$
+<p>and dual infeasibility when</p>
+$$\|P\delta x^k\|_\infty\le\varepsilon_{\rm dinf}\|\delta x^k\|_\infty,\qquad q^T\delta x^k\le\varepsilon_{\rm dinf}\|\delta x^k\|_\infty,\qquad(A\delta x^k)_i\begin{cases}\in[-\varepsilon_{\rm dinf},\varepsilon_{\rm dinf}]\,\|\delta x^k\|_\infty & u_i,l_i\in\mathbf{R}\\ \ge-\varepsilon_{\rm dinf}\|\delta x^k\|_\infty & u_i=+\infty\\ \le\varepsilon_{\rm dinf}\|\delta x^k\|_\infty & l_i=-\infty,\end{cases}$$
+<p>for tolerances $\varepsilon_{\rm pinf},\varepsilon_{\rm dinf}\gt0$. These are approximate versions of (12) and (13) for the normalized vectors $\delta y^k/\|\delta y^k\|_\infty$ and $\delta x^k/\|\delta x^k\|_\infty$, with the norms moved to the right side to avoid divisions. Defaults: $\varepsilon_{\rm abs}=\varepsilon_{\rm rel}=10^{-3}$ and $\varepsilon_{\rm pinf}=\varepsilon_{\rm dinf}=10^{-4}$.</p>
+
+<p><strong>Solution polishing (§4).</strong> ADMM stops at modest accuracy, but the paper adds an optional post-processing step that often recovers an essentially exact solution. From the final iterate it guesses which constraints are active: row $i$ is taken as active at its lower bound if $z_i-l_i\lt-y_i$ and at its upper bound if $u_i-z_i\lt y_i$ (the multiplier is large compared with the slack). Treating those rows as equalities and dropping the others leaves a single reduced equality-constrained QP, whose KKT system is solved directly (with a tiny regularization and a few steps of iterative refinement to keep it well posed). If the guess of the active set is right, this solution is optimal to high accuracy; if it is wrong, nothing is lost, because the polished point is kept only when its residuals beat those of the ADMM iterate. The cost is one extra factorization of a matrix smaller than the one in (24).</p>
+
+<h4>Step sizes, warm starts and parametric programs (§5.2, §6)</h4>
+<p>Briefly, for completeness. Defaults are $\sigma=10^{-6}$ (just enough regularization for a unique solution of (15)) and $\alpha=1.6$, in the over-relaxation range of §3.4.3. The step size $\rho$ is a diagonal matrix: $\rho_i=\bar\rho$ for inequality rows and $\rho_i=10^3\bar\rho$ for equality rows ($l_i=u_i$), because equality constraints are always active and the ideal $\rho_i$ is $\infty$ for active constraints and $0$ for inactive ones. The scalar $\bar\rho$ starts at $0.1$ and is adapted by a square-root rule in the spirit of (3.13):</p>
+$$\bar\rho^{k+1}\leftarrow\bar\rho^k\sqrt{\frac{\|r^k_{\rm prim}\|_\infty/\max\{\|Ax^k\|_\infty,\|z^k\|_\infty\}}{\|r^k_{\rm dual}\|_\infty/\max\{\|Px^k\|_\infty,\|A^Ty^k\|_\infty,\|q\|_\infty\}}}$$
+<p>(computed on the internally rescaled data). Each change of $\bar\rho$ costs a new numerical factorization (the pattern, and hence the symbolic factorization, is unchanged), so an update is allowed only when it is large (a factor of 5) and the iterations so far have taken a set fraction of the factorization time; in practice $\bar\rho$ is updated once or twice. Convergence theory still applies because the updates stop after finitely many iterations (§3.4.1 of Boyd et al.).</p>
+<p>For <em>parametric programs</em>, where the same QP is solved repeatedly with changing data of fixed dimensions and sparsity: if only $q$, $l$, $u$ change, the KKT matrix in (24) is unchanged and its factorization is reused across all solves; if values in $P$ and $A$ change, only the numerical factorization is redone. And unlike interior-point methods, OSQP warm-starts directly from a previous solution by setting $(x^0,z^0,y^0)\leftarrow(x^\star,Ax^\star,y^\star)$.</p>
+<div class="ex"><p><strong>Portfolio optimization with a factor model (Appendix A.4 of the OSQP paper).</strong> The risk-adjusted return problem is</p>
+$$\begin{array}{ll}\text{maximize} & \mu^Tx-\gamma\,x^T\Sigma x\\ \text{subject to} & \mathbf 1^Tx=1,\quad x\ge0,\end{array}\qquad\Sigma=FF^T+D,$$
+<p>with expected returns $\mu$, risk aversion $\gamma\gt0$, factor loadings $F\in\mathbf{R}^{n\times k}$ ($k\lt n$) and diagonal idiosyncratic risk $D$. Introduce factor exposures $y=F^Tx$, so that $x^T\Sigma x=x^TDx+y^Ty$; dividing the objective by $\gamma$ and changing sign,</p>
+$$\begin{array}{ll}\text{minimize} & x^TDx+y^Ty-\gamma^{-1}\mu^Tx\\ \text{subject to} & y=F^Tx,\quad\mathbf 1^Tx=1,\quad x\ge0,\end{array}\qquad(37)$$
+<p>in variables $(x,y)\in\mathbf{R}^{n+k}$. The Hessian is diagonal ($P=\operatorname{diag}(2D,2I)$) and the dense $n\times n$ matrix $FF^T$ never appears. In OSQP form the constraint matrix stacks the $k$ rows $[F^T\ \ {-I}]$ with bounds $0$, the row $[\mathbf 1^T\ \ 0]$ with bounds $1$, and the $n$ rows $[I\ \ 0]$ with bounds $[0,\infty)$. The KKT matrix (24) therefore has dimension $(n+k)+(k+1+n)$, and its nonzeros scale with $\operatorname{nnz}(F)$ rather than $n^2$. Since a rebalance changes only $\mu$ (in $q$) while $F$ and $D$ are fixed, the factorization can be reused across solves, and each solve can be warm-started from the last.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Dual ascent: $x^{k+1}=\operatorname*{argmin}_xL(x,y^k)$, $y^{k+1}=y^k+\alpha^k(Ax^{k+1}-b)$, since $\nabla g(y)=Ax^+-b$. It decomposes when $f$ is separable (dual decomposition: scatter prices, solve in parallel, gather residuals) but needs strong assumptions and fails, for example, for linear $f$.</li>
+<li>Method of multipliers: minimize $L_\rho=L+(\rho/2)\|Ax-b\|^2$, then update $y$ with step exactly $\rho$, which makes every iterate dual feasible. It is robust but the quadratic penalty couples the blocks.</li>
+<li>ADMM for $\min f(x)+g(z)$ s.t. $Ax+Bz=c$: one Gauss–Seidel pass ($x$, then $z$) on $L_\rho$, then $y\mathrel{+}=\rho r$. Scaled form with $u=y/\rho$, the running sum of residuals: $x=\operatorname*{argmin}f+(\rho/2)\|Ax+Bz^k-c+u^k\|^2$, $z=\operatorname*{argmin}g+(\rho/2)\|Ax^{k+1}+Bz-c+u^k\|^2$, $u\mathrel{+}=r$.</li>
+<li>Convergence needs only closed proper convex $f,g$ and a saddle point of $L_0$: $r^k\to0$, objective $\to p^\star$, $y^k\to y^\star$. The proof uses $V=(1/\rho)\|y-y^\star\|^2+\rho\|B(z-z^\star)\|^2$, which decreases by at least $\rho\|r^{k+1}\|^2+\rho\|B(z^{k+1}-z^k)\|^2$ per step.</li>
+<li>Residuals: primal $r^{k+1}=Ax^{k+1}+Bz^{k+1}-c$, dual $s^{k+1}=\rho A^TB(z^{k+1}-z^k)$ (the $z$-condition holds exactly). Suboptimality $\le-(y^k)^Tr^k+(x^k-x^\star)^Ts^k$. Stop when $\|r\|\le\sqrt p\,\epsilon^{\rm abs}+\epsilon^{\rm rel}\max\{\|Ax\|,\|Bz\|,\|c\|\}$ and $\|s\|\le\sqrt n\,\epsilon^{\rm abs}+\epsilon^{\rm rel}\|A^Ty\|$.</li>
+<li>Large $\rho$ shrinks the primal residual, small $\rho$ the dual residual; balance them by rule (3.13), rescaling $u$ when $\rho$ changes. Over-relaxation with $\alpha\in[1.5,1.8]$ helps. ADMM is fast to modest accuracy and slow to high accuracy.</li>
+<li>Patterns: $A=I$ gives a prox (projection for indicators, soft thresholding $S_\kappa(a)=(1-\kappa/|a|)_+a$ for ℓ1); quadratic $f$ gives a linear solve with $P+\rho A^TA$, factored once and cached while $\rho$ is fixed (matrix inversion lemma when $p\lt n$); smooth $f$ gives warm-started, early-terminated inner solves; separable $f$ with block-diagonal $A^TA$ gives parallel updates.</li>
+<li>Constrained problems: $x$ = prox of $f$, $z=\Pi_C(x+u)$; two indicators give a Dykstra-type alternating projections method; QPs give one cached KKT solve plus a positive part per iteration; cones change only the projection.</li>
+<li>Consensus: local copies $x_i=z$; the $z$-update is averaging (plus a prox for a regularizer), the duals average to zero, and $x_i$ is a MAP estimate under a Gaussian prior centred at the shifted consensus. General form consensus averages per component. Sharing reduces to an $n$-variable $z$-update with a single dual variable; it is dual to consensus. Exchange ADMM is a tâtonnement process with clearing prices $y$.</li>
+<li>Operator view: $0\in A(x)+B(x)$ iff $C_AC_B(z)=z$ with $x=R_B(z)$; Douglas–Rachford $z^{k+1}=\tfrac12(I+C_AC_B)z^k$ always converges when a solution exists, and with $A=\partial g$, $B=\partial f$ it is ADMM.</li>
+<li>OSQP: split $(\tilde x,\tilde z)=(x,z)$ with penalties $\sigma,\rho$, so each iteration solves the quasi-definite system $\begin{bmatrix}P+\sigma I & A^T\\ A & -\rho^{-1}I\end{bmatrix}$, always nonsingular, factored ($LDL^T$) once and reused across iterations and across warm-started solves while $\rho$ and the matrices are fixed. On infeasible problems the iterate differences converge to certificates: $\delta y$ with $A^T\delta y=0$, $u^T\delta y_++l^T\delta y_-\lt0$, or $\delta x$ with $P\delta x=0$, $q^T\delta x\lt0$ and $A\delta x$ in the recession cone of the box.</li>
+</ul>

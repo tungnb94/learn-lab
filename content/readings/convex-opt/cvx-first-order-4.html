@@ -1,0 +1,239 @@
+<p>This lesson covers the EE364b slides <em>Variable metric subgradient methods: from Adagrad to Adam</em> (Pilanci, after Boyd and Duchi), slides 2–19, together with the parts of the three papers they rest on: Duchi, Hazan &amp; Singer (2011), §1.1–1.3 and §2–3 (the AdaGrad algorithm, its regret bound and the sparse-data example); Kingma &amp; Ba (2015), Algorithm 1, §2–4 and the AdaGrad comparison in §5; Reddi, Kale &amp; Kumar (2018), §2–4 and Appendix A (the generic adaptive method, the non-convergence of Adam, and AMSGrad). Notation follows the slides ($x^{(k)}$, $g^{(k)}$, $k$) in slide material and the papers ($x_t$, $g_t$, $t$, dimension $d$) in paper material.</p>
+
+<h3>Variable metric subgradient methods (slides 2–4)</h3>
+<p>The slides trace one line of development: projected subgradient method, AdaGrad, RMSProp, Adam, AdamW, and finally the question of whether Adam converges. Every method on the line is an instance of the variable metric scheme of the previous lesson: with $H_k\succ0$,</p>
+<ol>
+<li>get a subgradient $g^{(k)}\in\partial f(x^{(k)})$ (or a stochastic estimate of one);</li>
+<li>update a (diagonal) metric $H_k$;</li>
+<li>step $x^{(k+1)}=x^{(k)}-H_k^{-1}g^{(k)}$, or, with a constraint set $X$, $x^{(k+1)}=\Pi^{H_k}_X\big(x^{(k)}-H_k^{-1}g^{(k)}\big)$, where $\Pi^H_X(y)=\operatorname*{argmin}_{x\in X}\|x-y\|_H^2$ and $\|x\|_H=\sqrt{x^THx}$.</li>
+</ol>
+<p>$H_k$ plays the role of an inverse step length that may differ by coordinate. The previous lesson proved the basic estimate for this scheme:</p>
+$$f^{(k)}_{\rm best}-f^\star\le\frac{\|x^{(1)}-x^\star\|_{H_1}^2+\sum_{i=1}^k\|g^{(i)}\|_{H_i^{-1}}^2}{2k}+\frac{\sum_{i=2}^k\big(\|x^{(i)}-x^\star\|_{H_i}^2-\|x^{(i)}-x^\star\|_{H_{i-1}}^2\big)}{2k}.$$
+<p>The last sum is the price of changing the metric. For a diagonal metric that only grows it telescopes to at most $R_\infty^2\operatorname{tr}H_k$, where $R_\infty$ bounds $\|x^{(i)}-x^\star\|_\infty$. The whole lesson turns on whether that property holds.</p>
+
+<h3>AdaGrad and where it comes from (slides 5–6; Duchi, Hazan &amp; Singer §1.1)</h3>
+<div class="thm"><p><strong>AdaGrad (slides' form).</strong> With step-size parameter $\alpha\gt0$: get $g^{(k)}$; set $S_k=\sum_{i=1}^k\operatorname{diag}(g^{(i)})^2$ and $H_k=\frac1\alpha S_k^{1/2}$; update $x^{(k+1)}=\Pi^{H_k}_X\big(x^{(k)}-H_k^{-1}g^{(k)}\big)$.</p></div>
+<p><strong>Derivation (recap).</strong> For a fixed metric $H$, the estimate above is $\frac1{2k}(x^{(1)}-x^\star)^TH(x^{(1)}-x^\star)+\frac1{2k}\sum_i\|g^{(i)}\|^2_{H^{-1}}$. Choosing the diagonal $H=\operatorname{diag}(h)$ to minimize the worst case of this over the feasible set, in hindsight, gives (for a box of $\ell_\infty$-diameter $R_\infty$)</p>
+$$H_k^{\rm opt}=\frac1{R_\infty}\operatorname{diag}\Big(\sqrt{\textstyle\sum_{i=1}^k(g_1^{(i)})^2},\dots,\sqrt{\textstyle\sum_{i=1}^k(g_n^{(i)})^2}\Big),$$
+<p>and AdaGrad uses the running version of this matrix. The step on each coordinate shrinks according to how much subgradient that coordinate has seen.</p>
+<p><strong>The paper's form.</strong> Duchi, Hazan and Singer write the method with a scalar step $\eta$ and the outer-product matrix $G_t=\sum_{\tau=1}^tg_\tau g_\tau^T$. The full-matrix method is</p>
+$$x_{t+1}=\Pi^{G_t^{1/2}}_X\big(x_t-\eta\,G_t^{-1/2}g_t\big),$$
+<p>which is impractical in high dimension (a matrix square root per step). The diagonal method replaces $G_t$ by $\operatorname{diag}(G_t)$, whose diagonal entries are $\sum_{\tau\le t}g_{\tau,i}^2$:</p>
+$$x_{t+1}=\Pi^{\operatorname{diag}(G_t)^{1/2}}_X\big(x_t-\eta\operatorname{diag}(G_t)^{-1/2}g_t\big).$$
+<p>Its cost is linear in $d$, and, with sparse gradients, proportional to the number of nonzero entries. This is the slides' method with $\alpha=\eta$. More generally the paper uses $H_t=\delta I+\operatorname{diag}(G_t)^{1/2}$ (or $\delta I+G_t^{1/2}$) with a small $\delta\ge0$, inside either a composite mirror-descent step or a regularized dual-averaging step; only the mirror-descent version is developed here.</p>
+<p><strong>Notation.</strong> $g_{1:t}=[g_1\ \cdots\ g_t]$ is the $d\times t$ matrix of gradients so far, and $g_{1:t,i}\in\mathbf{R}^t$ is its $i$th row: the history of coordinate $i$. So $\|g_{1:t,i}\|_2=\sqrt{\sum_{\tau\le t}g_{\tau,i}^2}$ is exactly the AdaGrad scaling of coordinate $i$.</p>
+
+<h3>The online setting and regret (Duchi, Hazan &amp; Singer §1.1; Reddi, Kale &amp; Kumar §2)</h3>
+<p>All three papers state their guarantees for <strong>online convex optimization</strong>. At each round $t=1,\dots,T$ the algorithm commits to $x_t\in X$; then a convex loss $f_t$ is revealed (for example, the loss on the next minibatch), the algorithm pays $f_t(x_t)$ and observes $g_t\in\partial f_t(x_t)$. Nothing is assumed about how the $f_t$ are generated; they may even be chosen adversarially. Performance is measured by the <strong>regret</strong> against the best fixed point chosen in hindsight:</p>
+$$R(T)=\sum_{t=1}^Tf_t(x_t)-\inf_{x\in X}\sum_{t=1}^Tf_t(x).$$
+<p>The goal is $R(T)=o(T)$: on average, the online choices do as well as the best fixed choice. Online projected gradient descent (Zinkevich 2003), $x_{t+1}=\Pi_X(x_t-(\eta/\sqrt t)g_t)$, achieves $R(T)=O(\sqrt T)$. With the best step in hindsight its bound is (Duchi et al., eq. 6)</p>
+$$R(T)\le\sqrt2D_2\sqrt{\textstyle\sum_{t=1}^T\|g_t\|_2^2},\qquad D_2=\sup_{x,y\in X}\|x-y\|_2.$$
+<p>That bound cannot be improved in the worst case (cited), so any improvement must come from structure in the data, such as sparsity.</p>
+<p><strong>From regret to stochastic optimization (standard; the papers cite Cesa-Bianchi et al. 2004).</strong> Suppose $f_t(x)=F(x,\xi_t)$ with $\xi_1,\xi_2,\dots$ i.i.d. and $f(x)=\mathbf{E}F(x,\xi)$. Since $x_t$ depends only on $\xi_1,\dots,\xi_{t-1}$, $\mathbf{E}f_t(x_t)=\mathbf{E}f(x_t)$; and for fixed $x^\star$, $\mathbf{E}\sum_tf_t(x^\star)=Tf(x^\star)$. Hence, for the average $\bar x_T=\frac1T\sum_tx_t$ and by Jensen,</p>
+$$\mathbf{E}f(\bar x_T)-f(x^\star)\le\frac1T\sum_{t=1}^T\mathbf{E}\big(f(x_t)-f(x^\star)\big)=\frac1T\mathbf{E}\sum_{t=1}^T\big(f_t(x_t)-f_t(x^\star)\big)\le\frac{\mathbf{E}R(T)}T.$$
+<p>So a regret bound $o(T)$ yields convergence in expectation of the averaged iterate, which is why "SGD" and "online gradient descent" are used interchangeably in these papers.</p>
+
+<h3>AdaGrad's regret bound (Duchi, Hazan &amp; Singer §2–3)</h3>
+<p><strong>Setting.</strong> $X$ closed and convex; $\delta\gt0$; $s_{t,i}=\|g_{1:t,i}\|_2$; $H_t=\delta I+\operatorname{diag}(s_t)$; $\psi_t(x)=\tfrac12\langle x,H_tx\rangle$, whose Bregman divergence is $B_{\psi_t}(x,y)=\tfrac12\|x-y\|_{H_t}^2$. The update (composite mirror descent with no regularizer) is</p>
+$$x_{t+1}=\operatorname*{argmin}_{x\in X}\Big\{\eta\langle g_t,x\rangle+B_{\psi_t}(x,x_t)\Big\}=\Pi^{H_t}_X\big(x_t-\eta H_t^{-1}g_t\big).$$
+<p>Note that $H_t$ already includes the current gradient $g_t$. $\psi_t$ is 1-strongly convex with respect to $\|\cdot\|_{H_t}$, whose dual norm is $\|\cdot\|_{H_t^{-1}}$.</p>
+<div class="thm"><p><strong>Lemma 1 (one step; the paper's Lemma 16 / Proposition 3 with $\phi\equiv0$).</strong> For any $x^\star\in X$,</p>
+$$\eta\big(f_t(x_t)-f_t(x^\star)\big)\le B_{\psi_t}(x^\star,x_t)-B_{\psi_t}(x^\star,x_{t+1})+\frac{\eta^2}2\|g_t\|_{H_t^{-1}}^2.$$</div>
+<p><em>Proof.</em> This is the per-step inequality of mirror descent from the previous lesson, applied with $h=\psi_t$ and step $\eta$. In brief: the optimality condition of the update is $\langle\eta g_t+H_t(x_{t+1}-x_t),x-x_{t+1}\rangle\ge0$ for all $x\in X$. With $x=x^\star$ and the three-point identity, $\eta\langle g_t,x_t-x^\star\rangle\le B_{\psi_t}(x^\star,x_t)-B_{\psi_t}(x^\star,x_{t+1})-B_{\psi_t}(x_{t+1},x_t)+\eta\langle g_t,x_t-x_{t+1}\rangle$. The last term is at most $\tfrac12\|x_t-x_{t+1}\|^2_{H_t}+\tfrac{\eta^2}2\|g_t\|^2_{H_t^{-1}}$ (Fenchel–Young inequality for the pair $\tfrac12\|\cdot\|_{H_t}^2$, $\tfrac12\|\cdot\|_{H_t^{-1}}^2$), and the first part cancels $-B_{\psi_t}(x_{t+1},x_t)=-\tfrac12\|x_{t+1}-x_t\|^2_{H_t}$. Finally $f_t(x_t)-f_t(x^\star)\le\langle g_t,x_t-x^\star\rangle$. $\blacksquare$</p>
+<p><strong>Summing.</strong> Adding Lemma 1 over $t=1,\dots,T$ and regrouping the divergence terms by time index (each $x_{t+1}$ appears once with $\psi_t$ and once with $\psi_{t+1}$),</p>
+$$\eta\sum_{t=1}^T\big(f_t(x_t)-f_t(x^\star)\big)\le B_{\psi_1}(x^\star,x_1)+\sum_{t=1}^{T-1}\Big(B_{\psi_{t+1}}(x^\star,x_{t+1})-B_{\psi_t}(x^\star,x_{t+1})\Big)+\frac{\eta^2}2\sum_{t=1}^T\|g_t\|^2_{H_t^{-1}},$$
+<p>after dropping $-B_{\psi_T}(x^\star,x_{T+1})\le0$. This is the paper's Proposition 3. Two terms remain to be bounded: the gradient terms and the metric-change terms.</p>
+<div class="thm"><p><strong>Lemma 2 (the paper's Lemma 4, due to Auer and Gentile).</strong></p>
+$$\sum_{t=1}^T\big\langle g_t,\operatorname{diag}(s_t)^{-1}g_t\big\rangle\le2\sum_{i=1}^d\|g_{1:T,i}\|_2,$$
+<p>with the convention $0/0=0$ (if $s_{t,i}=0$ then $g_{t,i}=0$).</p></div>
+<p><em>Proof.</em> The left side is $\sum_i\sum_tg_{t,i}^2/\|g_{1:t,i}\|_2$, so it suffices to show, for any real sequence $a_1,\dots,a_T$,</p>
+$$\sum_{t=1}^T\frac{a_t^2}{\|a_{1:t}\|_2}\le2\|a_{1:T}\|_2.$$
+<p>Induction on $T$. For $T=1$: $|a_1|\le2|a_1|$. Assume the claim for $T-1$ and put $b_T=\sum_{t\le T}a_t^2$. Then the sum is at most $2\sqrt{b_T-a_T^2}+a_T^2/\sqrt{b_T}$. Concavity of $\sqrt{\cdot}$ (the tangent line at $b_T$ lies above the graph) gives $\sqrt{b_T-a_T^2}\le\sqrt{b_T}-\frac{a_T^2}{2\sqrt{b_T}}$, so the total is at most $2\sqrt{b_T}=2\|a_{1:T}\|_2$. $\blacksquare$</p>
+<p>Since $H_t\succeq\operatorname{diag}(s_t)$ coordinatewise, $\|g_t\|^2_{H_t^{-1}}\le\langle g_t,\operatorname{diag}(s_t)^{-1}g_t\rangle$, and Lemma 2 gives</p>
+$$\sum_{t=1}^T\|g_t\|^2_{H_t^{-1}}\le2\sum_{i=1}^d\|g_{1:T,i}\|_2.$$
+<p><strong>Metric-change terms.</strong> The $\delta I$ parts cancel in the differences, so</p>
+$$B_{\psi_{t+1}}(x^\star,x_{t+1})-B_{\psi_t}(x^\star,x_{t+1})=\tfrac12\big\langle x^\star-x_{t+1},\operatorname{diag}(s_{t+1}-s_t)(x^\star-x_{t+1})\big\rangle\le\tfrac12\|x^\star-x_{t+1}\|_\infty^2\,\langle\mathbf 1,s_{t+1}-s_t\rangle.$$
+<p>The inequality uses $s_{t+1}-s_t\succeq0$: the AdaGrad scalings never decrease. With $D_\infty\ge\max_{t\le T}\|x^\star-x_t\|_\infty$ and $B_{\psi_1}(x^\star,x_1)\le\tfrac\delta2\|x^\star-x_1\|_2^2+\tfrac12D_\infty^2\langle\mathbf 1,s_1\rangle$, the sum telescopes:</p>
+$$B_{\psi_1}(x^\star,x_1)+\sum_{t=1}^{T-1}\big(B_{\psi_{t+1}}-B_{\psi_t}\big)(x^\star,x_{t+1})\le\tfrac\delta2\|x^\star-x_1\|_2^2+\tfrac12D_\infty^2\langle\mathbf 1,s_T\rangle,\qquad\langle\mathbf 1,s_T\rangle=\sum_{i=1}^d\|g_{1:T,i}\|_2.$$
+<div class="thm"><p><strong>Theorem (AdaGrad regret; the paper's Theorem 5, mirror-descent part).</strong> For any $x^\star\in X$,</p>
+$$\sum_{t=1}^T\big(f_t(x_t)-f_t(x^\star)\big)\le\frac1{2\eta}\max_{t\le T}\|x^\star-x_t\|_\infty^2\sum_{i=1}^d\|g_{1:T,i}\|_2+\eta\sum_{i=1}^d\|g_{1:T,i}\|_2+\frac\delta{2\eta}\|x^\star-x_1\|_2^2.$$
+<p>The paper states the bound without the last term, which corresponds to $\delta\to0$ (it allows $\delta=0$ with semi-norms). With $D_\infty=\sup_{x\in X}\|x-x^\star\|_\infty$ and $\eta=D_\infty/\sqrt2$ (Corollary 6), and $\delta\to0$,</p>
+$$R(T)\le\sqrt2\,D_\infty\sum_{i=1}^d\|g_{1:T,i}\|_2.$$</div>
+<p><em>Proof.</em> Insert the two bounds into the summed inequality and divide by $\eta$. For the corollary, $\frac{D_\infty^2}{2\eta}+\eta=\frac{D_\infty}{\sqrt2}+\frac{D_\infty}{\sqrt2}=\sqrt2D_\infty$ at $\eta=D_\infty/\sqrt2$. $\blacksquare$</p>
+<p><strong>The bound is a best-in-hindsight bound.</strong> Consider the problem of choosing a diagonal scaling $s$ with a budget:</p>
+$$\inf_s\Big\{\sum_{t=1}^T\sum_{i=1}^d\frac{g_{t,i}^2}{s_i}:\ s\succeq0,\ \langle\mathbf 1,s\rangle\le c\Big\}.$$
+<p>The paper solves it with a Lagrangian: stationarity gives $-\|g_{1:T,i}\|_2^2/s_i^2-\lambda_i+\theta=0$, complementary slackness forces $\lambda_i=0$ at positive $s_i$, so $s_i\propto\|g_{1:T,i}\|_2$, and normalizing to the budget, $s_i=c\|g_{1:T,i}\|_2/\sum_j\|g_{1:T,j}\|_2$. (Cauchy–Schwarz confirms the minimum: $\big(\sum_i\|g_{1:T,i}\|_2\big)^2\le\big(\sum_i\|g_{1:T,i}\|_2^2/s_i\big)\big(\sum_is_i\big)$.) The optimal value is (the paper's eq. 12)</p>
+$$\inf_s\Big\{\sum_{t=1}^T\|g_t\|^2_{\operatorname{diag}(s)^{-1}}:\ s\succeq0,\ \langle\mathbf 1,s\rangle\le c\Big\}=\frac1c\Big(\sum_{i=1}^d\|g_{1:T,i}\|_2\Big)^2.$$
+<p>With $c=d$ this turns the regret bound into the paper's Corollary 1:</p>
+$$R(T)\le\sqrt2\,\sqrt d\,D_\infty\sqrt{\inf_{s\succeq0,\ \langle\mathbf 1,s\rangle\le d}\ \sum_{t=1}^T\|g_t\|^2_{\operatorname{diag}(s)^{-1}}}=\sqrt2\,D_\infty\sum_{i=1}^d\|g_{1:T,i}\|_2.$$
+<p>Compare with online gradient descent, $\sqrt2D_2\sqrt{\sum_t\|g_t\|_2^2}$: that is the same expression with $s=\mathbf 1$ (the identity, which satisfies the budget $\langle\mathbf 1,s\rangle=d$) and with $D_2$ in place of $\sqrt dD_\infty$. For a box $X=\{x:\|x\|_\infty\le1\}$ one has $D_2=2\sqrt d$ and $D_\infty=2$, so $\sqrt dD_\infty=D_2$, and AdaGrad's bound is never worse than gradient descent's with the best step: the identity is one of the candidates in the infimum. The step $\eta=D_\infty/\sqrt2$ depends only on the size of the domain, not on the gradients, so it can be set in advance.</p>
+<p><strong>Full-matrix version (cited).</strong> With $H_t=\delta I+G_t^{1/2}$ the paper proves (Theorem 7) $R(T)=O\big(\max_t\|x_t-x^\star\|_2\operatorname{tr}(G_T^{1/2})\big)$, where $\operatorname{tr}(G_T^{1/2})=\sqrt d\sqrt{\inf_S\{\sum_t\langle g_t,S^{-1}g_t\rangle:S\succeq0,\operatorname{tr}S\le d\}}$: the same hindsight optimality over all positive semidefinite preconditioners. The proof needs matrix-concavity of $A\mapsto\operatorname{tr}A^{1/2}$ and is not reproduced here.</p>
+
+<h3>Why adaptivity helps: sparse features (Duchi, Hazan &amp; Singer §1.3)</h3>
+<div class="ex"><p><strong>Hinge loss with heavy-tailed feature frequencies.</strong></p>
+<p>Losses: $f_t(x)=[1-y_t\langle z_t,x\rangle]_+$, with labels $y_t\in\{-1,1\}$ and data $z_t\in\{-1,0,1\}^d$. In each round, feature $i$ is nonzero with probability $p_i=\min\{1,c\,i^{-\alpha}\}$, for some $\alpha\in(1,\infty)$ and constant $c$ independent of $d$: a few features are common, most are rare. The domain is the box $X=\{x:\|x\|_\infty\le1\}$, so $D_\infty=2$.</p>
+<p><em>Gradient term.</em> A subgradient is $-y_tz_t$ or $0$, so $|g_{t,i}|\le1$, and $|g_{t,i}|=1$ only in rounds where feature $i$ is present. Hence $\|g_{1:T,i}\|_2=\sqrt{\#\{t:|g_{t,i}|=1\}}$, and by Jensen's inequality (concavity of $\sqrt{\cdot}$)</p>
+$$\mathbf{E}\sum_{i=1}^d\|g_{1:T,i}\|_2\le\sum_{i=1}^d\sqrt{\mathbf{E}\,\#\{t:|g_{t,i}|=1\}}\le\sum_{i=1}^d\sqrt{p_iT}.$$
+<p><em>Size of the sum.</em> $\sum_i\sqrt{p_i}\le\sqrt c\sum_{i=1}^di^{-\alpha/2}$. For $\alpha=2$ this is the harmonic sum, $O(\log d)$; for $\alpha\gt2$ it is bounded; for $1\lt\alpha\lt2$ it is $O(d^{1-\alpha/2})$.</p>
+<p><em>Result.</em> AdaGrad's expected regret is $O\big(\max\{\log d,\,d^{1-\alpha/2}\}\sqrt T\big)$. For online gradient descent, $D_2=2\sqrt d$ and $\|g_t\|_2^2\ge1$ in every round with a nonzero gradient, so its bound is of order $\sqrt{dT}$. With $\alpha\ge2$, the adaptive bound is exponentially smaller in the dimension ($\log d$ against $\sqrt d$).</p>
+<p><em>Mechanism.</em> A rare feature accumulates little squared gradient, so AdaGrad keeps a large step on it, while a common feature's step shrinks. In the infimal form, the optimal $s_i\propto\|g_{1:T,i}\|_2$ spends the budget on frequent coordinates; higher learning rates go to infrequent features. The paper also constructs sparse sequences where AdaGrad finds a perfect predictor after $d$ rounds while gradient descent keeps paying loss (cited).</p></div>
+
+<h3>From AdaGrad to RMSProp: finite memory (slides 7–8)</h3>
+<p>Written with componentwise operations ($\circ$ is the componentwise product; division and square roots act componentwise; $\epsilon\gt0$ is a small constant), AdaGrad is</p>
+$$s^{(k)}=\sum_{i=1}^kg^{(i)}\circ g^{(i)},\qquad x^{(k+1)}=x^{(k)}-\alpha\frac{g^{(k)}}{\sqrt{s^{(k)}}+\epsilon},$$
+<p>so coordinate $j$ has learning rate $\eta^{(k)}_j=\alpha/\big(\sqrt{\sum_{i\le k}(g_j^{(i)})^2}+\epsilon\big)$.</p>
+<ul>
+<li>$s^{(k)}$ is nondecreasing, so every $\eta_j^{(k)}$ is nonincreasing. This is the monotone metric that the proof above used.</li>
+<li>It suits sparse gradients: rarely active coordinates keep large steps.</li>
+<li>It suits dense or nonstationary problems badly: all past gradients are remembered forever. After a phase of large gradients, the steps stay small even if the gradients become small, and on long runs they decay like $1/\sqrt k$ regardless.</li>
+</ul>
+<p><strong>Step 1: replace the sum by an exponential moving average.</strong> With $\beta_2\in[0,1)$,</p>
+$$v^{(k)}=\beta_2v^{(k-1)}+(1-\beta_2)\,g^{(k)}\circ g^{(k)},\qquad v^{(0)}=0,\qquad\text{equivalently}\qquad v^{(k)}=(1-\beta_2)\sum_{i=1}^k\beta_2^{k-i}\,g^{(i)}\circ g^{(i)}.$$
+<p>The weights decay geometrically, so $v^{(k)}$ effectively averages the last $1/(1-\beta_2)$ or so squared gradients (the weights sum to $1-\beta_2^k\le1$, and the mean age of the weights is about $\beta_2/(1-\beta_2)$). The resulting method is <strong>RMSProp</strong>:</p>
+$$x^{(k+1)}=x^{(k)}-\alpha\frac{g^{(k)}}{\sqrt{v^{(k)}}+\epsilon}.$$
+<p>Unlike $s^{(k)}$, $v^{(k)}$ is not monotone: when recent gradients on coordinate $j$ are smaller than older ones, $v_j^{(k)}$ falls and the learning rate on that coordinate <em>rises</em>. This is the intended adaptivity to nonstationarity, and it is exactly what removes the telescoping step of the AdaGrad proof.</p>
+
+<h3>Adam: adding momentum (slide 9)</h3>
+<p><strong>Step 2: smooth the direction as well.</strong> Adam keeps a moving average of the gradients themselves next to the one of their squares:</p>
+$$m^{(k)}=\beta_1m^{(k-1)}+(1-\beta_1)g^{(k)},\qquad v^{(k)}=\beta_2v^{(k-1)}+(1-\beta_2)g^{(k)}\circ g^{(k)},\qquad m^{(0)}=v^{(0)}=0,$$
+$$x^{(k+1)}=x^{(k)}-\alpha\frac{m^{(k)}}{\sqrt{v^{(k)}}+\epsilon}.$$
+<p>$m^{(k)}$ estimates the first moment (mean) of the gradient and $v^{(k)}$ the second raw (uncentred) moment. $\beta_1$ sets the memory of the momentum term (typically $0.9$) and $\beta_2$ the memory of the squared gradients (typically $0.999$). So Adam is RMSProp with a smoothed direction (Kingma and Ba 2015).</p>
+
+<h3>Bias correction (slide 10; Kingma &amp; Ba §3)</h3>
+<p>Because both averages start at zero, they are biased toward zero early on. Unrolling the recursions,</p>
+$$m^{(k)}=(1-\beta_1)\sum_{i=1}^k\beta_1^{k-i}g^{(i)},\qquad v^{(k)}=(1-\beta_2)\sum_{i=1}^k\beta_2^{k-i}g^{(i)}\circ g^{(i)}.$$
+<p>Take expectations. If the gradient distribution is stationary, $\mathbf{E}g^{(i)}\circ g^{(i)}=\mathbf{E}[g\circ g]$ for all $i$, and the geometric sum gives $(1-\beta_2)\sum_{i=1}^k\beta_2^{k-i}=1-\beta_2^k$, so</p>
+$$\mathbf{E}v^{(k)}=(1-\beta_2^k)\,\mathbf{E}[g\circ g],\qquad\mathbf{E}m^{(k)}=(1-\beta_1^k)\,\mathbf{E}[g].$$
+<p>Kingma and Ba write $\mathbf{E}v_t=\mathbf{E}[g_t^2](1-\beta_2^t)+\zeta$, where $\zeta=0$ in the stationary case and is argued to be small otherwise because the old gradients have small weight; the slides write "$\approx$" for the same reason. The factor $1-\beta^k$ is caused only by the zero initialization, so Adam divides it out:</p>
+$$\hat m^{(k)}=\frac{m^{(k)}}{1-\beta_1^k},\qquad\hat v^{(k)}=\frac{v^{(k)}}{1-\beta_2^k}.$$
+<p><strong>Why it matters.</strong> With $\beta_2=0.999$, $1-\beta_2^k\approx k/1000$ for small $k$. Without correction $v^{(k)}$ would be about $1000/k$ times too small early on, and the first steps would be too large by a factor of about $\sqrt{1000/k}$. This is the regime ($\beta_2$ close to 1, as needed to average sparse gradients over many steps) where the paper reports that RMSProp without correction can diverge. As $k\to\infty$ both corrections tend to 1.</p>
+
+<h3>The Adam algorithm and its effective step (slide 11; Kingma &amp; Ba Algorithm 1, §2.1)</h3>
+<div class="thm"><p><strong>Adam (adaptive moments).</strong> Start from $m^{(0)}=v^{(0)}=0$. For $k=1,2,\dots$:</p>
+<ol>
+<li>get a stochastic gradient $g^{(k)}=\nabla f_{i_k}(x^{(k)})$ (for example on a random minibatch);</li>
+<li>update the moments: $m^{(k)}=\beta_1m^{(k-1)}+(1-\beta_1)g^{(k)}$ and $v^{(k)}=\beta_2v^{(k-1)}+(1-\beta_2)g^{(k)}\circ g^{(k)}$;</li>
+<li>correct the initialization bias: $\hat m^{(k)}=m^{(k)}/(1-\beta_1^k)$, $\hat v^{(k)}=v^{(k)}/(1-\beta_2^k)$;</li>
+<li>update $x^{(k+1)}=x^{(k)}-\alpha_k\,\hat m^{(k)}/\big(\sqrt{\hat v^{(k)}}+\epsilon\big)$.</li>
+</ol>
+<p>Defaults suggested by Kingma and Ba: $\alpha=0.001$, $\beta_1=0.9$, $\beta_2=0.999$, $\epsilon=10^{-8}$.</p></div>
+<p>The paper notes an equivalent, cheaper ordering: fold both corrections into the step, $\alpha_k'=\alpha\sqrt{1-\beta_2^k}/(1-\beta_1^k)$, and update $x\leftarrow x-\alpha_k'\,m^{(k)}/(\sqrt{v^{(k)}}+\hat\epsilon)$ (with a correspondingly rescaled $\hat\epsilon$).</p>
+<p><strong>Size of the step (an informal argument in the paper).</strong> With $\epsilon=0$, the step on a coordinate is $\Delta=\alpha\,\hat m/\sqrt{\hat v}$. Kingma and Ba argue:</p>
+<ul>
+<li>In the most extreme sparse case, a coordinate whose gradient was zero at every earlier step and nonzero now, $m=(1-\beta_1)g$ and $v=(1-\beta_2)g^2$, so (for large $k$, when the corrections are close to 1) $|\Delta|\approx\alpha(1-\beta_1)/\sqrt{1-\beta_2}$. With the defaults this is about $3.2\,\alpha$. They state $|\Delta|\le\alpha(1-\beta_1)/\sqrt{1-\beta_2}$ when $1-\beta_1\gt\sqrt{1-\beta_2}$ and $|\Delta|\le\alpha$ otherwise.</li>
+<li>In typical cases $|\hat m/\sqrt{\hat v}|$ is of order 1 or less, since $|\mathbf{E}g|/\sqrt{\mathbf{E}g^2}\le1$. So $\alpha$ sets the approximate scale of the step in parameter space, a kind of trust region, and is easier to choose than a raw learning rate.</li>
+<li>The ratio $\hat m/\sqrt{\hat v}$, which the paper loosely calls a signal-to-noise ratio, shrinks when the gradient's sign is unreliable, for example near an optimum: a form of automatic annealing.</li>
+<li>The step is invariant to rescaling the gradients: $g\to cg$ multiplies $\hat m$ by $c$ and $\sqrt{\hat v}$ by $|c|$.</li>
+</ul>
+<p>These are heuristics about the scale of the step, not convergence statements.</p>
+
+<h3>Adam as a variable metric method; limiting cases (slides 12–13; Kingma &amp; Ba §5)</h3>
+<p>The Adam step is</p>
+$$x^{(k+1)}=x^{(k)}-H_k^{-1}\hat m^{(k)},\qquad H_k=\frac1{\alpha_k}\operatorname{diag}\Big(\sqrt{\hat v^{(k)}}+\epsilon\Big),$$
+<p>a variable metric step with two changes from the scheme of the first section: the direction is the momentum average $\hat m^{(k)}$ instead of $g^{(k)}$, and the diagonal metric is set by $\hat v^{(k)}$. The coordinatewise learning rate is $\eta_j^{(k)}=\alpha_k/(\sqrt{\hat v^{(k)}_j}+\epsilon)$; $\epsilon$ prevents division by zero and caps the largest learning rate at $\alpha_k/\epsilon$. With a constraint set the step becomes $x^{(k+1)}=\Pi^{H_k}_X(x^{(k)}-H_k^{-1}\hat m^{(k)})$.</p>
+<p><strong>Limiting cases.</strong></p>
+<ul>
+<li>$\beta_1=0$: no momentum, $\hat m^{(k)}=g^{(k)}$; an RMSProp-type step $x^{(k+1)}=x^{(k)}-\alpha_kg^{(k)}/(\sqrt{\hat v^{(k)}}+\epsilon)$ (with bias correction).</li>
+<li>Cumulative sum instead of exponential average: $v^{(k)}\approx\sum_{i\le k}g^{(i)}\circ g^{(i)}$, which is AdaGrad. Kingma and Ba make this exact as a limit. With bias correction, $\hat v^{(k)}=\frac{1-\beta_2}{1-\beta_2^k}\sum_{i\le k}\beta_2^{k-i}g^{(i)}\circ g^{(i)}\to\frac1k\sum_{i\le k}g^{(i)}\circ g^{(i)}$ as $\beta_2\to1$, because $(1-\beta_2)/(1-\beta_2^k)\to1/k$. So with $\beta_1=0$, $\beta_2\to1$ and $\alpha_k=\alpha/\sqrt k$ the step becomes $\alpha g^{(k)}/\sqrt{\sum_{i\le k}g^{(i)}\circ g^{(i)}}$, AdaGrad. Without bias correction this limit would instead give infinitely large steps.</li>
+<li>$\beta_1=\beta_2=0$: $x^{(k+1)}=x^{(k)}-\alpha_kg^{(k)}/(|g^{(k)}|+\epsilon)$, approximately $-\alpha_k\operatorname{sign}(g^{(k)})$ coordinatewise: a sign (normalized-gradient) step.</li>
+<li>Large $\beta_2$ gives long memory, closer to AdaGrad and more stable; small $\beta_2$ reacts faster but is less stable.</li>
+</ul>
+<p><strong>Sparse features again.</strong> AdaGrad gives a rarely active coordinate a step that stays large, because its accumulated sum stays small. Adam does something similar but bounded: by the extreme-case computation above, a coordinate that fires after a long silence gets a step of about $\alpha(1-\beta_1)/\sqrt{1-\beta_2}$, and between firings its $v$ decays toward zero.</p>
+
+<h3>Adam and $\ell_2$ regularization; AdamW (slides 14–16)</h3>
+<p>Consider the regularized problem</p>
+$$\text{minimize}\quad f(x)+\frac\lambda2\|x\|_2^2,$$
+<p>which machine learning calls <strong>weight decay</strong>. Running Adam on the regularized objective means feeding it the gradient $g^{(k)}+\lambda x^{(k)}$, which enters <em>both</em> moment estimates:</p>
+$$m^{(k)}=\beta_1m^{(k-1)}+(1-\beta_1)(g^{(k)}+\lambda x^{(k)}),\qquad v^{(k)}=\beta_2v^{(k-1)}+(1-\beta_2)(g^{(k)}+\lambda x^{(k)})\circ(g^{(k)}+\lambda x^{(k)}).$$
+<ul>
+<li>For plain SGD this is the same as decaying the weights: $x-\alpha(g+\lambda x)=(1-\alpha\lambda)x-\alpha g$.</li>
+<li>For Adam it is not. The term $\lambda x^{(k)}$ is divided by the adaptive denominator, so coordinates with large historical gradients are regularized less, and the regularizer also contaminates the metric $v^{(k)}$.</li>
+</ul>
+<div class="thm"><p><strong>AdamW (Loshchilov and Hutter 2019): decoupled weight decay.</strong> Compute $g^{(k)}$ from the loss alone, form $m^{(k)},v^{(k)},\hat m^{(k)},\hat v^{(k)}$ from it, and decay the weights separately:</p>
+$$x^{(k+1)}=x^{(k)}-\alpha_k\frac{\hat m^{(k)}}{\sqrt{\hat v^{(k)}}+\epsilon}-\alpha_k\lambda x^{(k)}=(1-\alpha_k\lambda)x^{(k)}-\alpha_k\frac{\hat m^{(k)}}{\sqrt{\hat v^{(k)}}+\epsilon}.$$</div>
+<p>The decay is not divided by $\sqrt{\hat v^{(k)}}+\epsilon$. Side by side: Adam with $\ell_2$ uses $\hat m(g+\lambda x)/\big(\sqrt{\hat v(g+\lambda x)}+\epsilon\big)$, so its regularization is adapted coordinate by coordinate; AdamW uses $(1-\alpha_k\lambda)x-\alpha_k\hat m(g)/\big(\sqrt{\hat v(g)}+\epsilon\big)$, a uniform multiplicative shrinkage. The metric stays a function of the loss gradients only, $\lambda$ controls shrinkage directly while $\alpha_k$ controls the step length, and in practice $\lambda$ is easier to tune separately from $\alpha_k$. Note that AdamW is no longer a method for minimizing $f+\tfrac\lambda2\|x\|_2^2$ in any exact sense; it is a different update.</p>
+
+<h3>Kingma and Ba's convergence claim (Kingma &amp; Ba §4)</h3>
+<p>Kingma and Ba analyse Adam in the online convex framework. Their Theorem 4.1 assumes: bounded gradients, $\|\nabla f_t(\theta)\|_2\le G$ and $\|\nabla f_t(\theta)\|_\infty\le G_\infty$; bounded distances between iterates, $\|\theta_n-\theta_m\|_2\le D$ and $\|\theta_n-\theta_m\|_\infty\le D_\infty$; $\beta_1,\beta_2\in[0,1)$ with $\gamma=\beta_1^2/\sqrt{\beta_2}\lt1$; $\alpha_t=\alpha/\sqrt t$; and a momentum coefficient decaying as $\beta_{1,t}=\beta_1\lambda^{t-1}$, $\lambda\in(0,1)$. It claims</p>
+$$R(T)\le\frac{D^2}{2\alpha(1-\beta_1)}\sum_{i=1}^d\sqrt{T\hat v_{T,i}}+\frac{\alpha(1+\beta_1)G_\infty}{(1-\beta_1)\sqrt{1-\beta_2}(1-\gamma)^2}\sum_{i=1}^d\|g_{1:T,i}\|_2+\sum_{i=1}^d\frac{D_\infty^2G_\infty\sqrt{1-\beta_2}}{2\alpha(1-\beta_1)(1-\lambda)^2},$$
+<p>hence $R(T)/T=O(1/\sqrt T)$ (Corollary 4.2), using $\sum_i\|g_{1:T,i}\|_2\le dG_\infty\sqrt T$.</p>
+<p><strong>Status of this claim.</strong> Reddi, Kale and Kumar showed that the proof is wrong. It assumes that the change in the inverse learning rate is positive semidefinite, which holds for AdaGrad but not for Adam, and they identified further problems in two of its lemmas. Their counterexamples, in the next section, satisfy the same kind of assumptions (bounded gradients, bounded domain, $\beta_1^2/\sqrt{\beta_2}\lt1$, $\alpha_t=\alpha/\sqrt t$) and have linear regret. The theorem as stated should therefore not be relied on. What survives is the bound for the modified method AMSGrad.</p>
+
+<h3>Adam can fail to converge (slide 17; Reddi, Kale &amp; Kumar §2–3, Appendix A)</h3>
+<p><strong>A generic adaptive method.</strong> Reddi et al. put all these methods into one template. Given averaging functions $\phi_t$ (for the direction) and $\psi_t$ (for the metric), at round $t$:</p>
+$$g_t=\nabla f_t(x_t),\quad m_t=\phi_t(g_1,\dots,g_t),\quad V_t=\psi_t(g_1,\dots,g_t),\quad\hat x_{t+1}=x_t-\alpha_tV_t^{-1/2}m_t,\quad x_{t+1}=\Pi_{X,\sqrt{V_t}}(\hat x_{t+1}),$$
+<p>with $\Pi_{X,A}(y)=\operatorname*{argmin}_{x\in X}\|A^{1/2}(x-y)\|$. Examples (all with $\alpha_t=\alpha/\sqrt t$ in the theory):</p>
+<ul>
+<li>SGD: $m_t=g_t$, $V_t=I$.</li>
+<li>AdaGrad: $m_t=g_t$, $V_t=\operatorname{diag}\big(\sum_{i\le t}g_i^2\big)/t$, so that the learning rate $\alpha_tV_t^{-1/2}$ is $\alpha/\sqrt{\sum_{i\le t}g_{i,j}^2}$ on coordinate $j$.</li>
+<li>Adam: $m_t=(1-\beta_1)\sum_{i\le t}\beta_1^{t-i}g_i$, $V_t=(1-\beta_2)\operatorname{diag}\big(\sum_{i\le t}\beta_2^{t-i}g_i^2\big)$. For simplicity the paper drops bias correction and $\epsilon$, and states that the arguments carry over to the bias-corrected version. RMSProp is the case $\beta_1=0$.</li>
+</ul>
+<p><strong>The quantity that matters.</strong></p>
+$$\Gamma_{t+1}=\frac{\sqrt{V_{t+1}}}{\alpha_{t+1}}-\frac{\sqrt{V_t}}{\alpha_t},$$
+<p>the change in the inverse learning rate, which here plays the role of $H_{t+1}-H_t$. For SGD and AdaGrad $\Gamma_t\succeq0$ always: learning rates never increase. (For AdaGrad, $\sqrt{V_t}/\alpha_t=\operatorname{diag}\big(\sum_{i\le t}g_i^2\big)^{1/2}/\alpha$, nondecreasing.) For Adam and RMSProp $\Gamma_t$ can be indefinite. In the variable metric bound, the metric-change term $\sum_i(x^{(i)}-x^\star)^T(H_i-H_{i-1})(x^{(i)}-x^\star)$ is bounded by $R_\infty^2$ times the accumulated <em>increases</em> of the metric. For a monotone metric these telescope to $R_\infty^2\operatorname{tr}H_k$; for a metric that keeps going up and down, the increases add up without telescoping, and nothing prevents them from growing linearly in $k$. The example below shows this is a real failure, not a weakness of the proof.</p>
+<div class="thm"><p><strong>Theorem 1 (Reddi, Kale &amp; Kumar).</strong> There is an online convex optimization problem on which Adam has non-vanishing average regret: $R_T/T\not\to0$.</p></div>
+<div class="ex"><p><strong>The counterexample.</strong></p>
+<p><em>Problem.</em> $X=[-1,1]$, and linear losses with period 3: for a constant $C\ge2$,</p>
+$$f_t(x)=\begin{cases}Cx, & t\bmod3=1,\\ -x, & \text{otherwise}.\end{cases}$$
+<p>Over each block of three rounds the total loss is $(C-2)x$, so for $C\gt2$ the best fixed point is $x=-1$. The gradient is $C$ once per block and $-1$ twice.</p>
+<p><em>Algorithm.</em> Adam (no bias correction, no $\epsilon$) with $\beta_1=0$, $\beta_2=1/(1+C^2)$, $\alpha_t=\alpha/\sqrt t$ with $\alpha\lt\sqrt{1-\beta_2}$, starting from $x_1=1$ (the paper argues the start is no loss of generality). In one dimension the update is $v_t=\beta_2v_{t-1}+(1-\beta_2)g_t^2$, $\hat x_{t+1}=x_t-\alpha_tg_t/\sqrt{v_t}$, $x_{t+1}=\Pi_{[-1,1]}(\hat x_{t+1})$. These parameters satisfy $\beta_1^2/\sqrt{\beta_2}=0\lt1$, and gradients and domain are bounded.</p>
+<p><em>Intuition.</em> Because $\beta_2$ is small, $v_t$ forgets fast. When the large gradient $C$ arrives, $v_t$ jumps to about $C^2$ at once, so the step toward $-1$ is divided by about $C$. On the next two rounds $v_t$ has already dropped, and the steps toward $+1$ are divided by much less. The rare, informative gradient is muted and the frequent, misleading ones are amplified.</p>
+<p><em>Claim.</em> For all $t\ge0$: $x_{3t+1}=1$, and $x_i\gt0$ for all $i$.</p>
+<p><em>Proof by induction.</em> The base case is $x_1=1$. Suppose $x_{3t+1}=1$.</p>
+<ol>
+<li><em>Round $3t+1$ (gradient $C$).</em> $\hat x_{3t+2}=1-T_1$ with $T_1=\dfrac{\alpha C}{\sqrt{(3t+1)\big(\beta_2v_{3t}+(1-\beta_2)C^2\big)}}$. Dropping $\beta_2v_{3t}\ge0$, $T_1\le\dfrac{\alpha}{\sqrt{(3t+1)(1-\beta_2)}}\lt1$, because $\alpha\lt\sqrt{1-\beta_2}$. So $0\lt\hat x_{3t+2}\lt1$, no projection is needed, and $x_{3t+2}=\hat x_{3t+2}\gt0$.</li>
+<li><em>Rounds $3t+2$, $3t+3$ (gradient $-1$).</em> Both steps move right: $\hat x_{3t+3}=x_{3t+2}+\dfrac{\alpha}{\sqrt{(3t+2)(\beta_2v_{3t+1}+1-\beta_2)}}\gt0$, so $x_{3t+3}=\min(\hat x_{3t+3},1)\gt0$, and $\hat x_{3t+4}=x_{3t+3}+\dfrac{\alpha}{\sqrt{(3t+3)(\beta_2v_{3t+2}+1-\beta_2)}}$.</li>
+<li><em>Return to $1$.</em> If $\hat x_{3t+3}\ge1$, then $x_{3t+3}=1$ and $\hat x_{3t+4}\gt1$. Otherwise $\hat x_{3t+4}=1-T_1+T_2$, with $T_2$ the sum of the two rightward steps, and it suffices to show $T_2\ge T_1$. Every $v_t$ is a weighted average (weights summing to at most 1) of numbers at most $C^2$, so $v_t\le C^2$, and with $\beta_2=1/(1+C^2)$,
+$$\beta_2v+1-\beta_2\le\beta_2C^2+1-\beta_2=\frac{2C^2}{1+C^2}=2(1-\beta_2).$$
+Hence $T_2\ge\dfrac{\alpha}{\sqrt{2(1-\beta_2)}}\Big(\dfrac1{\sqrt{3t+2}}+\dfrac1{\sqrt{3t+3}}\Big)$. For $t\ge1$, $3t+3\le2(3t+1)$, so each fraction is at least $1/\sqrt{2(3t+1)}$ and
+$$T_2\ge\frac{\alpha}{\sqrt{2(1-\beta_2)}}\cdot\frac2{\sqrt{2(3t+1)}}=\frac{\alpha}{\sqrt{(3t+1)(1-\beta_2)}}\ge T_1.$$
+For the first block ($t=0$) the inequality $3t+3\le2(3t+1)$ fails, so a direct check is needed (the paper's write-up passes over this). Here $v_0=0$, $v_1=(1-\beta_2)C^2$, $v_2=\beta_2v_1+1-\beta_2$, and $T_1=\alpha/\sqrt{1-\beta_2}$ exactly. Substituting $\beta_2=1/(1+C^2)$ gives
+$$\frac{T_2}{T_1}=\sqrt{\frac{1+C^2}{2(2C^2+1)}}+\frac{1+C^2}{\sqrt{3(C^4+4C^2+2)}},$$
+which is about $1.022$ at $C=2$, increases with $C$ toward $\tfrac12+\tfrac1{\sqrt3}\approx1.077$ as $C\to\infty$, and so stays above 1 for all $C\ge2$ (monotonicity checked numerically).</li>
+</ol>
+<p>In all cases $\hat x_{3t+4}\ge1$, so $x_{3t+4}=1$, completing the induction. $\blacksquare$</p>
+<p><em>Regret.</em> In each block, $f_{3t+1}(x_{3t+1})=C$ and $f(x)=-x\ge-1$ on the other two rounds (the iterates lie in $(0,1]$), so Adam pays at least $C-2$; the point $-1$ pays $-C+2$. The regret per block is at least $2C-4$, so $R_T\ge(2C-4)\lfloor T/3\rfloor$ and $R_T/T\to$ at least $(2C-4)/3\gt0$ for $C\gt2$. Adam settles at $x=+1$, the <em>worst</em> point of the domain.</p>
+<p><em>Numerical check (not in the sources).</em> Running the example with $C=3$ for $3\cdot10^5$ rounds reproduces the claim: Adam sits at $x=1$ every third round, with average regret $0.668$ against the lower bound $2/3$. The bias-corrected version with $\epsilon=10^{-8}$ behaves identically. With the same $\beta_2$, AMSGrad and AdaGrad both move to $x\approx-1$ with average regret near zero.</p></div>
+<p><strong>Further results of the paper (stated, proofs in its appendices).</strong></p>
+<ul>
+<li>Adding $\epsilon$ does not help: for every constant $\epsilon\gt0$ there is an online problem on which Adam's average regret does not vanish.</li>
+<li>Large $\beta_2$ does not help in general (Theorem 2): for any constants $\beta_1,\beta_2\in[0,1)$ with $\beta_1\lt\sqrt{\beta_2}$ (true for all common settings; it implies the condition $\beta_1^2/\sqrt{\beta_2}\lt1$ of Kingma and Ba's theorem) there is an online convex problem with $R_T/T\not\to0$. The construction uses a longer period that depends on $\beta_1,\beta_2$.</li>
+<li>The failure is not an artefact of adversarial sequences (Theorem 3): for the same parameter range there is a <em>stochastic</em> convex problem, with i.i.d. losses, on which Adam does not converge to the optimum. The proof analyses the unprojected iteration.</li>
+<li>Decreasing $\beta_1$ over time, as Kingma and Ba's theorem requires, does not fix it; the critical parameter is $\beta_2$, and the examples go through as long as $\beta_2$ is bounded away from 1.</li>
+</ul>
+<p><strong>What this does and does not show.</strong> The examples are built after $(\beta_1,\beta_2)$ are fixed: for every fixed choice there is a bad problem. They do not say that Adam fails on a given problem when $\beta_2$ is chosen close enough to 1 for that problem, and the paper's own synthetic version with $\beta_1=0.9$, $\beta_2=0.99$ uses a period of 101 with gradients $1010$ and $-10$. Later work (beyond this lesson's sources; for example Zhang et al., 2022) studies the other order of quantifiers, problem first and then $\beta_2$ near 1, and obtains convergence guarantees of a weaker kind (to a neighbourhood of stationary points, under its own assumptions). Kingma and Ba's experiments, including convex logistic regression, are empirical evidence that Adam often works, not a proof that it converges.</p>
+
+<h3>AMSGrad: restoring the monotone metric (slide 18; Reddi, Kale &amp; Kumar §4)</h3>
+<p>The fix changes only the denominator. Keep Adam's $v^{(k)}$, but normalize by its running maximum:</p>
+$$v^{(k)}=\beta_2v^{(k-1)}+(1-\beta_2)g^{(k)}\circ g^{(k)},\qquad\bar v^{(k)}=\max\{\bar v^{(k-1)},v^{(k)}\}\ \ \text{(componentwise)},\qquad x^{(k+1)}=x^{(k)}-\alpha_k\frac{m^{(k)}}{\sqrt{\bar v^{(k)}}+\epsilon}.$$
+<p>$\bar v^{(k)}$ is componentwise nondecreasing, so with $\alpha_k$ nonincreasing the inverse learning rates are monotone ($\Gamma_t\succeq0$ even for constant $\beta_2$). This restores the long-term memory that the AdaGrad-style proof needs, at the same time and memory cost as Adam. Compared with the other two methods: when the current squared gradient on a coordinate is smaller than $v_{t-1}$, Adam increases that coordinate's learning rate, AdaGrad decreases it slightly, and AMSGrad leaves it unchanged.</p>
+<div class="thm"><p><strong>AMSGrad (Reddi et al., Algorithm 2).</strong> $m_0=v_0=\hat v_0=0$; for $t=1,\dots,T$: $g_t=\nabla f_t(x_t)$; $m_t=\beta_{1t}m_{t-1}+(1-\beta_{1t})g_t$; $v_t=\beta_2v_{t-1}+(1-\beta_2)g_t^2$; $\hat v_t=\max(\hat v_{t-1},v_t)$, $\hat V_t=\operatorname{diag}(\hat v_t)$; $x_{t+1}=\Pi_{X,\sqrt{\hat V_t}}\big(x_t-\alpha_tm_t/\sqrt{\hat v_t}\big)$. (No bias correction and no $\epsilon$ in the analysed version.)</p>
+<p><strong>Theorem 4 (regret of AMSGrad; stated, proof in the paper's Appendix D).</strong> Let $\alpha_t=\alpha/\sqrt t$, $\beta_1=\beta_{11}$, $\beta_{1t}\le\beta_1$ for all $t$, $\gamma=\beta_1/\sqrt{\beta_2}\lt1$, $X$ of $\ell_\infty$-diameter $D_\infty$ and $\|\nabla f_t(x)\|_\infty\le G_\infty$ on $X$. Then</p>
+$$R_T\le\frac{D_\infty^2\sqrt T}{\alpha(1-\beta_1)}\sum_{i=1}^d\hat v_{T,i}^{1/2}+\frac{D_\infty^2}{(1-\beta_1)^2}\sum_{t=1}^T\sum_{i=1}^d\frac{\beta_{1t}\hat v_{t,i}^{1/2}}{\alpha_t}+\frac{\alpha\sqrt{1+\log T}}{(1-\beta_1)^2(1-\gamma)\sqrt{1-\beta_2}}\sum_{i=1}^d\|g_{1:T,i}\|_2.$$
+<p><strong>Corollary 1.</strong> With $\beta_{1t}=\beta_1\lambda^{t-1}$ the middle term is bounded by a constant independent of $T$: using $\hat v_{t,i}^{1/2}\le G_\infty$, $1/\alpha_t=\sqrt t/\alpha$ and $\sum_t\lambda^{t-1}\sqrt t\le\sum_t\lambda^{t-1}t=(1-\lambda)^{-2}$, it is at most $\beta_1dD_\infty^2G_\infty/\big(\alpha(1-\beta_1)^2(1-\lambda)^2\big)$. (The paper prints this constant as $\beta_1D_\infty^2G_\infty/\big((1-\beta_1)^2(1-\lambda)^2\big)$, without the factors $d$ and $1/\alpha$.) Hence $R_T=O(\sqrt T)$ (up to the $\sqrt{\log T}$ factor in the last term, which multiplies a quantity at most $dG_\infty\sqrt T$).</p></div>
+<p>The bound has the AdaGrad shape: it can be much better than the $O(\sqrt{dT})$ of SGD when $\sum_i\hat v_{T,i}^{1/2}\ll\sqrt d$ and $\sum_i\|g_{1:T,i}\|_2\ll\sqrt{dT}$. The proof follows Kingma and Ba's argument with the flaw removed: the step that needs $\Gamma_t\succeq0$ now holds by construction. Two caveats on scope. First, the proof requires the momentum parameter to decrease ($\beta_{1t}\le\beta_1$, with $\sum_t\beta_{1t}\hat v_{t,i}^{1/2}/\alpha_t$ under control; $\beta_{1t}=\beta_1/t$ also gives $O(\sqrt T)$), while practice uses a constant $\beta_1$. Second, the guarantee is for online convex problems with a bounded domain; it says nothing about nonconvex training. The paper also notes that replacing the maximum by a simple average of past $v_t$ gives an AdaGrad-like method with similar guarantees. (Beyond this lesson's sources: Phuong and Phong, 2019, "On the convergence proof of AMSGrad and a new version", pointed out a flaw in the proof printed in the conference version of the paper, in the handling of the varying $\beta_{1t}$. The arXiv version used here carries a revised proof, and the constant of its middle term differs from the conference version.) On the synthetic problem with period 101, the paper reports that Adam's iterate goes to $+1$ with average regret not tending to zero, while AMSGrad's goes to the optimum $-1$, in the online and the stochastic versions alike.</p>
+
+<h3>What is proved and what is not (slide 19)</h3>
+<table>
+<thead><tr><th>Method</th><th>Metric (denominator)</th><th>Direction</th><th>Convex guarantee</th></tr></thead>
+<tbody>
+<tr><td>AdaGrad</td><td>full memory: $\sqrt{\sum_{i\le k}g^{(i)}\circ g^{(i)}}$, monotone</td><td>$g^{(k)}$</td><td>Proved: $R(T)\le\sqrt2D_\infty\sum_i\|g_{1:T,i}\|_2$, within a constant of the best diagonal metric in hindsight</td></tr>
+<tr><td>RMSProp</td><td>exponential memory $v^{(k)}$, not monotone</td><td>$g^{(k)}$</td><td>None in general: fails on Reddi et al.'s examples ($\beta_1=0$)</td></tr>
+<tr><td>Adam</td><td>RMSProp metric, bias corrected</td><td>momentum $\hat m^{(k)}$</td><td>Original proof incorrect; for every fixed $\beta_1\lt\sqrt{\beta_2}$ there are online and stochastic convex problems where it does not converge</td></tr>
+<tr><td>AdamW</td><td>as Adam, loss gradients only</td><td>as Adam, plus separate shrinkage $(1-\alpha_k\lambda)x$</td><td>Not addressed in these sources (a modification of regularization, not of convergence)</td></tr>
+<tr><td>AMSGrad</td><td>running max of $v^{(k)}$, monotone</td><td>momentum $m^{(k)}$</td><td>Proved $O(\sqrt T)$-type regret with AdaGrad-like data dependence, assuming decreasing $\beta_{1t}$ and bounded domain</td></tr>
+</tbody>
+</table>
+<p>The lesson the slides draw: for convex guarantees the decisive issue is not momentum; it is how long a memory of past squared gradients the denominator keeps, because that decides whether the metric can oscillate. The practical appeal of these methods (per-coordinate scaling on badly scaled problems, robustness of the step scale to the gradient scale) is real but is a separate matter from the theory; the theory requires $\alpha_t\propto1/\sqrt t$, bounded domains and bounded gradients, which typical training runs do not satisfy.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>All methods here are variable metric (preconditioned) stochastic subgradient methods, $x^{(k+1)}=\Pi^{H_k}_X(x^{(k)}-H_k^{-1}d^{(k)})$ with a diagonal $H_k$. The convergence proof pays a metric-change term that telescopes only when $H_k$ is monotone.</li>
+<li>AdaGrad: $H_k\propto\operatorname{diag}\big(\sum_{i\le k}g^{(i)}\circ g^{(i)}\big)^{1/2}$. With the lemma $\sum_ta_t^2/\|a_{1:t}\|_2\le2\|a_{1:T}\|_2$ and the monotone telescoping, $R(T)\le\frac{D_\infty^2}{2\eta}\sum_i\|g_{1:T,i}\|_2+\eta\sum_i\|g_{1:T,i}\|_2$, i.e. $\sqrt2D_\infty\sum_i\|g_{1:T,i}\|_2$ at $\eta=D_\infty/\sqrt2$.</li>
+<li>$\sum_i\|g_{1:T,i}\|_2=\sqrt d\,\big(\inf_{s\succeq0,\langle\mathbf 1,s\rangle\le d}\sum_t\|g_t\|^2_{\operatorname{diag}(s)^{-1}}\big)^{1/2}$: AdaGrad competes with the best diagonal preconditioner in hindsight. With sparse, heavy-tailed features this gives $O(\log d\sqrt T)$ against $O(\sqrt{dT})$; rare coordinates keep large steps.</li>
+<li>Low regret implies convergence of the averaged iterate for i.i.d. stochastic problems: $\mathbf{E}f(\bar x_T)-f^\star\le\mathbf{E}R(T)/T$.</li>
+<li>RMSProp replaces the cumulative sum by an exponential average $v^{(k)}$ (memory about $1/(1-\beta_2)$); Adam adds momentum $m^{(k)}$ and the bias corrections $1/(1-\beta^k)$, which undo the zero initialization exactly when gradients are stationary. Limits: $\beta_1=0$ gives RMSProp, $\beta_2\to1$ with $\alpha/\sqrt k$ gives AdaGrad, $\beta_1=\beta_2=0$ gives a sign step.</li>
+<li>Adam with $\ell_2$ regularization rescales the decay per coordinate; AdamW decouples it: $x\leftarrow(1-\alpha\lambda)x-\alpha\hat m/(\sqrt{\hat v}+\epsilon)$.</li>
+<li>Kingma and Ba's regret theorem rests on an incorrect step ($\Gamma_t\succeq0$). Reddi et al.: on $f_t=Cx$ once and $-x$ twice per period, with $\beta_2=1/(1+C^2)$, Adam stays at the worst point $+1$ with regret at least $(2C-4)T/3$; for every fixed $\beta_1\lt\sqrt{\beta_2}$ there are online and stochastic convex counterexamples, and $\epsilon$ does not help.</li>
+<li>AMSGrad, $\bar v^{(k)}=\max(\bar v^{(k-1)},v^{(k)})$, makes the metric monotone again and has a proved AdaGrad-type $O(\sqrt T)$ regret bound, under decreasing $\beta_{1t}$ and a bounded domain.</li>
+</ul>

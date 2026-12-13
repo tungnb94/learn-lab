@@ -1,0 +1,261 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §9.1–9.3 (unconstrained minimization problems, strong convexity, descent methods and line searches, the gradient method), section by section, in the book's notation. The matching EE364a slides are the first part of deck 9, "Unconstrained minimization": terminology and assumptions, gradient descent method.</p>
+
+<h3>Unconstrained minimization problems (§9.1)</h3>
+<p>The problem of this and the next lessons is</p>
+$$\text{minimize}\quad f(x)\qquad\text{(9.1)}$$
+<p>where $f:\mathbf{R}^n\to\mathbf{R}$ is convex and twice continuously differentiable. Differentiability is only possible at interior points of the domain, so the assumption implies that $\operatorname{dom}f$ is open. The problem is assumed solvable: an optimal point $x^\star$ exists. (The assumptions made later will in fact force $x^\star$ to exist and be unique.) The optimal value is $p^\star=\inf_xf(x)=f(x^\star)$.</p>
+<p>For a differentiable convex $f$, a point is optimal if and only if the gradient vanishes there (an earlier lesson):</p>
+$$\nabla f(x^\star)=0.\qquad\text{(9.2)}$$
+<p>So solving (9.1) is the same as solving the $n$ equations (9.2) in the $n$ unknowns $x_1,\dots,x_n$. Occasionally (9.2) can be solved in closed form. Usually it cannot, and an <strong>iterative algorithm</strong> is needed: one that produces points $x^{(0)},x^{(1)},\dots\in\operatorname{dom}f$ with $f(x^{(k)})\to p^\star$ as $k\to\infty$. Such a sequence is a <strong>minimizing sequence</strong> for (9.1). The algorithm stops when $f(x^{(k)})-p^\star\le\epsilon$ for a chosen tolerance $\epsilon\gt0$ (how to <em>detect</em> this without knowing $p^\star$ is a separate question, taken up below).</p>
+<h4>Initial point and sublevel set</h4>
+<p>The methods need a starting point $x^{(0)}$ in $\operatorname{dom}f$, and they require that the initial sublevel set</p>
+$$S=\{x\in\operatorname{dom}f\mid f(x)\le f(x^{(0)})\}\qquad\text{(9.3)}$$
+<p>be <strong>closed</strong>. Since every method below decreases $f$, all iterates stay in $S$, and closedness keeps the iterates from converging to a point on the boundary of the domain where $f$ is not defined.</p>
+<p>The condition holds for every $x^{(0)}\in\operatorname{dom}f$ when $f$ is <strong>closed</strong>, that is, when all its sublevel sets are closed. Two important families of closed functions:</p>
+<ul>
+<li>continuous functions with $\operatorname{dom}f=\mathbf{R}^n$, so any $x^{(0)}$ works;</li>
+<li>continuous functions on an open domain with $f(x)\to\infty$ as $x$ approaches the boundary $\operatorname{bd}\operatorname{dom}f$ (barrier-type functions).</li>
+</ul>
+
+<h3>Examples (§9.1.1)</h3>
+<div class="ex"><p><strong>Quadratic minimization and least-squares.</strong> The general convex quadratic problem is</p>
+$$\text{minimize}\quad(1/2)x^TPx+q^Tx+r,\qquad\text{(9.4)}$$
+<p>with $P\in\mathbf{S}^n_+$, $q\in\mathbf{R}^n$, $r\in\mathbf{R}$. The optimality condition $Px^\star+q=0$ is a set of linear equations.</p>
+<ul>
+<li>If $P\succ0$, the unique solution is $x^\star=-P^{-1}q$.</li>
+<li>If $P$ is only positive semidefinite, every solution of $Px^\star=-q$ is optimal; if $Px^\star=-q$ has no solution, the problem is unbounded below. (If $q\notin\mathcal R(P)$, write $q=q_1+q_2$ with $q_1\in\mathcal R(P)$ and $0\ne q_2\in\mathcal N(P)$; along $x=-tq_2$ the objective is $-t\|q_2\|_2^2+r\to-\infty$.)</li>
+</ul>
+<p>Because quadratic problems can be solved exactly by linear algebra, they are the model on which Newton's method (a later lesson) is built.</p>
+<p>The most frequent special case is <strong>least-squares</strong>,</p>
+$$\text{minimize}\quad\|Ax-b\|_2^2=x^T(A^TA)x-2(A^Tb)^Tx+b^Tb,$$
+<p>whose optimality conditions</p>
+$$A^TAx^\star=A^Tb$$
+<p>are the <strong>normal equations</strong>.</p></div>
+<div class="ex"><p><strong>Unconstrained geometric programming.</strong> An unconstrained geometric program in convex form is</p>
+$$\text{minimize}\quad f(x)=\log\Big(\sum_{i=1}^m\exp(a_i^Tx+b_i)\Big).$$
+<p>The optimality condition is</p>
+$$\nabla f(x^\star)=\frac{1}{\sum_{j=1}^m\exp(a_j^Tx^\star+b_j)}\sum_{i=1}^m\exp(a_i^Tx^\star+b_i)a_i=0,$$
+<p>which says that a certain weighted average of the $a_i$, with positive weights, is zero. In general it has no closed-form solution, so an iterative method is needed. Here $\operatorname{dom}f=\mathbf{R}^n$, so any $x^{(0)}$ is an acceptable start.</p></div>
+<div class="ex"><p><strong>Analytic center of linear inequalities.</strong> Consider</p>
+$$\text{minimize}\quad f(x)=-\sum_{i=1}^m\log(b_i-a_i^Tx),\qquad\text{(9.5)}$$
+<p>with the open domain $\operatorname{dom}f=\{x\mid a_i^Tx\lt b_i,\ i=1,\dots,m\}$. This $f$ is the <strong>logarithmic barrier</strong> for the inequalities $a_i^Tx\le b_i$, and the solution of (9.5), if it exists, is the <strong>analytic center</strong> of the inequalities. The start must be strictly feasible, $a_i^Tx^{(0)}\lt b_i$ for all $i$. Because $f\to\infty$ at the boundary of its domain, $f$ is closed and every such start gives a closed $S$.</p></div>
+<div class="ex"><p><strong>Analytic center of a linear matrix inequality.</strong> A close relative is</p>
+$$\text{minimize}\quad f(x)=\log\det F(x)^{-1}\qquad\text{(9.6)}$$
+<p>where $F:\mathbf{R}^n\to\mathbf{S}^p$ is affine, $F(x)=F_0+x_1F_1+\cdots+x_nF_n$ with $F_i\in\mathbf{S}^p$, and $\operatorname{dom}f=\{x\mid F(x)\succ0\}$. This $f$ is the <strong>logarithmic barrier</strong> for the LMI $F(x)\succeq0$, and its minimizer, if it exists, is the <strong>analytic center</strong> of the LMI. The start must satisfy $F(x^{(0)})\succ0$. Again $f$ is closed, so every such start gives a closed sublevel set.</p></div>
+
+<h3>Strong convexity and implications (§9.1.2)</h3>
+<div class="thm"><p><strong>Definition (strong convexity on $S$).</strong> $f$ is <strong>strongly convex</strong> on $S$ if there is an $m\gt0$ with</p>
+$$\nabla^2f(x)\succeq mI\qquad\text{(9.7)}$$
+<p>for all $x\in S$.</p></div>
+<p>This assumption is made through most of the chapter (self-concordance, a later lesson, is the exception). Its first consequence is a quadratic lower bound on $f$. For $x,y\in S$, Taylor's theorem with the Lagrange remainder gives</p>
+$$f(y)=f(x)+\nabla f(x)^T(y-x)+\tfrac12(y-x)^T\nabla^2f(z)(y-x)$$
+<p>for some $z$ on the segment $[x,y]$ (which lies in $S$, a convex set because it is a sublevel set of a convex function). By (9.7) the last term is at least $(m/2)\|y-x\|_2^2$, so</p>
+$$f(y)\ge f(x)+\nabla f(x)^T(y-x)+\frac m2\|y-x\|_2^2\qquad\text{(9.8)}$$
+<p>for all $x,y\in S$. With $m=0$ this is the first-order characterization of convexity. With $m\gt0$ the affine lower bound is improved to a quadratic one, which curves up away from $x$.</p>
+<h4>Bounding suboptimality by the gradient</h4>
+<div class="thm"><p><strong>Result (suboptimality bound).</strong> If $f$ is strongly convex on $S$ with constant $m$, then for every $x\in S$</p>
+$$p^\star\ge f(x)-\frac{1}{2m}\|\nabla f(x)\|_2^2.\qquad\text{(9.9)}$$</div>
+<p><em>Proof.</em> Fix $x$. The right side of (9.8) is a convex quadratic function of $y$. Its gradient in $y$ is $\nabla f(x)+m(y-x)$, which vanishes at $\tilde y=x-(1/m)\nabla f(x)$, so $\tilde y$ minimizes it. Hence, for every $y\in S$,</p>
+$$\begin{aligned}f(y)&\ge f(x)+\nabla f(x)^T(y-x)+\frac m2\|y-x\|_2^2\\&\ge f(x)+\nabla f(x)^T(\tilde y-x)+\frac m2\|\tilde y-x\|_2^2\\&=f(x)-\frac1m\|\nabla f(x)\|_2^2+\frac{1}{2m}\|\nabla f(x)\|_2^2=f(x)-\frac{1}{2m}\|\nabla f(x)\|_2^2.\end{aligned}$$
+<p>The minimizer $x^\star$ lies in $S$ (it has $f(x^\star)\le f(x^{(0)})$), so taking $y=x^\star$ gives (9.9). $\blacksquare$</p>
+<p>So a small gradient certifies near-optimality. Rearranged, (9.9) is a suboptimality condition that generalizes (9.2):</p>
+$$\|\nabla f(x)\|_2\le(2m\epsilon)^{1/2}\quad\Longrightarrow\quad f(x)-p^\star\le\epsilon.\qquad\text{(9.10)}$$
+<h4>Distance to the optimum</h4>
+<div class="thm"><p><strong>Result (distance bound).</strong> For every $x\in S$ and any optimal $x^\star$,</p>
+$$\|x-x^\star\|_2\le\frac2m\|\nabla f(x)\|_2.\qquad\text{(9.11)}$$</div>
+<p><em>Proof.</em> Apply (9.8) with $y=x^\star$ and then the Cauchy-Schwarz inequality $\nabla f(x)^T(x^\star-x)\ge-\|\nabla f(x)\|_2\|x^\star-x\|_2$:</p>
+$$\begin{aligned}p^\star=f(x^\star)&\ge f(x)+\nabla f(x)^T(x^\star-x)+\frac m2\|x^\star-x\|_2^2\\&\ge f(x)-\|\nabla f(x)\|_2\|x^\star-x\|_2+\frac m2\|x^\star-x\|_2^2.\end{aligned}$$
+<p>Since $p^\star\le f(x)$, it follows that</p>
+$$-\|\nabla f(x)\|_2\|x^\star-x\|_2+\frac m2\|x^\star-x\|_2^2\le0.$$
+<p>If $x^\star\ne x$, divide by $\|x^\star-x\|_2$ to get $\|x^\star-x\|_2\le(2/m)\|\nabla f(x)\|_2$; if $x^\star=x$ there is nothing to prove. $\blacksquare$</p>
+<p>A consequence is that the optimal point is <strong>unique</strong>: if $x^\star$ is optimal then $\nabla f(x^\star)=0$, and (9.11) at $x=x^\star$ shows that every optimal point is at distance zero from $x^\star$.</p>
+<h4>Upper bound on $\nabla^2f(x)$</h4>
+<p>Inequality (9.8) also shows that $S$ is bounded. With $x=x^\star$ (where $\nabla f(x^\star)=0$) it reads $f(y)\ge p^\star+(m/2)\|y-x^\star\|_2^2$, so every $y\in S$ satisfies $\|y-x^\star\|_2^2\le(2/m)(f(x^{(0)})-p^\star)$. So $S$ is closed and bounded, that is, compact. The largest eigenvalue of $\nabla^2f(x)$ is a continuous function of $x$ (the Hessian is continuous), and a continuous function on a compact set is bounded. Hence there is a constant $M$ with</p>
+$$\nabla^2f(x)\preceq MI\qquad\text{(9.12)}$$
+<p>for all $x\in S$. Repeating the Taylor argument with this upper bound gives, for all $x,y\in S$,</p>
+$$f(y)\le f(x)+\nabla f(x)^T(y-x)+\frac M2\|y-x\|_2^2,\qquad\text{(9.13)}$$
+<p>the counterpart of (9.8). Minimizing both sides over $y$: the left side gives $p^\star$, and the right side, by the same calculation as in the proof of (9.9) with $M$ in place of $m$, is minimized at $y=x-(1/M)\nabla f(x)$ with value $f(x)-\frac{1}{2M}\|\nabla f(x)\|_2^2$. Therefore</p>
+$$p^\star\le f(x)-\frac{1}{2M}\|\nabla f(x)\|_2^2,\qquad\text{(9.14)}$$
+<p>the counterpart of (9.9). (Strictly, (9.13) is only available for $y\in S$. The point $y=x-(1/M)\nabla f(x)$ is in $S$: along the segment from $x$ to it, (9.13) keeps $f$ strictly below $f(x)$, so by continuity the segment cannot reach the boundary of $S$. The book passes over this detail, and over the same point in the convergence proofs below.) Together, (9.9) and (9.14) sandwich the suboptimality between two multiples of the squared gradient norm:</p>
+$$\frac{1}{2M}\|\nabla f(x)\|_2^2\le f(x)-p^\star\le\frac{1}{2m}\|\nabla f(x)\|_2^2.$$
+<h4>Condition number of sublevel sets</h4>
+<p>Combining (9.7) and (9.12),</p>
+$$mI\preceq\nabla^2f(x)\preceq MI\qquad\text{(9.15)}$$
+<p>for all $x\in S$. So $\kappa=M/m$ is an upper bound on the <strong>condition number</strong> of $\nabla^2f(x)$, the ratio of its largest to its smallest eigenvalue, at every point of $S$. This has a geometric meaning in terms of the shape of the sublevel sets.</p>
+<div class="thm"><p><strong>Definition (width and condition number of a convex set).</strong> For a convex set $C\subseteq\mathbf{R}^n$ and a direction $q$ with $\|q\|_2=1$, the <strong>width</strong> of $C$ in direction $q$ is</p>
+$$W(C,q)=\sup_{z\in C}q^Tz-\inf_{z\in C}q^Tz.$$
+<p>The <strong>minimum width</strong> and <strong>maximum width</strong> are $W_{\min}=\inf_{\|q\|_2=1}W(C,q)$ and $W_{\max}=\sup_{\|q\|_2=1}W(C,q)$, and the <strong>condition number</strong> of $C$ is</p>
+$$\operatorname{cond}(C)=\frac{W_{\max}^2}{W_{\min}^2}.$$</div>
+<p>$W(C,q)$ is the distance between the two supporting hyperplanes of $C$ with normal $q$. The condition number measures how far $C$ is from round: near one means about the same width in every direction (nearly spherical); large means much wider in some directions than in others.</p>
+<div class="ex"><p><strong>Condition number of an ellipsoid (Example 9.1).</strong> Let $\mathcal E=\{x\mid(x-x_0)^TA^{-1}(x-x_0)\le1\}$ with $A\in\mathbf{S}^n_{++}$. Write $x=x_0+A^{1/2}u$ with $\|u\|_2\le1$. Then $q^Tx=q^Tx_0+(A^{1/2}q)^Tu$, whose maximum over the unit ball is $q^Tx_0+\|A^{1/2}q\|_2$ and whose minimum is $q^Tx_0-\|A^{1/2}q\|_2$. So</p>
+$$W(\mathcal E,q)=\big(\|A^{1/2}q\|_2+q^Tx_0\big)-\big(-\|A^{1/2}q\|_2+q^Tx_0\big)=2\|A^{1/2}q\|_2.$$
+<p>Since $\|A^{1/2}q\|_2^2=q^TAq$ ranges over $[\lambda_{\min}(A),\lambda_{\max}(A)]$ as $q$ ranges over unit vectors,</p>
+$$W_{\min}=2\lambda_{\min}(A)^{1/2},\qquad W_{\max}=2\lambda_{\max}(A)^{1/2},\qquad\operatorname{cond}(\mathcal E)=\frac{\lambda_{\max}(A)}{\lambda_{\min}(A)}=\kappa(A),$$
+<p>where $\kappa(A)$ is the condition number of $A$ (ratio of its largest to smallest singular value, which for $A\succ0$ are its eigenvalues). The ellipsoid has the same condition number as the matrix that defines it.</p></div>
+<p><strong>Sublevel sets of a strongly convex function.</strong> Now let $mI\preceq\nabla^2f(x)\preceq MI$ on $S$, and consider the $\alpha$-sublevel set $C_\alpha=\{x\mid f(x)\le\alpha\}$ with $p^\star\lt\alpha\le f(x^{(0)})$. Applying (9.13) and (9.8) at $x=x^\star$, where the gradient vanishes,</p>
+$$p^\star+(M/2)\|y-x^\star\|_2^2\ge f(y)\ge p^\star+(m/2)\|y-x^\star\|_2^2.$$
+<p>If $\|y-x^\star\|_2^2\le2(\alpha-p^\star)/M$, the left inequality gives $f(y)\le\alpha$; if $f(y)\le\alpha$, the right inequality gives $\|y-x^\star\|_2^2\le2(\alpha-p^\star)/m$. Hence $B_{\mathrm{inner}}\subseteq C_\alpha\subseteq B_{\mathrm{outer}}$, where</p>
+$$B_{\mathrm{inner}}=\{y\mid\|y-x^\star\|_2\le(2(\alpha-p^\star)/M)^{1/2}\},\qquad B_{\mathrm{outer}}=\{y\mid\|y-x^\star\|_2\le(2(\alpha-p^\star)/m)^{1/2}\}.$$
+<p>Each width of $C_\alpha$ is at least the diameter of the inner ball and at most that of the outer ball, so the squared ratio of the radii bounds the condition number:</p>
+$$\operatorname{cond}(C_\alpha)\le\frac Mm.$$
+<p><strong>The Hessian at the optimum.</strong> The condition number $\kappa(\nabla^2f(x^\star))$ has its own geometric meaning. Near $x^\star$ the second-order Taylor expansion is</p>
+$$f(y)\approx p^\star+\tfrac12(y-x^\star)^T\nabla^2f(x^\star)(y-x^\star),$$
+<p>so for $\alpha$ close to $p^\star$</p>
+$$C_\alpha\approx\{y\mid(y-x^\star)^T\nabla^2f(x^\star)(y-x^\star)\le2(\alpha-p^\star)\},$$
+<p>an ellipsoid centred at $x^\star$ whose defining matrix (in the form of Example 9.1) is $2(\alpha-p^\star)\nabla^2f(x^\star)^{-1}$. By Example 9.1,</p>
+$$\lim_{\alpha\to p^\star}\operatorname{cond}(C_\alpha)=\kappa(\nabla^2f(x^\star)).$$
+<p>The condition number of the sublevel sets, bounded by $M/m$, turns out to govern the speed of some of the most common methods, gradient descent first among them.</p>
+<h4>The strong convexity constants</h4>
+<p>The constants $m$ and $M$ are known only in rare cases. So (9.10) is not a practical stopping rule; it is a <em>conceptual</em> one. It says that a small enough gradient implies a small suboptimality. In practice an algorithm is stopped when $\|\nabla f(x^{(k)})\|_2\le\eta$ with $\eta$ chosen small enough that it is very likely below $(m\epsilon)^{1/2}$; then, very likely, $f(x^{(k)})-p^\star\le\epsilon$.</p>
+<p>The same caveat applies to the convergence results below. They bound the number of iterations until $f(x^{(k)})-p^\star\le\epsilon$, but the bounds involve the usually unknown $m$ and $M$. They remain useful: they prove that the method converges, and they show what the rate depends on, even if the number itself cannot be computed. (The important exception comes with self-concordant functions in a later lesson, for which Newton's method has a complete analysis free of unknown constants.)</p>
+
+<h3>Descent methods (§9.2)</h3>
+<p>All algorithms of this chapter generate a minimizing sequence of the form</p>
+$$x^{(k+1)}=x^{(k)}+t^{(k)}\Delta x^{(k)},\qquad t^{(k)}\gt0$$
+<p>(except when $x^{(k)}$ is already optimal). Notation: $\Delta x$ is one symbol, a vector in $\mathbf{R}^n$ called the <strong>step</strong> or <strong>search direction</strong>, although it need not have unit length. The scalar $t^{(k)}\ge0$ is the <strong>step size</strong> or <strong>step length</strong>, although it equals $\|x^{(k+1)}-x^{(k)}\|$ only when $\|\Delta x^{(k)}\|=1$. ("Search step" and "scale factor" would be more accurate, but the other names are standard.) Here $k=0,1,\dots$ is the iteration number. When looking at a single iteration the superscripts are dropped and one writes $x^+=x+t\Delta x$ or $x:=x+t\Delta x$.</p>
+<div class="thm"><p><strong>Definition (descent method, descent direction).</strong> A <strong>descent method</strong> is one with</p>
+$$f(x^{(k+1)})\lt f(x^{(k)})$$
+<p>at every step, except when $x^{(k)}$ is optimal. A direction $\Delta x$ with $\nabla f(x)^T\Delta x\lt0$ is a <strong>descent direction</strong> for $f$ at $x$.</p></div>
+<p>A descent method keeps all its iterates in the initial sublevel set $S$, and in particular in $\operatorname{dom}f$. Its search directions must be descent directions. The reason: by convexity, $f(y)\ge f(x^{(k)})+\nabla f(x^{(k)})^T(y-x^{(k)})$, so any $y$ with $\nabla f(x^{(k)})^T(y-x^{(k)})\ge0$ has $f(y)\ge f(x^{(k)})$. A decrease is therefore only possible if</p>
+$$\nabla f(x^{(k)})^T\Delta x^{(k)}\lt0,$$
+<p>that is, if $\Delta x^{(k)}$ makes an acute angle with the negative gradient.</p>
+<div class="thm"><p><strong>Algorithm 9.1 (general descent method).</strong></p>
+<p><strong>given</strong> a starting point $x\in\operatorname{dom}f$.<br><strong>repeat</strong><br>1. Determine a descent direction $\Delta x$.<br>2. <em>Line search.</em> Choose a step size $t\gt0$.<br>3. <em>Update.</em> $x:=x+t\Delta x$.<br><strong>until</strong> stopping criterion is satisfied.</p></div>
+<p>Step 2 is called the <strong>line search</strong>, because choosing $t$ decides where on the line $\{x+t\Delta x\mid t\in\mathbf{R}_+\}$ the next iterate lies (strictly, a ray search). A practical implementation may rearrange the steps; for example, the stopping criterion is often tested while or right after the direction is computed. A typical criterion is $\|\nabla f(x)\|_2\le\eta$ with small $\eta\gt0$, motivated by (9.9).</p>
+<h4>Exact line search</h4>
+<p>An <strong>exact line search</strong> chooses $t$ to minimize $f$ along the ray:</p>
+$$t=\operatorname*{argmin}_{s\ge0}f(x+s\Delta x).\qquad\text{(9.16)}$$
+<p>It is worth doing when this one-variable minimization is cheap compared with computing $\Delta x$. Sometimes the minimizer along the ray has a closed form, and sometimes it can be computed efficiently by exploiting structure (a later lesson discusses this).</p>
+<h4>Backtracking line search</h4>
+<p>Most line searches in practice are <strong>inexact</strong>: $t$ only approximately minimizes $f$ along the ray, or merely reduces $f$ "enough". Among the many such methods, <strong>backtracking</strong> is very simple and works well. It has two parameters, $\alpha$ and $\beta$, with $0\lt\alpha\lt0.5$ and $0\lt\beta\lt1$.</p>
+<div class="thm"><p><strong>Algorithm 9.2 (backtracking line search).</strong></p>
+<p><strong>given</strong> a descent direction $\Delta x$ for $f$ at $x\in\operatorname{dom}f$, $\alpha\in(0,0.5)$, $\beta\in(0,1)$.<br>$t:=1$.<br><strong>while</strong> $f(x+t\Delta x)\gt f(x)+\alpha t\nabla f(x)^T\Delta x$, $\quad t:=\beta t$.</p></div>
+<p>The search starts at the unit step and shrinks it by the factor $\beta$ until the <strong>exit condition</strong></p>
+$$f(x+t\Delta x)\le f(x)+\alpha t\nabla f(x)^T\Delta x$$
+<p>holds. (This is often called the Armijo or sufficient decrease condition.)</p>
+<p><strong>It terminates.</strong> Since $\Delta x$ is a descent direction, $\nabla f(x)^T\Delta x\lt0$. For small $t$ the first-order approximation is accurate, and because $\alpha\lt1$,</p>
+$$f(x+t\Delta x)\approx f(x)+t\nabla f(x)^T\Delta x\lt f(x)+\alpha t\nabla f(x)^T\Delta x.$$
+<p>So the condition holds for all sufficiently small $t$, and repeated multiplication by $\beta$ eventually reaches one. The parameter $\alpha$ is the fraction of the decrease predicted by the linear approximation that the search is willing to accept. (Why $\alpha$ must be below $0.5$ will become clear in the analysis: for Newton's method near the optimum the true decrease from a unit step is about half the linear prediction, and the unit step should be accepted.)</p>
+<p><strong>The picture (Figure 9.1).</strong> The figure plots $f(x+t\Delta x)$ as a function of $t\ge0$: a convex curve that starts at $f(x)$ with negative slope $\nabla f(x)^T\Delta x$, dips and rises again. Two straight lines start from the same point at $t=0$. The lower one, $f(x)+t\nabla f(x)^T\Delta x$, is the tangent (the linear extrapolation), and by convexity lies below the curve. The upper one, $f(x)+\alpha t\nabla f(x)^T\Delta x$, is less steep by the factor $\alpha$. The curve starts below the upper line, then crosses it at some $t_0\gt0$. The exit condition says "the curve is below the upper line", which holds exactly on $0\le t\le t_0$.</p>
+<p>The figure suggests, and one can show, that the exit condition holds on an interval $(0,t_0]$. Backtracking tries $t=1,\beta,\beta^2,\dots$ and stops at the first value in that interval. Either $t=1$ is already acceptable (which happens when $1\le t_0$), or the accepted $t$ is the first power of $\beta$ below $t_0$, and the previous one was above $t_0$. So the returned step satisfies</p>
+$$t=1\qquad\text{or}\qquad t\in(\beta t_0,t_0],$$
+<p>and in all cases</p>
+$$t\ge\min\{1,\beta t_0\}.$$
+<p>This lower bound on the step is what the convergence proofs use.</p>
+<p><strong>Domain.</strong> When $\operatorname{dom}f\ne\mathbf{R}^n$, the exit condition needs care. With the convention that $f=\infty$ outside its domain, the inequality $f(x+t\Delta x)\le f(x)+\alpha t\nabla f(x)^T\Delta x$ can only hold if $x+t\Delta x\in\operatorname{dom}f$. In an implementation one first multiplies $t$ by $\beta$ until $x+t\Delta x\in\operatorname{dom}f$, and only then starts testing the inequality.</p>
+<p><strong>Parameter values.</strong> Typical values: $\alpha$ between $0.01$ and $0.3$, meaning that a decrease of between 1% and 30% of the linear prediction is accepted; $\beta$ between $0.1$ (a very crude search) and $0.8$ (a less crude one).</p>
+
+<h3>Gradient descent method (§9.3)</h3>
+<p>The natural search direction is the negative gradient, $\Delta x=-\nabla f(x)$. It is a descent direction whenever $\nabla f(x)\ne0$, since $\nabla f(x)^T\Delta x=-\|\nabla f(x)\|_2^2\lt0$. The resulting method is the <strong>gradient algorithm</strong> or <strong>gradient descent method</strong>.</p>
+<div class="thm"><p><strong>Algorithm 9.3 (gradient descent method).</strong></p>
+<p><strong>given</strong> a starting point $x\in\operatorname{dom}f$.<br><strong>repeat</strong><br>1. $\Delta x:=-\nabla f(x)$.<br>2. <em>Line search.</em> Choose step size $t$ via exact or backtracking line search.<br>3. <em>Update.</em> $x:=x+t\Delta x$.<br><strong>until</strong> stopping criterion is satisfied.</p></div>
+<p>The stopping criterion is usually $\|\nabla f(x)\|_2\le\eta$ with small $\eta\gt0$, and is normally tested right after step 1 (the gradient has just been computed) rather than after the update.</p>
+
+<h3>Convergence analysis (§9.3.1)</h3>
+<p>Write $x^+=x+t\Delta x$ with $\Delta x=-\nabla f(x)$ for one iteration. Assume $f$ is strongly convex on $S$, so that there are constants $0\lt m\le M$ with $mI\preceq\nabla^2f(x)\preceq MI$ on $S$. Define the restriction of $f$ to the negative gradient ray,</p>
+$$\tilde f(t)=f(x-t\nabla f(x)),$$
+<p>and consider only $t$ with $x-t\nabla f(x)\in S$. Applying (9.13) with $y=x-t\nabla f(x)$, so that $y-x=-t\nabla f(x)$, gives a quadratic upper bound on $\tilde f$:</p>
+$$\tilde f(t)\le f(x)-t\|\nabla f(x)\|_2^2+\frac{Mt^2}{2}\|\nabla f(x)\|_2^2.\qquad\text{(9.17)}$$
+<p>Everything follows from this inequality together with the lower bound $\|\nabla f(x)\|_2^2\ge2m(f(x)-p^\star)$, which is (9.9) rearranged.</p>
+<h4>Analysis for exact line search</h4>
+<div class="thm"><p><strong>Result (gradient method, exact line search).</strong> With exact line search,</p>
+$$f(x^{(k)})-p^\star\le c^k\big(f(x^{(0)})-p^\star\big),\qquad c=1-\frac mM\lt1.\qquad\text{(9.18)}$$
+<p>Consequently $f(x^{(k)})-p^\star\le\epsilon$ after at most</p>
+$$\frac{\log\big((f(x^{(0)})-p^\star)/\epsilon\big)}{\log(1/c)}\qquad\text{(9.19)}$$
+<p>iterations.</p></div>
+<p><em>Proof.</em> Minimize both sides of (9.17) over $t$. The left side becomes $\tilde f(t_{\mathrm{exact}})=f(x^+)$, where $t_{\mathrm{exact}}$ is the step chosen by exact line search. The right side is a convex quadratic in $t$, $f(x)+\|\nabla f(x)\|_2^2(-t+Mt^2/2)$, minimized at $t=1/M$ with minimum value $f(x)-(1/(2M))\|\nabla f(x)\|_2^2$. Since the minimum of the left side is at most the value of the left side at $t=1/M$, which in turn is at most the right side there,</p>
+$$f(x^+)=\tilde f(t_{\mathrm{exact}})\le f(x)-\frac{1}{2M}\|\nabla f(x)\|_2^2.$$
+<p>Subtract $p^\star$ from both sides:</p>
+$$f(x^+)-p^\star\le f(x)-p^\star-\frac{1}{2M}\|\nabla f(x)\|_2^2.$$
+<p>Now use $\|\nabla f(x)\|_2^2\ge2m(f(x)-p^\star)$ from (9.9):</p>
+$$f(x^+)-p^\star\le f(x)-p^\star-\frac{2m}{2M}(f(x)-p^\star)=\Big(1-\frac mM\Big)(f(x)-p^\star).$$
+<p>Applying this at every iteration gives (9.18). Since $0\lt m/M\le1$, $0\le c\lt1$, so $f(x^{(k)})\to p^\star$. Finally $c^k(f(x^{(0)})-p^\star)\le\epsilon$ is equivalent to $k\log(1/c)\ge\log((f(x^{(0)})-p^\star)/\epsilon)$, which gives (9.19). $\blacksquare$</p>
+<p><strong>Reading the bound.</strong> The bound is crude but informative.</p>
+<ul>
+<li>The numerator $\log((f(x^{(0)})-p^\star)/\epsilon)$ is the log of the ratio of the initial suboptimality to the required final suboptimality. The iteration count grows with how bad the start is and how accurate the answer must be, but only logarithmically.</li>
+<li>The denominator $\log(1/c)$ depends only on $M/m$, the bound on the condition number of $\nabla^2f(x)$ over $S$ and on the condition number of the sublevel sets. When $M/m$ is large,</li>
+</ul>
+$$\log(1/c)=-\log(1-m/M)\approx m/M,$$
+<p>so the bound on the number of iterations grows roughly linearly in $M/m$. Gradient descent really does need many iterations when the Hessian near $x^\star$ is badly conditioned (the examples below show this). Conversely, when the sublevel sets are nearly isotropic, $M/m$ can be taken small, $c$ is small or at least not close to one, and convergence is fast.</p>
+<p><strong>Linear convergence.</strong> Inequality (9.18) bounds the error $f(x^{(k)})-p^\star$ by a geometric series. Numerical analysts call this <strong>linear convergence</strong>: plotted on a logarithmic scale against the iteration number, the error stays under a straight line.</p>
+<h4>Analysis for backtracking line search</h4>
+<div class="thm"><p><strong>Result (gradient method, backtracking line search).</strong> With backtracking line search (parameters $\alpha\in(0,0.5)$, $\beta\in(0,1)$),</p>
+$$f(x^{(k)})-p^\star\le c^k\big(f(x^{(0)})-p^\star\big),\qquad c=1-\min\{2m\alpha,\ 2\beta\alpha m/M\}\lt1.$$</div>
+<p><em>Proof.</em> <em>Step 1: every $t\in[0,1/M]$ passes the backtracking test.</em> For the gradient direction, $\nabla f(x)^T\Delta x=-\|\nabla f(x)\|_2^2$, so the exit condition reads</p>
+$$\tilde f(t)\le f(x)-\alpha t\|\nabla f(x)\|_2^2.$$
+<p>The function $t\mapsto-t+Mt^2/2$ is convex, equals $0$ at $t=0$ and $-1/(2M)$ at $t=1/M$; on $[0,1/M]$ it therefore lies below the chord joining these points, which is $-t/2$. That is,</p>
+$$0\le t\le1/M\quad\Longrightarrow\quad-t+\frac{Mt^2}{2}\le-\frac t2.$$
+<p>Using this in (9.17), for $0\le t\le1/M$,</p>
+$$\begin{aligned}\tilde f(t)&\le f(x)-t\|\nabla f(x)\|_2^2+\frac{Mt^2}{2}\|\nabla f(x)\|_2^2\\&\le f(x)-(t/2)\|\nabla f(x)\|_2^2\\&\le f(x)-\alpha t\|\nabla f(x)\|_2^2,\end{aligned}$$
+<p>where the last step uses $\alpha\lt1/2$.</p>
+<p><em>Step 2: a lower bound on the step and the decrease.</em> Since the exit condition holds on all of $[0,1/M]$, backtracking stops either at $t=1$ or at some $t\gt\beta/M$. Indeed, if it stops at some $t\lt1$, the previous trial value $t/\beta$ was rejected, so $t/\beta\gt1/M$. In the first case</p>
+$$f(x^+)\le f(x)-\alpha\|\nabla f(x)\|_2^2,$$
+<p>and in the second</p>
+$$f(x^+)\le f(x)-(\beta\alpha/M)\|\nabla f(x)\|_2^2.$$
+<p>In either case</p>
+$$f(x^+)\le f(x)-\min\{\alpha,\ \beta\alpha/M\}\|\nabla f(x)\|_2^2.$$
+<p><em>Step 3: the rate.</em> Subtract $p^\star$ and use $\|\nabla f(x)\|_2^2\ge2m(f(x)-p^\star)$:</p>
+$$f(x^+)-p^\star\le f(x)-p^\star-\min\{\alpha,\beta\alpha/M\}\|\nabla f(x)\|_2^2\le\big(1-\min\{2m\alpha,\ 2\beta\alpha m/M\}\big)(f(x)-p^\star).$$
+<p>Iterating gives $f(x^{(k)})-p^\star\le c^k(f(x^{(0)})-p^\star)$. Both entries of the min are positive, so $c\lt1$; and $2\beta\alpha m/M\lt1$ (as $m\le M$, $\alpha\lt\tfrac12$, $\beta\lt1$), so $c\gt0$. $\blacksquare$</p>
+<p>So with backtracking too, $f(x^{(k)})$ converges to $p^\star$ at least geometrically, at a rate that depends (at least partly) on the condition number bound $M/m$: the convergence is at least linear. Whenever $M\gt\beta$ (in particular when $M\ge1$) the min is $2\beta\alpha m/M$ and the rate constant is $1-2\alpha\beta/\kappa$ with $\kappa=M/m$: the same dependence on $\kappa$ as for exact line search, slowed by the factor $2\alpha\beta\lt1$.</p>
+
+<h3>Examples (§9.3.2)</h3>
+<div class="ex"><p><strong>A quadratic problem in $\mathbf{R}^2$.</strong> Take</p>
+$$f(x)=\tfrac12(x_1^2+\gamma x_2^2),\qquad\gamma\gt0.$$
+<p>The optimum is $x^\star=0$ with $p^\star=0$. The Hessian is constant, $\operatorname{diag}(1,\gamma)$, with eigenvalues $1$ and $\gamma$, so every sublevel set (an ellipse) has condition number exactly</p>
+$$\frac{\max\{1,\gamma\}}{\min\{1,\gamma\}}=\max\{\gamma,1/\gamma\},$$
+<p>and the tightest strong convexity constants are $m=\min\{1,\gamma\}$, $M=\max\{1,\gamma\}$.</p>
+<p>Run gradient descent with exact line search from $x^{(0)}=(\gamma,1)$. The iterates and function values have the closed form</p>
+$$x_1^{(k)}=\gamma\Big(\frac{\gamma-1}{\gamma+1}\Big)^k,\qquad x_2^{(k)}=\Big(-\frac{\gamma-1}{\gamma+1}\Big)^k,$$
+$$f(x^{(k)})=\frac{\gamma(\gamma+1)}{2}\Big(\frac{\gamma-1}{\gamma+1}\Big)^{2k}=\Big(\frac{\gamma-1}{\gamma+1}\Big)^{2k}f(x^{(0)}).$$
+<p><em>Derivation (the book leaves it as exercise 9.6).</em> Put $c=(\gamma-1)/(\gamma+1)$ and suppose $x^{(k)}=c^k(\gamma,(-1)^k)$, which holds for $k=0$. The gradient is $\nabla f(x^{(k)})=(x_1,\gamma x_2)=\gamma c^k(1,(-1)^k)$. For a quadratic with Hessian $H$, the exact line search step along $-g$ is $t=g^Tg/g^THg$. With $g$ proportional to $(1,\pm1)$, $g^Tg\propto2$ and $g^THg\propto1+\gamma$, so $t=2/(1+\gamma)$. Then</p>
+$$x^{(k+1)}=c^k\Big[\big(\gamma,(-1)^k\big)-\frac{2\gamma}{1+\gamma}\big(1,(-1)^k\big)\Big]=c^k\Big(\gamma\,\frac{\gamma-1}{\gamma+1},\ (-1)^k\frac{1-\gamma}{1+\gamma}\Big)=c^{k+1}\big(\gamma,(-1)^{k+1}\big),$$
+<p>which completes the induction. Finally $f(x^{(k)})=\tfrac12c^{2k}(\gamma^2+\gamma)=\tfrac{\gamma(\gamma+1)}{2}c^{2k}$.</p>
+<p><strong>The picture (Figure 9.2).</strong> For $\gamma=10$ the figure shows a few contour lines of $f$, ellipses with semi-axes in the ratio $\sqrt{10}:1$, elongated along $x_1$, drawn over the window $-10\le x_1\le10$, $-4\le x_2\le4$. The iterates start at $x^{(0)}=(10,1)$ and zig-zag toward the origin, crossing the $x_1$ axis at each step; successive steps are orthogonal (a property of exact line search, since the new gradient is orthogonal to the old search direction), and each step makes only modest progress along the long axis.</p>
+<p><strong>Comparison with the bound.</strong> Here the convergence is <em>exactly</em> linear: the error is multiplied by exactly $((\gamma-1)/(\gamma+1))^2$ at each step. For $\gamma=1$ the solution is found in one step; for $\gamma$ not far from one (say between $1/3$ and $3$) convergence is fast; for $\gamma\gg1$ or $\gamma\ll1$ it is very slow. With the least conservative constants, the bound (9.18) promises a reduction factor of at least $c=1-m/M$ per step, while the actual factor is</p>
+$$\Big(\frac{1-m/M}{1+m/M}\Big)^2.$$
+<p>For small $m/M$ (large condition number), (9.19) says the iteration count grows at most like $M/m$. The actual count grows like $(M/m)/4$: since $\log\big((1+m/M)/(1-m/M)\big)^2\approx4m/M$, the true per-step log reduction is about four times the bound's $m/M$. So in this example the simple analysis is conservative by only about a factor of four, and both the true rate and the bound depend strongly on the condition number of the sublevel sets.</p></div>
+<div class="ex"><p><strong>A nonquadratic problem in $\mathbf{R}^2$.</strong> Next take</p>
+$$f(x_1,x_2)=e^{x_1+3x_2-0.1}+e^{x_1-3x_2-0.1}+e^{-x_1-0.1}.\qquad\text{(9.20)}$$
+<p>(For reference, computed here rather than taken from the book: by symmetry in $x_2$ the minimizer has $x_2^\star=0$, and then $2e^{x_1}=e^{-x_1}$ gives $x_1^\star=-\tfrac12\log2\approx-0.347$, with $p^\star=2\sqrt2\,e^{-0.1}\approx2.559$. The Hessian at the optimum is $\operatorname{diag}(2\sqrt2e^{-0.1},9\sqrt2e^{-0.1})$, with condition number $4.5$.)</p>
+<p><em>Backtracking.</em> Gradient descent with backtracking, $\alpha=0.1$, $\beta=0.7$. <strong>The picture (Figure 9.3).</strong> The level curves of $f$ are rounded triangles: the two exponentials in $x_1+3x_2$ and $x_1-3x_2$ form the upper and lower sides, which converge toward a rounded apex on the right, and $e^{-x_1}$ forms the steep blunt side on the left. The iterates start at the upper left, $x^{(0)}$ near the top of the outer curve; the first step is long and lands in the lower left; subsequent steps zig-zag with shrinking length toward the minimizer. The segments drawn between iterates are the scaled steps $x^{(k+1)}-x^{(k)}=-t^{(k)}\nabla f(x^{(k)})$.</p>
+<p><strong>The picture (Figure 9.4).</strong> On a log scale, the error $f(x^{(k)})-p^\star$ against $k$ is close to a straight line: approximately linear convergence. The error falls from about $10$ to about $10^{-7}$ in 20 iterations, a factor of about $(10^{-8})^{1/20}\approx0.4$ per iteration. This fairly fast convergence is what the analysis predicts, since the sublevel sets are not badly conditioned and $M/m$ can be taken moderate.</p>
+<p><em>Exact line search.</em> The same problem and starting point with exact line search (Figure 9.5 shows the iterates, which zig-zag similarly) again gives approximately linear convergence, about twice as fast: the error drops by about $10^{-11}$ in 15 iterations, a factor of about $(10^{-11})^{1/15}\approx0.2$ per iteration (Figure 9.4, second curve).</p></div>
+<div class="ex"><p><strong>A problem in $\mathbf{R}^{100}$.</strong> A larger example is</p>
+$$f(x)=c^Tx-\sum_{i=1}^m\log(b_i-a_i^Tx),\qquad\text{(9.21)}$$
+<p>with $m=500$ terms and $n=100$ variables (randomly generated data).</p>
+<p><em>Backtracking</em>, $\alpha=0.1$, $\beta=0.5$ (Figure 9.6): about 20 iterations of fairly fast, roughly linear convergence, at about a factor $0.8$ per iteration, followed by slower linear convergence at about $0.94$ per iteration. Overall the error is reduced by about $10^6$ in about 175 iterations, an average factor of about $(10^{-6})^{1/175}\approx0.92$ per iteration.</p>
+<p><em>Exact line search</em> (Figure 9.6, other curve): again roughly linear, with an overall factor of about $(10^{-6})^{1/140}\approx0.91$ per iteration, only slightly faster than backtracking.</p>
+<p><em>Effect of the backtracking parameters</em>, measured as the number of iterations to reach $f(x^{(k)})-p^\star\le10^{-5}$:</p>
+<ul>
+<li>$\beta=0.5$ fixed, $\alpha$ from $0.05$ to $0.5$: about 80 iterations for $\alpha$ in $0.2$–$0.5$, rising to about 170 for small $\alpha$. Fairly large $\alpha$, in $0.2$–$0.5$, works better for the gradient method.</li>
+<li>$\alpha=0.1$ fixed, $\beta$ from $0.05$ to $0.95$: from about 80 iterations (at $\beta\approx0.5$) to about 200 (for $\beta$ small or near one). $\beta\approx0.5$ is a good choice.</li>
+</ul>
+<p>The parameters matter, but by no more than about a factor of two.</p></div>
+<div class="ex"><p><strong>Gradient method and condition number.</strong> To isolate the effect of conditioning, take (9.21) and substitute $x=T\bar x$ with the diagonal scaling</p>
+$$T=\operatorname{diag}\big((1,\gamma^{1/n},\gamma^{2/n},\dots,\gamma^{(n-1)/n})\big),$$
+<p>so the problem becomes</p>
+$$\text{minimize}\quad\bar f(\bar x)=c^TT\bar x-\sum_{i=1}^m\log(b_i-a_i^TT\bar x).\qquad\text{(9.22)}$$
+<p>This is the same problem in different coordinates, a family indexed by $\gamma$; the Hessian becomes $T\nabla^2fT$, so $\gamma$ changes the condition number. Backtracking with $\alpha=0.3$, $\beta=0.7$, counting iterations until $\bar f(\bar x^{(k)})-\bar p^\star\lt10^{-5}$:</p>
+<p><strong>The picture (Figures 9.7 and 9.8).</strong> Both plots use a log scale for $\gamma$ from $10^{-1}$ to $10^{1}$. The iteration count (Figure 9.7) is lowest near $\gamma=1$ and climbs steeply on both sides: at a diagonal scaling of only $10:1$ ($\gamma=10$) it exceeds a thousand, and for scalings of 20 or more the method is essentially useless. The condition number of $\nabla^2\bar f(\bar x^\star)$ (Figure 9.8) has the same shape, growing roughly like $\max\{\gamma^2,1/\gamma^2\}$ for large and small $\gamma$. The match between the two curves shows that the link between conditioning and speed is a real effect, not an artifact of the analysis.</p></div>
+<h4>Conclusions</h4>
+<p>The examples, and many others, support the following conclusions.</p>
+<ul>
+<li>The gradient method often converges approximately linearly: the error $f(x^{(k)})-p^\star$ shrinks roughly like a geometric series.</li>
+<li>The backtracking parameters $\alpha,\beta$ have a noticeable but not dramatic effect. An exact line search sometimes helps, but not by much, and is probably not worth the effort of implementing.</li>
+<li>The rate depends strongly on the condition number of the Hessian or of the sublevel sets. Convergence can be very slow even for moderately conditioned problems (condition number in the hundreds), and with condition numbers of 1000 or more the method is too slow to be useful in practice.</li>
+</ul>
+<p>The method's great advantage is simplicity; its great weakness is that its speed hinges on the conditioning, which depends on the coordinates chosen.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Setting: minimize a convex, twice continuously differentiable $f$ from a start $x^{(0)}$ whose sublevel set $S$ is closed. Optimality is $\nabla f(x^\star)=0$; examples are quadratics (closed form), unconstrained GPs and log barriers (iterative).</li>
+<li>Strong convexity $mI\preceq\nabla^2f\preceq MI$ on $S$ gives $f(y)\ge f(x)+\nabla f(x)^T(y-x)+\frac m2\|y-x\|_2^2$ and the matching upper bound with $M$, hence</li>
+</ul>
+$$\frac{1}{2M}\|\nabla f(x)\|_2^2\le f(x)-p^\star\le\frac{1}{2m}\|\nabla f(x)\|_2^2,\qquad\|x-x^\star\|_2\le\frac2m\|\nabla f(x)\|_2.$$
+<ul>
+<li>$\kappa=M/m$ bounds the condition number of the Hessian and of the sublevel sets ($\operatorname{cond}(C_\alpha)\le M/m$, and $\to\kappa(\nabla^2f(x^\star))$ as $\alpha\to p^\star$). The constants are rarely known, so these bounds are conceptual.</li>
+<li>Descent methods: $x^+=x+t\Delta x$ with $\nabla f(x)^T\Delta x\lt0$. Backtracking ($t:=\beta t$ until $f(x+t\Delta x)\le f(x)+\alpha t\nabla f(x)^T\Delta x$, $0\lt\alpha\lt\frac12$) always terminates and returns $t\ge\min\{1,\beta t_0\}$.</li>
+<li>Gradient descent: from $\tilde f(t)\le f(x)-t\|\nabla f\|_2^2+\frac{Mt^2}{2}\|\nabla f\|_2^2$ and $\|\nabla f\|_2^2\ge2m(f-p^\star)$, the error contracts by $1-m/M$ per step with exact line search and by $1-\min\{2m\alpha,2\beta\alpha m/M\}$ with backtracking. Linear convergence, with iteration count growing like $\kappa$.</li>
+<li>On $\tfrac12(x_1^2+\gamma x_2^2)$ from $(\gamma,1)$ the error contracts by exactly $((\gamma-1)/(\gamma+1))^2$ per step, so the bound is only about four times pessimistic. Numerically, conditioning dominates; line search details matter far less.</li>
+</ul>

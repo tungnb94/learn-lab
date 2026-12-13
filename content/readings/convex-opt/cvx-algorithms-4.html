@@ -1,0 +1,292 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §9.6–9.7 section by section, in the book's notation: self-concordant functions, the rules for building them, their key inequalities, the analysis of Newton's method that they make possible, and the practical side of a Newton step (cheap line searches and solving the Newton system by exploiting structure). The matching EE364a material is the self-concordance and implementation part of slide deck 9.</p>
+<p>Throughout, $\Delta x_{\mathrm{nt}}=-\nabla^2f(x)^{-1}\nabla f(x)$ is the Newton step and $\lambda(x)=\big(\nabla f(x)^T\nabla^2f(x)^{-1}\nabla f(x)\big)^{1/2}$ is the Newton decrement, both from the previous lesson. Newton's method uses a backtracking line search with parameters $\alpha\in(0,1/2)$ and $\beta\in(0,1)$.</p>
+
+<h3>Self-concordance (§9.6)</h3>
+<p>The classical analysis of Newton's method in the previous lesson assumed, on the sublevel set,</p>
+$$mI\preceq\nabla^2f(x)\preceq MI,\qquad\|\nabla^2f(x)-\nabla^2f(y)\|_2\le L\|x-y\|_2.$$
+<p>That analysis has two weaknesses.</p>
+<ul>
+<li><strong>Practical.</strong> The iteration bound it produces depends on $m$, $M$ and $L$, and these are essentially never known for a real problem. The bound explains the shape of the convergence (a damped phase, then a quadratic phase) but cannot be evaluated.</li>
+<li><strong>Aesthetic, and conceptual.</strong> Newton's method is affine invariant: running it in coordinates $y$ with $x=Ty$ produces the same iterates. The constants $m$, $M$, $L$ are not: a change of coordinates changes all three. An analysis of an affine-invariant method ought to be affine invariant itself.</li>
+</ul>
+<p>What is wanted is a replacement for the three assumptions above that does not change under affine changes of variables and still supports a convergence proof. Nesterov and Nemirovski found one, and called it <strong>self-concordance</strong>. It matters for three reasons:</p>
+<ul>
+<li>the logarithmic barriers that drive interior-point methods (a later lesson) are self-concordant;</li>
+<li>the resulting analysis of Newton's method contains no unknown constants;</li>
+<li>the property is preserved under affine changes of variables, so the complexity bound is too.</li>
+</ul>
+
+<h3>Definition and examples (§9.6.1)</h3>
+<h4>Self-concordant functions on $\mathbf{R}$</h4>
+<div class="thm"><p><strong>Definition (self-concordant, one variable).</strong> A convex function $f:\mathbf{R}\to\mathbf{R}$ is self-concordant if</p>
+$$|f'''(x)|\le2f''(x)^{3/2}\quad\text{for all }x\in\operatorname{dom}f.\tag{9.41}$$</div>
+<p>Linear and convex quadratic functions have $f'''=0$, so they satisfy (9.41) trivially. The condition says that the second derivative cannot change too quickly relative to its own size.</p>
+<div class="ex"><p><strong>Logarithm and entropy (Example 9.3).</strong></p>
+<p><em>Negative logarithm.</em> For $f(x)=-\log x$ on $x\gt0$, $f''(x)=1/x^2$ and $f'''(x)=-2/x^3$. Then</p>
+$$\frac{|f'''(x)|}{2f''(x)^{3/2}}=\frac{2/x^3}{2(1/x^2)^{3/2}}=1,$$
+<p>so (9.41) holds, and holds with equality at every point. The negative logarithm is the extreme case of the definition.</p>
+<p><em>Negative entropy plus negative logarithm.</em> For $f(x)=x\log x-\log x$ on $x\gt0$, we have $f'(x)=\log x+1-1/x$, so</p>
+$$f''(x)=\frac1x+\frac1{x^2}=\frac{x+1}{x^2},\qquad f'''(x)=-\frac1{x^2}-\frac2{x^3}=-\frac{x+2}{x^3}.$$
+<p>The ratio is</p>
+$$\frac{|f'''(x)|}{2f''(x)^{3/2}}=\frac{(x+2)/x^3}{2(x+1)^{3/2}/x^3}=\frac{x+2}{2(x+1)^{3/2}}.$$
+<p>On $x\ge0$ this ratio is largest at $x=0$, where it equals $1$ (its derivative works out to $-(x+4)/\big(4(x+1)^{5/2}\big)\lt0$, so the ratio decreases). Hence the ratio is at most one on the domain and $f$ is self-concordant. The negative entropy $x\log x$ <em>by itself</em> is not self-concordant: its ratio is $\frac{1/x^2}{2x^{-3/2}}=\frac{1}{2\sqrt x}$, unbounded as $x\to0$ (the book's exercise 11.13).</p></div>
+<p><strong>Remark 1: the constant 2 is a normalization.</strong> Any positive constant would do. Suppose a convex $f$ satisfies</p>
+$$|f'''(x)|\le kf''(x)^{3/2}\tag{9.42}$$
+<p>for some $k\gt0$. Put $\tilde f=(k^2/4)f$, so that $f''=(4/k^2)\tilde f''$. Then</p>
+$$|\tilde f'''(x)|=\frac{k^2}{4}|f'''(x)|\le\frac{k^3}{4}f''(x)^{3/2}=\frac{k^3}{4}\Big(\frac{4}{k^2}\tilde f''(x)\Big)^{3/2}=\frac{k^3}{4}\cdot\frac{8}{k^3}\tilde f''(x)^{3/2}=2\tilde f''(x)^{3/2}.$$
+<p>So a function satisfying (9.42) becomes self-concordant after multiplying by $k^2/4$. What really matters is that $|f'''|$ is bounded by <em>some</em> multiple of $(f'')^{3/2}$; a scaling of $f$ turns the multiple into $2$, which is chosen because it makes later formulas clean.</p>
+<p><strong>Remark 2: affine invariance.</strong> Let $\tilde f(y)=f(ay+b)$ with $a\ne0$, and write $x=ay+b$. By the chain rule $\tilde f''(y)=a^2f''(x)$ and $\tilde f'''(y)=a^3f'''(x)$. The inequality $|\tilde f'''(y)|\le2\tilde f''(y)^{3/2}$ reads</p>
+$$|a^3f'''(x)|\le2\big(a^2f''(x)\big)^{3/2}=2|a|^3f''(x)^{3/2},$$
+<p>and dividing by $|a|^3$ gives exactly the inequality for $f$ at $x$. So $\tilde f$ is self-concordant if and only if $f$ is. The exponent $3/2$ is precisely what makes the powers of $a$ cancel: the third derivative scales like $a^3$ and the second like $a^2$. Self-concordance is a way of bounding the third derivative that no affine reparametrization can affect.</p>
+<h4>Self-concordant functions on $\mathbf{R}^n$</h4>
+<div class="thm"><p><strong>Definition (self-concordant, several variables).</strong> $f:\mathbf{R}^n\to\mathbf{R}$ is self-concordant if it is self-concordant along every line in its domain: for every $x\in\operatorname{dom}f$ and every $v$, the function $\tilde f(t)=f(x+tv)$ is a self-concordant function of $t$.</p></div>
+
+<h3>Self-concordant calculus (§9.6.2)</h3>
+<p>As with convexity, self-concordance is rarely checked from the definition. Instead, a few operations are shown to preserve it.</p>
+<h4>Scaling and sum</h4>
+<div class="thm"><p><strong>Result.</strong> If $f$ is self-concordant and $a\ge1$, then $af$ is self-concordant. If $f_1$ and $f_2$ are self-concordant, then $f_1+f_2$ is self-concordant.</p></div>
+<p><em>Proof.</em> Both properties are defined along lines, so it is enough to treat functions of one variable. For scaling, $|af'''|\le2af''^{3/2}\le2a^{3/2}f''^{3/2}=2(af'')^{3/2}$, using $a\le a^{3/2}$ for $a\ge1$. For the sum,</p>
+$$|f_1'''(x)+f_2'''(x)|\le|f_1'''(x)|+|f_2'''(x)|\le2\big(f_1''(x)^{3/2}+f_2''(x)^{3/2}\big)\le2\big(f_1''(x)+f_2''(x)\big)^{3/2}.$$
+<p>The last step is the inequality $(u^{3/2}+v^{3/2})^{2/3}\le u+v$ for $u,v\ge0$, which says that the $\ell_{3/2}$-norm of the vector $(u,v)$ is at most its $\ell_1$-norm. $\blacksquare$</p>
+<p>Scaling by $a\lt1$ is <em>not</em> allowed in general: for $-\log x$, which meets (9.41) with equality, $a(-\log x)$ with $a\lt1$ violates it. This is the asymmetry that the "minimally self-concordant" discussion in §9.6.5 returns to.</p>
+<h4>Composition with affine function</h4>
+<div class="thm"><p><strong>Result.</strong> If $f:\mathbf{R}^n\to\mathbf{R}$ is self-concordant, $A\in\mathbf{R}^{n\times m}$ and $b\in\mathbf{R}^n$, then $f(Ax+b)$ is self-concordant.</p></div>
+<p>Restricted to the line $x+tv$, the function is $t\mapsto f\big((Ax+b)+t(Av)\big)$, which is the restriction of $f$ to a line (self-concordant by definition), or a constant if $Av=0$.</p>
+<div class="ex"><p><strong>Log barrier for linear inequalities (Example 9.4).</strong> The function</p>
+$$f(x)=-\sum_{i=1}^m\log(b_i-a_i^Tx),\qquad\operatorname{dom}f=\{x\mid a_i^Tx\lt b_i,\ i=1,\dots,m\},$$
+<p>is self-concordant. Each term is $-\log y$, self-concordant by Example 9.3, composed with the affine map $y=b_i-a_i^Tx$; the sum of self-concordant functions is self-concordant.</p></div>
+<div class="ex"><p><strong>Log-determinant (Example 9.5).</strong> The function $f(X)=-\log\det X$ is self-concordant on $\operatorname{dom}f=\mathbf{S}^n_{++}$. Take $X\succ0$ and a direction $V\in\mathbf{S}^n$, and restrict to the line $\tilde f(t)=f(X+tV)$. Factor out $X^{1/2}$ on both sides:</p>
+$$\begin{aligned}\tilde f(t)&=-\log\det\big(X^{1/2}(I+tX^{-1/2}VX^{-1/2})X^{1/2}\big)\\&=-\log\det X-\log\det(I+tX^{-1/2}VX^{-1/2})\\&=-\log\det X-\sum_{i=1}^n\log(1+t\lambda_i),\end{aligned}$$
+<p>where $\lambda_1,\dots,\lambda_n$ are the eigenvalues of the symmetric matrix $X^{-1/2}VX^{-1/2}$ (the determinant of $I+tW$ is the product of $1+t\lambda_i(W)$). Each term $-\log(1+t\lambda_i)$ is $-\log$ composed with an affine function of $t$, so it is self-concordant, and so is the sum. Since this holds on every line, $f$ is self-concordant.</p></div>
+<div class="ex"><p><strong>Log of concave quadratic (Example 9.6).</strong> The function</p>
+$$f(x)=-\log(x^TPx+q^Tx+r),\qquad P\in-\mathbf{S}^n_+,$$
+<p>is self-concordant on $\operatorname{dom}f=\{x\mid x^TPx+q^Tx+r\gt0\}$. Restricting to a line reduces the claim to $n=1$, where the argument is $px^2+qx+r$ with $p\le0$. If $p=0$ the argument is affine and the claim is Example 9.4. If $p\lt0$, the domain is the interval $(a,b)$ between the two roots of the quadratic, and the quadratic factors as $px^2+qx+r=-p(x-a)(b-x)$ (expand: $-p(x-a)(b-x)=p(x-a)(x-b)$). So</p>
+$$f(x)=-\log(-p)-\log(x-a)-\log(b-x),$$
+<p>a constant plus two negative logarithms of affine functions, which is self-concordant.</p></div>
+<h4>Composition with logarithm</h4>
+<div class="thm"><p><strong>Result.</strong> Let $g:\mathbf{R}\to\mathbf{R}$ be convex with $\operatorname{dom}g=\mathbf{R}_{++}$, and suppose</p>
+$$|g'''(x)|\le3\,\frac{g''(x)}{x}\quad\text{for all }x\gt0.\tag{9.43}$$
+<p>Then $f(x)=-\log(-g(x))-\log x$ is self-concordant on $\{x\mid x\gt0,\ g(x)\lt0\}$.</p></div>
+<p>The book leaves the proof as an exercise (9.14). Here is a short one. <em>Proof.</em> Write $w=-g\gt0$, so $w''=-g''\le0$ and (9.43) becomes $|w'''|\le-3w''/x$. Differentiating $f=-\log w-\log x$,</p>
+$$f''=-\frac{w''}{w}+\Big(\frac{w'}{w}\Big)^2+\frac1{x^2},\qquad f'''=-\frac{w'''}{w}+3\,\frac{w'w''}{w^2}-2\Big(\frac{w'}{w}\Big)^3-\frac2{x^3}.$$
+<p>Introduce the nonnegative numbers $A=-w''/w$, $b=|w'/w|$, $c=1/x$, so that $f''=A+b^2+c^2$. Using $|w'''|/w\le3A/x=3Ac$ and the triangle inequality,</p>
+$$|f'''|\le3Ac+3Ab+2b^3+2c^3.$$
+<p>Put $s=b+c$ and $T=A+b^2+c^2=f''$. Since $b^3+c^3=(b+c)(b^2-bc+c^2)$ and $bc=(s^2-b^2-c^2)/2$, we get $2(b^3+c^3)=s(3(b^2+c^2)-s^2)$, so the bound becomes</p>
+$$|f'''|\le3As+s\big(3(b^2+c^2)-s^2\big)=s(3T-s^2).$$
+<p>As a function of $s\ge0$, $s(3T-s^2)$ is maximized at $s=\sqrt T$, where it equals $2T^{3/2}$. Hence $|f'''|\le2T^{3/2}=2f''^{3/2}$. $\blacksquare$</p>
+<p>Condition (9.43) is homogeneous (it survives multiplying $g$ by a positive constant) and is preserved under addition. Every convex quadratic $ax^2+bx+c$ with $a\ge0$ satisfies it, because its third derivative is zero. So if $g$ satisfies (9.43), so does $g(x)+ax^2+bx+c$ for any $a\ge0$.</p>
+<div class="ex"><p><strong>Functions satisfying (9.43) (Example 9.7).</strong> Each of the following convex $g$ on $\mathbf{R}_{++}$ satisfies (9.43); the check is a direct computation of $g''$ and $g'''$.</p>
+<ul>
+<li>$g(x)=-x^p$, $0\lt p\le1$: $g''=p(1-p)x^{p-2}$, $|g'''|=p(1-p)(2-p)x^{p-3}\le3g''/x$ since $2-p\le3$.</li>
+<li>$g(x)=-\log x$: $g''=1/x^2$, $|g'''|=2/x^3\le3g''/x$.</li>
+<li>$g(x)=x\log x$: $g''=1/x$, $|g'''|=1/x^2\le3g''/x$.</li>
+<li>$g(x)=x^p$, $-1\le p\le0$: $g''=p(p-1)x^{p-2}\ge0$, $|g'''|=p(p-1)(2-p)x^{p-3}\le3g''/x$ since $2-p\le3$ when $p\ge-1$.</li>
+<li>$g(x)=(ax+b)^2/x=a^2x+2ab+b^2/x$: $g''=2b^2/x^3$, $|g'''|=6b^2/x^4=3g''/x$ (equality).</li>
+</ul>
+<p>Therefore $f(x)=-\log(-g(x))-\log x$ is self-concordant in each case. More generally, $f(x)=-\log(-g(x)-ax^2-bx-c)-\log x$ is self-concordant on its domain $\{x\mid x\gt0,\ g(x)+ax^2+bx+c\lt0\}$ provided $a\ge0$.</p></div>
+<div class="ex"><p><strong>Consequences (Example 9.8).</strong> The composition with logarithm rule gives self-concordance of:</p>
+<ul>
+<li>$f(x,y)=-\log(y^2-x^Tx)$ on $\{(x,y)\mid\|x\|_2\lt y\}$ (the barrier of the second-order cone);</li>
+<li>$f(x,y)=-2\log y-\log(y^{2/p}-x^2)$, with $p\ge1$, on $\{(x,y)\in\mathbf{R}^2\mid|x|^p\lt y\}$;</li>
+<li>$f(x,y)=-\log y-\log(\log y-x)$ on $\{(x,y)\mid e^x\lt y\}$.</li>
+</ul>
+<p>The book leaves the details as an exercise (9.15). To see how the rule is used, take the first function. Write $-\log(y^2-x^Tx)=-\log\big(y-x^Tx/y\big)-\log y$ and restrict to a line $(x,y)=(\hat x+tu,\hat y+ts)$. If $s=0$, $y$ is constant and $f$ is minus the log of a concave quadratic in $t$ (Example 9.6). If $s\ne0$, use $y$ itself as the parameter along the line; then $x$ is an affine function of $y$, say $x=cy+d$, and $f=-\log(-g(y))-\log y$ with $g(y)=\|cy+d\|_2^2/y-y=\sum_j(c_jy+d_j)^2/y-y$. Each term $(c_jy+d_j)^2/y$ satisfies (9.43) by Example 9.7 and $-y$ is linear, so $g$ satisfies (9.43), and the rule applies. Because self-concordance is affine invariant, reparametrizing the line by $y$ is harmless.</p></div>
+
+<h3>Properties of self-concordant functions (§9.6.3)</h3>
+<p>For strongly convex functions an earlier lesson bounded the suboptimality $f(x)-p^\star$ by the gradient norm. For strictly convex self-concordant functions there are analogous bounds in terms of the Newton decrement $\lambda(x)$. (The Hessian of a strictly convex self-concordant function is positive definite everywhere, by the book's exercise 9.17, so $\lambda(x)$ is defined.) Unlike gradient-based bounds, bounds in terms of $\lambda(x)$ do not change under an affine change of coordinates.</p>
+<p>A variational formula for the decrement will be used repeatedly (exercise 9.9):</p>
+$$\lambda(x)=\sup_{v\ne0}\frac{-v^T\nabla f(x)}{(v^T\nabla^2f(x)v)^{1/2}},$$
+<p>that is,</p>
+$$\frac{-v^T\nabla f(x)}{(v^T\nabla^2f(x)v)^{1/2}}\le\lambda(x)\quad\text{for every }v\ne0,\tag{9.44}$$
+<p>with equality for $v=\Delta x_{\mathrm{nt}}$. This is the Cauchy-Schwarz inequality in the inner product defined by $H=\nabla^2f(x)$: $-v^T\nabla f=(H^{1/2}v)^T(-H^{-1/2}\nabla f)\le\|H^{1/2}v\|_2\,\|H^{-1/2}\nabla f\|_2=(v^THv)^{1/2}\lambda(x)$, with equality when $v$ is a positive multiple of $-H^{-1}\nabla f$.</p>
+<h4>Upper and lower bounds on second derivatives</h4>
+<p>Let $f:\mathbf{R}\to\mathbf{R}$ be strictly convex and self-concordant, so $f''\gt0$. The derivative of $f''^{-1/2}$ is</p>
+$$\frac{d}{dt}\Big(f''(t)^{-1/2}\Big)=-\frac12\,\frac{f'''(t)}{f''(t)^{3/2}},$$
+<p>so the self-concordance inequality (9.41) is exactly the statement</p>
+$$\left|\frac{d}{dt}\Big(f''(t)^{-1/2}\Big)\right|\le1\quad\text{for all }t\in\operatorname{dom}f.\tag{9.45}$$
+<p>In words, $f''^{-1/2}$ is 1-Lipschitz. Take $t\ge0$ with $[0,t]\subseteq\operatorname{dom}f$ and integrate (9.45) from $0$ to $t$:</p>
+$$-t\le\int_0^t\frac{d}{d\tau}\Big(f''(\tau)^{-1/2}\Big)d\tau\le t,\qquad\text{i.e.}\qquad-t\le f''(t)^{-1/2}-f''(0)^{-1/2}\le t.$$
+<p>The right inequality gives $f''(t)^{-1/2}\le f''(0)^{-1/2}+t$, hence a lower bound on $f''(t)$. The left one gives $f''(t)^{-1/2}\ge f''(0)^{-1/2}-t$, which yields an upper bound when the right side is positive. Squaring and inverting,</p>
+$$\frac{f''(0)}{\big(1+tf''(0)^{1/2}\big)^2}\le f''(t)\le\frac{f''(0)}{\big(1-tf''(0)^{1/2}\big)^2}.\tag{9.46}$$
+<p>The lower bound holds for every $t\ge0$ in the domain; the upper bound holds for $t\in\operatorname{dom}f$ with $0\le t\lt f''(0)^{-1/2}$. So the curvature at distance $t$ is controlled by the curvature at the origin, in units measured by $f''(0)^{1/2}$. This is the self-concordant replacement for the bounds $m\le f''\le M$.</p>
+<h4>Bound on suboptimality</h4>
+<p>Let $f:\mathbf{R}^n\to\mathbf{R}$ be strictly convex and self-concordant, and let $v$ be any descent direction at $x$ ($v^T\nabla f(x)\lt0$; not necessarily the Newton direction). The restriction $\tilde f(t)=f(x+tv)$ is self-concordant by definition, with</p>
+$$\tilde f'(0)=v^T\nabla f(x)\lt0,\qquad\tilde f''(0)=v^T\nabla^2f(x)v.$$
+<p><em>Step 1: integrate the lower bound twice.</em> Write $c=\tilde f''(0)^{1/2}$. Integrating the lower bound of (9.46), and using $\int_0^tc^2/(1+\tau c)^2\,d\tau=c-c/(1+tc)$,</p>
+$$\tilde f'(t)\ge\tilde f'(0)+\tilde f''(0)^{1/2}-\frac{\tilde f''(0)^{1/2}}{1+t\tilde f''(0)^{1/2}}.\tag{9.47}$$
+<p>Integrating once more, using $\int_0^t\big(c-c/(1+\tau c)\big)d\tau=tc-\log(1+tc)$,</p>
+$$\tilde f(t)\ge\tilde f(0)+t\tilde f'(0)+t\tilde f''(0)^{1/2}-\log\big(1+t\tilde f''(0)^{1/2}\big).\tag{9.48}$$
+<p><em>Step 2: minimize the lower bound over $t$.</em> The right side of (9.48) is convex in $t$. Setting its derivative $\tilde f'(0)+c-c/(1+tc)$ to zero gives $1+tc=c/(c+\tilde f'(0))$, so the minimizer is</p>
+$$\bar t=\frac{-\tilde f'(0)}{\tilde f''(0)+\tilde f''(0)^{1/2}\tilde f'(0)}.$$
+<p>(This requires $c+\tilde f'(0)\gt0$, i.e. $-\tilde f'(0)/c\lt1$, which holds in the case $\lambda(x)\lt1$ of interest, by Step 3.) At $\bar t$ we have $1+\bar tc=1/(1+\tilde f'(0)/c)$ and $\bar t(\tilde f'(0)+c)=-\tilde f'(0)/c$, so</p>
+$$\inf_{t\ge0}\tilde f(t)\ge\tilde f(0)+\bar t\tilde f'(0)+\bar t\tilde f''(0)^{1/2}-\log\big(1+\bar t\tilde f''(0)^{1/2}\big)=\tilde f(0)-\tilde f'(0)\tilde f''(0)^{-1/2}+\log\big(1+\tilde f'(0)\tilde f''(0)^{-1/2}\big).$$
+<p><em>Step 3: bring in $\lambda(x)$.</em> In terms of $\tilde f$, inequality (9.44) says</p>
+$$\lambda(x)\ge-\tilde f'(0)\tilde f''(0)^{-1/2},$$
+<p>with equality when $v=\Delta x_{\mathrm{nt}}$. Put $u=-\tilde f'(0)\tilde f''(0)^{-1/2}\in(0,\lambda(x)]$. The bound of Step 2 reads $\tilde f(0)+u+\log(1-u)$, and $u+\log(1-u)$ is decreasing in $u$ on $[0,1)$ (its derivative is $-u/(1-u)\le0$). Replacing $u$ by the larger number $\lambda(x)$ therefore makes the bound smaller:</p>
+$$\inf_{t\ge0}\tilde f(t)\ge\tilde f(0)+\lambda(x)+\log(1-\lambda(x)).$$
+<p><em>Step 4: from one direction to all of $\mathbf{R}^n$.</em> This holds for every descent direction $v$. Every point $z$ with $f(z)\lt f(x)$ is of the form $x+tv$ with $v$ a descent direction (by convexity, $\nabla f(x)^T(z-x)\le f(z)-f(x)\lt0$), and points with $f(z)\ge f(x)$ are above the bound anyway. Hence</p>
+$$p^\star\ge f(x)+\lambda(x)+\log(1-\lambda(x)),\tag{9.49}$$
+<p>provided $\lambda(x)\lt1$.</p>
+<p><strong>The picture (Figure 9.24).</strong> The book plots $-(\lambda+\log(1-\lambda))$ as a solid curve for $0\le\lambda\le1$, together with the dashed curve $\lambda^2$. Near zero the solid curve behaves like $\lambda^2/2$ (Taylor: $-\log(1-\lambda)=\lambda+\lambda^2/2+\lambda^3/3+\cdots$). It rises to infinity as $\lambda\to1$, and the dashed parabola stays above it on the interval $0\le\lambda\le0.68$.</p>
+<p>So $-(\lambda+\log(1-\lambda))\le\lambda^2$ for $\lambda\le0.68$, and (9.49) yields the clean bound</p>
+$$p^\star\ge f(x)-\lambda(x)^2,\qquad\lambda(x)\le0.68.\tag{9.50}$$
+<p>Recall that $\lambda(x)^2/2$ is the predicted decrease $f(x)-\inf_v\hat f(x+v)$ of the quadratic model. For self-concordant functions, twice this estimate is a <em>guaranteed</em> bound on $f(x)-p^\star$. In particular the stopping rule</p>
+$$\lambda(x)^2\le\epsilon\qquad(\epsilon\lt0.68^2)$$
+<p>guarantees $f(x)-p^\star\le\epsilon$ on exit, with no unknown constants.</p>
+
+<h3>Analysis of Newton's method for self-concordant functions (§9.6.4)</h3>
+<p><strong>Setting.</strong> Newton's method with backtracking line search is applied to a strictly convex self-concordant $f$. A starting point $x^{(0)}$ is given, the sublevel set $S=\{x\mid f(x)\le f(x^{(0)})\}$ is closed, and $f$ is bounded below. (These assumptions imply that $f$ has a minimizer $x^\star$; book exercise 9.19.)</p>
+<p>The structure mirrors the classical analysis: self-concordance replaces strong convexity plus a Lipschitz Hessian, and $\lambda(x)$ replaces $\|\nabla f(x)\|_2$. The goal is to show that there are numbers $\eta$ and $\gamma\gt0$, with $0\lt\eta\le1/4$, depending <em>only on $\alpha$ and $\beta$</em>, such that:</p>
+<ul>
+<li>if $\lambda(x^{(k)})\gt\eta$, then
+$$f(x^{(k+1)})-f(x^{(k)})\le-\gamma;\tag{9.51}$$</li>
+<li>if $\lambda(x^{(k)})\le\eta$, then the backtracking line search accepts $t=1$ and
+$$2\lambda(x^{(k+1)})\le\big(2\lambda(x^{(k)})\big)^2.\tag{9.52}$$</li>
+</ul>
+<p>These are the counterparts of the two phases of the classical proof.</p>
+<p><strong>How the two facts give an iteration bound.</strong> Suppose $\lambda(x^{(k)})\le\eta$. Since $2\eta\le1/2\lt1$, (9.52) gives $\lambda(x^{(k+1)})\le2\lambda(x^{(k)})^2\le\lambda(x^{(k)})\le\eta$, so the condition persists and (9.52) can be applied repeatedly. For every $l\ge k$,</p>
+$$2\lambda(x^{(l)})\le\big(2\lambda(x^{(k)})\big)^{2^{l-k}}\le(2\eta)^{2^{l-k}}\le\Big(\frac12\Big)^{2^{l-k}}.$$
+<p>Since $\lambda(x^{(l)})\le\eta\le1/4\le0.68$, the bound (9.50) applies, and</p>
+$$f(x^{(l)})-p^\star\le\lambda(x^{(l)})^2\le\frac14\Big(\frac12\Big)^{2^{l-k+1}}\le\Big(\frac12\Big)^{2^{l-k+1}}.$$
+<p>The right side is at most $\epsilon$ once $2^{l-k+1}\ge\log_2(1/\epsilon)$, in particular once $l-k\ge\log_2\log_2(1/\epsilon)$. As for the first phase, each step in it lowers $f$ by at least $\gamma$, and $f$ cannot fall below $p^\star$, so there are at most $(f(x^{(0)})-p^\star)/\gamma$ such steps. Altogether, the number of iterations needed to reach $f(x)-p^\star\le\epsilon$ from $x^{(0)}$ is at most</p>
+$$\frac{f(x^{(0)})-p^\star}{\gamma}+\log_2\log_2(1/\epsilon).\tag{9.53}$$
+<p>This is the analogue of the classical bound (9.36), with $\gamma$ now independent of the problem.</p>
+<h4>Damped Newton phase</h4>
+<p>Fix $x$ and restrict $f$ to the Newton direction: $\tilde f(t)=f(x+t\Delta x_{\mathrm{nt}})$. Then</p>
+$$\tilde f'(0)=\nabla f(x)^T\Delta x_{\mathrm{nt}}=-\lambda(x)^2,\qquad\tilde f''(0)=\Delta x_{\mathrm{nt}}^T\nabla^2f(x)\Delta x_{\mathrm{nt}}=\lambda(x)^2.$$
+<p>Integrate the <em>upper</em> bound in (9.46) twice, now with $c=\tilde f''(0)^{1/2}=\lambda(x)$: $\int_0^tc^2/(1-\tau c)^2\,d\tau=c/(1-tc)-c$, and $\int_0^t\big(c/(1-\tau c)-c\big)d\tau=-\log(1-tc)-tc$. Hence</p>
+$$\begin{aligned}\tilde f(t)&\le\tilde f(0)+t\tilde f'(0)-t\tilde f''(0)^{1/2}-\log\big(1-t\tilde f''(0)^{1/2}\big)\\&=\tilde f(0)-t\lambda(x)^2-t\lambda(x)-\log(1-t\lambda(x)),\end{aligned}\tag{9.54}$$
+<p>valid for $0\le t\lt1/\lambda(x)$.</p>
+<div class="thm"><p><strong>Claim.</strong> The backtracking line search always returns a step size $t\ge\beta/(1+\lambda(x))$.</p></div>
+<p><em>Proof.</em> It suffices to show that $\hat t=1/(1+\lambda(x))$ passes the exit test $\tilde f(t)\le\tilde f(0)-\alpha t\lambda(x)^2$; backtracking, which shrinks $t$ by the factor $\beta$, then stops at some $t\ge\beta\hat t$. Note $\hat t\lambda=\lambda/(1+\lambda)\lt1$, so (9.54) applies. With $1-\hat t\lambda=1/(1+\lambda)$ and $\hat t\lambda^2+\hat t\lambda=\hat t\lambda(\lambda+1)=\lambda$ (writing $\lambda=\lambda(x)$),</p>
+$$\begin{aligned}\tilde f(\hat t)&\le\tilde f(0)-\hat t\lambda^2-\hat t\lambda-\log(1-\hat t\lambda)\\&=\tilde f(0)-\lambda+\log(1+\lambda)\\&\le\tilde f(0)-\alpha\frac{\lambda^2}{1+\lambda}\\&=\tilde f(0)-\alpha\lambda^2\hat t.\end{aligned}$$
+<p>The inequality in the third line uses</p>
+$$-x+\log(1+x)+\frac{x^2}{2(1+x)}\le0\quad\text{for }x\ge0,$$
+<p>which holds because the left side is $0$ at $x=0$ and its derivative, $-\frac{x}{1+x}+\frac{x^2+2x}{2(1+x)^2}=-\frac{x^2}{2(1+x)^2}$, is nonpositive. This gives $-\lambda+\log(1+\lambda)\le-\lambda^2/(2(1+\lambda))$, and then $\alpha\lt1/2$ gives $-\lambda^2/(2(1+\lambda))\le-\alpha\lambda^2/(1+\lambda)$. $\blacksquare$</p>
+<p>With $t\ge\beta/(1+\lambda(x))$ and the exit condition, the decrease in one step is</p>
+$$\tilde f(t)-\tilde f(0)\le-\alpha t\lambda(x)^2\le-\alpha\beta\frac{\lambda(x)^2}{1+\lambda(x)}.$$
+<p>The function $\lambda\mapsto\lambda^2/(1+\lambda)$ is increasing, so whenever $\lambda(x)\gt\eta$ the decrease is at least the value at $\eta$. Hence (9.51) holds with</p>
+$$\gamma=\alpha\beta\frac{\eta^2}{1+\eta}.$$
+<h4>Quadratically convergent phase</h4>
+<p>Take</p>
+$$\eta=\frac{1-2\alpha}{4},$$
+<p>which lies in $(0,1/4)$ because $0\lt\alpha\lt1/2$. It must be shown that $\lambda(x)\le\eta$ implies acceptance of the unit step and (9.52).</p>
+<p><em>The unit step is feasible and accepted.</em> By (9.54), $\tilde f(t)$ stays finite for all $t\lt1/\lambda(x)$; with the closedness of the sublevel set this means the segment does not leave $\operatorname{dom}f$ before $t=1/\lambda(x)$, so $t=1$ gives a point in $\operatorname{dom}f$ whenever $\lambda(x)\lt1$. If moreover $\lambda(x)\le(1-2\alpha)/2$ (a weaker requirement than $\lambda\le\eta$), then by (9.54) at $t=1$,</p>
+$$\begin{aligned}\tilde f(1)&\le\tilde f(0)-\lambda(x)^2-\lambda(x)-\log(1-\lambda(x))\\&\le\tilde f(0)-\tfrac12\lambda(x)^2+\lambda(x)^3\\&\le\tilde f(0)-\alpha\lambda(x)^2.\end{aligned}$$
+<p>The second line uses $-x-\log(1-x)\le\tfrac12x^2+x^3$ for $0\le x\le0.81$ (true numerically up to about $x=0.8157$). The third line is $-\tfrac12\lambda^2+\lambda^3=-\lambda^2(\tfrac12-\lambda)\le-\alpha\lambda^2$, which holds exactly when $\lambda\le\tfrac12-\alpha=(1-2\alpha)/2$. So the unit step meets the sufficient decrease condition and backtracking accepts $t=1$.</p>
+<p><em>The decrement squares.</em> The remaining ingredient (book exercise 9.18) is: if $\lambda(x)\lt1$ and $x^+=x-\nabla^2f(x)^{-1}\nabla f(x)$, then</p>
+$$\lambda(x^+)\le\frac{\lambda(x)^2}{(1-\lambda(x))^2}.\tag{9.55}$$
+<p>When $\lambda(x)\le1/4$, $1/(1-\lambda)^2\le16/9\lt2$, so $\lambda(x^+)\le2\lambda(x)^2$, which is (9.52). Since $\eta\le1/4$, (9.52) holds whenever $\lambda(x^{(k)})\le\eta$.</p>
+<p>The book does not prove (9.55) in the text. For completeness, here is the argument, which uses one more fact about self-concordant functions on $\mathbf{R}^n$ (the book's exercise 9.17): for $x\in\operatorname{dom}f$, a direction $v$ with $\alpha_v=(v^T\nabla^2f(x)v)^{1/2}$, and $0\le t\lt1/\alpha_v$,</p>
+$$(1-t\alpha_v)^2\,\nabla^2f(x)\preceq\nabla^2f(x+tv)\preceq\frac{1}{(1-t\alpha_v)^2}\,\nabla^2f(x).$$
+<p>(Along the direction $v$ itself this is (9.46). For other directions $u$ it follows by integrating $\frac{d}{dt}\log\big(u^T\nabla^2f(x+tv)u\big)$, whose absolute value is at most $2(v^T\nabla^2f(x+tv)v)^{1/2}\le2\alpha_v/(1-t\alpha_v)$ by a standard bound on mixed third derivatives of a self-concordant function, the content of exercise 9.17(a).)</p>
+<p><em>Proof of (9.55).</em> Write $H=\nabla^2f(x)$, $H_t=\nabla^2f(x+t\Delta x_{\mathrm{nt}})$, $\lambda=\lambda(x)=(\Delta x_{\mathrm{nt}}^TH\Delta x_{\mathrm{nt}})^{1/2}$. Because $H\Delta x_{\mathrm{nt}}=-\nabla f(x)$,</p>
+$$\nabla f(x^+)=\nabla f(x)+\int_0^1H_t\Delta x_{\mathrm{nt}}\,dt=\int_0^1(H_t-H)\Delta x_{\mathrm{nt}}\,dt.$$
+<p>By the Hessian bound with $t=1$, $H_1\succeq(1-\lambda)^2H$, so $H_1^{-1}\preceq(1-\lambda)^{-2}H^{-1}$ and</p>
+$$\lambda(x^+)=\big(\nabla f(x^+)^TH_1^{-1}\nabla f(x^+)\big)^{1/2}\le\frac{1}{1-\lambda}\Big\|H^{-1/2}\int_0^1(H_t-H)\Delta x_{\mathrm{nt}}\,dt\Big\|_2.$$
+<p>Write $H^{-1/2}(H_t-H)\Delta x_{\mathrm{nt}}=G_t\,H^{1/2}\Delta x_{\mathrm{nt}}$ with $G_t=H^{-1/2}H_tH^{-1/2}-I$. The Hessian bound says $\big((1-t\lambda)^2-1\big)I\preceq G_t\preceq\big((1-t\lambda)^{-2}-1\big)I$, so $\|G_t\|_2\le(1-t\lambda)^{-2}-1$ (the upper deviation is the larger one, since $a^{-1}-1\ge1-a$ for $0\lt a\le1$). As $\|H^{1/2}\Delta x_{\mathrm{nt}}\|_2=\lambda$,</p>
+$$\Big\|\int_0^1G_tH^{1/2}\Delta x_{\mathrm{nt}}\,dt\Big\|_2\le\lambda\int_0^1\Big(\frac{1}{(1-t\lambda)^2}-1\Big)dt=\lambda\Big(\frac{1}{1-\lambda}-1\Big)=\frac{\lambda^2}{1-\lambda}.$$
+<p>Combining, $\lambda(x^+)\le\lambda^2/(1-\lambda)^2$. $\blacksquare$</p>
+<h4>The final complexity bound</h4>
+<p>Insert $\eta=(1-2\alpha)/4$ into $\gamma$: $\eta^2=(1-2\alpha)^2/16$ and $1+\eta=(5-2\alpha)/4$, so</p>
+$$\gamma=\alpha\beta\frac{(1-2\alpha)^2/16}{(5-2\alpha)/4}=\frac{\alpha\beta(1-2\alpha)^2}{4(5-2\alpha)},\qquad\frac1\gamma=\frac{20-8\alpha}{\alpha\beta(1-2\alpha)^2}.$$
+<p>The bound (9.53) becomes</p>
+$$\frac{f(x^{(0)})-p^\star}{\gamma}+\log_2\log_2(1/\epsilon)=\frac{20-8\alpha}{\alpha\beta(1-2\alpha)^2}\big(f(x^{(0)})-p^\star\big)+\log_2\log_2(1/\epsilon).\tag{9.56}$$
+<div class="thm"><p><strong>Result (Newton's method on self-concordant functions).</strong> For strictly convex self-concordant $f$ with closed sublevel set and bounded below, Newton's method with backtracking reaches $f(x)-p^\star\le\epsilon$ in at most (9.56) iterations. The bound depends only on $\alpha$, $\beta$, $\epsilon$ and the initial gap $f(x^{(0)})-p^\star$.</p></div>
+<p>The $\epsilon$ term is tiny: $\log_2\log_2(1/\epsilon)$ is about $5.05$ for $\epsilon=10^{-10}$ and stays below six for any tolerance a computer can use, so it may be replaced by the constant $6$. The bound then depends on nothing but $\alpha$, $\beta$ and the initial gap. The constant multiplying the gap is typically several hundred. For $\alpha=0.1$, $\beta=0.8$:</p>
+$$\frac{20-0.8}{0.1\cdot0.8\cdot0.8^2}=\frac{19.2}{0.0512}=375,$$
+<p>so with $\epsilon=10^{-10}$ the bound is</p>
+$$375\big(f(x^{(0)})-p^\star\big)+6.\tag{9.57}$$
+<p>This is conservative, as §9.6.5 shows, but it appears to have the right form for the worst case. A sharper analysis (Nesterov and Nemirovski's original) gives the same form with a much smaller constant in front of the gap.</p>
+
+<h3>Discussion and numerical examples (§9.6.5)</h3>
+<h4>A family of self-concordant functions</h4>
+<p>To see how conservative (9.57) is, the book runs Newton's method on random instances of</p>
+$$f(x)=-\sum_{i=1}^m\log(b_i-a_i^Tx).$$
+<p>The entries of each $a_i$ are independent standard normal, and the $b_i$ are uniform on $[0,1]$; instances unbounded below are thrown away. For each instance $x^\star$ is computed first. A starting point is then chosen as $x^{(0)}=x^\star+sv$ for a random direction $v$, with $s$ tuned so that $f(x^{(0)})-p^\star$ equals a prescribed value between $0$ and $35$. (Gaps of $10$ or more already put $x^{(0)}$ very near the boundary of the polyhedron.) Newton's method is run with $\alpha=0.1$, $\beta=0.8$, $\epsilon=10^{-10}$.</p>
+<p><strong>The picture (Figure 9.25).</strong> A scatter plot of the number of Newton iterations (vertical axis, from $0$ to about $25$) against the initial gap $f(x^{(0)})-p^\star$ (horizontal axis, $0$ to $35$) for $150$ instances: $50$ with $m=100$, $n=50$ (circles), $50$ with $m=1000$, $n=500$ (squares), and $50$ with $m=1000$, $n=50$ (diamonds). The points start at about $5$ to $6$ iterations for very small gaps and climb roughly linearly with the gap; the highest counts, about $25$, occur for gaps between about $13$ and $33$, and the scatter widens as the gap grows (some large-gap instances need only $10$ to $12$ steps). The three problem sizes are mixed together, with no visible separation by dimension.</p>
+<p>For these parameters the bound is $375(f(x^{(0)})-p^\star)+6$ (9.58), far above every observed count. The data suggest a valid bound of the same form with a constant of around $1.5$ in front of the gap; even $f(x^{(0)})-p^\star+6$ is a reasonable rough predictor of the number of steps, though not the only factor. Many instances need fewer steps than this, presumably from fortunate starting points, and among the larger problems (500 variables, the squares) unusually small counts seem even more common. Problem dimension has little effect.</p>
+<p><strong>Minimal self-concordance.</strong> This family is not just self-concordant but <em>minimally</em> self-concordant: $af$ is not self-concordant for any $a\lt1$ (roughly: near the boundary of the domain a single term dominates, and that term meets (9.41) with equality, so the ratio $|f'''|/(2f''^{3/2})$ along suitable lines comes arbitrarily close to one, while $af$ would need it to stay below $\sqrt a$). Hence the bound cannot be improved by the trick of rescaling $f$ before applying (9.56). By contrast, $f(x)=-20\log x$ is self-concordant but not minimally so, since $(1/20)f$ is also self-concordant; for such a function one should analyze the rescaled version, which has a 20 times smaller initial gap.</p>
+<h4>Practical importance of self-concordance</h4>
+<p>Newton's method works very well on strongly convex functions in general; this is an empirical observation, backed by a classical bound whose constants are almost never known. For self-concordant functions the situation is better: there is a completely explicit bound with no unknown constants. Experiments say its constant can be greatly tightened, but its form, a small constant plus a multiple of $f(x^{(0)})-p^\star$, seems to predict, at least roughly, the number of Newton steps for functions that are (approximately) minimally self-concordant.</p>
+<p>The book is careful about what is not claimed. It is not known whether self-concordant functions are actually easier for Newton's method than other functions; it is not even clear how to state that precisely. What can be said is that for self-concordant functions much more can be <em>proved</em> about the complexity of Newton's method.</p>
+
+<h3>Implementation (§9.7)</h3>
+<p>This section turns to the cost of the computations inside Newton's method: the line search and, above all, the Newton step. Background on numerical linear algebra (flop counts, Cholesky factorization, block elimination) is in the book's appendix C. A <em>flop</em> is one floating-point addition, subtraction, multiplication or division; costs are given to leading order.</p>
+
+<h3>Pre-computation for line searches (§9.7.1)</h3>
+<p>The naive line search evaluates $f(x+t\Delta x)$ for each trial $t$ exactly as it would evaluate $f$ at any point $z$: form $z=x+t\Delta x$, then compute $f(z)$. An exact line search also needs derivatives, e.g. $\tilde f'(t)=\nabla f(z)^T\Delta x$, again computed from scratch at each $z$. But all the evaluation points lie on one ray $\{x+t\Delta x\mid t\ge0\}$, and often some pre-computation, usually of about the same cost as one evaluation of $f$, makes every subsequent evaluation along the ray much cheaper. Write $\tilde f(t)=f(x+t\Delta x)$ for the restriction.</p>
+<h4>Composition with an affine function</h4>
+<p>Suppose $f(x)=\phi(Ax+b)$ with $A\in\mathbf{R}^{p\times n}$ and $\phi$ cheap to evaluate (for example separable). To evaluate $\tilde f$ at $k$ values of $t$ naively, one forms $A(x+t\Delta x)+b$ for each $t$, which costs $2kpn$ flops, and then evaluates $\phi$. Instead, compute $Ax+b$ and $A\Delta x$ once ($4pn$ flops) and use</p>
+$$A(x+t\Delta x)+b=(Ax+b)+t(A\Delta x),$$
+<p>which costs $2kp$ flops over all $k$ values of $t$. The total is $4pn+2kp$ flops (dominant terms) in place of $2kpn$.</p>
+<h4>Analytic center of a linear matrix inequality</h4>
+<p>A more complete example: compute the analytic center of an LMI, problem (9.6) of the earlier lessons, i.e. minimize $f(x)=\log\det F(x)^{-1}$ where $F:\mathbf{R}^n\to\mathbf{S}^p$ is affine, $F(x)=F_0+x_1F_1+\cdots+x_nF_n$. Along the line through $x$ in direction $\Delta x$,</p>
+$$\tilde f(t)=\log\det F(x+t\Delta x)^{-1}=-\log\det(A+tB),\qquad A=F(x),\quad B=\Delta x_1F_1+\cdots+\Delta x_nF_n\in\mathbf{S}^p.$$
+<p>(Here $A$ and $B$ are $p\times p$ symmetric matrices, not the data of the previous paragraph.) Since $A\succ0$ it has a Cholesky factorization $A=LL^T$ with $L$ lower triangular and nonsingular. Pulling $L$ and $L^T$ out of the determinant, as in Example 9.5,</p>
+$$\tilde f(t)=-\log\det\big(L(I+tL^{-1}BL^{-T})L^T\big)=-\log\det A-\sum_{i=1}^p\log(1+t\lambda_i),\tag{9.59}$$
+<p>where $\lambda_1,\dots,\lambda_p$ are the eigenvalues of $L^{-1}BL^{-T}$. Once these eigenvalues are known, $\tilde f(t)$ costs about $4p$ arithmetic operations for any $t$, and so does each derivative, for example</p>
+$$\tilde f'(t)=-\sum_{i=1}^p\frac{\lambda_i}{1+t\lambda_i}.$$
+<p><strong>Cost comparison for $k$ evaluations.</strong></p>
+<ul>
+<li><em>Naive method.</em> For each $t$, form $F(x+t\Delta x)$ ($np^2$ flops), compute its Cholesky factor $LL^T$ ($(1/3)p^3$ flops), and use $-\log\det F(x+t\Delta x)=-2\sum_{i=1}^p\log L_{ii}$. Total: $k(np^2+(1/3)p^3)=knp^2+(1/3)kp^3$.</li>
+<li><em>With pre-computation.</em> Form $A$ ($np^2$) and factor it ($(1/3)p^3$); form $B$ ($np^2$) and $L^{-1}BL^{-T}$ ($2p^3$); compute its eigenvalues (about $(4/3)p^3$). This one-time work is $2np^2+(11/3)p^3$ flops. Each evaluation then costs $4p$, for a total of $2np^2+(11/3)p^3+4kp$.</li>
+</ul>
+<p>If $k$ is small compared with $p(2n+(11/3)p)$, the entire line search costs about as much as a single evaluation of $f$. Depending on $k$, $p$ and $n$, the saving over the naive method can be as large as a factor of order $k$.</p>
+
+<h3>Computing the Newton step (§9.7.2)</h3>
+<p>In most problems computing $\Delta x_{\mathrm{nt}}$ dominates the work of the line search. Computing it means: evaluate and form the Hessian $H=\nabla^2f(x)$ and gradient $g=\nabla f(x)$, then solve</p>
+$$H\Delta x_{\mathrm{nt}}=-g.$$
+<p>This linear system is called the <strong>Newton system</strong>, or sometimes the <strong>normal equations</strong>, because systems of the same form arise in least-squares problems.</p>
+<p><strong>The basic method: Cholesky.</strong> A general solver would work, but it is better to exploit the fact that $H$ is symmetric and positive definite. Compute the Cholesky factorization $H=LL^T$ with $L$ lower triangular. Then solve $Lw=-g$ by forward substitution, giving $w=-L^{-1}g$, and $L^T\Delta x_{\mathrm{nt}}=w$ by back substitution, giving</p>
+$$\Delta x_{\mathrm{nt}}=L^{-T}w=-L^{-T}L^{-1}g=-H^{-1}g.$$
+<p>The Newton decrement comes for free: either $\lambda^2=-\Delta x_{\mathrm{nt}}^Tg$, or</p>
+$$\lambda^2=g^TH^{-1}g=\|L^{-1}g\|_2^2=\|w\|_2^2.$$
+<p>With a dense (unstructured) factorization, the $(1/3)n^3$ flops of the Cholesky factorization dominate the substitutions, so the Newton step costs $F+(1/3)n^3$ flops, where $F$ is the cost of forming $H$ and $g$.</p>
+<p><strong>Exploiting structure.</strong> Often the Newton system can be solved much faster by exploiting structure of $H$, such as band structure or sparsity. Here "structure of $H$" means structure that holds at every $x$: "$H$ is tridiagonal" means $\nabla^2f(x)$ is tridiagonal for every $x\in\operatorname{dom}f$. Such structure can be analyzed once and reused at every iteration.</p>
+<h4>Band structure</h4>
+<p>If $H$ is banded with bandwidth $k$, i.e. $H_{ij}=0$ for $|i-j|\gt k$, a banded Cholesky factorization and banded forward and back substitutions can be used. The Newton step then costs $F+nk^2$ flops (for $k\ll n$), compared with $F+(1/3)n^3$.</p>
+<p>The band condition</p>
+$$\nabla^2f(x)_{ij}=\frac{\partial^2f(x)}{\partial x_i\partial x_j}=0\quad\text{for }|i-j|\gt k,\ \text{all }x\in\operatorname{dom}f,$$
+<p>has a meaning in terms of $f$: roughly, each variable $x_i$ interacts nonlinearly only with the $2k+1$ variables $x_j$, $j=i-k,\dots,i+k$. This happens when $f$ has the <strong>partially separable</strong> form</p>
+$$f(x)=\psi_1(x_1,\dots,x_{k+1})+\psi_2(x_2,\dots,x_{k+2})+\cdots+\psi_{n-k}(x_{n-k},\dots,x_n),$$
+<p>with $\psi_i:\mathbf{R}^{k+1}\to\mathbf{R}$: a sum of functions, each of a window of $k+1$ consecutive variables. A second partial derivative $\partial^2f/\partial x_i\partial x_j$ is nonzero only if some window contains both $i$ and $j$, which forces $|i-j|\le k$.</p>
+<div class="ex"><p><strong>Tridiagonal Hessian (Example 9.9).</strong> Let</p>
+$$f(x)=\psi_1(x_1,x_2)+\psi_2(x_2,x_3)+\cdots+\psi_{n-1}(x_{n-1},x_n),$$
+<p>with each $\psi_i:\mathbf{R}^2\to\mathbf{R}$ convex and twice differentiable. Each term involves only two adjacent variables, so $\partial^2f/\partial x_i\partial x_j=0$ for $|i-j|\gt1$ and $\nabla^2f$ is tridiagonal. (Conversely, a function whose Hessian is tridiagonal everywhere has this form.) The tridiagonal Cholesky factorization and substitutions solve the Newton system in order $n$ flops, compared with order $n^3$ if the form of $f$ were ignored.</p></div>
+<h4>Sparse structure</h4>
+<p>More generally, the sparsity of $H$ can be exploited. $H$ is sparse when each variable is coupled nonlinearly to only a few others; equivalently, when $f$ is a sum of functions each depending on a few variables, with each variable appearing in only a few of the functions.</p>
+<p>A sparse Cholesky factorization computes a permutation matrix $P$ and a lower triangular $L$ with</p>
+$$H=PLL^TP^T.$$
+<p>Its cost depends on the sparsity pattern but is often far below $(1/3)n^3$; empirical cost of order $n$ for large $n$ is not unusual. The substitutions are as before with the permutation folded in: solve $Lw=-P^Tg$ by forward substitution, then $L^Tv=w$ by back substitution, giving $v=L^{-T}w=-L^{-T}L^{-1}P^Tg$, and set $\Delta x_{\mathrm{nt}}=Pv$. (Check: $H\Delta x_{\mathrm{nt}}=PLL^TP^TPv=PLL^Tv=PLw=-PP^Tg=-g$.)</p>
+<p>The choice of $P$ governs how much fill-in the factor $L$ suffers, and finding a good $P$ is a separate step called the <strong>symbolic factorization</strong>. Because the sparsity pattern of $H$ does not change with $x$ (more precisely, only $x$-independent sparsity is exploited), the same $P$ serves every Newton step, and the symbolic factorization is done once for the whole run.</p>
+<h4>Diagonal plus low rank</h4>
+<p>Many other structures can be exploited; the book describes one and refers to its appendix C for more. Suppose the Hessian is a diagonal matrix plus a matrix of low rank $p$. This occurs when</p>
+$$f(x)=\sum_{i=1}^n\psi_i(x_i)+\psi_0(Ax+b),\tag{9.60}$$
+<p>with $A\in\mathbf{R}^{p\times n}$, $\psi_1,\dots,\psi_n:\mathbf{R}\to\mathbf{R}$ and $\psi_0:\mathbf{R}^p\to\mathbf{R}$: a separable function plus a function of a low-dimensional affine image of $x$. The Newton system is $H\Delta x_{\mathrm{nt}}=-g$ with</p>
+$$H=D+A^TH_0A,\qquad D=\operatorname{diag}\big(\psi_1''(x_1),\dots,\psi_n''(x_n)\big),\qquad H_0=\nabla^2\psi_0(Ax+b).$$
+<p>Ignoring the structure, the solve costs $(1/3)n^3$ flops. (The derivation below assumes $D\succ0$, so that $D^{-1}$ exists, and $H_0\succ0$, so that it has a Cholesky factor.)</p>
+<p><strong>Reduction to a $p\times p$ system.</strong> Factor $H_0=L_0L_0^T$ and introduce the auxiliary variable $w=L_0^TA\Delta x_{\mathrm{nt}}\in\mathbf{R}^p$. Then $A^TH_0A\Delta x_{\mathrm{nt}}=A^TL_0w$, and the Newton system is equivalent to the pair</p>
+$$D\Delta x_{\mathrm{nt}}+A^TL_0w=-g,\qquad w=L_0^TA\Delta x_{\mathrm{nt}}.$$
+<p>The first equation gives $\Delta x_{\mathrm{nt}}=-D^{-1}(A^TL_0w+g)$, which is cheap because $D$ is diagonal. Substituting into the second,</p>
+$$w=-L_0^TAD^{-1}A^TL_0w-L_0^TAD^{-1}g,\qquad\text{i.e.}\qquad(I+L_0^TAD^{-1}A^TL_0)w=-L_0^TAD^{-1}g,\tag{9.61}$$
+<p>a system of only $p$ equations. Its coefficient matrix is symmetric positive definite (identity plus a positive semidefinite matrix).</p>
+<p><strong>Algorithm and cost.</strong></p>
+<ol>
+<li>Cholesky factorization $H_0=L_0L_0^T$: $(1/3)p^3$ flops.</li>
+<li>Form the dense positive definite $p\times p$ matrix $I+L_0^TAD^{-1}A^TL_0$: $2p^2n$ flops.</li>
+<li>Solve (9.61) for $w$ by Cholesky factorization and forward and back substitution: $(1/3)p^3$ flops.</li>
+<li>Recover $\Delta x_{\mathrm{nt}}=-D^{-1}(A^TL_0w+g)$: $2np$ flops.</li>
+</ol>
+<p>Keeping only the dominant term, the Newton step costs $2p^2n$ flops, far less than $(1/3)n^3$ when $p\ll n$. The cost is linear in $n$.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Self-concordance: $|f'''(x)|\le2f''(x)^{3/2}$ on $\mathbf{R}$, and along every line on $\mathbf{R}^n$. The constant $2$ is a normalization; the exponent $3/2$ makes the condition invariant under affine changes of variables.</li>
+<li>Examples and calculus: $-\log x$ (equality), $x\log x-\log x$; preserved by sums, scaling by $a\ge1$ and affine composition; so the log barrier of linear inequalities, $-\log\det X$, $-\log$ of a concave quadratic and the second-order cone barrier are self-concordant. Composition with logarithm: $-\log(-g(x))-\log x$ is self-concordant when $|g'''|\le3g''/x$.</li>
+<li>Key inequalities: $f''^{-1/2}$ is 1-Lipschitz, so $f''(0)/(1+tf''(0)^{1/2})^2\le f''(t)\le f''(0)/(1-tf''(0)^{1/2})^2$. Consequence: $p^\star\ge f(x)+\lambda+\log(1-\lambda)\ge f(x)-\lambda^2$ for $\lambda\le0.68$, so $\lambda^2\le\epsilon$ is a rigorous stopping rule.</li>
+<li>Newton analysis: with $\eta=(1-2\alpha)/4$ and $\gamma=\alpha\beta\eta^2/(1+\eta)$, each step with $\lambda\gt\eta$ lowers $f$ by $\gamma$ (backtracking returns $t\ge\beta/(1+\lambda)$), and once $\lambda\le\eta$ full steps are taken with $\lambda(x^+)\le\lambda^2/(1-\lambda)^2\le2\lambda^2$.</li>
+<li>Iteration bound: $\dfrac{20-8\alpha}{\alpha\beta(1-2\alpha)^2}(f(x^{(0)})-p^\star)+\log_2\log_2(1/\epsilon)$, i.e. $375(f(x^{(0)})-p^\star)+6$ for $\alpha=0.1$, $\beta=0.8$. Conservative, but the form "constant plus multiple of the initial gap" matches experiments, where the multiple is about $1.5$.</li>
+<li>Line searches: precompute $Ax+b$ and $A\Delta x$; for $-\log\det(A+tB)$ precompute the eigenvalues of $L^{-1}BL^{-T}$, after which each trial step costs $O(p)$.</li>
+<li>Newton step: Cholesky of $H$, $(1/3)n^3$ dense; $nk^2$ for bandwidth $k$; order $n$ for tridiagonal; sparse Cholesky $H=PLL^TP^T$ with symbolic factorization once; diagonal plus rank $p$, $H=D+A^TH_0A$, reduces to a $p\times p$ system (9.61) at cost $2p^2n$.</li>
+</ul>

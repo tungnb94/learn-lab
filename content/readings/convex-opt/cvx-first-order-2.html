@@ -1,0 +1,439 @@
+<p>This lesson covers the EE364b notes <em>Subgradient Methods</em> (Boyd, with Park) section by section: §1 Introduction, §2 Basic subgradient method (§2.1–§2.3), §3 Convergence proof (§3.1–§3.5), §4 Polyak's step length (§4.1–§4.3), §5 Alternating projections (§5.1–§5.3), §6 Projected subgradient method (§6.1–§6.3), §7 Subgradient method for constrained optimization (§7.1), §8 Primal-dual subgradient method (§8.1–§8.3) and §9 Speeding up subgradient methods (§9.1). It also covers the EE364b slides <em>Subgradient Methods</em> (slides 1–32) and <em>Subgradient Methods for Constrained Problems</em> (slides 1–13); material found only in the slides is marked "(from the slides)".</p>
+<p>Notation: $\|\cdot\|_2$ is the Euclidean norm, $\Pi_C$ (or $P_C$) the Euclidean projection onto a closed convex set $C$, $\operatorname{dist}(x,C)=\|x-\Pi_C(x)\|_2$, and $(u)_+=\max\{u,0\}$, applied elementwise to vectors.</p>
+
+<h3>Introduction (§1)</h3>
+<p>The subgradient method minimizes a convex function that need not be differentiable. It looks like the gradient method, with the gradient replaced by any subgradient, but it differs from it in three important ways.</p>
+<ul>
+<li>It applies directly to nondifferentiable $f$.</li>
+<li>Step lengths are not found by a line search. In the most common versions they are fixed before the algorithm starts.</li>
+<li>It is <em>not a descent method</em>: the objective can go up from one iteration to the next, and often does.</li>
+</ul>
+<p>It extends easily to problems with constraints (§6–§8).</p>
+<p><strong>Weaknesses and strengths.</strong> Compared with Newton's method or interior-point methods, the subgradient method can be very much slower. It is a first-order method, so its behavior depends strongly on the scaling and conditioning of the problem, whereas second-order methods are insensitive to scaling. Its advantages are of a different kind. It applies to a far larger class of problems; it needs very little memory, so it can be run on problems far too large for an interior-point or Newton method; and combined with primal or dual decomposition (a later lesson) it can yield simple distributed algorithms.</p>
+<p><strong>History.</strong> The method was developed by N. Z. Shor and others in the Soviet Union in the 1960s and 1970s. Standard references are Shor's book, chapter 5 of Polyak's <em>Introduction to Optimization</em>, and Bertsekas's <em>Nonlinear Programming</em> (especially for decomposition); further treatments are in Ruszczyński, Nesterov's <em>Introductory Lectures</em> (ch. 3), Nemirovski and Yudin, Censor and Zenios, and research papers of Nedić and Bertsekas (incremental methods) and Nesterov (primal-dual subgradient methods).</p>
+
+<h3>Negative subgradient update (§2.1)</h3>
+<p>Start with the unconstrained problem of minimizing a convex $f:\mathbf{R}^n\to\mathbf{R}$ with $\operatorname{dom}f=\mathbf{R}^n$. The <strong>subgradient method</strong> is the iteration</p>
+$$x^{(k+1)}=x^{(k)}-\alpha_kg^{(k)},$$
+<p>where $x^{(k)}$ is the $k$th iterate, $g^{(k)}\in\partial f(x^{(k)})$ is <em>any</em> subgradient of $f$ at $x^{(k)}$, and $\alpha_k\gt0$ is the $k$th step size. Recall that $g\in\partial f(x)$ means $f(y)\ge f(x)+g^T(y-x)$ for all $y$. If $f$ is differentiable, the only choice is $g^{(k)}=\nabla f(x^{(k)})$, and the method is the gradient method, apart from the way the step size is chosen.</p>
+<p><strong>Not a descent method.</strong> An earlier lesson showed that $-g^{(k)}$ need not be a descent direction: it can happen that $f'(x^{(k)};-g^{(k)})\gt0$, and then $f(x^{(k+1)})\gt f(x^{(k)})$ for every positive step. Even when $-g^{(k)}$ is a descent direction, the step may be too long and $f$ can still increase. For this reason the method keeps track of the best point found so far:</p>
+$$f_{\mathrm{best}}^{(k)}=\min\{f_{\mathrm{best}}^{(k-1)},f(x^{(k)})\},$$
+<p>and records $i_{\mathrm{best}}^{(k)}=k$ whenever $f(x^{(k)})=f_{\mathrm{best}}^{(k)}$, i.e. whenever the current point is the best so far. Equivalently,</p>
+$$f_{\mathrm{best}}^{(k)}=\min\{f(x^{(1)}),\dots,f(x^{(k)})\}.$$
+<p>(A descent method needs no such bookkeeping, since its current point is always its best.) Since $f_{\mathrm{best}}^{(k)}$ is nonincreasing in $k$, it has a limit, possibly $-\infty$. All convergence statements below are about $f_{\mathrm{best}}^{(k)}$, not about $f(x^{(k)})$.</p>
+
+<h3>Step size rules (§2.2)</h3>
+<p>Five basic rules:</p>
+<ul>
+<li><strong>Constant step size:</strong> $\alpha_k=\alpha\gt0$, independent of $k$.</li>
+<li><strong>Constant step length:</strong> $\alpha_k=\gamma/\|g^{(k)}\|_2$ with $\gamma\gt0$. Then $\|x^{(k+1)}-x^{(k)}\|_2=\gamma$: every step moves the same distance.</li>
+<li><strong>Square summable but not summable:</strong>
+$$\alpha_k\ge0,\qquad\sum_{k=1}^\infty\alpha_k^2\lt\infty,\qquad\sum_{k=1}^\infty\alpha_k=\infty.$$
+A typical example is $\alpha_k=a/(b+k)$ with $a\gt0$, $b\ge0$.</li>
+<li><strong>Nonsummable diminishing:</strong>
+$$\alpha_k\ge0,\qquad\lim_{k\to\infty}\alpha_k=0,\qquad\sum_{k=1}^\infty\alpha_k=\infty.$$
+These are the <em>diminishing step size rules</em>; a typical example is $\alpha_k=a/\sqrt k$ with $a\gt0$. (Square summable sequences are a special case, since $\sum\alpha_k^2\lt\infty$ forces $\alpha_k\to0$.)</li>
+<li><strong>Nonsummable diminishing step lengths:</strong> $\alpha_k=\gamma_k/\|g^{(k)}\|_2$ with
+$$\gamma_k\ge0,\qquad\lim_{k\to\infty}\gamma_k=0,\qquad\sum_{k=1}^\infty\gamma_k=\infty.$$</li>
+</ul>
+<p>Many variations exist, and §4 adds a rule that uses the optimal value $f^\star$. The striking common feature of these five rules is that they are fixed <em>before</em> the algorithm runs: they do not depend on anything computed along the way (the step-length rules use $\|g^{(k)}\|_2$, but only to normalize). Step sizes in descent methods, by contrast, depend heavily on the current point and search direction.</p>
+
+<h3>Convergence results (§2.3)</h3>
+<p>Define $f^\star=\inf_xf(x)$ and $\bar f=\lim_{k\to\infty}f_{\mathrm{best}}^{(k)}$. The results proved in §3 are:</p>
+<ul>
+<li><strong>Constant step size:</strong> $\bar f-f^\star\le G^2\alpha/2$. The method converges to within $G^2\alpha/2$ of optimal.</li>
+<li><strong>Constant step length:</strong> $\bar f-f^\star\le G\gamma/2$.</li>
+<li><strong>Diminishing step size or step length</strong> (hence also square summable but not summable): $\bar f=f^\star$. The method converges.</li>
+</ul>
+<p>Here $G$ is a bound on the norms of subgradients (§3.1). For the constant rules, the gap $\epsilon$ shrinks with the step parameter; since $\bar f\lt f^\star+\epsilon'$ for any $\epsilon'$ above the limiting gap, an $\epsilon'$-suboptimal point is found after finitely many steps. It is remarkable that such a simple algorithm minimizes any convex function for which a subgradient can be computed at each point, with an equally short proof.</p>
+<p>If $f$ is differentiable (with Lipschitz gradient), more is true: the constant step size rule then converges to $f^\star$ provided $\alpha$ is small enough. Without differentiability, a constant step size only reaches a neighborhood of the optimum.</p>
+
+<h3>Assumptions (§3.1)</h3>
+<p>The proofs use three assumptions, stronger than necessary but convenient.</p>
+<ul>
+<li><strong>A minimizer exists:</strong> $f^\star=\inf_xf(x)\gt-\infty$ and there is an $x^\star$ with $f(x^\star)=f^\star$.</li>
+<li><strong>Bounded subgradients:</strong> there is a $G$ with $\|g^{(k)}\|_2\le G$ for all $k$. This holds, for instance, if $f$ is Lipschitz with constant $G$, $|f(u)-f(v)|\le G\|u-v\|_2$, because then every subgradient at every point has norm at most $G$. (If $g\in\partial f(x)$, $g\ne0$, take $u=x+g/\|g\|_2$: $G\ge f(u)-f(x)\ge g^T(u-x)=\|g\|_2$. The slides call the two conditions equivalent; the converse direction follows from $f(u)-f(v)\le g_u^T(u-v)\le G\|u-v\|_2$ with $g_u\in\partial f(u)$.) Some versions of the method, such as diminishing nonsummable step <em>lengths</em>, work without this assumption (see Shor or Polyak).</li>
+<li><strong>Known initial distance:</strong> a number $R\ge\|x^{(1)}-x^\star\|_2$ is known. $R$ can be read as an upper bound on $\operatorname{dist}(x^{(1)},X^\star)$, the distance from the starting point to the optimal set.</li>
+</ul>
+
+<h3>Some basic inequalities (§3.2)</h3>
+<p>Convergence proofs for gradient descent track the function value, which decreases at every step. Here the function value can increase, so a different quantity is needed: <strong>the Euclidean distance to an optimal point</strong>. The previous lesson showed that a negative subgradient step, if short enough, reduces the distance to every point with a lower function value. The proof makes that quantitative.</p>
+<p>Let $x^\star$ be any minimizer. Then</p>
+$$\begin{aligned}\|x^{(k+1)}-x^\star\|_2^2&=\|x^{(k)}-\alpha_kg^{(k)}-x^\star\|_2^2\\&=\|x^{(k)}-x^\star\|_2^2-2\alpha_kg^{(k)T}(x^{(k)}-x^\star)+\alpha_k^2\|g^{(k)}\|_2^2\\&\le\|x^{(k)}-x^\star\|_2^2-2\alpha_k\big(f(x^{(k)})-f^\star\big)+\alpha_k^2\|g^{(k)}\|_2^2.\end{aligned}$$
+<p>The last step is the subgradient inequality at $x^{(k)}$ evaluated at $x^\star$, $f^\star=f(x^\star)\ge f(x^{(k)})+g^{(k)T}(x^\star-x^{(k)})$, which rearranges to $g^{(k)T}(x^{(k)}-x^\star)\ge f(x^{(k)})-f^\star$. The two remaining terms have a clear meaning: the step gains $2\alpha_k(f(x^{(k)})-f^\star)$ in squared distance and loses at most $\alpha_k^2\|g^{(k)}\|_2^2$.</p>
+<p><strong>Telescoping.</strong> Apply the inequality for $k,k-1,\dots,1$ and add:</p>
+$$\|x^{(k+1)}-x^\star\|_2^2\le\|x^{(1)}-x^\star\|_2^2-2\sum_{i=1}^k\alpha_i\big(f(x^{(i)})-f^\star\big)+\sum_{i=1}^k\alpha_i^2\|g^{(i)}\|_2^2.$$
+<p>The left side is nonnegative and $\|x^{(1)}-x^\star\|_2\le R$, so</p>
+$$2\sum_{i=1}^k\alpha_i\big(f(x^{(i)})-f^\star\big)\le R^2+\sum_{i=1}^k\alpha_i^2\|g^{(i)}\|_2^2.\qquad(1)$$
+<p><strong>From a weighted sum to the best value.</strong> Each $f(x^{(i)})-f^\star$ is at least the smallest of them, so</p>
+$$\sum_{i=1}^k\alpha_i\big(f(x^{(i)})-f^\star\big)\ge\Big(\sum_{i=1}^k\alpha_i\Big)\min_{i=1,\dots,k}\big(f(x^{(i)})-f^\star\big)=\Big(\sum_{i=1}^k\alpha_i\Big)\big(f_{\mathrm{best}}^{(k)}-f^\star\big).$$
+<p>Combining with (1) and dividing by $2\sum_i\alpha_i$:</p>
+$$f_{\mathrm{best}}^{(k)}-f^\star\le\frac{R^2+\sum_{i=1}^k\alpha_i^2\|g^{(i)}\|_2^2}{2\sum_{i=1}^k\alpha_i}.\qquad(2)$$
+<p>Finally, $\|g^{(i)}\|_2\le G$ gives the <strong>basic inequality</strong></p>
+$$f_{\mathrm{best}}^{(k)}-f^\star\le\frac{R^2+G^2\sum_{i=1}^k\alpha_i^2}{2\sum_{i=1}^k\alpha_i}.\qquad(3)$$
+<p>Every convergence result for the basic method is read off (2) or (3).</p>
+<div class="thm"><p><strong>Constant step size.</strong> With $\alpha_k=\alpha$,</p>
+$$f_{\mathrm{best}}^{(k)}-f^\star\le\frac{R^2+G^2\alpha^2k}{2\alpha k}=\frac{R^2}{2\alpha k}+\frac{G^2\alpha}{2}.$$
+<p>The right side tends to $G^2\alpha/2$, so $f_{\mathrm{best}}^{(k)}$ converges to within $G^2\alpha/2$ of $f^\star$. Moreover $f_{\mathrm{best}}^{(k)}-f^\star\le G^2\alpha$ as soon as $k\ge R^2/(G^2\alpha^2)$.</p></div>
+<p>The second claim: $\frac{R^2}{2\alpha k}\le\frac{G^2\alpha}{2}$ exactly when $k\ge R^2/(G^2\alpha^2)$, and then the bound is at most $G^2\alpha$.</p>
+<div class="thm"><p><strong>Constant step length.</strong> With $\alpha_k=\gamma/\|g^{(k)}\|_2$, we have $\alpha_i^2\|g^{(i)}\|_2^2=\gamma^2$ and $\alpha_i\ge\gamma/G$, so (2) gives</p>
+$$f_{\mathrm{best}}^{(k)}-f^\star\le\frac{R^2+\gamma^2k}{2\sum_{i=1}^k\alpha_i}\le\frac{R^2+\gamma^2k}{2\gamma k/G}.$$
+<p>The right side tends to $G\gamma/2$: the method converges to within $G\gamma/2$ of optimal.</p></div>
+<p>Note that (2), not (3), is the right starting point here: the numerator is exactly $R^2+\gamma^2k$ without using $G$, and $G$ enters only through the lower bound on the step sizes.</p>
+<div class="thm"><p><strong>Square summable but not summable.</strong> Let $\|\alpha\|_2^2=\sum_{k=1}^\infty\alpha_k^2\lt\infty$ and $\sum_k\alpha_k=\infty$. Then</p>
+$$f_{\mathrm{best}}^{(k)}-f^\star\le\frac{R^2+G^2\|\alpha\|_2^2}{2\sum_{i=1}^k\alpha_i}\to0.$$</div>
+<p>The numerator is bounded by a fixed number and the denominator grows without bound, so $f_{\mathrm{best}}^{(k)}\to f^\star$.</p>
+<div class="thm"><p><strong>Diminishing step size.</strong> If $\alpha_k\to0$ and $\sum_k\alpha_k=\infty$, the right side of (3) tends to zero, so $f_{\mathrm{best}}^{(k)}\to f^\star$.</p></div>
+<p><em>Proof.</em> Fix $\epsilon\gt0$. The idea is to split the sums into an early part, which is fixed and gets swamped by the growing denominator, and a late part, where the steps are so small that the ratio of the quadratic to the linear sum is small.</p>
+<ul>
+<li>Since $\alpha_i\to0$, there is an $N_1$ with $\alpha_i\le\epsilon/G^2$ for all $i\gt N_1$.</li>
+<li>Since $\sum_i\alpha_i=\infty$, there is an $N_2$ with $\displaystyle\sum_{i=1}^{N_2}\alpha_i\ge\frac1\epsilon\Big(R^2+G^2\sum_{i=1}^{N_1}\alpha_i^2\Big)$.</li>
+</ul>
+<p>Let $N=\max\{N_1,N_2\}$ and $k\gt N$. Split the numerator at $N_1$ and bound each piece, shrinking its denominator where convenient:</p>
+$$\begin{aligned}\frac{R^2+G^2\sum_{i=1}^k\alpha_i^2}{2\sum_{i=1}^k\alpha_i}&=\frac{R^2+G^2\sum_{i=1}^{N_1}\alpha_i^2}{2\sum_{i=1}^k\alpha_i}+\frac{G^2\sum_{i=N_1+1}^k\alpha_i^2}{2\sum_{i=1}^{N_1}\alpha_i+2\sum_{i=N_1+1}^k\alpha_i}\\&\le\frac{R^2+G^2\sum_{i=1}^{N_1}\alpha_i^2}{(2/\epsilon)\big(R^2+G^2\sum_{i=1}^{N_1}\alpha_i^2\big)}+\frac{G^2\sum_{i=N_1+1}^k(\epsilon\alpha_i/G^2)}{2\sum_{i=N_1+1}^k\alpha_i}\\&=\frac\epsilon2+\frac\epsilon2=\epsilon.\end{aligned}$$
+<p>In the first term, $\sum_{i=1}^k\alpha_i\ge\sum_{i=1}^{N_2}\alpha_i$ because $k\gt N_2$. In the second, $\alpha_i^2\le(\epsilon/G^2)\alpha_i$ for $i\gt N_1$, and the denominator is reduced by dropping $2\sum_{i\le N_1}\alpha_i\ge0$. Since $\epsilon$ was arbitrary, the bound tends to $0$. $\blacksquare$</p>
+<div class="thm"><p><strong>Nonsummable diminishing step lengths.</strong> With $\alpha_k=\gamma_k/\|g^{(k)}\|_2$, $\gamma_k\to0$, $\sum_k\gamma_k=\infty$, inequality (2) becomes</p>
+$$f_{\mathrm{best}}^{(k)}-f^\star\le\frac{R^2+\sum_{i=1}^k\gamma_i^2}{2\sum_{i=1}^k\alpha_i}\le\frac{R^2+\sum_{i=1}^k\gamma_i^2}{(2/G)\sum_{i=1}^k\gamma_i},$$
+<p>which tends to $0$ as $k\to\infty$.</p></div>
+<p>Again $\alpha_i^2\|g^{(i)}\|_2^2=\gamma_i^2$ and $\alpha_i\ge\gamma_i/G$. The last expression is $G$ times the diminishing-step bound with $G=1$ and step sizes $\gamma_i$, which tends to $0$ by the previous proof.</p>
+
+<h3>A bound on the suboptimality bound (§3.3)</h3>
+<p>Which step sizes make the guarantee (3) as small as possible after a fixed number $k$ of steps? That is, choose $\alpha_1,\dots,\alpha_k\gt0$ to minimize</p>
+$$\frac{R^2+G^2\sum_{i=1}^k\alpha_i^2}{2\sum_{i=1}^k\alpha_i}.$$
+<p><em>Equal steps are optimal.</em> This function is convex on $\{\alpha\succ0\}$: it is $\|(R,G\alpha)\|_2^2/(2\mathbf{1}^T\alpha)$, a quadratic-over-linear function composed with an affine map. It is also symmetric (invariant under permuting the $\alpha_i$). Averaging any point over all permutations does not increase a convex symmetric function, and the average has all coordinates equal, so there is a minimizer with $\alpha_1=\cdots=\alpha_k=\alpha$. The bound becomes</p>
+$$\frac{R^2+G^2k\alpha^2}{2k\alpha}=\frac{R^2}{2k\alpha}+\frac{G^2\alpha}{2},$$
+<p>whose derivative in $\alpha$ vanishes at $R^2/(2k\alpha^2)=G^2/2$, i.e.</p>
+$$\alpha_i=\frac{R/G}{\sqrt k},\qquad i=1,\dots,k.$$
+<p>Substituting, each of the two terms equals $RG/(2\sqrt k)$, so this constant step size yields</p>
+$$f_{\mathrm{best}}^{(k)}-f^\star\le\frac{RG}{\sqrt k}.$$
+<p><strong>What this means.</strong> No choice of step sizes makes the bound (3) smaller than $RG/\sqrt k$. If (3) is used as the stopping criterion, guaranteeing accuracy $\epsilon$ takes at least</p>
+$$k=\Big(\frac{RG}{\epsilon}\Big)^2$$
+<p>steps, whatever the steps, and exactly that many with $\alpha_i=(R/G)/\sqrt k$. The product $RG$ is itself an a priori bound on $f(x^{(1)})-f^\star$ (from $\|x^{(1)}-x^\star\|_2\le R$ and the Lipschitz constant $G$). So $RG/\epsilon$ is the factor by which the uncertainty about $f^\star$ must shrink, and the number of steps is its square. Reducing the uncertainty by a factor of $1000$ needs at least $10^6$ iterations. The method is slow.</p>
+<h4>Optimality among subgradient-based methods (from the slides)</h4>
+<p>The slides show that the slowness is not a defect of this particular method: no method that learns about $f$ only through function values and subgradients can do better on this class, up to a constant. Model such a method as querying a <em>subgradient oracle</em>: it submits a point $x$ and receives $f(x)$ and one $g\in\partial f(x)$. Assume (as for all methods of this type) that each new query lies in the span of the starting point and the subgradients received so far. The claim is that there is a convex function, with the same $R$ and $G$, on which</p>
+$$f_{\mathrm{best}}^{(k)}-f^\star\ge\frac{RG}{2(1+\sqrt k)}.$$
+<p><em>The worst-case function.</em> On $\mathbf{R}^n$ with $n\gt k$, let</p>
+$$f(x)=\max_{1\le i\le k}x_i+\frac\lambda2\|x\|_2^2,\qquad\lambda\gt0.$$
+<p>It is minimized at</p>
+$$x^\star_i=\begin{cases}-\dfrac{1}{\lambda k} & 1\le i\le k\\ 0 & k+1\le i\le n,\end{cases}\qquad f^\star=-\frac1{\lambda k}+\frac\lambda2\cdot k\cdot\frac{1}{\lambda^2k^2}=-\frac{1}{2\lambda k}.$$
+<p>To check optimality: the subdifferential at $x$ is $\mathbf{Co}\{e_i\mid i\le k,\ x_i=\max_{j\le k}x_j\}+\lambda x$. At $x^\star$ all first $k$ coordinates are tied, and the uniform combination gives $\frac1k\sum_{i=1}^ke_i+\lambda x^\star=0$, so $0\in\partial f(x^\star)$. Any vector $e_i+\lambda x$ with $i$ an active index is a subgradient.</p>
+<p><em>The resisting oracle.</em> Let the oracle always return $e_{i^*}+\lambda x$, where $i^*$ is the <em>first</em> index among $1,\dots,k$ with $x_{i^*}=\max_{1\le i\le k}x_i$. Start at $x^{(1)}=0$. By induction, if $x$ has nonzeros only in its first $j\lt k$ coordinates, then coordinate $j+1$ is zero and $\max_{i\le k}x_i\ge0$, so the first maximizing index is at most $j+1$, and the returned subgradient $e_{i^*}+\lambda x$ is supported on the first $j+1$ coordinates. Each query therefore adds at most one new nonzero coordinate: $x^{(j)}$ is supported on the first $j-1$ coordinates. (For the subgradient method, $x^{(2)}=(-\alpha_1,0,\dots,0)$ and $x^{(3)}=(-\alpha_1(1-\lambda\alpha_2),-\alpha_2,0,\dots,0)$.) For $j\le k$, at least one of the coordinates $1,\dots,k$ of $x^{(j)}$ is zero, so $\max_{i\le k}x^{(j)}_i\ge0$ and $f(x^{(j)})\ge0$. Hence</p>
+$$f_{\mathrm{best}}^{(k)}-f^\star\ge0-f^\star=\frac{1}{2\lambda k}.$$
+<p><em>Choosing $\lambda$.</em> The initial distance is $R=\|x^{(1)}-x^\star\|_2=\sqrt k/(\lambda k)=1/(\lambda\sqrt k)$. On the ball $\|x\|_2\le R$, which contains $x^\star$, subgradients satisfy $\|e_i+\lambda x\|_2\le1+\lambda R=G$. (Because of the quadratic term $f$ is not Lipschitz on all of $\mathbf{R}^n$; $G$ is its Lipschitz constant on this ball, and the comparison with the upper bound is exact for methods whose iterates stay in the ball, for instance by projecting onto it, which does not change the support of a point.) Setting $\lambda=1/(R\sqrt k)$ gives $G=1+1/\sqrt k=(1+\sqrt k)/\sqrt k$ and</p>
+$$f_{\mathrm{best}}^{(k)}-f^\star\ge\frac{1}{2\lambda k}=\frac{R}{2\sqrt k}=\frac{RG}{2(1+\sqrt k)}.$$
+<p>This matches the upper bound $RG/\sqrt k$ up to a constant factor (about $2$ for large $k$). Conclusion: the subgradient method is <strong>optimal among first-order methods</strong> for Lipschitz convex functions in the dimension-free sense. Localization methods (cutting-plane, ellipsoid) escape this bound because their complexity depends on the dimension $n$, which the construction above requires to exceed $k$.</p>
+
+<h3>A stopping criterion (§3.4)</h3>
+<p>Rearranging (1) gives a computable lower bound on $f^\star$ that is sharper than what (2) and (3) give:</p>
+$$f^\star\ge l_k=\frac{2\sum_{i=1}^k\alpha_if(x^{(i)})-R^2-\sum_{i=1}^k\alpha_i^2\|g^{(i)}\|_2^2}{2\sum_{i=1}^k\alpha_i}.\qquad(4)$$
+<p>It uses the step-size-weighted average of the function values rather than their minimum; since an average is at least the minimum, $l_k$ is at least the lower bound $f_{\mathrm{best}}^{(k)}-(\text{right side of }(2))$. It does not need $G$. The $l_k$ need not increase with $k$, so keep the best one,</p>
+$$l_{\mathrm{best}}^{(k)}=\max\{l_1,\dots,l_k\},$$
+<p>and stop when $f_{\mathrm{best}}^{(k)}-l_{\mathrm{best}}^{(k)}$ is below a threshold. This is a valid certificate, provided $R$ really bounds the initial distance, but it also closes very slowly. In practice the subgradient method is usually run without any formal stopping criterion; the slides put it bluntly: there really is no good stopping criterion for the subgradient method.</p>
+
+<h3>Numerical example (§3.5)</h3>
+<div class="ex"><p><strong>Piecewise-linear minimization.</strong></p>
+$$\text{minimize}\quad f(x)=\max_{i=1,\dots,m}(a_i^Tx+b_i),$$
+<p>with variable $x\in\mathbf{R}^n$. (This is an LP in epigraph form and is solved efficiently by linear programming; it serves as a test case.)</p>
+<p><em>Subgradient.</em> Given $x$, find an index $j$ with $a_j^Tx+b_j=\max_i(a_i^Tx+b_i)$ and take $g=a_j$ (weak rule for a pointwise maximum). The update is $x^{(k+1)}=x^{(k)}-\alpha_ka_j$. One can take $G=\max_i\|a_i\|_2$.</p>
+<p><em>Instance.</em> $n=20$ variables, $m=100$ terms, with the $a_i$ and $b_i$ drawn from a unit normal distribution; start at $x^{(1)}=0$. There is no simple way to justify a value of $R$, so $R=10$ is used. For this instance, solving the LP gives $f^\star\approx1.1$ and $\|x^{(1)}-x^\star\|_2=0.91$.</p>
+<p><strong>The picture (constant step length).</strong> $f_{\mathrm{best}}^{(k)}-f^\star$ on a log scale over $3000$ iterations for $\gamma=0.05,0.01,0.005$. The largest $\gamma$ drops fastest at first but levels off at the highest floor; $\gamma=0.01$ levels off lower; $\gamma=0.005$ is the slowest at first but is still decreasing at $k=3000$, ending below $10^{-2}$. Larger $\gamma$ means faster initial progress and a worse final accuracy, exactly as the bound $G\gamma/2$ predicts.</p>
+<p><strong>The picture (diminishing rules).</strong> The same quantity for $\alpha_k=0.1/\sqrt k$, $\alpha_k=1/\sqrt k$ (nonsummable diminishing) and $\alpha_k=1/k$, $\alpha_k=10/k$ (square summable). All four keep decreasing, slowly; after $3000$ steps the best of them is around $10^{-3}$ to $10^{-2}$ and the worst ($1/\sqrt k$) is still near $10^{-1}$. The scale constant matters as much as the form of the rule.</p>
+<p>These curves are typical: the subgradient method is very slow. But it is a few lines of code, with no line search, using an arbitrary subgradient, and with a few-line convergence proof. Apart from simplicity, its other advantage is robustness, which becomes clear with the stochastic subgradient method of a later lesson.</p></div>
+
+<h3>Optimal step size choice when $f^\star$ is known (§4.1)</h3>
+<p>Polyak proposed a step size for the case where the optimal value $f^\star$ is known. That may sound rare, but there are many problems where it is (feasibility problems with $f^\star=0$, §5, for instance). The step is</p>
+$$\alpha_k=\frac{f(x^{(k)})-f^\star}{\|g^{(k)}\|_2^2}.\qquad(5)$$
+<p><strong>First motivation: a linear model.</strong> If $\alpha$ is small and $g^{(k)}$ were the gradient, then $f(x^{(k)}-\alpha g^{(k)})\approx f(x^{(k)})+g^{(k)T}\big(x^{(k)}-\alpha g^{(k)}-x^{(k)}\big)=f(x^{(k)})-\alpha\|g^{(k)}\|_2^2$. Setting this prediction equal to $f^\star$ and solving for $\alpha$ gives (5): the step the linear model says would reach the optimal value.</p>
+<p><strong>Second motivation: the distance bound.</strong> The per-step inequality of §3.2,</p>
+$$\|x^{(k+1)}-x^\star\|_2^2\le\|x^{(k)}-x^\star\|_2^2-2\alpha_k\big(f(x^{(k)})-f^\star\big)+\alpha_k^2\|g^{(k)}\|_2^2,$$
+<p>is a convex quadratic in $\alpha_k$, and (5) is its minimizer (set the derivative $-2(f(x^{(k)})-f^\star)+2\alpha_k\|g^{(k)}\|_2^2$ to zero). Substituting (5) (from the slides):</p>
+$$\|x^{(k+1)}-x^\star\|_2^2\le\|x^{(k)}-x^\star\|_2^2-\frac{\big(f(x^{(k)})-f^\star\big)^2}{\|g^{(k)}\|_2^2}.$$
+<p>In particular <strong>the distance to every optimal point decreases at every step</strong>, even though $f$ may not.</p>
+<div class="thm"><p><strong>Convergence with Polyak's step.</strong> Under the assumptions of §3.1, with step (5),</p>
+$$\sum_{i=1}^k\big(f(x^{(i)})-f^\star\big)^2\le R^2G^2,$$
+<p>so $f(x^{(k)})\to f^\star$ (for the whole sequence, not just the best value), and $f_{\mathrm{best}}^{(k)}-f^\star\le RG/\sqrt k$.</p></div>
+<p><em>Proof.</em> Put $\alpha_i=(f(x^{(i)})-f^\star)/\|g^{(i)}\|_2^2$ into (1). Then $\alpha_i(f(x^{(i)})-f^\star)=\alpha_i^2\|g^{(i)}\|_2^2=(f(x^{(i)})-f^\star)^2/\|g^{(i)}\|_2^2$, and (1) reads</p>
+$$2\sum_{i=1}^k\frac{(f(x^{(i)})-f^\star)^2}{\|g^{(i)}\|_2^2}\le R^2+\sum_{i=1}^k\frac{(f(x^{(i)})-f^\star)^2}{\|g^{(i)}\|_2^2},\qquad\text{so}\qquad\sum_{i=1}^k\frac{(f(x^{(i)})-f^\star)^2}{\|g^{(i)}\|_2^2}\le R^2.$$
+<p>(The same follows by telescoping the displayed one-step inequality.) Multiplying through by $G^2\ge\|g^{(i)}\|_2^2$ gives $\sum_i(f(x^{(i)})-f^\star)^2\le R^2G^2$. A convergent series of nonnegative terms has terms tending to zero, so $f(x^{(k)})\to f^\star$. Also $k\,(f_{\mathrm{best}}^{(k)}-f^\star)^2\le\sum_{i=1}^k(f(x^{(i)})-f^\star)^2\le R^2G^2$. $\blacksquare$</p>
+<p>So $k=(RG/\epsilon)^2$ steps guarantee $\epsilon$-suboptimality: the same count as the best fixed schedule of §3.3, but without having to fix $k$ in advance.</p>
+
+<h3>Polyak step size choice with estimated $f^\star$ (§4.2)</h3>
+<p>When $f^\star$ is unknown, estimate it by $f_{\mathrm{best}}^{(k)}-\gamma_k$, where $\gamma_k\gt0$ and $\gamma_k\to0$. (This $\gamma_k$ is unrelated to the step-length parameter of §2.2.) The step becomes</p>
+$$\alpha_k=\frac{f(x^{(k)})-f_{\mathrm{best}}^{(k)}+\gamma_k}{\|g^{(k)}\|_2^2},$$
+<p>and the notes also require $\sum_k\gamma_k=\infty$. (The slides state the conditions as $\sum\gamma_k=\infty$, $\sum\gamma_k^2\lt\infty$, which imply $\gamma_k\to0$.) The parameter $\gamma_k$ is an estimate of how suboptimal the current best point is, and it is measured in units of the objective.</p>
+<div class="thm"><p><strong>Convergence.</strong> With $\gamma_k\gt0$, $\gamma_k\to0$, $\sum_k\gamma_k=\infty$, the estimated Polyak step gives $f_{\mathrm{best}}^{(k)}\to f^\star$.</p></div>
+<p><em>Proof.</em> Write $f_i=f(x^{(i)})$, $b_i=f_{\mathrm{best}}^{(i)}$ and $\|g^{(i)}\|_2=\|g_i\|$. Substitute $\alpha_i=(f_i-b_i+\gamma_i)/\|g_i\|^2$ into (1), written as $R^2\ge\sum_i\big(2\alpha_i(f_i-f^\star)-\alpha_i^2\|g_i\|^2\big)$:</p>
+$$\begin{aligned}R^2&\ge\sum_{i=1}^k\frac{2(f_i-b_i+\gamma_i)(f_i-f^\star)-(f_i-b_i+\gamma_i)^2}{\|g_i\|^2}\\&=\sum_{i=1}^k\frac{(f_i-b_i+\gamma_i)\big((f_i-f^\star)+(b_i-f^\star)-\gamma_i\big)}{\|g_i\|^2}.\end{aligned}$$
+<p>(The second line factors out $f_i-b_i+\gamma_i$: $2(f_i-f^\star)-(f_i-b_i+\gamma_i)=(f_i-f^\star)+(b_i-f^\star)-\gamma_i$.)</p>
+<p>Suppose, for contradiction, that $f_{\mathrm{best}}^{(k)}-f^\star\ge\epsilon\gt0$ for all $k$. Since the best values decrease, $b_i-f^\star\ge\epsilon$ and $f_i-f^\star\ge\epsilon$ for every $i$. Choose $N$ with $\gamma_i\le\epsilon$ for $i\ge N$. For such $i$ the second factor satisfies</p>
+$$(f_i-f^\star)+(b_i-f^\star)-\gamma_i\ge\epsilon+\epsilon-\epsilon=\epsilon\gt0,$$
+<p>and the first factor satisfies $f_i-b_i+\gamma_i\ge\gamma_i$ (because $f_i\ge b_i$). So the terms with $i\ge N$ are positive and each is at least $\gamma_i\epsilon/G^2$. Let $S$ be the (fixed) sum of the terms with $i\lt N$. For $k\ge N$,</p>
+$$\frac{\epsilon}{G^2}\sum_{i=N}^k\gamma_i\le\sum_{i=N}^k\frac{(f_i-b_i+\gamma_i)\big((f_i-f^\star)+(b_i-f^\star)-\gamma_i\big)}{\|g_i\|^2}\le R^2-S.$$
+<p>The left side tends to $\infty$ with $k$ because $\sum\gamma_i=\infty$, while the right side does not depend on $k$. This is a contradiction, so $f_{\mathrm{best}}^{(k)}-f^\star\lt\epsilon$ eventually, for every $\epsilon\gt0$. $\blacksquare$</p>
+
+<h3>Numerical example (§4.3)</h3>
+<div class="ex"><p><strong>Piecewise-linear example with Polyak steps.</strong> Same instance as §3.5 ($n=20$, $m=100$, $f^\star\approx1.1$).</p>
+<p><strong>The picture (known $f^\star$).</strong> $f_{\mathrm{best}}^{(k)}-f^\star$ for Polyak's step (5) compared with $\alpha_k=0.1/\sqrt k$ and $\alpha_k=1/k$. Polyak's step is the best of the three, reaching roughly $2\times10^{-3}$ after $3000$ steps. Of course the comparison is unfair, since $f^\star$ is not known before the problem is solved; the point is that even with this advantage the method is slow.</p>
+<p><strong>The picture (estimated $f^\star$).</strong> Polyak's step with the true $f^\star$ against the estimated version with $\gamma_k=10/(10+k)$. The two curves are almost on top of each other: in this example the estimated step performs as well as the one that knows $f^\star$.</p></div>
+
+<h3>Alternating projections (§5)</h3>
+<p>Polyak's step, applied to suitable functions whose optimal value is known to be zero, produces versions of the classical alternating projections method for finding a point in an intersection of convex sets.</p>
+
+<h3>Finding a point in the intersection of convex sets (§5.1)</h3>
+<p>Let $C_1,\dots,C_m\subseteq\mathbf{R}^n$ be closed and convex, with nonempty intersection $C=C_1\cap\cdots\cap C_m$. A point of $C$ is a minimizer of</p>
+$$f(x)=\max\{\operatorname{dist}(x,C_1),\dots,\operatorname{dist}(x,C_m)\},$$
+<p>which is convex (a maximum of distances to convex sets) and has $f^\star=0$ because $C\ne\emptyset$.</p>
+<p><em>A subgradient.</em> If $f(x)=0$, take $g=0$; $x$ is then already in $C$. Otherwise pick $j$ with $\operatorname{dist}(x,C_j)=f(x)$, a set farthest from $x$. Off $C_j$ the distance function is differentiable, with gradient</p>
+$$g=\nabla\operatorname{dist}(x,C_j)=\frac{x-\Pi_{C_j}(x)}{\|x-\Pi_{C_j}(x)\|_2}.$$
+<p>(The function $\tfrac12\operatorname{dist}(x,C_j)^2$ has gradient $x-\Pi_{C_j}(x)$; dividing by $\operatorname{dist}(x,C_j)$ is the chain rule for the square root.) By the weak max rule, $g\in\partial f(x)$. It has unit norm, so $G=1$.</p>
+<p><em>Polyak's step is a projection.</em> With $\|g^{(k)}\|_2=1$ and $f^\star=0$, step (5) is $\alpha_k=f(x^{(k)})=\|x^{(k)}-\Pi_{C_j}(x^{(k)})\|_2$, so</p>
+$$\begin{aligned}x^{(k+1)}&=x^{(k)}-\alpha_kg^{(k)}\\&=x^{(k)}-f(x^{(k)})\frac{x^{(k)}-\Pi_{C_j}(x^{(k)})}{\|x^{(k)}-\Pi_{C_j}(x^{(k)})\|_2}\\&=\Pi_{C_j}(x^{(k)}).\end{aligned}$$
+<p>The algorithm: <strong>at each step, project the current point onto the farthest set.</strong> This extends the well-known alternating projections algorithm: with two sets, the current point always lies in the set it was just projected onto, so the farthest set is the other one, and the projections alternate. By §4.1, $f(x^{(k)})=\max_j\operatorname{dist}(x^{(k)},C_j)\to0$.</p>
+<p><strong>The picture (from the slides).</strong> Two overlapping convex sets $C$ and $D$. Starting from $x_1$ in one set, the iterates bounce between the sets ($x_1\to y_1\to x_2\to y_2\to\cdots$), each step a perpendicular projection, zig-zagging into the intersection, where they converge to a point $x^\star\in C\cap D$.</p>
+<p><strong>Reaching the intersection in finitely many steps.</strong> The guarantee is only $f(x^{(k)})\to0$: the iterates approach $C$, but need not land in it at any finite $k$. Two fixes:</p>
+<ul>
+<li><em>Shrink the sets.</em> Run the algorithm on closed sets $\tilde C_i\subseteq\operatorname{int}C_i$ (with nonempty intersection $\tilde C$). Since the iterates approach $\tilde C$, which lies inside the interiors, some finite iterate lands in $C$.</li>
+<li><em>Over-project.</em> If $C$ is known to contain a Euclidean ball of radius $\epsilon$ (whose center is $\epsilon$-deep in every set), go past the farthest set by $\epsilon$:
+$$x^{(k+1)}=\Pi_{C_j}(x^{(k)})-\epsilon\,\frac{x^{(k)}-\Pi_{C_j}(x^{(k)})}{\|x^{(k)}-\Pi_{C_j}(x^{(k)})\|_2}.$$</li>
+</ul>
+<p><strong>When to use it.</strong> Alternating projections is used mostly when projections are cheap, as they are for: an affine set; the nonnegative orthant; a halfspace or slab; a box (such as the unit $\ell_\infty$ ball); the unit simplex; a Euclidean ball; an ellipsoid (no closed form, but fast to compute); a second-order cone; the cone of positive semidefinite matrices; and a spectral-norm ball of matrices. It can also be used when a projection costs more, e.g. onto a polyhedron, which requires solving a QP.</p>
+
+<h3>Solving convex inequalities (§5.2)</h3>
+<p>To find an $x$ with $f_i(x)\le0$, $i=1,\dots,m$ (with a subgradient of each $f_i$ available at any point), minimize $f(x)=\max_if_i(x)$ by the subgradient method. If the inequalities are strictly feasible, then $f^\star\lt0$; since $f_{\mathrm{best}}^{(k)}\to f^\star$, after finitely many steps some iterate has $f(x^{(k)})\lt0$, i.e. is feasible.</p>
+<p><strong>A Polyak step with a target.</strong> Fix a tolerance $\epsilon\gt0$ and apply step (5) to</p>
+$$f(x)=\max\{f_1(x),\dots,f_m(x),-\epsilon\}.$$
+<p>If some point satisfies $f_i(x)\le-\epsilon$ for all $i$, then $f^\star=-\epsilon$ and (5) becomes</p>
+$$\alpha=\frac{f(x)+\epsilon}{\|g\|_2^2}.\qquad(6)$$
+<p><strong>Interpretation ($\epsilon=0$).</strong> Let $x$ be the current point, with $f_i(x)=f(x)\gt0$ for the most violated constraint $i$ and $g\in\partial f_i(x)$. Any feasible $x^\star$ has</p>
+$$0\ge f_i(x^\star)\ge f_i(x)+g^T(x^\star-x),$$
+<p>so every feasible point lies in the halfspace</p>
+$$H=\{z\mid f_i(x)+g^T(z-x)\le0\},$$
+<p>which does not contain $x$. The Polyak update $x-\frac{f_i(x)}{\|g\|_2^2}g$ is exactly the Euclidean projection of $x$ onto $H$. (Projection of $x$ onto $\{z\mid g^Tz\le c\}$ with $c=g^Tx-f_i(x)$ is $x-\frac{g^Tx-c}{\|g\|_2^2}g$.) So the method projects onto an outer approximation of the feasible set built from the linearization of the worst constraint.</p>
+<div class="ex"><p><strong>Linear inequalities.</strong> Find $x\in\mathbf{R}^n$ with $a_i^Tx\le b_i$, $i=1,\dots,m$. With $\epsilon=0$ each step finds the most violated inequality $i$ and projects onto its halfspace:</p>
+$$x^{(k+1)}=x^{(k)}-\frac{a_i^Tx^{(k)}-b_i}{\|a_i\|_2^2}a_i.$$
+<p><em>Instance.</em> $n=100$ variables, $m=1000$ inequalities, random data generated so that the system is feasible; step (6) with $\epsilon=0$, $0.01$ and $0.1$; the run stops when a feasible point is found.</p>
+<p><strong>The picture.</strong> The maximum violation $\max_i(a_i^Tx^{(k)}-b_i)$ on a log scale. With $\epsilon=0$ it decreases steadily (roughly linearly on the log scale) but is still about $10^{-5}$ after $1500$ iterations without reaching feasibility. With $\epsilon=0.01$ and $\epsilon=0.1$ the runs terminate after a few hundred iterations with a feasible point: aiming slightly inside the feasible set makes finite termination happen.</p></div>
+
+<h3>Positive semidefinite matrix completion (§5.3)</h3>
+<p>Some entries of a matrix in $\mathbf{S}^n$, including all diagonal entries, are fixed; the others are free. The task is to choose the free entries so that the completed matrix is positive semidefinite (Boyd and Vandenberghe, Exercise 4.47). Use alternating projections, in the Frobenius norm, between</p>
+<ul>
+<li>$C_1=\mathbf{S}^n_+$, and</li>
+<li>$C_2$, the affine set of symmetric matrices with the prescribed fixed entries.</li>
+</ul>
+<p><em>Projections.</em> If $X=\sum_{i=1}^n\lambda_iq_iq_i^T$ is an eigenvalue decomposition, the projection onto $\mathbf{S}^n_+$ clips the negative eigenvalues,</p>
+$$\Pi_{C_1}(X)=\sum_{i=1}^n\max\{0,\lambda_i\}q_iq_i^T.$$
+<p>The projection onto $C_2$ resets the fixed entries to their prescribed values and leaves the free entries alone. The algorithm alternates an eigendecomposition with truncation and a reset of the fixed entries.</p>
+<div class="ex"><p><strong>Instance.</strong> A random $50\times50$ matrix with about half of its entries missing; $X^{(1)}$ has the unknown entries set to $0$.</p>
+<p><strong>The picture.</strong> First, the sparsity pattern: a $50\times50$ grid where the fixed entries are marked and roughly half the positions are blank. Second, $\|X^{(k+1)}-X^{(k)}\|_F$ against $k$ on a log scale over $100$ iterations, falling along an almost straight line from about $10^1$ to below $10^{-5}$. The slides point out that <strong>convergence here is linear</strong>, much faster than the general $1/\sqrt k$ guarantee.</p>
+<p><em>Meaning of the plotted quantity.</em> After a projection onto $\mathbf{S}^n_+$, $\|X^{(k+1)}-X^{(k)}\|_F$ is the square root of the sum of squares of the negative eigenvalues of $X^{(k)}$. After a projection onto $C_2$, it is the square root of the sum of squares of the corrections made to the fixed entries. Either way it is the distance from $X^{(k)}$ to one of the two sets, and it tends to zero as the iterates approach a PSD completion. (The notes describe it as an upper bound on the distance to the intersection; strictly, the distance to one set is a lower bound on the distance to the intersection, $\operatorname{dist}(X,C_j)\le\operatorname{dist}(X,C_1\cap C_2)$, so the plot measures progress rather than certifying it.)</p>
+<p>The unknown entries converge to a PSD completion. Over-projecting onto $\mathbf{S}^n_+$ (§5.1) would produce an actual PSD completion in finitely many steps.</p></div>
+
+<h3>Projected subgradient method (§6)</h3>
+<p>For the constrained problem</p>
+$$\begin{array}{ll}\text{minimize} & f(x)\\ \text{subject to} & x\in C,\end{array}$$
+<p>with $f$ convex and $C$ a closed convex set, the <strong>projected subgradient method</strong> is</p>
+$$x^{(k+1)}=\Pi\big(x^{(k)}-\alpha_kg^{(k)}\big),$$
+<p>where $\Pi$ is Euclidean projection onto $C$ and $g^{(k)}\in\partial f(x^{(k)})$. All iterates are feasible. The step size rules of §2.2 apply, with the same conclusions: a constant step converges to a neighborhood of the optimum (to the optimum itself if $f$ is differentiable and the step is small enough), and diminishing nonsummable steps converge.</p>
+<div class="thm"><p><strong>Key fact: projection does not increase the distance to points of $C$.</strong> For any $z$ and any $y\in C$, $\|\Pi(z)-y\|_2\le\|z-y\|_2$.</p></div>
+<p>This follows from the projection inequality $(z-\Pi(z))^T(y-\Pi(z))\le0$ for $y\in C$: expanding $\|z-y\|_2^2=\|z-\Pi(z)\|_2^2+\|\Pi(z)-y\|_2^2+2(z-\Pi(z))^T(\Pi(z)-y)$, the last term is nonnegative, so $\|z-y\|_2^2\ge\|\Pi(z)-y\|_2^2$.</p>
+<p><em>Convergence proof.</em> Let $z^{(k+1)}=x^{(k)}-\alpha_kg^{(k)}$ be the unprojected step. Exactly as in §3.2,</p>
+$$\|z^{(k+1)}-x^\star\|_2^2\le\|x^{(k)}-x^\star\|_2^2-2\alpha_k\big(f(x^{(k)})-f^\star\big)+\alpha_k^2\|g^{(k)}\|_2^2.$$
+<p>Since $x^\star\in C$, the key fact gives $\|x^{(k+1)}-x^\star\|_2=\|\Pi(z^{(k+1)})-x^\star\|_2\le\|z^{(k+1)}-x^\star\|_2$: projecting moves the point closer to every point of $C$, in particular to every optimal point. Hence</p>
+$$\|x^{(k+1)}-x^\star\|_2^2\le\|x^{(k)}-x^\star\|_2^2-2\alpha_k\big(f(x^{(k)})-f^\star\big)+\alpha_k^2\|g^{(k)}\|_2^2,$$
+<p>the same per-step inequality as before, and everything in §3 and §4 goes through unchanged, including Polyak's step with the same guarantee.</p>
+<h4>Linear equality constraints</h4>
+<p>For $C=\{x\mid Ax=b\}$ with $A$ fat and full rank, the projection is affine:</p>
+$$\Pi(z)=z-A^T(AA^T)^{-1}(Az-b)=\big(I-A^T(AA^T)^{-1}A\big)z+A^T(AA^T)^{-1}b.$$
+<p>Using $Ax^{(k)}=b$, the update simplifies to</p>
+$$x^{(k+1)}=\Pi(x^{(k)}-\alpha_kg^{(k)})=x^{(k)}-\alpha_k\big(I-A^T(AA^T)^{-1}A\big)g^{(k)}=x^{(k)}-\alpha_k\Pi_{\mathcal{N}(A)}(g^{(k)}).\qquad(7)$$
+<p>(Check: $\Pi(x^{(k)}-\alpha_kg^{(k)})=x^{(k)}-\alpha_kg^{(k)}-A^T(AA^T)^{-1}(b-\alpha_kAg^{(k)}-b)$.) So one projects the <em>subgradient</em> onto the nullspace of $A$ and takes an ordinary step. This rewriting relies on the projection being affine; for a non-affine $C$, projecting the subgradient is not the same as projecting the point.</p>
+
+<h3>Numerical example (§6.1)</h3>
+<div class="ex"><p><strong>Least $\ell_1$-norm.</strong></p>
+$$\begin{array}{ll}\text{minimize} & \|x\|_1\\ \text{subject to} & Ax=b,\end{array}\qquad(8)$$
+<p>with $x\in\mathbf{R}^n$, $A\in\mathbf{R}^{m\times n}$ fat and full rank ($m\lt n$, $\mathbf{rank}\,A=m$). (It is an LP.) A subgradient of the objective is $g=\operatorname{sign}(x)$, so update (7) reads</p>
+$$x^{(k+1)}=x^{(k)}-\alpha_k\big(I-A^T(AA^T)^{-1}A\big)\operatorname{sign}(x^{(k)}).$$
+<p><em>Instance.</em> $n=1000$, $m=50$, random $A$ and $b$; start at the least-norm solution $x^{(1)}=A^T(AA^T)^{-1}b$. Linear programming gives $f^\star\approx3.2$. The notes run the Polyak step with estimated $f^\star$ and $\gamma_k=100/k$; the slides show the same instance with $\alpha_k=0.1/k$.</p>
+<p><strong>The picture.</strong> $f_{\mathrm{best}}^{(k)}-f^\star$ on a log scale over $3000$ iterations: a sharp initial drop from about $3$ to about $0.3$, then a long slow decline to just below $10^{-1}$.</p></div>
+
+<h3>Projected subgradient for the dual problem (§6.2)</h3>
+<p>A classical use of the projected subgradient method is to solve a dual problem. Start from the convex primal problem</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)\\ \text{subject to} & f_i(x)\le0,\quad i=1,\dots,m.\end{array}$$
+<p>Assume for simplicity that for each $\lambda\succeq0$ the Lagrangian $L(x,\lambda)=f_0(x)+\sum_{i=1}^m\lambda_if_i(x)$ has a unique minimizer $x^\star(\lambda)$ (the slides assume $f_0$ strictly convex). Then</p>
+$$g(\lambda)=\inf_xL(x,\lambda)=f_0(x^\star(\lambda))+\sum_{i=1}^m\lambda_if_i(x^\star(\lambda)),\qquad\lambda\succeq0.$$
+<p>The dual problem is to maximize $g(\lambda)$ subject to $\lambda\succeq0$. Assume Slater's condition, so the primal can be solved by finding a dual optimal $\lambda^\star$ and setting $x^\star=x^\star(\lambda^\star)$ (Boyd and Vandenberghe §5.5.5).</p>
+<p>Apply the projected subgradient method to the convex problem of minimizing $-g$ over $\lambda\succeq0$. Projection onto the nonnegative orthant is the positive part, so</p>
+$$\lambda^{(k+1)}=\big(\lambda^{(k)}-\alpha_kh\big)_+,\qquad h\in\partial(-g)(\lambda^{(k)}).$$
+<p><em>A subgradient of $-g$.</em> $-g(\lambda)=\sup_x\big(-f_0(x)-\sum_i\lambda_if_i(x)\big)$ is a supremum of affine functions of $\lambda$ indexed by $x$. By the weak supremum rule, a subgradient is the gradient of any function attaining the supremum. The only one is indexed by $x=x^\star(\lambda)$, and its gradient with respect to $\lambda$ is</p>
+$$h=-\big(f_1(x^\star(\lambda)),\dots,f_m(x^\star(\lambda))\big)\in\partial(-g)(\lambda).$$
+<p>(Under these assumptions $-g$ has a single subgradient, so $g$ is in fact differentiable, and a small enough constant step converges. The method itself works equally well when the dual is nondifferentiable.)</p>
+<div class="thm"><p><strong>Projected subgradient method for the dual.</strong></p>
+$$x^{(k)}=\operatorname*{argmin}_x\Big(f_0(x)+\sum_{i=1}^m\lambda_i^{(k)}f_i(x)\Big),\qquad\lambda_i^{(k+1)}=\big(\lambda_i^{(k)}+\alpha_kf_i(x^{(k)})\big)_+.$$</div>
+<p>The primal iterates $x^{(k)}$ are generally infeasible and become feasible only in the limit; sometimes a feasible, suboptimal $\tilde x^{(k)}$ can be built from $x^{(k)}$. Both $g(\lambda^{(k)})$ and $f_0(x^{(k)})$ converge to $f^\star=f_0(x^\star)$.</p>
+<p><strong>Price interpretation.</strong> Read $\lambda_i$ as the price of a resource whose usage is $f_i(x)$, with budget $f_i(x)\le0$. Computing $x^\star(\lambda)$ means choosing the $x$ that minimizes the objective plus the bill for the resources used. The price update then raises $\lambda_i$ when resource $i$ is over-used ($f_i(x)\gt0$) and lowers it when it is under-used ($f_i(x)\lt0$), but never lets a price become negative (a negative price would reward usage). In general there is no reason to prefer the dual, but for particular problems (separable ones, as in decomposition) it can be a real advantage.</p>
+
+<h3>Numerical example (§6.3)</h3>
+<div class="ex"><p><strong>Strictly convex QP over the unit box.</strong></p>
+$$\begin{array}{ll}\text{minimize} & (1/2)x^TPx-q^Tx\\ \text{subject to} & x_i^2\le1,\quad i=1,\dots,n,\end{array}\qquad P\succ0.$$
+<p><em>Lagrangian.</em> With multipliers $\lambda_i$ for $x_i^2-1\le0$,</p>
+$$L(x,\lambda)=\tfrac12x^TPx-q^Tx+\sum_i\lambda_i(x_i^2-1)=\tfrac12x^T\big(P+\mathbf{diag}(2\lambda)\big)x-q^Tx-\mathbf{1}^T\lambda.$$
+<p>For $\lambda\succeq0$ the matrix $P+\mathbf{diag}(2\lambda)$ is positive definite, so the minimizer is unique: setting the gradient to zero, $x^\star(\lambda)=(P+\mathbf{diag}(2\lambda))^{-1}q$.</p>
+<p><em>Algorithm.</em></p>
+$$x^{(k)}=\big(P+\mathbf{diag}(2\lambda^{(k)})\big)^{-1}q,\qquad\lambda_i^{(k+1)}=\Big(\lambda_i^{(k)}+\alpha_k\big((x_i^{(k)})^2-1\big)\Big)_+.$$
+<p>The dual function is differentiable, so a fixed step $\alpha$ works if it is small enough.</p>
+<p><em>Feasible primal points.</em> $x^{(k)}$ need not be in the box, but clipping each coordinate (projection onto the box) gives a nearby feasible point,</p>
+$$\tilde x_i^{(k)}=\begin{cases}1 & x_i^{(k)}\gt1\\ -1 & x_i^{(k)}\lt-1\\ x_i^{(k)} & -1\le x_i^{(k)}\le1.\end{cases}$$
+<p>Then $f_0(\tilde x^{(k)})$ is an upper bound on $f^\star$, and $g(\lambda^{(k)})$ is a lower bound.</p>
+<p><em>Instance.</em> $n=50$, $\lambda^{(1)}=\mathbf{1}$, fixed step $\alpha=0.1$; the slides give $f^\star\approx-5.3$.</p>
+<p><strong>The picture.</strong> The two bounds over $40$ iterations. The lower bound $g(\lambda^{(k)})$ starts near $-50$ and rises almost linearly; the upper bound $f_0(\tilde x^{(k)})$ starts just below $0$, wobbles slightly, and the two meet near $-5$ after about a dozen iterations, after which the gap is very small. The pair of bounds brackets $f^\star$ at every iteration, which gives a genuine stopping criterion in this primal-dual setting.</p></div>
+
+<h3>Subgradient method for constrained optimization (§7)</h3>
+<p>For the inequality constrained problem</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)\\ \text{subject to} & f_i(x)\le0,\quad i=1,\dots,m,\end{array}$$
+<p>with all $f_i$ convex on $\mathbf{R}^n$, keep the update $x^{(k+1)}=x^{(k)}-\alpha_kg^{(k)}$ but choose the subgradient according to feasibility:</p>
+$$g^{(k)}\in\begin{cases}\partial f_0(x^{(k)}) & \text{if }f_i(x^{(k)})\le0,\ i=1,\dots,m,\\ \partial f_j(x^{(k)}) & \text{for some }j\text{ with }f_j(x^{(k)})\gt0.\end{cases}$$
+<p>If the current point is feasible, take an objective step as if there were no constraints (an <em>optimality step</em>). If it is infeasible, pick any violated constraint and step along a negative subgradient of it (a <em>feasibility step</em>). Unlike the projected method, the iterates can be, and often are, infeasible. Track the best <em>feasible</em> value,</p>
+$$f_{\mathrm{best}}^{(k)}=\min\{f_0(x^{(i)})\mid x^{(i)}\text{ feasible},\ i=1,\dots,k\},$$
+<p>with $f_{\mathrm{best}}^{(k)}=\infty$ if no feasible iterate has been found.</p>
+<p><strong>Assumptions.</strong> Slater's condition: there is a strictly feasible $x_{\mathrm{sf}}$, $f_i(x_{\mathrm{sf}})\lt0$ for all $i$. An optimal $x^\star$ exists. There are $R$ and $G$ with $\|x^{(1)}-x^\star\|_2\le R$, $\|x^{(1)}-x_{\mathrm{sf}}\|_2\le R$, and $\|g^{(k)}\|_2\le G$ for all $k$.</p>
+<div class="thm"><p><strong>Convergence.</strong> With nonsummable diminishing steps ($\alpha_k\gt0$, $\alpha_k\to0$, $\sum_k\alpha_k=\infty$), $f_{\mathrm{best}}^{(k)}\to f^\star$. In particular, a feasible iterate appears after finitely many steps. (Similar results hold for other step size rules.)</p></div>
+<p><em>Proof.</em> Suppose not. Then there is an $\epsilon\gt0$ with $f_{\mathrm{best}}^{(k)}\ge f^\star+\epsilon$ for all $k$, so $f_0(x^{(k)})\ge f^\star+\epsilon$ at every feasible iterate.</p>
+<p><em>Step 1: a good interior comparison point.</em> Find $\tilde x$ and $\mu\gt0$ with</p>
+$$f_0(\tilde x)\le f^\star+\epsilon/2,\qquad f_1(\tilde x)\le-\mu,\ \dots,\ f_m(\tilde x)\le-\mu:$$
+<p>a point that is $\epsilon/2$-suboptimal and satisfies every constraint with margin $\mu$. Take $\tilde x=(1-\theta)x^\star+\theta x_{\mathrm{sf}}$ with $\theta\in(0,1]$. By convexity, $f_0(\tilde x)\le(1-\theta)f^\star+\theta f_0(x_{\mathrm{sf}})=f^\star+\theta\big(f_0(x_{\mathrm{sf}})-f^\star\big)$, so the choice $\theta=\min\{1,(\epsilon/2)/(f_0(x_{\mathrm{sf}})-f^\star)\}$ gives $f_0(\tilde x)\le f^\star+\epsilon/2$. Also $f_i(\tilde x)\le(1-\theta)f_i(x^\star)+\theta f_i(x_{\mathrm{sf}})\le\theta f_i(x_{\mathrm{sf}})$, since $f_i(x^\star)\le0$, so $\mu=-\theta\max_if_i(x_{\mathrm{sf}})\gt0$ works. (The notes print $\min_i$ here; the margin has to hold for every constraint, including the one closest to active at $x_{\mathrm{sf}}$, so it is the maximum that is needed.) Because $\tilde x$ is a convex combination of two points within distance $R$ of $x^{(1)}$, also $\|x^{(1)}-\tilde x\|_2\le R$.</p>
+<p><em>Step 2: every step gets closer to $\tilde x$, up to a second-order term.</em> If $x^{(i)}$ is feasible, then $g^{(i)}\in\partial f_0(x^{(i)})$ and $f_0(x^{(i)})\ge f^\star+\epsilon$, so $f_0(x^{(i)})-f_0(\tilde x)\ge\epsilon/2$. Using $f_0(\tilde x)\ge f_0(x^{(i)})+g^{(i)T}(\tilde x-x^{(i)})$,</p>
+$$\begin{aligned}\|x^{(i+1)}-\tilde x\|_2^2&=\|x^{(i)}-\tilde x\|_2^2-2\alpha_ig^{(i)T}(x^{(i)}-\tilde x)+\alpha_i^2\|g^{(i)}\|_2^2\\&\le\|x^{(i)}-\tilde x\|_2^2-2\alpha_i\big(f_0(x^{(i)})-f_0(\tilde x)\big)+\alpha_i^2\|g^{(i)}\|_2^2\\&\le\|x^{(i)}-\tilde x\|_2^2-\alpha_i\epsilon+\alpha_i^2\|g^{(i)}\|_2^2.\end{aligned}$$
+<p>If $x^{(i)}$ is infeasible with $g^{(i)}\in\partial f_p(x^{(i)})$, $f_p(x^{(i)})\gt0$, then $f_p(x^{(i)})-f_p(\tilde x)\ge\mu$ because $f_p(\tilde x)\le-\mu$, and the same computation gives</p>
+$$\|x^{(i+1)}-\tilde x\|_2^2\le\|x^{(i)}-\tilde x\|_2^2-2\alpha_i\mu+\alpha_i^2\|g^{(i)}\|_2^2.$$
+<p>So with $\delta=\min\{\epsilon,2\mu\}\gt0$, every iteration satisfies</p>
+$$\|x^{(i+1)}-\tilde x\|_2^2\le\|x^{(i)}-\tilde x\|_2^2-\alpha_i\delta+\alpha_i^2\|g^{(i)}\|_2^2.$$
+<p><em>Step 3: contradiction.</em> Summing over $i=1,\dots,k$ and using $\|x^{(1)}-\tilde x\|_2\le R$, $\|g^{(i)}\|_2\le G$:</p>
+$$0\le\|x^{(k+1)}-\tilde x\|_2^2\le R^2-\delta\sum_{i=1}^k\alpha_i+G^2\sum_{i=1}^k\alpha_i^2,\qquad\text{so}\qquad\delta\le\frac{R^2+G^2\sum_{i=1}^k\alpha_i^2}{\sum_{i=1}^k\alpha_i}.$$
+<p>By the diminishing-step argument of §3.2, the right side tends to $0$, which contradicts $\delta\gt0$ for large $k$. $\blacksquare$</p>
+<p>The proof works with the auxiliary point $\tilde x$ instead of $x^\star$ because at an infeasible iterate a constraint step need not reduce the distance to $x^\star$ (which may lie on the boundary where $f_p(x^\star)=0$); the margin $\mu$ of $\tilde x$ is what makes feasibility steps useful.</p>
+<p><strong>Step size variations.</strong> When the current point is infeasible, an over-projection step as in §5.2 can be used. If $f^\star$ is known or estimated, Polyak's step can be used for optimality steps. A typical combination is</p>
+$$\alpha_k=\begin{cases}\big(f_0(x^{(k)})-f^\star\big)/\|g^{(k)}\|_2^2 & x^{(k)}\text{ feasible}\\ \big(f_i(x^{(k)})+\epsilon\big)/\|g^{(k)}\|_2^2 & x^{(k)}\text{ infeasible,}\end{cases}$$
+<p>where $\epsilon$ is a small positive margin and $i$ is the index of the most violated constraint.</p>
+
+<h3>Numerical example (§7.1)</h3>
+<div class="ex"><p><strong>Inequality form LP.</strong></p>
+$$\begin{array}{ll}\text{minimize} & c^Tx\\ \text{subject to} & a_i^Tx\le b_i,\quad i=1,\dots,m,\end{array}\qquad(9)$$
+<p>with $x\in\mathbf{R}^n$. All functions are affine, so each has a single subgradient everywhere: $g=c$ for the objective and $g=a_i$ for constraint $i$.</p>
+<p><em>Instance.</em> $n=20$, $m=200$; an interior-point method gives $f^\star\approx-3.4$. Optimality steps use the square summable rule $\alpha_k=1/k$; feasibility steps use (6) with $\epsilon=10^{-3}$ (Polyak's step for the most violated constraint).</p>
+<p><strong>The picture.</strong> $f_{\mathrm{best}}^{(k)}-f^\star$ on a log scale over $2500$ iterations: a staircase from about $3$ down to about $5\times10^{-2}$. The curve moves only at iterations where $x^{(k)}$ is feasible; between them the method is taking feasibility steps and the best feasible value cannot change.</p></div>
+
+<h3>Primal-dual subgradient method (§8)</h3>
+<p>The primal-dual subgradient method extends the subgradient method to</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)\\ \text{subject to} & f_i(x)\le0,\quad i=1,\dots,m\\ & Ax=b,\end{array}$$
+<p>with $f_0,\dots,f_m:\mathbf{R}^n\to\mathbf{R}$ convex, not necessarily differentiable, with domain $\mathbf{R}^n$. It updates primal and dual variables together. The equality and inequality cases are treated separately below; combining them is routine.</p>
+
+<h3>Equality constrained problems (§8.1)</h3>
+<p>Consider minimizing $f(x)$ subject to $Ax=b$, with $A\in\mathbf{R}^{m\times n}$. Adding $(\rho/2)\|Ax-b\|_2^2$ with $\rho\gt0$ to the objective changes neither the optimal value nor the optimal set, since the term vanishes on the feasible set. So work with the <strong>augmented problem</strong></p>
+$$\begin{array}{ll}\text{minimize} & f(x)+(\rho/2)\|Ax-b\|_2^2\\ \text{subject to} & Ax=b,\end{array}$$
+<p>whose Lagrangian is the <strong>augmented Lagrangian</strong></p>
+$$L(x,\nu)=f(x)+\nu^T(Ax-b)+(\rho/2)\|Ax-b\|_2^2.$$
+<p>Define the set-valued map</p>
+$$T(x,\nu)=\begin{bmatrix}\partial_xL(x,\nu)\\ -\partial_\nu L(x,\nu)\end{bmatrix}=\begin{bmatrix}\partial f(x)+A^T\nu+\rho A^T(Ax-b)\\ b-Ax\end{bmatrix}.$$
+<p>($T$ is the KKT operator of the augmented Lagrangian; it is a monotone operator, a notion that returns in a later lesson.) The optimality condition, for the augmented and the original problem alike, is</p>
+$$0\in T(x^\star,\nu^\star),$$
+<p>and such a pair is a saddle point of the augmented Lagrangian: $L(x^\star,\nu)\le L(x^\star,\nu^\star)\le L(x,\nu^\star)$ for all $x,\nu$.</p>
+<div class="thm"><p><strong>Primal-dual subgradient method.</strong> With $z^{(k)}=(x^{(k)},\nu^{(k)})$, $T^{(k)}\in T(z^{(k)})$ and step $\alpha_k\gt0$,</p>
+$$z^{(k+1)}=z^{(k)}-\alpha_kT^{(k)},$$
+<p>that is,</p>
+$$x^{(k+1)}=x^{(k)}-\alpha_k\big(g^{(k)}+A^T\nu^{(k)}+\rho A^T(Ax^{(k)}-b)\big),\qquad\nu^{(k+1)}=\nu^{(k)}+\alpha_k(Ax^{(k)}-b),$$
+<p>with $g^{(k)}\in\partial f(x^{(k)})$.</p></div>
+<p>It resembles the Uzawa iteration for saddle-point problems: descend in $x$, ascend in $\nu$. The iterates $x^{(k)}$ need not be feasible.</p>
+<p><strong>Setting for the proof.</strong> Let $z^\star=(x^\star,\nu^\star)$ be any optimal pair, i.e. $Ax^\star=b$ and $0\in\partial_xL(x^\star,\nu^\star)$, and $p^\star=f(x^\star)$. The step size is $\alpha_k=\gamma_k/\|T^{(k)}\|_2$ with</p>
+$$\gamma_k\gt0,\qquad\sum_{k=1}^\infty\gamma_k=\infty,\qquad\sum_{k=1}^\infty\gamma_k^2=S\lt\infty.$$
+<p>(If $T^{(k)}=0$, then $z^{(k)}$ is optimal and the method stops.) Assume $R\ge\|z^{(1)}\|_2$ and $R\ge\|z^\star\|_2$, and that subgradients of $f$ are bounded on bounded sets (true for any convex $f$ finite on $\mathbf{R}^n$).</p>
+<div class="thm"><p><strong>Claim.</strong> $f(x^{(k)})\to p^\star$ and $\|Ax^{(k)}-b\|_2\to0$ along a subsequence, as proved below (the notes state full limits).</p></div>
+<p><em>Proof.</em> <em>Basic identity.</em> Expanding the square with $\alpha_k=\gamma_k/\|T^{(k)}\|_2$,</p>
+$$\|z^{(k+1)}-z^\star\|_2^2=\|z^{(k)}-z^\star\|_2^2-2\alpha_kT^{(k)T}(z^{(k)}-z^\star)+\alpha_k^2\|T^{(k)}\|_2^2=\|z^{(k)}-z^\star\|_2^2-2\gamma_k\frac{T^{(k)T}(z^{(k)}-z^\star)}{\|T^{(k)}\|_2}+\gamma_k^2.$$
+<p>Summing and using $\|z^{(1)}-z^\star\|_2\le\|z^{(1)}\|_2+\|z^\star\|_2\le2R$,</p>
+$$\|z^{(k+1)}-z^\star\|_2^2+2\sum_{i=1}^k\gamma_i\frac{T^{(i)T}(z^{(i)}-z^\star)}{\|T^{(i)}\|_2}=\|z^{(1)}-z^\star\|_2^2+\sum_{i=1}^k\gamma_i^2\le4R^2+S.\qquad(10)$$
+<p><em>The sum is nonnegative.</em> This follows from monotonicity of $T$, but it can be checked directly. Write $r=Ax^{(k)}-b$. Then</p>
+$$T^{(k)T}(z^{(k)}-z^\star)=\big(g^{(k)}+A^T\nu^{(k)}+\rho A^Tr\big)^T(x^{(k)}-x^\star)-r^T(\nu^{(k)}-\nu^\star).$$
+<p>Since $Ax^\star=b$, $A(x^{(k)}-x^\star)=r$, so the first product equals $g^{(k)T}(x^{(k)}-x^\star)+\nu^{(k)T}r+\rho\|r\|_2^2$. Subtracting $r^T(\nu^{(k)}-\nu^\star)$ and using the subgradient inequality $g^{(k)T}(x^{(k)}-x^\star)\ge f(x^{(k)})-p^\star$,</p>
+$$\begin{aligned}T^{(k)T}(z^{(k)}-z^\star)&=g^{(k)T}(x^{(k)}-x^\star)+\nu^{\star T}r+\rho\|r\|_2^2\\&\ge f(x^{(k)})-p^\star+\nu^{\star T}r+\rho\|r\|_2^2\\&=L(x^{(k)},\nu^\star)-L(x^\star,\nu^\star)+(\rho/2)\|r\|_2^2\\&\ge0.\end{aligned}$$
+<p>The equality on the third line holds because $L(x^{(k)},\nu^\star)=f(x^{(k)})+\nu^{\star T}r+(\rho/2)\|r\|_2^2$ and $L(x^\star,\nu^\star)=p^\star$. The last inequality holds because $x^\star$ minimizes the convex function $L(\cdot,\nu^\star)$ (its subdifferential at $x^\star$ contains $0$).</p>
+<p><em>Boundedness.</em> Both terms on the left of (10) are nonnegative, so for all $k$</p>
+$$\|z^{(k+1)}-z^\star\|_2^2\le4R^2+S,\qquad2\sum_{i=1}^k\gamma_i\frac{T^{(i)T}(z^{(i)}-z^\star)}{\|T^{(i)}\|_2}\le4R^2+S.$$
+<p>The first bound and $\|z^\star\|_2\le R$ give $\|z^{(k)}\|_2\le D=R+\sqrt{4R^2+S}$ for all $k$. On this bounded set the subgradients of $f$ are bounded, and so are $\nu^{(k)}$ and $Ax^{(k)}-b$; hence $\|T^{(k)}\|_2$ is bounded.</p>
+<p><em>Limits.</em> The weighted sum $\sum_i\gamma_i\,T^{(i)T}(z^{(i)}-z^\star)/\|T^{(i)}\|_2$ has nonnegative terms, stays bounded, and has weights with $\sum\gamma_i=\infty$. So the ratio $T^{(k)T}(z^{(k)}-z^\star)/\|T^{(k)}\|_2$ cannot stay above any positive level and must approach $0$ (rigorously, this argument gives $\liminf=0$, i.e. convergence to $0$ along a subsequence; the notes state it as a limit, and the limits below should be read along that subsequence). Because $\|T^{(k)}\|_2$ is bounded, the numerator $T^{(k)T}(z^{(k)}-z^\star)$ approaches $0$ as well. It is sandwiched as</p>
+$$0\le\underbrace{L(x^{(k)},\nu^\star)-L(x^\star,\nu^\star)}_{\ge0}+\underbrace{(\rho/2)\|Ax^{(k)}-b\|_2^2}_{\ge0}\le T^{(k)T}(z^{(k)}-z^\star),$$
+<p>so both nonnegative parts go to zero:</p>
+$$L(x^{(k)},\nu^\star)\to L(x^\star,\nu^\star)=p^\star,\qquad\|Ax^{(k)}-b\|_2\to0.$$
+<p>Finally,</p>
+$$p^\star=\lim_kL(x^{(k)},\nu^\star)=\lim_kf(x^{(k)})+\lim_k\nu^{\star T}(Ax^{(k)}-b)+\lim_k(\rho/2)\|Ax^{(k)}-b\|_2^2=\lim_kf(x^{(k)}).\qquad\blacksquare$$
+<p>The role of the augmentation is visible in the proof: the term $\rho\|r\|_2^2$ in the lower bound is what forces the residual to zero. Without it ($\rho=0$) the bound would only control the Lagrangian gap, which can vanish at infeasible points.</p>
+
+<h3>Inequality constrained problems (§8.2)</h3>
+<p>Now take minimizing $f_0(x)$ subject to $f_i(x)\le0$, $i=1,\dots,m$. Adding $(\rho/2)\sum_{i=1}^m(f_i(x)_+)^2$ to the objective, $\rho\gt0$, again changes neither the optimal value nor the optimal set. With</p>
+$$F(x)=\big(f_1(x)_+,\dots,f_m(x)_+\big),$$
+<p>the augmented problem is</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)+(\rho/2)\|F(x)\|_2^2\\ \text{subject to} & F(x)\preceq0,\end{array}$$
+<p>with augmented Lagrangian $L(x,\lambda)=f_0(x)+\lambda^TF(x)+(\rho/2)\|F(x)\|_2^2$. (Each $f_i(x)_+$ is convex and nonnegative, so its square is convex, and $L(\cdot,\lambda)$ is convex for $\lambda\succeq0$.) The KKT map is</p>
+$$T(x,\lambda)=\begin{bmatrix}\partial_xL(x,\lambda)\\ -\partial_\lambda L(x,\lambda)\end{bmatrix}=\begin{bmatrix}\partial f_0(x)+\sum_{i=1}^m\big(\lambda_i+\rho f_i(x)_+\big)\partial f_i(x)_+\\ -F(x)\end{bmatrix}.$$
+<p>The optimality condition is $0\in T(x^\star,\lambda^\star)$, and an optimal pair is a saddle point of $L$.</p>
+<div class="thm"><p><strong>Primal-dual subgradient method (inequality constraints).</strong> $z^{(k+1)}=z^{(k)}-\alpha_kT^{(k)}$, $T^{(k)}\in T(z^{(k)})$, i.e.</p>
+$$x^{(k+1)}=x^{(k)}-\alpha_k\Big(g_0^{(k)}+\sum_{i=1}^m\big(\lambda_i^{(k)}+\rho f_i(x^{(k)})_+\big)g_i^{(k)}\Big),\qquad\lambda_i^{(k+1)}=\lambda_i^{(k)}+\alpha_kf_i(x^{(k)})_+,$$
+<p>where $g_0^{(k)}\in\partial f_0(x^{(k)})$ and $g_i^{(k)}\in\partial(f_i)_+(x^{(k)})$.</p></div>
+<p>(The notes print the dual update with $f_i(x^{(k)})$; the $\lambda$-block of $T$ is $-F(x)$, so the increment is the positive part, as in the LP example of §8.3. Starting from $\lambda^{(1)}\succeq0$, the multipliers can only grow and stay nonnegative.)</p>
+<p><strong>Convergence.</strong> Let $z^\star=(x^\star,\lambda^\star)$ be optimal, so $F(x^\star)=0$ and $0\in\partial_xL(x^\star,\lambda^\star)$, and $p^\star=f_0(x^\star)$. With $\alpha_k=\gamma_k/\|T^{(k)}\|_2$, $\gamma_k$ square summable but not summable, and with the subgradients of each $f_i$ and the values of $f_1,\dots,f_m$ bounded on bounded sets, the claim is</p>
+$$f_0(x^{(k)})\to p^\star,\qquad\|F(x^{(k)})\|_2\to0\qquad\text{along a subsequence, as proved.}$$
+<p>The basic inequality (10) is derived exactly as before. The only thing to recheck is that $T^{(k)T}(z^{(k)}-z^\star)\ge0$. Expanding,</p>
+$$T^{(k)T}(z^{(k)}-z^\star)=\Big(g_0^{(k)}+\sum_{i=1}^m\big(\lambda_i^{(k)}+\rho f_i(x^{(k)})_+\big)g_i^{(k)}\Big)^T(x^{(k)}-x^\star)-F(x^{(k)})^T(\lambda^{(k)}-\lambda^\star).$$
+<p>The subgradient inequalities give $g_0^{(k)T}(x^{(k)}-x^\star)\ge f_0(x^{(k)})-p^\star$ and</p>
+$$g_i^{(k)T}(x^{(k)}-x^\star)\ge f_i(x^{(k)})_+-f_i(x^\star)_+=f_i(x^{(k)})_+,$$
+<p>using feasibility of $x^\star$. The coefficients $\lambda_i^{(k)}+\rho f_i(x^{(k)})_+$ are nonnegative, so</p>
+$$\begin{aligned}T^{(k)T}(z^{(k)}-z^\star)&\ge f_0(x^{(k)})-p^\star+\lambda^{(k)T}F(x^{(k)})+\rho\|F(x^{(k)})\|_2^2-F(x^{(k)})^T(\lambda^{(k)}-\lambda^\star)\\&=f_0(x^{(k)})-p^\star+\lambda^{\star T}F(x^{(k)})+\rho\|F(x^{(k)})\|_2^2\\&=L(x^{(k)},\lambda^\star)-L(x^\star,\lambda^\star)+(\rho/2)\|F(x^{(k)})\|_2^2\\&\ge0,\end{aligned}$$
+<p>since $x^\star$ minimizes $L(\cdot,\lambda^\star)$. From here the argument is identical to §8.1, with $F(x^{(k)})$ in place of the residual $Ax^{(k)}-b$. $\blacksquare$</p>
+
+<h3>Numerical example (§8.3)</h3>
+<div class="ex"><p><strong>Inequality form LP, primal-dual.</strong> Same LP (9) as §7.1. The objective has the single subgradient $g_0=c$. For constraint $i$, a subgradient of $(a_i^Tx-b_i)_+$ is</p>
+$$g_i=\begin{cases}a_i & a_i^Tx\gt b_i\\ 0 & a_i^Tx\le b_i.\end{cases}$$
+<p>Let $A$ have rows $a_i^T$, and let $M^{(k)}$ be diagonal with $M_{ii}^{(k)}=1$ if $a_i^Tx^{(k)}\gt b_i$ and $0$ otherwise (it selects the violated constraints). Then $\sum_i(\lambda_i+\rho(a_i^Tx-b_i)_+)g_i=A^TM^{(k)}(\lambda+\rho(Ax-b)_+)$, and the method reads</p>
+$$x^{(k+1)}=x^{(k)}-\alpha_k\Big(c+A^TM^{(k)}\big(\lambda^{(k)}+\rho(Ax^{(k)}-b)_+\big)\Big),\qquad\lambda^{(k+1)}=\lambda^{(k)}+\alpha_k(Ax^{(k)}-b)_+.$$
+<p><em>Instance.</em> The instance of §7.1 ($n=20$, $m=200$, $p^\star\approx-3.4$), with $\gamma_k=1/k$ in the step $\alpha_k=\gamma_k/\|T^{(k)}\|_2$.</p>
+<p><strong>The picture.</strong> Two curves on a log scale over $2500$ iterations: the suboptimality $|f(x^{(k)})-p^\star|$ decreases steadily from about $10$ to about $2\times10^{-2}$, and the maximum constraint violation $\max_i(a_i^Tx^{(k)}-b_i)$ drops quickly and then oscillates around $10^{-3}$. The iterates are never exactly feasible, but both errors go down together.</p></div>
+
+<h3>Speeding up subgradient methods (§9)</h3>
+<p>Several general ideas make subgradient methods faster. <strong>Localization methods</strong>, such as cutting-plane and ellipsoid methods, also use one subgradient per iteration, but spend more computation on the update. They are typically much faster than subgradient methods, and some of them have genuine (non-heuristic) stopping criteria. (They escape the lower bound of §3.3 because their guarantees depend on the dimension.)</p>
+
+<h3>Heavy ball methods (§9.1)</h3>
+<p>Another approach is to base the step on a conic combination of past subgradients. In <strong>bundle methods</strong>, the direction is the least-norm convex combination of a "bundle" of earlier subgradients, which approximates the steepest descent direction of the previous lesson. A general class uses a conic combination of the current negative subgradient and the previous step:</p>
+$$x^{(k+1)}=x^{(k)}-\alpha_kg^{(k)}+\beta_k\big(x^{(k)}-x^{(k-1)}\big),\qquad\alpha_k,\beta_k\gt0.$$
+<p>Such methods have state (memory), whereas the basic subgradient method is stateless apart from the iteration counter. The second term acts as memory, or momentum. Polyak calls some methods of this form <strong>heavy ball methods</strong>; conjugate gradient methods have a similar form.</p>
+<p>Two examples use a known (or estimated) $f^\star$ to set the step. Both have the form</p>
+$$x^{(k+1)}=x^{(k)}-\alpha_ks^{(k)},\qquad\alpha_k=\frac{f(x^{(k)})-f^\star}{\|s^{(k)}\|_2^2},$$
+<p>with a direction $s^{(k)}$ in place of the subgradient.</p>
+<ul>
+<li><strong>Filtered subgradient.</strong> $s^{(k)}=(1-\beta)g^{(k)}+\beta s^{(k-1)}$, a smoothed (exponentially averaged) subgradient. The constant $0\le\beta\lt1$ sets the memory. $\beta=0$ is the subgradient method with Polyak's step.</li>
+<li><strong>Camerini, Fratta and Maffioli (CFM, 1975).</strong>
+$$s^{(k)}=g^{(k)}+\beta_ks^{(k-1)},\qquad\beta_k=\max\Big\{0,\ -\gamma_k\frac{s^{(k-1)T}g^{(k)}}{\|s^{(k-1)}\|_2^2}\Big\},\qquad(11)$$
+with $\gamma_k\in[0,2]$ (the slides write $[0,2)$); the recommended constant is $\gamma_k=1.5$. The previous direction is added only when it makes an obtuse angle with the new subgradient, i.e. when the subgradients are zig-zagging, and the amount added cancels part of the zig-zag.</li>
+</ul>
+<div class="thm"><p><strong>CFM property.</strong> With the Polyak-type step above,</p>
+$$\frac{(x^{(k)}-x^\star)^Ts^{(k)}}{\|s^{(k)}\|_2^2}\ge\frac{(x^{(k)}-x^\star)^Tg^{(k)}}{\|g^{(k)}\|_2^2}:$$
+<p>the modified direction points at least as well toward the optimal set as the negative subgradient. It follows that the convergence proof of §4.1 applies to this method too.</p></div>
+<p>The notes cite this result; here is a short argument (not in the notes). <em>Numerator.</em> First, $s^{(k-1)T}(x^{(k)}-x^\star)\ge0$. Indeed, assume inductively that $s^{(k-1)T}(x^{(k-1)}-x^\star)\ge f(x^{(k-1)})-f^\star$ (true at the start, where $s=g$). Then, with $x^{(k)}=x^{(k-1)}-\alpha_{k-1}s^{(k-1)}$,</p>
+$$s^{(k-1)T}(x^{(k)}-x^\star)=s^{(k-1)T}(x^{(k-1)}-x^\star)-\alpha_{k-1}\|s^{(k-1)}\|_2^2\ge\big(f(x^{(k-1)})-f^\star\big)-\big(f(x^{(k-1)})-f^\star\big)=0.$$
+<p>Hence $s^{(k)T}(x^{(k)}-x^\star)=g^{(k)T}(x^{(k)}-x^\star)+\beta_ks^{(k-1)T}(x^{(k)}-x^\star)\ge g^{(k)T}(x^{(k)}-x^\star)\ge f(x^{(k)})-f^\star$, which also continues the induction. <em>Denominator.</em> If $\beta_k\gt0$, then $s^{(k-1)T}g^{(k)}=-\beta_k\|s^{(k-1)}\|_2^2/\gamma_k$, and</p>
+$$\|s^{(k)}\|_2^2=\|g^{(k)}\|_2^2+2\beta_ks^{(k-1)T}g^{(k)}+\beta_k^2\|s^{(k-1)}\|_2^2=\|g^{(k)}\|_2^2-\beta_k^2\|s^{(k-1)}\|_2^2\Big(\frac2{\gamma_k}-1\Big)\le\|g^{(k)}\|_2^2$$
+<p>for $\gamma_k\le2$ (and trivially if $\beta_k=0$). A larger numerator over a smaller denominator gives the inequality. Then $\|x^{(k+1)}-x^\star\|_2^2\le\|x^{(k)}-x^\star\|_2^2-(f(x^{(k)})-f^\star)^2/\|s^{(k)}\|_2^2$ with $\|s^{(k)}\|_2\le\|g^{(k)}\|_2\le G$, exactly as in §4.1. $\blacksquare$</p>
+<div class="ex"><p><strong>Piecewise-linear example, accelerated.</strong> Same instance as §3.5, comparing Polyak's step ($\beta=0$), the filtered version with $\beta=0.25$, and CFM.</p>
+<p><strong>The picture.</strong> $f_{\mathrm{best}}^{(k)}-f^\star$ over $2000$ iterations on a log scale. Both modifications beat plain Polyak by a clear margin over most of the run: the filtered method reaches the $10^{-2}$ level several hundred iterations earlier, and CFM drops fastest, reaching about $10^{-3}$ well before the end, while plain Polyak catches up only near $k=2000$.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Subgradient method: $x^{(k+1)}=x^{(k)}-\alpha_kg^{(k)}$ with any $g^{(k)}\in\partial f(x^{(k)})$ and step sizes fixed in advance. It is not a descent method, so track $f_{\mathrm{best}}^{(k)}$.</li>
+<li>The proof tracks $\|x^{(k)}-x^\star\|_2$, not $f$: $\|x^{(k+1)}-x^\star\|_2^2\le\|x^{(k)}-x^\star\|_2^2-2\alpha_k(f(x^{(k)})-f^\star)+\alpha_k^2\|g^{(k)}\|_2^2$. Telescoping gives $f_{\mathrm{best}}^{(k)}-f^\star\le\big(R^2+G^2\sum\alpha_i^2\big)/\big(2\sum\alpha_i\big)$.</li>
+<li>Read-offs: constant step converges to within $G^2\alpha/2$; constant length to within $G\gamma/2$; square summable or diminishing (step or length) converges to $f^\star$.</li>
+<li>The best fixed schedule for $k$ steps is $\alpha=(R/G)/\sqrt k$, giving $RG/\sqrt k$, so $\epsilon$-accuracy takes $(RG/\epsilon)^2$ steps. The resisting-oracle function $\max_{i\le k}x_i+\frac\lambda2\|x\|_2^2$ shows $RG/(2(1+\sqrt k))$ is unavoidable for any subgradient-based method: the method is optimal and slow.</li>
+<li>Polyak's step $(f-f^\star)/\|g\|_2^2$ minimizes the one-step bound, decreases the distance to $X^\star$ every step, and gives $\sum(f(x^{(i)})-f^\star)^2\le R^2G^2$. With $f^\star$ estimated by $f_{\mathrm{best}}-\gamma_k$ ($\gamma_k\to0$, $\sum\gamma_k=\infty$) it still converges.</li>
+<li>Polyak's step on $\max_j\operatorname{dist}(x,C_j)$ is "project onto the farthest set" (alternating projections); on $\max_if_i$ it is projection onto the halfspace cut by the worst constraint. Over-projection or shrunken sets give finite termination. PSD completion: clip eigenvalues, reset fixed entries.</li>
+<li>Projected subgradient $x^{(k+1)}=\Pi(x^{(k)}-\alpha_kg^{(k)})$ has the same guarantees because projection does not increase distance to $x^\star$; for $Ax=b$, project the subgradient onto $\mathcal{N}(A)$. On the dual: $x^{(k)}=\operatorname{argmin}L(\cdot,\lambda^{(k)})$, $\lambda^{(k+1)}=(\lambda^{(k)}+\alpha_kf(x^{(k)}))_+$, a price adjustment.</li>
+<li>Constrained subgradient method: objective step when feasible, violated-constraint step when not; converges with diminishing steps under Slater, via a comparison point $\tilde x$ with margin $\mu$.</li>
+<li>Primal-dual subgradient method on the augmented Lagrangian: $z^{(k+1)}=z^{(k)}-\alpha_kT^{(k)}$ with $\alpha_k=\gamma_k/\|T^{(k)}\|_2$; $T^{(k)T}(z^{(k)}-z^\star)\ge L(x^{(k)},\cdot^\star)-p^\star+\frac\rho2\|\text{residual}\|^2\ge0$ drives objective and residual to their limits.</li>
+<li>Speed-ups: localization and bundle methods; momentum (heavy ball), filtered subgradients, and the CFM direction, which keeps Polyak's convergence proof valid.</li>
+</ul>

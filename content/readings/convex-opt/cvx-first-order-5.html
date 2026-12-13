@@ -1,0 +1,351 @@
+<p>This lesson covers the EE364b notes <em>Notes on Decomposition Methods</em> (Boyd, Xiao, Mutapcic, Mattingley) section by section: the introduction, §1 Primal decomposition (§1.1 example), §2 Dual decomposition (§2.1 example), §3 Decomposition with constraints (§3.1–§3.4), §4 More general decomposition structures (§4.1–§4.5), §5 Rate control (§5.1–§5.2) and §6 Single commodity network flow (§6.1–§6.3), in the notes' notation. The matching slides are "Decomposition methods" 1–35 (§1–§4) and "Decomposition applications" 1–27 (§5–§6). Points that appear only in the slides are marked "(from the slides)".</p>
+
+<h3>Why decompose (introduction)</h3>
+<p>To decompose a problem means to split it into smaller problems and solve those, in parallel or one after another, instead of attacking the whole at once. Even a sequential treatment pays off when the cost of solving a problem grows faster than linearly in its size: two problems of half the size are then cheaper than one of full size.</p>
+<div class="thm"><p><strong>Definition (separable problem).</strong> Suppose the variable splits into blocks $x_1,\dots,x_k$, the objective is a sum of terms each depending on one block, and every constraint involves a single block. Then the problem is called <strong>(block) separable</strong> or <strong>trivially parallelizable</strong>. With two blocks it reads</p>
+$$\begin{array}{ll}\text{minimize} & f_1(x_1)+f_2(x_2)\\ \text{subject to} & x_1\in\mathcal C_1,\quad x_2\in\mathcal C_2,\end{array}$$
+<p>and is solved by minimizing $f_1$ over $\mathcal C_1$ and $f_2$ over $\mathcal C_2$ independently and putting the two answers together.</p></div>
+<p>(From the slides.) The same is true for any objective of the form $\Psi(f_1(x_1),f_2(x_2))$ with $\Psi$ nondecreasing in each argument, for example $\max\{f_1(x_1),f_2(x_2)\}$: lowering either term can never hurt, so each block is still best minimized on its own.</p>
+<p>The separable case is trivial. The interesting case is when the blocks interact, through a shared variable or a shared constraint, so they cannot be solved independently. Decomposition methods then solve the full problem by repeatedly solving a sequence of smaller problems and coordinating them.</p>
+<p>Some context. The idea goes back to the large-scale LP work of the 1960s (Dantzig–Wolfe decomposition); Bertsekas, <em>Nonlinear Programming</em>, chapter 6, is a standard reference; network applications are in Kelly, Maulloo and Tan (1997) and Chiang, Low, Calderbank and Doyle (2007). In linear algebra the same idea appears as block elimination, Schur complements and the matrix inversion lemma: solve the small pieces efficiently, then combine.</p>
+<p>The original motivation was size: problems too large for standard methods, possibly spread over several processors. A second motivation has become at least as important. Decomposition often produces <strong>decentralized</strong> algorithms, in which each subsystem acts on local information and a simple exchange of messages coordinates them to a global optimum. Such an algorithm can be worth using even when it is much slower than a centralized solver, because it can be read as a protocol that real independent agents could follow.</p>
+<p>Two families follow. In <strong>primal decomposition</strong> the coordinator manipulates primal variables (it fixes the shared quantities). In <strong>dual decomposition</strong> it manipulates dual variables, which act as prices.</p>
+
+<h3>Primal decomposition (§1)</h3>
+<p>Start with the simplest case: an unconstrained problem that would split into two pieces except for one shared variable,</p>
+$$\text{minimize}\quad f(x)=f_1(x_1,y)+f_2(x_2,y),\qquad x=(x_1,x_2,y).\qquad(1)$$
+<p>Picture $x_1$ and $x_2$ as high-dimensional and $y$ as low-dimensional. (Real applications usually split into many subproblems; two is enough to show the mechanism.)</p>
+<div class="thm"><p><strong>Definition (complicating variable).</strong> In (1), once $y$ is fixed the objective is separable in $x_1$ and $x_2$. The variable $y$ is called the <strong>complicating</strong> or <strong>coupling variable</strong>: it is the only thing tying the two subproblems together. The variables $x_1$, $x_2$ are the <strong>private</strong> (or <strong>local</strong>) variables of subproblems 1 and 2, and $y$ is the <strong>public</strong> (or <strong>interface</strong>, or <strong>boundary</strong>) variable between them.</p></div>
+<p><strong>Subproblems and master problem.</strong> For fixed $y$ define the optimal values of the two subproblems,</p>
+$$\phi_1(y)=\inf_{x_1}f_1(x_1,y)\quad(2),\qquad\phi_2(y)=\inf_{x_2}f_2(x_2,y)\quad(3).$$
+<p>Minimizing over $(x_1,x_2,y)$ jointly is the same as minimizing first over $(x_1,x_2)$ for each $y$ and then over $y$. Because the inner problem separates, problem (1) is equivalent to the <strong>master problem</strong></p>
+$$\text{minimize}_y\quad\phi_1(y)+\phi_2(y).\qquad(4)$$
+<p>Its variable is the complicating variable, and its objective is the sum of the subproblem optimal values. If $f_1,f_2$ are convex then so are $\phi_1,\phi_2$, because partial minimization of a jointly convex function over some of its variables preserves convexity (an earlier lesson). So a convex original problem gives a convex master problem.</p>
+<p><strong>Solving the master problem.</strong> Any method for convex minimization can be used, provided it needs only values and (sub)gradients of $\phi_1+\phi_2$:</p>
+<ul>
+<li>bisection, when $y$ is scalar;</li>
+<li>gradient or quasi-Newton (the slides add Newton) methods, when the $\phi_i$ are differentiable;</li>
+<li>subgradient, cutting-plane or ellipsoid methods, when they are not.</li>
+</ul>
+<p>Each master iteration solves both subproblems at the current $y$, which can be done in parallel. (From the slides.) The scheme saves work when the master method converges in few enough iterations and the subproblems are sufficiently cheaper than the original problem.</p>
+<div class="thm"><p><strong>Subgradient of a subproblem value.</strong> Assume $f_1$ is convex. Let $\bar x_1$ minimize $f_1(x_1,y)$ and suppose $f_1$ has a subgradient of the form $(0,g_1)$ at $(\bar x_1,y)$. Then $g_1\in\partial\phi_1(y)$. Similarly for $\phi_2$, and $g_1+g_2\in\partial(\phi_1+\phi_2)(y)$.</p></div>
+<p><em>Proof.</em> For any $x_1$ and $\tilde y$, the subgradient inequality for $f_1$ at $(\bar x_1,y)$ gives</p>
+$$f_1(x_1,\tilde y)\ge f_1(\bar x_1,y)+0^T(x_1-\bar x_1)+g_1^T(\tilde y-y)=\phi_1(y)+g_1^T(\tilde y-y).$$
+<p>The right side does not depend on $x_1$, so taking the infimum over $x_1$ on the left gives $\phi_1(\tilde y)\ge\phi_1(y)+g_1^T(\tilde y-y)$ for every $\tilde y$, which is the definition of $g_1\in\partial\phi_1(y)$. The statement about the sum is the sum rule for subgradients. $\blacksquare$</p>
+<p>A zero first block is natural: $\bar x_1$ minimizes $f_1(\cdot,y)$, so $0$ is a subgradient in the $x_1$ direction. When $f_1$ is differentiable, $g_1=\nabla_yf_1(\bar x_1,y)$, which is the familiar envelope formula for the derivative of an optimal value.</p>
+<p>With a subgradient method in the master, the algorithm is:</p>
+<div class="thm"><p><strong>Primal decomposition (subgradient master).</strong> Repeat:</p>
+<ol>
+<li><em>Solve the subproblems</em> (possibly in parallel): find $\bar x_1$ minimizing $f_1(x_1,y)$ with a subgradient $g_1\in\partial\phi_1(y)$, and $\bar x_2$ minimizing $f_2(x_2,y)$ with $g_2\in\partial\phi_2(y)$.</li>
+<li><em>Update the complicating variable</em>: $y:=y-\alpha_k(g_1+g_2)$.</li>
+</ol>
+<p>The step length $\alpha_k$ is chosen by any of the standard rules for subgradient methods.</p></div>
+<p><strong>Reading the algorithm.</strong> Each subproblem sees only its own private variable and the current value of the shared one. With $y$ frozen they are solved independently. Each reports back how its optimal cost would change if $y$ moved (its $g_i$), the master adds the two sensitivities and moves $y$ against the sum. When the $\phi_i$ are differentiable, $g_i$ is literally the gradient of subproblem $i$'s optimal cost with respect to $y$, and the update is a gradient step on the total cost.</p>
+<p><strong>When it works well.</strong> Few complicating variables and fast subproblem solvers. An extreme case: if a subproblem is a convex quadratic, it can be minimized analytically. Writing $f_1(x_1,y)=\begin{bmatrix}x_1\\ y\end{bmatrix}^T\begin{bmatrix}P & Q\\ Q^T & R\end{bmatrix}\begin{bmatrix}x_1\\ y\end{bmatrix}$ with $P\succ0$, the minimizing $x_1$ is $-P^{-1}Qy$ and $\phi_1(y)=y^T(R-Q^TP^{-1}Q)y$: a quadratic in $y$ whose matrix is a Schur complement. This is so routine that it is rarely called decomposition, but it is the same idea.</p>
+<p><strong>Extensions.</strong> Separable constraints $x_1\in\mathcal C_1$, $x_2\in\mathcal C_2$ can be added. Then (and also when $\operatorname{dom}f_i$ is not the whole space) some values of $y$ may leave a subproblem infeasible, so $\phi_i(y)=\infty$ and $y\notin\operatorname{dom}\phi_i$. In that case the master is given a cutting plane that separates $y$ from $\operatorname{dom}\phi_i$ instead of a subgradient, which fits naturally into cutting-plane or ellipsoid masters.</p>
+
+<h3>Simple example (§1.1)</h3>
+<div class="ex"><p><strong>Primal decomposition with a scalar complicating variable.</strong> The problem has the form (1) with $x_1,x_2\in\mathbf R^{20}$, $y\in\mathbf R$, and each $f_i$ the pointwise maximum of 100 affine functions of $(x_i,y)$, so both are convex piecewise-linear. Each subproblem is an LP (in epigraph form) in 20 variables. Because $y$ is scalar, the master problem is solved by bisection on $y$ over the initial interval $[-1,1]$, using the sign of a subgradient $g_1+g_2$ at the midpoint to discard half of the interval.</p>
+<p>The optimal value is $p^\star\approx1.71$, attained at $y^\star\approx0.14$.</p>
+<p><strong>The picture (Figure 1).</strong> Over $y\in[-1,1]$ the notes plot $\phi_1$, $\phi_2$ and their sum. Both $\phi_i$ are convex and piecewise-linear-looking, each lying roughly between $0.8$ and $1.7$; their minimizers are at different places ($\phi_1$ bottoms out near $y=0$, $\phi_2$ further right, near $y\approx0.35$). The sum is a convex bowl from about $3.2$ at $y=-1$ down to about $1.71$ near $y=0.14$ and back up to about $2.4$ at $y=1$. The point to take away is that neither subproblem's own preferred $y$ is optimal for the sum.</p>
+<p><strong>The picture (Figure 2).</strong> Suboptimality $f(x^{(k)})-p^\star$ on a log scale versus bisection step $k=1,\dots,8$ falls, not quite monotonically, from about $10^{-1}$ in the first two steps to about $10^{-4}$ at step 8: bisection halves the uncertainty interval each step, so convergence is fast. At every step the two 20-variable subproblems are solved separately at the current $y$.</p></div>
+
+<h3>Dual decomposition (§2)</h3>
+<p>Dual decomposition reaches the same problem (1) from the other side. It first creates a separate copy of the shared variable for each subproblem and then dualizes the requirement that the copies agree.</p>
+<p><strong>Step 1: local copies.</strong> Rewrite (1) as</p>
+$$\begin{array}{ll}\text{minimize} & f(x)=f_1(x_1,y_1)+f_2(x_2,y_2)\\ \text{subject to} & y_1=y_2.\end{array}\qquad(5)$$
+<p>Here $y_1$ and $y_2$ are local versions of $y$, and the <strong>consistency</strong> (or, on the slides, <strong>consensus</strong>) constraint $y_1=y_2$ forces them to agree. The objective is now separable in the blocks $(x_1,y_1)$ and $(x_2,y_2)$; all coupling has been moved into one linear equality constraint.</p>
+<p><strong>Step 2: the dual.</strong> With a multiplier $\nu$ for $y_1-y_2=0$, the Lagrangian</p>
+$$L(x_1,y_1,x_2,y_2,\nu)=f_1(x_1,y_1)+f_2(x_2,y_2)+\nu^Ty_1-\nu^Ty_2$$
+<p>is separable, so its infimum is the sum of two independent infima: $g(\nu)=g_1(\nu)+g_2(\nu)$ with</p>
+$$g_1(\nu)=\inf_{x_1,y_1}\big(f_1(x_1,y_1)+\nu^Ty_1\big),\qquad g_2(\nu)=\inf_{x_2,y_2}\big(f_2(x_2,y_2)-\nu^Ty_2\big).$$
+<p>Evaluating $g_1$ and $g_2$ are the <strong>dual subproblems</strong>; they are completely independent and can run in parallel. In terms of conjugates, $g_1(\nu)=-\sup_{x_1,y_1}\big(0^Tx_1+(-\nu)^Ty_1-f_1(x_1,y_1)\big)$, so</p>
+$$g_1(\nu)=-f_1^*(0,-\nu),\qquad g_2(\nu)=-f_2^*(0,\nu).$$
+<p>The <strong>master problem</strong> of dual decomposition is the dual problem</p>
+$$\text{maximize}\quad g_1(\nu)+g_2(\nu)=-f_1^*(0,-\nu)-f_2^*(0,\nu),\qquad(6)$$
+<p>with variable $\nu$, solved by a subgradient, cutting-plane or other method.</p>
+<div class="thm"><p><strong>Subgradient of the negative dual.</strong> If $(\bar x_1,\bar y_1)$ minimizes $f_1(x_1,y_1)+\nu^Ty_1$, then $-\bar y_1\in\partial(-g_1)(\nu)$. If $(\bar x_2,\bar y_2)$ minimizes $f_2(x_2,y_2)-\nu^Ty_2$, then $\bar y_2\in\partial(-g_2)(\nu)$. Hence</p>
+$$\bar y_2-\bar y_1\in\partial(-g)(\nu),$$
+<p>which is exactly the residual of the consistency constraint (with sign).</p></div>
+<p><em>Proof.</em> For any $\tilde\nu$, $g_1(\tilde\nu)$ is an infimum, so it is at most the value at the particular point $(\bar x_1,\bar y_1)$:</p>
+$$g_1(\tilde\nu)\le f_1(\bar x_1,\bar y_1)+\tilde\nu^T\bar y_1=g_1(\nu)+\bar y_1^T(\tilde\nu-\nu).$$
+<p>Multiplying by $-1$ gives $-g_1(\tilde\nu)\ge-g_1(\nu)+(-\bar y_1)^T(\tilde\nu-\nu)$, the subgradient inequality for $-g_1$ with subgradient $-\bar y_1$. The same argument with $-\nu^Ty_2$ gives $\bar y_2\in\partial(-g_2)(\nu)$, and the sum rule finishes. $\blacksquare$</p>
+<div class="thm"><p><strong>Dual decomposition (subgradient master).</strong> Repeat:</p>
+<ol>
+<li><em>Solve the dual subproblems</em> (possibly in parallel): find $x_1,y_1$ minimizing $f_1(x_1,y_1)+\nu^Ty_1$, and $x_2,y_2$ minimizing $f_2(x_2,y_2)-\nu^Ty_2$.</li>
+<li><em>Update the prices</em>: $\nu:=\nu-\alpha_k(y_2-y_1)$.</li>
+</ol></div>
+<p>The update is a subgradient step on the convex function $-g$, i.e. an ascent step on $g$. <strong>Step sizes:</strong> if $g$ is differentiable, a constant step that is small enough works, and so does a line search on $g$; if $g$ is nondifferentiable, use a diminishing, nonsummable rule such as $\alpha_k=\alpha/k$.</p>
+<p><strong>Lower bounds come for free.</strong> At every iteration, by weak duality,</p>
+$$p^\star\ge g(\nu)=f_1(x_1,y_1)+\nu^Ty_1+f_2(x_2,y_2)-\nu^Ty_2,$$
+<p>evaluated at the current iterates. The iterates themselves are generally infeasible: $y_1\ne y_2$. (If they happen to agree, the subgradient $y_2-y_1$ is zero, so $\nu$ maximizes $g$.)</p>
+<p><strong>Upper bounds from feasible points.</strong> Two ways to turn an iterate into a feasible point:</p>
+<ul>
+<li><em>Cheap:</em> replace both copies by their average $\bar y=(y_1+y_2)/2$, giving the feasible point $(x_1,\bar y)$, $(x_2,\bar y)$ and $p^\star\le f_1(x_1,\bar y)+f_2(x_2,\bar y)$. The average is the Euclidean projection of $(y_1,y_2)$ onto the subspace $\{y_1=y_2\}$, the closest consistent pair.</li>
+<li><em>Better:</em> fix $y=\bar y$ and re-solve the primal subproblems (2) and (3), giving $p^\star\le\phi_1(\bar y)+\phi_2(\bar y)$. This is never worse than the cheap bound, since $\phi_i(\bar y)\le f_i(x_i,\bar y)$, at the price of two more subproblem solves.</li>
+</ul>
+<p><strong>Economic interpretation.</strong> Think of two firms, each with private decisions $x_i$ and its own cost, linked by a traded resource: $y_1$ is the amount unit 1 consumes and $y_2$ the amount unit 2 produces, so $y_1=y_2$ says supply equals demand. Primal decomposition is central planning of quantities: the master dictates the transfer $y$ and adjusts it until total cost is minimal. Dual decomposition is a market: $\nu$ is a vector of resource prices, the master posts prices rather than quantities, unit 1 pays $\nu^Ty_1$ for what it buys and unit 2 earns $\nu^Ty_2$ for what it sells, and each unit minimizes its own cost including that payment. The master then moves prices to close the gap between supply and demand. In economics this is a <strong>price adjustment</strong> or <strong>tâtonnement</strong> process.</p>
+<p><strong>Recovering a primal solution.</strong> Finding the optimal prices $\nu^\star$ is not the end. One still needs optimal $x_1,x_2,y$. If $f_1$ and $f_2$ are strictly convex, the subproblem solutions found while evaluating $g_1,g_2$ converge to optimal primal values. In general this can fail (the connection to recovering a primal solution from a dual one was made in an earlier lesson). (From the slides.) In detail: the iterates are $\nu^{(k)}$, $(x_1^{(k)},y_1^{(k)})$, $(x_2^{(k)},y_2^{(k)})$; we may have price convergence $\nu^{(k)}\to\nu^\star$ and still not have $y_1^{(k)}-y_2^{(k)}\to0$, because at $\nu^\star$ a subproblem may have many minimizers and the one returned need not be consistent with the other. Strict convexity of the $f_i$ is the blunt instrument that rules this out. Practical fixes are to fix the allocation and evaluate the $\phi_i$, as in the "better" bound above, or to add a small regularization term $\epsilon\|y_i\|^2$ to each subproblem so that its minimizer becomes unique.</p>
+<p><strong>Infinite dual values.</strong> As with $\phi_i=\infty$ in primal decomposition, a dual subproblem can be unbounded below: $g_i(\nu)=-\infty$. This happens for some $\nu$ when $f_i$ grows only linearly in $y_i$, because then the linear term $\pm\nu^Ty_i$ can win. The fix is again a cutting plane, now separating the current price vector from $\operatorname{dom}g_i$, used to update the prices.</p>
+
+<h3>Simple example (§2.1)</h3>
+<div class="ex"><p><strong>Dual decomposition on the same piecewise-linear problem.</strong> Same data as §1.1 ($x_1,x_2\in\mathbf R^{20}$, each $f_i$ a maximum of 100 affine functions, scalar coupling). Now $\nu$ is scalar, so the master maximizes $g_1(\nu)+g_2(\nu)$ by bisection on $[-1,1]$, using the sign of $y_1-y_2$ as the supergradient. Each step solves the two dual subproblems separately at the current price. The optimal price is $\nu^\star\approx-0.27$.</p>
+<p><strong>The picture (Figure 3).</strong> Over $\nu\in[-1,1]$ the notes plot $g_1$, $g_2$ and $g_1+g_2$. All three are concave. The curves stop short of the ends of the interval ($g_1$ starts near $\nu=-0.75$, $g_2$ ends near $\nu=0.8$), which is consistent with the linear-growth situation described above: piecewise-linear $f_i$ grow linearly in $y_i$, so for large enough prices a subproblem is unbounded and $g_i=-\infty$. The sum peaks at about $1.71$ near $\nu\approx-0.27$, matching $p^\star$: there is no duality gap.</p>
+<p><strong>The picture (Figure 4).</strong> Over 15 bisection steps, three curves: the lower bound $g(\nu)$, which climbs from about $1.65$ to $1.71$ within roughly five steps; the cheap ("worse") upper bound $f_1(x_1,\bar y)+f_2(x_2,\bar y)$, which starts as high as about $2.55$, jumps around and settles around $1.76$–$1.8$; and the "better" upper bound $\phi_1(\bar y)+\phi_2(\bar y)$, which sits essentially on $1.71$ from the start. Re-solving the primal subproblems at the averaged coupling variable is worth the extra work.</p></div>
+
+<h3>Decomposition with constraints (§3)</h3>
+<p>So far the coupling was a shared variable. Subproblems can also be coupled through constraints that involve both sets of variables:</p>
+$$\begin{array}{ll}\text{minimize} & f_1(x_1)+f_2(x_2)\\ \text{subject to} & x_1\in\mathcal C_1,\quad x_2\in\mathcal C_2\\ & h_1(x_1)+h_2(x_2)\preceq0.\end{array}\qquad(7)$$
+<p>$\mathcal C_1,\mathcal C_2$ are the subproblems' own feasible sets, typically given by linear equalities and convex inequalities, and $h_1,h_2$ map into $\mathbf R^p$ with convex components. The $p$ constraints $h_1(x_1)+h_2(x_2)\preceq0$ are the <strong>complicating</strong> (or <strong>coupling</strong>) <strong>constraints</strong>: delete them and the problem separates. (From the slides.) They are best read as limits on $p$ resources shared by the two subproblems, with $h_i(x_i)$ the amount of each resource that subproblem $i$ uses (negative values mean it supplies the resource).</p>
+
+<h3>Primal decomposition (§3.1)</h3>
+<p>Introduce $t\in\mathbf R^p$, the vector of resources <strong>allocated</strong> to the first subproblem; the second then gets $-t$. The subproblems are</p>
+$$\begin{array}{ll}\text{minimize} & f_1(x_1)\\ \text{subject to} & x_1\in\mathcal C_1,\quad h_1(x_1)\preceq t,\end{array}\qquad(8)\qquad\qquad\begin{array}{ll}\text{minimize} & f_2(x_2)\\ \text{subject to} & x_2\in\mathcal C_2,\quad h_2(x_2)\preceq-t,\end{array}\qquad(9)$$
+<p>with optimal values $\phi_1(t)$ and $\phi_2(t)$. If $h_1(x_1)\preceq t$ and $h_2(x_2)\preceq-t$ then $h_1(x_1)+h_2(x_2)\preceq0$; conversely any feasible pair of (7) satisfies both with $t=h_1(x_1)$. So (7) is equivalent to the master problem of minimizing $\phi(t)=\phi_1(t)+\phi_2(t)$ over $t$, and for fixed $t$ the subproblems are independent.</p>
+<p>The master needs a subgradient of $\phi$, and it comes from the multipliers of the resource constraints. Consider a generic convex problem with a right-hand side $z$,</p>
+$$p(z)=\inf\{f(x)\mid x\in\mathcal X,\ h(x)\preceq z\},$$
+<p>and assume strong duality holds at $z\in\operatorname{dom}p$ with an optimal multiplier $\lambda(z)\succeq0$ for $h(x)\preceq z$.</p>
+<div class="thm"><p><strong>Sensitivity result.</strong> Under these assumptions $-\lambda(z)\in\partial p(z)$.</p></div>
+<p><em>Proof.</em> Take any $\tilde z\in\operatorname{dom}p$. Weak duality for the problem with right-hand side $\tilde z$, evaluated at the particular multiplier $\lambda(z)$, then rearranging:</p>
+$$\begin{aligned}p(\tilde z)&\ge\inf_{x\in\mathcal X}\big(f(x)+\lambda(z)^T(h(x)-\tilde z)\big)\\&=\inf_{x\in\mathcal X}\big(f(x)+\lambda(z)^T(h(x)-z)\big)+\lambda(z)^T(z-\tilde z)\\&=p(z)+(-\lambda(z))^T(\tilde z-z).\end{aligned}$$
+<p>The first line holds because $p(\tilde z)$ is at least the dual function of the $\tilde z$-problem at any $\lambda\succeq0$. The second adds and subtracts $\lambda(z)^Tz$ and pulls the constant out of the infimum. The third uses that $\lambda(z)$ is dual optimal for the $z$-problem with zero gap, so the remaining infimum equals $p(z)$. Since $\tilde z$ was arbitrary, $-\lambda(z)$ is a subgradient. $\blacksquare$</p>
+<p>(This is the global sensitivity result for perturbed problems from an earlier lesson on duality.) Apply it to the two subproblems. Let $\lambda_1$ be optimal for $h_1(x_1)\preceq t$ in (8) and $\lambda_2$ for $h_2(x_2)\preceq-t$ in (9). Then $-\lambda_1\in\partial\phi_1(t)$. For $\phi_2(t)=p_2(-t)$ the chain rule flips the sign: $-(-\lambda_2)=\lambda_2\in\partial\phi_2(t)$. So</p>
+$$\lambda_2-\lambda_1\in\partial\phi(t).$$
+<p>In words: a multiplier is the marginal cost of a resource. If subproblem 2 values the resource more ($\lambda_2\gt\lambda_1$ componentwise), the subgradient step $t:=t-\alpha(\lambda_2-\lambda_1)$ moves resource from subproblem 1 to subproblem 2. If $t\notin\operatorname{dom}\phi$ (a subproblem is infeasible for this allocation), a cutting plane separating $t$ from $\operatorname{dom}\phi$ is used instead.</p>
+<div class="thm"><p><strong>Primal decomposition with coupling constraints.</strong> Repeat:</p>
+<ol>
+<li><em>Solve the subproblems</em> (possibly in parallel): solve (8) for an optimal $x_1$ and multiplier $\lambda_1$, and (9) for $x_2$ and $\lambda_2$.</li>
+<li><em>Update the resource allocation</em>: $t:=t-\alpha_k(\lambda_2-\lambda_1)$.</li>
+</ol></div>
+<p>A key property: every iterate is feasible for the original problem (as long as both subproblems are feasible at the current $t$), because each subproblem respects its share of the resource. Primal decomposition therefore delivers a sequence of feasible points with decreasing objective in the best-so-far sense, but no lower bound.</p>
+
+<h3>Dual decomposition (§3.2)</h3>
+<p>Dualize only the coupling constraints, with $\lambda\in\mathbf R^p_+$. The <strong>partial Lagrangian</strong></p>
+$$L(x_1,x_2,\lambda)=f_1(x_1)+f_2(x_2)+\lambda^T\big(h_1(x_1)+h_2(x_2)\big)=\big(f_1(x_1)+\lambda^Th_1(x_1)\big)+\big(f_2(x_2)+\lambda^Th_2(x_2)\big)$$
+<p>is separable. Minimizing over $x_1\in\mathcal C_1$ and $x_2\in\mathcal C_2$ separately gives $g(\lambda)=g_1(\lambda)+g_2(\lambda)$, where $g_1(\lambda)$ and $g_2(\lambda)$ are the optimal values of</p>
+$$\begin{array}{ll}\text{minimize} & f_1(x_1)+\lambda^Th_1(x_1)\\ \text{subject to} & x_1\in\mathcal C_1,\end{array}\qquad(10)\qquad\qquad\begin{array}{ll}\text{minimize} & f_2(x_2)+\lambda^Th_2(x_2)\\ \text{subject to} & x_2\in\mathcal C_2.\end{array}\qquad(11)$$
+<p><strong>Subgradients.</strong> If $\bar x_i$ solves subproblem $i$, then by the same argument as in §2 ($g_i$ is an infimum of functions affine in $\lambda$, and $\bar x_i$ gives one of them touching it), $g_i(\tilde\lambda)\le g_i(\lambda)+h_i(\bar x_i)^T(\tilde\lambda-\lambda)$. So $h_i(\bar x_i)$ is a supergradient of $g_i$ and</p>
+$$-h_i(\bar x_i)\in\partial(-g_i)(\lambda),\qquad-h_1(\bar x_1)-h_2(\bar x_2)\in\partial(-g)(\lambda).$$
+<p>The dual problem maximizes $g$ over $\lambda\succeq0$, so a projected subgradient method is the natural master: step in the direction of the supergradient $h_1(\bar x_1)+h_2(\bar x_2)$, then project onto the nonnegative orthant, which just clips negative entries to zero.</p>
+<div class="thm"><p><strong>Dual decomposition with coupling constraints (projected subgradient master).</strong> Repeat:</p>
+<ol>
+<li><em>Solve the subproblems</em> (possibly in parallel): solve (10) for an optimal $\bar x_1$ and (11) for an optimal $\bar x_2$.</li>
+<li><em>Update the prices</em>: $\lambda:=\big(\lambda+\alpha_k(h_1(\bar x_1)+h_2(\bar x_2))\big)_+$.</li>
+</ol></div>
+<p><strong>Interpretation (from the slides).</strong> $\lambda$ is a price vector for the $p$ resources. Each subproblem pays for what it uses (or is paid for what it supplies) and minimizes its cost including that bill. The master raises the price of an over-subscribed resource ($h_1+h_2$ positive in that component) and lowers the price of an under-subscribed one, but never below zero.</p>
+<p><strong>Bounds.</strong> Each iteration gives the lower bound $p^\star\ge g(\lambda)=f_1(\bar x_1)+\lambda^Th_1(\bar x_1)+f_2(\bar x_2)+\lambda^Th_2(\bar x_2)$. The iterates need not be feasible: possibly $h_1(\bar x_1)+h_2(\bar x_2)\not\preceq0$. A feasible point, and an upper bound, can often be obtained at the cost of two more subproblem solves. When the coupling is violated, set</p>
+$$t=\frac{h_1(\bar x_1)-h_2(\bar x_2)}{2}\qquad(12)$$
+<p>and solve the primal subproblems (8) and (9) with this allocation. Formula (12) is the projection of the current usage pair $(h_1(\bar x_1),h_2(\bar x_2))$ onto the set of allocations of the form $(t,-t)$: minimizing $\|u_1-t\|^2+\|u_2+t\|^2$ over $t$ gives $t=(u_1-u_2)/2$. It may still happen that $t\notin\operatorname{dom}\phi$, but when $t\in\operatorname{dom}\phi$ the result is feasible and $\phi(t)\ge p^\star$.</p>
+
+<h3>Simple example (§3.3)</h3>
+<div class="ex"><p><strong>A QP with two coupling resource constraints.</strong> The problem is a strictly convex QP of the form (7) with $x_1,x_2\in\mathbf R^{20}$: each $f_i$ is a convex quadratic, each $\mathcal C_i$ is a polyhedron given by 100 linear inequalities, and the two subproblems share $p=2$ coupling linear inequalities ($h_i$ affine, $t\in\mathbf R^2$). The optimal value is $p^\star\approx-1.33$.</p>
+<p><em>Primal decomposition.</em> The notes run the subgradient master with constant step $\alpha_k=0.1$; the slide for this example states $\alpha_k=0.5/k$ instead.</p>
+<p><strong>The picture (Figures 5 and 6).</strong> Suboptimality $f^{(k)}-p^\star$ (log scale) falls from about $10^{-1}$ to about $10^{-2}$ in the first 20 iterations, then decreases slowly and with small wiggles to below $10^{-3}$ by iteration 100. The two components of the allocation $t$ to subsystem 1 move away from $0$: one rises steadily, quickly to about $0.5$ by iteration 20 and then slowly towards about $0.73$; the other dips slightly negative and settles near $-0.1$. The slow tail is typical of a subgradient master.</p>
+<p><em>Dual decomposition.</em> Subgradient master with $\alpha_k=0.5/k$. At each step a feasible point is built from the allocation (12) and the primal subproblems (8), (9); its objective is denoted $\hat f$.</p>
+<p><strong>The picture (Figures 7–9).</strong> The two resource prices oscillate for the first few iterations (one starts near $0.5$ and briefly drops to zero) and settle by about iteration 15 near $0.35$ and $0.25$. The lower bound $g(\lambda)$ rises from about $-1.8$ to $-1.33$ within about 5 iterations; the upper bound $\hat f$ jumps around early (as high as $-0.6$) and meets the lower bound by about iteration 20. On a log scale, $p^\star-g(\lambda)$ drops below $10^{-4}$ by iteration 20, and the certified gap $\hat f-g(\lambda)$ falls to about $10^{-4}$ by iteration 25 and about $10^{-5}$ by iteration 30. The notes observe that the best upper and lower bounds are already very close after roughly 5 iterations.</p></div>
+
+<h3>Coupling constraints and coupling variables (§3.4)</h3>
+<p>Apart from how the subgradients are computed, the two settings (shared variables, shared constraints) are really the same, and each can be rewritten as the other. Starting from (7), introduce variables $y_1,y_2$ that bound the coupling functions:</p>
+$$\begin{array}{ll}\text{minimize} & f_1(x_1)+f_2(x_2)\\ \text{subject to} & x_1\in\mathcal C_1,\quad h_1(x_1)\preceq y_1\\ & x_2\in\mathcal C_2,\quad h_2(x_2)\preceq-y_2\\ & y_1=y_2.\end{array}\qquad(13)$$
+<p>Each block $(x_i,y_i)$ now has its own constraints, and the only coupling is the consistency constraint $y_1=y_2$, exactly the form (5). (The common value of $y_1=y_2$ plays the role of $t$ in §3.1.)</p>
+<p>The general lesson: any two subproblems coupled through common variables, equality constraints or inequality constraints can be written in a <strong>standard form</strong>, two independent subproblems plus one consistency constraint equating a sub-vector of one with a sub-vector of the other. Primal or dual decomposition then applies directly; only the recipe for the master's subgradients changes from problem to problem.</p>
+
+<h3>More general decomposition structures (§4)</h3>
+<p>With more than two subsystems, different subsets of them can be coupled in different ways. A convenient language is a <strong>hypergraph</strong>:</p>
+<ul>
+<li><strong>nodes</strong> are subsystems, each owning local variables, an objective term and local constraints;</li>
+<li><strong>hyperedges</strong>, also called <strong>nets</strong>, are complicating variables or constraints, each touching the subsystems it involves. A net touching exactly two nodes is a <strong>link</strong>: a variable or constraint shared by that pair.</li>
+</ul>
+<p>(From the slides.) Without loss of generality all coupling can be taken to be through consistency constraints, by the device of §3.4.</p>
+<p><strong>The picture (Figure 10).</strong> The simplest structure: two boxes labelled 1 and 2 joined by one link, which is the setting of §§1–3.</p>
+<p><strong>The picture (Figure 11).</strong> A chain: boxes 1, 2, 3 in a row, with a link between 1 and 2 and a link between 2 and 3. In consistency-constraint form:</p>
+$$\begin{array}{ll}\text{minimize} & f_1(x_1,y_1)+f_2(x_2,y_2,y_3)+f_3(x_3,y_4)\\ \text{subject to} & (x_1,y_1)\in\mathcal C_1,\quad(x_2,y_2,y_3)\in\mathcal C_2,\quad(x_3,y_4)\in\mathcal C_3\\ & y_1=y_2,\quad y_3=y_4.\end{array}$$
+<p>Subsystem 1 has private $x_1$ and public $y_1$; subsystem 2 has private $x_2$ and public $y_2,y_3$; subsystem 3 has private $x_3$ and public $y_4$. The two edges are the constraints $y_1=y_2$ and $y_3=y_4$.</p>
+<p><strong>The picture (Figure 12).</strong> Five subsystems (boxes 1–5) and four nets $c_1,\dots,c_4$ drawn as dots with lines to the boxes they touch. Net $c_1$ is a genuine hyperedge: it requires three public variables, one from each of three subsystems, to be equal (the notes' text names subsystems 1, 2 and 3; the drawing attaches $c_1$ to boxes 1, 2 and 4). The others are links between pairs: in the drawing $c_2$ joins 2 and 5, $c_3$ joins 3 and 4, and $c_4$ joins 4 and 5.</p>
+<p><strong>How the two methods generalize (overview).</strong></p>
+<ul>
+<li><em>Primal:</em> each net carries one value. Every subsystem optimizes separately with the public values imposed by the nets it touches, and reports a subgradient for each of those nets. Each net adds up what it receives and updates its value.</li>
+<li><em>Dual:</em> each subsystem keeps its own copy of the public variables on its nets, plus a price for each copy. Subsystems optimize their private variables and their copies against these prices. Each net then compares the copies it connects and adjusts the prices to push them into agreement, and agreement means optimality.</li>
+</ul>
+
+<h3>General examples (§4.1)</h3>
+<ul>
+<li><strong>Optimal control.</strong> The state at time $t$ separates past from future: once it is fixed, decisions before and after $t$ no longer interact (this is what "state" means). The decomposition graph has one node per time $t=1,\dots,T$, each linked to its neighbours by the state equation: a linear chain, like Figure 11 extended.</li>
+<li><strong>Networks.</strong> A network can be cut into subnetworks interacting only through flows across their boundaries. A multicommodity flow problem splits into single-commodity problems coupled by the shared link capacities. In flow (rate) control, each flow is a subsystem and the flows are coupled by sharing link capacities; this is worked out in §5.</li>
+<li><strong>Image processing.</strong> If pixel variables interact only with nearby pixels, any strip wider than the interaction range that cuts the image in two is a set of complicating variables. Fix the strip (say a vertical band down the middle) and the left and right halves can be restored in parallel, and the halves can be cut again recursively.</li>
+<li><strong>Hierarchical design.</strong> A large circuit is built from subcircuits, each with many private design variables (device sizes) and a few that interact with other subcircuits (the load one presents to another, or a shared total power or area budget). Primal decomposition fixes the interface quantities, designs each subcircuit separately to meet them, and updates the interface to lower total cost. Dual decomposition lets each subcircuit choose its own interface values but charges it a price for its effect on the rest; the prices are then updated until the interfaces agree.</li>
+</ul>
+
+<h3>Framework for decomposition structures (§4.2)</h3>
+<p>There are $K$ subsystems. Subsystem $i$ has private variables $x_i\in\mathbf R^{n_i}$, public variables $y_i\in\mathbf R^{p_i}$, an objective $f_i(x_i,y_i)$ and a local constraint set $\mathcal C_i\subseteq\mathbf R^{n_i}\times\mathbf R^{p_i}$. The total objective is $\sum_{i=1}^Kf_i(x_i,y_i)$, subject to $(x_i,y_i)\in\mathcal C_i$.</p>
+<p>Coupling requires certain groups of scalar public variables to be equal; each group is a net. Stack all public variables into $y=(y_1,\dots,y_K)\in\mathbf R^p$, $p=p_1+\dots+p_K$, and write $(y)_i$ for the $i$th scalar entry of $y$ (not to be confused with the block $y_i$). With $N$ nets, let $z\in\mathbf R^N$ hold the common value on each net. The coupling is then $y=Ez$ with</p>
+$$E_{ij}=\begin{cases}1 & (y)_i\text{ belongs to net }j\\ 0 & \text{otherwise.}\end{cases}$$
+<p>$E\in\mathbf R^{p\times N}$ encodes the <strong>netlist</strong> (the set of hyperedges). Each row has exactly one $1$, since each public variable belongs to one net; (from the slides) the row of $E$ for a public variable in net $q$ is the unit vector $e_q^T$. Split the rows of $E$ into blocks $E_i\in\mathbf R^{p_i\times N}$ by subsystem, so that $y_i=E_iz$: the 0-1 matrix $E_i$ picks out of the net values those that subsystem $i$ sees. The problem is</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^Kf_i(x_i,y_i)\\ \text{subject to} & (x_i,y_i)\in\mathcal C_i,\quad i=1,\dots,K\\ & y_i=E_iz,\quad i=1,\dots,K,\end{array}\qquad(14)$$
+<p>with variables $x_i$, $y_i$ and the <strong>net variables</strong> $z$.</p>
+
+<h3>Primal decomposition (§4.3)</h3>
+<p>Fix $z$, and with it $y_i=E_iz$. The problem separates: each subsystem chooses its private $x_i$ alone. Let $\phi_i(y_i)$ be the optimal value of</p>
+$$\begin{array}{ll}\text{minimize} & f_i(x_i,y_i)\\ \text{subject to} & (x_i,y_i)\in\mathcal C_i\end{array}\qquad(15)$$
+<p>over $x_i$. Problem (14) is equivalent to the <strong>primal master problem</strong></p>
+$$\text{minimize}\quad\phi(z)=\sum_{i=1}^K\phi_i(E_iz).$$
+<p>If $g_i\in\partial\phi_i(y_i)$ for each $i$ (computed separately), the chain rule for an affine change of variables and the sum rule give</p>
+$$g=\sum_{i=1}^KE_i^Tg_i\in\partial\phi(z).$$
+<p>Since $E_i^T$ routes each entry of $g_i$ to the net its public variable belongs to, the subgradient component for net $j$ is simply the sum of the subgradient entries of all public variables on that net.</p>
+<div class="thm"><p><strong>Primal decomposition, general structure.</strong> Repeat:</p>
+<ol>
+<li><em>Distribute net variables to subsystems</em>: $y_i:=E_iz$, $i=1,\dots,K$.</li>
+<li><em>Optimize subsystems</em> (separately): solve (15) for optimal $x_i$ and $g_i\in\partial\phi_i(y_i)$.</li>
+<li><em>Collect and sum subgradients for each net</em>: $g:=\sum_{i=1}^KE_i^Tg_i$.</li>
+<li><em>Update net variables</em>: $z:=z-\alpha_kg$.</li>
+</ol></div>
+<p>The algorithm is <strong>decentralized</strong>. Every action is taken either by a subsystem, independently of the others, or by a net, independently of the other nets. Messages pass only between a subsystem and the nets adjacent to it. No subsystem needs to know about any other subsystem, and no net about any other net.</p>
+
+<h3>Dual decomposition (§4.4)</h3>
+<p>Dualize the consistency constraint $y=Ez$ with a multiplier $\nu\in\mathbf R^p$, split as $\nu=(\nu_1,\dots,\nu_K)$ by subsystem. The partial Lagrangian is</p>
+$$L(x,y,z,\nu)=\sum_{i=1}^Kf_i(x_i,y_i)+\nu^T(y-Ez)=\sum_{i=1}^K\big(f_i(x_i,y_i)+\nu_i^Ty_i\big)-\nu^TEz.$$
+<p><strong>Minimizing over $z$.</strong> $z$ is unconstrained and enters only through the linear term $-(E^T\nu)^Tz$. Its infimum is $-\infty$ unless $E^T\nu=0$, and $0$ if $E^T\nu=0$. So the dual function is finite only when</p>
+$$E^T\nu=0,$$
+<p>which says that, for every net, the prices on the public variables in that net sum to zero.</p>
+<p><strong>Minimizing over $(x_i,y_i)$.</strong> Let $g_i(\nu_i)$ be the optimal value of</p>
+$$\begin{array}{ll}\text{minimize} & f_i(x_i,y_i)+\nu_i^Ty_i\\ \text{subject to} & (x_i,y_i)\in\mathcal C_i.\end{array}\qquad(16)$$
+<p>As in §2, if $y_i$ is the optimal public part, then $-y_i\in\partial(-g_i)(\nu_i)$. The dual of (14) is</p>
+$$\begin{array}{ll}\text{maximize} & g(\nu)=\sum_{i=1}^Kg_i(\nu_i)\\ \text{subject to} & E^T\nu=0.\end{array}$$
+<p><strong>Projection onto the constraint set.</strong> Use a projected subgradient method. The feasible set is the subspace $\{\nu\mid E^T\nu=0\}$, and projection onto it is multiplication by</p>
+$$I-E(E^TE)^{-1}E^T.$$
+<p>This is cheap because $E^TE$ is diagonal: entry $(j,l)$ of $E^TE$ counts public variables lying in both net $j$ and net $l$, which is zero for $j\ne l$ since each variable is in one net. So</p>
+$$E^TE=\operatorname{diag}(d_1,\dots,d_N),$$
+<p>where the <strong>degree</strong> $d_j$ is the number of public variables (subsystem copies) attached to net $j$. For $u\in\mathbf R^p$:</p>
+<ul>
+<li>$E^Tu$ sums the entries of $u$ over each net, and $(E^TE)^{-1}E^Tu\in\mathbf R^N$ is the vector of per-net averages;</li>
+<li>$E(E^TE)^{-1}E^Tu\in\mathbf R^p$ replaces each entry of $u$ by the average over its net;</li>
+<li>so the projection of $u$ subtracts from each entry the average of its net.</li>
+</ul>
+<p>A supergradient of $g$ at $\nu$ is $y$; projecting it gives $y-E\hat z$ with $\hat z=(E^TE)^{-1}E^Ty$. Because $\nu$ already lies in the subspace, the projected step is $\nu:=\nu+\alpha_k(y-E\hat z)$, and $\nu$ stays feasible.</p>
+<div class="thm"><p><strong>Dual decomposition, general structure.</strong> Start from a price vector with $E^T\nu=0$ (for example $\nu=0$). Repeat:</p>
+<ol>
+<li><em>Optimize subsystems</em> (separately): solve (16) for $x_i,y_i$.</li>
+<li><em>Average the public variables over each net</em>: $\hat z:=(E^TE)^{-1}E^Ty$.</li>
+<li><em>Update the prices on public variables</em>: $\nu:=\nu+\alpha_k(y-E\hat z)$.</li>
+</ol></div>
+<p>This algorithm is decentralized in the same sense as the primal one: subsystems act independently, nets act independently (each net only averages the copies it connects), and communication is only between a subsystem and its nets.</p>
+<p><strong>Useful by-products.</strong> $\hat z$ is a reasonable estimate of the optimal net values $z^\star$; solving the primal subproblems (15) with $y_i=E_i\hat z$ gives a feasible point and hence an upper bound on $p^\star$. The vector $y-E\hat z=(I-E(E^TE)^{-1}E^T)y$ is the deviation of each copy from its net average, i.e. $y$ minus its projection onto the consistent set $\{y\mid y\in\operatorname{range}E\}$. Its norm $\|y-E\hat z\|$ measures how inconsistent the current public variables are.</p>
+<p><strong>A check of the price update.</strong> Suppose subsystem $i$'s copy on some net is above the net average. Its price rises, so in (16) the term $\nu_i^Ty_i$ penalizes that copy more next time and pushes it down; copies below average see their prices fall and are pulled up. Since the update is the deviation from the mean, the prices on each net keep summing to zero.</p>
+
+<h3>Example (§4.5)</h3>
+<div class="ex"><p><strong>Five subsystems, four nets.</strong> The structure is that of Figure 12. Each subsystem has 10 private variables (50 in total) and the 9 public variables are all scalar. Net $c_1$ ties three of them together, which counts as two equality constraints; the other three nets tie two each, one constraint apiece. So there are $2+1+1+1=5$ linear equality constraints ($9$ public variables minus $4$ nets). Each objective term is a convex quadratic plus a piecewise-linear function, and there are no local constraints. The notes report $p^\star\approx11.1$.</p>
+<p>Dual decomposition is run with fixed step $\alpha=0.5$. Each iteration produces two feasible points with $\hat y=E\hat z$: the cheap $(x,\hat y)$, keeping the private variables from the dual subproblems, and the better $(\hat x,\hat y)$, with $\hat x$ obtained by re-solving the primal subproblems (15) at $\hat y$.</p>
+<p><strong>The picture (Figures 13 and 14).</strong> Over 10 iterations, the lower bound $g(\nu)$ and the better upper bound $f(\hat x,\hat y)$ start close together (just under 2) and both settle within a few iterations; the cheap bound $f(x,\hat y)$ starts much higher (about 7.4) and comes down to meet them by about iteration 5. (On the plotted axis all three curves decrease and level off near $0.93$ rather than at the quoted $11.1$, and the curve labelled $g(\nu)$ comes down from above, although a lower bound can never exceed $p^\star$. The plotted values therefore do not match the text; read the figure only for how fast the three quantities come together.) The consistency residual $\|y-E\hat z\|$ falls roughly linearly on a log scale, from about $1$ to about $10^{-3}$ in 10 iterations.</p></div>
+
+<h3>Rate control (§5)</h3>
+<p>The first application. A network has $m$ links and carries $n$ flows, each along a fixed route (a subset of the links). Flow $j$ has a nonnegative rate $f_j$ and a utility $U_j:\mathbf R\to\mathbf R$, strictly concave and increasing, with $\operatorname{dom}U_j\subseteq\mathbf R_+$; the total utility is $U(f)=U_1(f_1)+\dots+U_n(f_n)$.</p>
+<p>The traffic $t_i$ on link $i$ is the sum of the rates of flows using it, $t=Rf$, where the <strong>routing</strong> (link-route) matrix is</p>
+$$R_{ij}=\begin{cases}1 & \text{flow }j\text{ passes over link }i\\ 0 & \text{otherwise,}\end{cases}\qquad R\in\mathbf R^{m\times n}.$$
+<p>Link $i$ has capacity $c_i\gt0$, and traffic may not exceed capacity: $Rf\preceq c$. The <strong>rate control problem</strong> is</p>
+$$\begin{array}{ll}\text{maximize} & U(f)\\ \text{subject to} & Rf\preceq c,\end{array}\qquad(17)$$
+<p>with variable $f\in\mathbf R^n$, a convex problem (concave maximization over a polyhedron). One natural decomposition: each flow is a subsystem, and each link capacity is a complicating constraint involving the flows that cross it. (From the slides.) Dual decomposition turns this into a decentralized method.</p>
+
+<h3>Dual decomposition (§5.1)</h3>
+<p>Work with the equivalent minimization of $-U$. With $\lambda\in\mathbf R^m_+$ for the capacity constraints,</p>
+$$L(f,\lambda)=-\sum_{j=1}^nU_j(f_j)+\lambda^T(Rf-c)=-\lambda^Tc+\sum_{j=1}^n\big(-U_j(f_j)+(r_j^T\lambda)f_j\big),$$
+<p>where $r_j$ is the $j$th column of $R$. (From the slides.) $\lambda_i$ is the price per unit of flow for using link $i$, and $r_j^T\lambda$ is the sum of the prices of the links on route $j$. The Lagrangian separates across flows, so</p>
+$$g(\lambda)=-\lambda^Tc+\sum_{j=1}^n\inf_{f_j}\big(-U_j(f_j)+(r_j^T\lambda)f_j\big)=-\lambda^Tc-\sum_{j=1}^n(-U_j)^*(-r_j^T\lambda),$$
+<p>using $\inf_{f_j}\big(-U_j(f_j)+\Lambda f_j\big)=-\sup_{f_j}\big((-\Lambda)f_j-(-U_j)(f_j)\big)=-(-U_j)^*(-\Lambda)$. The dual problem is</p>
+$$\begin{array}{ll}\text{maximize} & -\lambda^Tc-\sum_{j=1}^n(-U_j)^*(-r_j^T\lambda)\\ \text{subject to} & \lambda\succeq0.\end{array}\qquad(18)$$
+<p><strong>Supergradient.</strong> Let $\bar f_j$ solve the flow subproblem: minimize $-U_j(f_j)+(r_j^T\lambda)f_j$, i.e. $\bar f_j=\operatorname{argmax}\big(U_j(f_j)-(r_j^T\lambda)f_j\big)$, with $f_j\ge0$ implicit in $\operatorname{dom}U_j$. By the argument of §3.2, $R\bar f-c$ is a supergradient of $g$ at $\lambda$ (equivalently $c-R\bar f\in\partial(-g)(\lambda)$). A projected step in this direction, followed by clipping at zero, gives the algorithm.</p>
+<div class="thm"><p><strong>Dual decomposition rate control.</strong> Start from link prices $\lambda\succ0$ (for example $\lambda=\mathbf 1$). Repeat:</p>
+<ol>
+<li><em>Sum link prices along each route</em>: $\Lambda_j=r_j^T\lambda$.</li>
+<li><em>Optimize flows</em> (separately) using the route prices: $f_j:=\operatorname{argmax}\big(U_j(f_j)-\Lambda_jf_j\big)$.</li>
+<li><em>Calculate link capacity margins</em>: $s:=c-Rf$.</li>
+<li><em>Update link prices</em>: $\lambda:=(\lambda-\alpha_ks)_+$.</li>
+</ol></div>
+<p><strong>Decentralized and natural.</strong> A flow needs only the prices of the links it uses; a link needs only the rates of the flows that cross it. The economics is transparent: flow $j$ pays $\lambda_i$ per unit for each link $i$ on its route, so its bill is $\Lambda_jf_j$, and it picks the rate that maximizes utility minus bill. Each link looks at its margin $s_i=c_i-t_i$. Spare capacity ($s_i\gt0$) lowers its price, but not below zero; overload ($s_i\lt0$) raises it.</p>
+<p>(From the slides.) Because $U$ is strictly concave, each flow subproblem has a unique solution, so when the prices converge to optimal so do the flows. The iterates can be, and often are, infeasible ($Rf\not\preceq c$), with feasibility reached only in the limit. Throughout, $-g(\lambda)$ is an upper bound on the optimal utility $U^\star$.</p>
+<p><strong>Feasible flows.</strong> To get feasible rates at every step, back each flow off by the worst overload on its route. Define the link load factors $\eta_i=t_i/c_i$ with $t=Rf$ ($\eta_i\le1$: link $i$ within capacity; $\eta_i\gt1$: over capacity), and</p>
+$$f_j^{\mathrm{feas}}=\frac{f_j}{\max\{\eta_i\mid\text{flow }j\text{ passes over link }i\}},\qquad j=1,\dots,n.\qquad(19)$$
+<p><em>Why it is feasible.</em> Fix a link $i$ with $t_i\gt0$. Every flow $j$ crossing it has $\max_{l\in\text{route }j}\eta_l\ge\eta_i$, so $f_j^{\mathrm{feas}}\le f_j/\eta_i$ and</p>
+$$(Rf^{\mathrm{feas}})_i=\sum_{j\ni i}f_j^{\mathrm{feas}}\le\frac{1}{\eta_i}\sum_{j\ni i}f_j=\frac{t_i}{\eta_i}=c_i.\ \blacksquare$$
+<p>If every link on a route is under-used, the maximum is below one and the scheme actually increases that flow. (From the slides.) Computing $f^{\mathrm{feas}}$ is itself decentralized (each flow needs only the load factors on its route), and it is in effect one step of primal decomposition: an allocation of each link's capacity among the flows that use it, followed by optimizing the flows within their allocations.</p>
+
+<h3>Example (§5.2)</h3>
+<div class="ex"><p><strong>Ten flows, twelve links, log utility.</strong> $n=10$ flows and $m=12$ links; each flow uses 3 or 4 links, and each link carries about 3 flows. Capacities are drawn uniformly from $[0.1,1]$. The utility is $U_j(f_j)=\log f_j$ for every flow, which is argued to give fair allocations (the slides call the resulting flows <em>proportionally fair</em>).</p>
+<p><em>The flow subproblem in closed form.</em> Maximizing $\log f_j-\Lambda_jf_j$ over $f_j\gt0$: the derivative $1/f_j-\Lambda_j$ vanishes at</p>
+$$\bar f_j=\operatorname{argmax}\big(U_j(f_j)-\Lambda_jf_j\big)=\frac{1}{\Lambda_j},$$
+<p>so a flow's rate is the reciprocal of the total price on its route. Substituting back, the optimal value of the subproblem is $\log(1/\Lambda_j)-1$, so $(-U_j)^*(-\Lambda_j)=-1-\log\Lambda_j$ and the dual function is explicitly $g(\lambda)=-\lambda^Tc+\sum_j\big(1+\log r_j^T\lambda\big)$, which is differentiable on $\lambda\succ0$.</p>
+<p>Prices start at $\lambda=\mathbf 1$ and the step is constant, $\alpha_k=3$. Since $g$ is differentiable, a small enough constant step converges.</p>
+<p><strong>The picture (Figures 15 and 16).</strong> Over 100 iterations the upper bound $-g(\lambda)$ on the optimal utility falls from about $-16.5$, with a little early wobbling, and flattens near $-19.7$; the utility $U(f^{\mathrm{feas}})$ of the feasible flows (19) rises from about $-21.5$ to meet it near $-19.7$, most of the way within 20 iterations. The maximum capacity violation $\max_i(Rf-c)_i$ of the raw iterates decreases on a log scale from about $0.7$ to about $1.4\times10^{-2}$ after 100 iterations: the dual iterates are infeasible throughout, but by less and less.</p></div>
+
+<h3>Single commodity network flow (§6)</h3>
+<p>The second application. A connected directed graph has $n$ arcs (edges) and $p$ nodes. The flow on arc $j$ is $x_j$, positive if it goes in the arc's direction and negative otherwise. Node $i$ has a given external source ($s_i\gt0$, flow entering) or sink ($s_i\lt0$, flow leaving). At each node, flow must be conserved: inflow plus external supply equals outflow. This is $Ax+s=0$ with the <strong>node incidence matrix</strong></p>
+$$A_{ij}=\begin{cases}1 & \text{arc }j\text{ enters node }i\\ -1 & \text{arc }j\text{ leaves node }i\\ 0 & \text{otherwise,}\end{cases}\qquad A\in\mathbf R^{p\times n}.$$
+<p>Each column of $A$ is one arc, with $+1$ at its end node and $-1$ at its start node. Each row is one node, with $+1$ for incoming and $-1$ for outgoing arcs, so $(Ax)_i$ is net inflow at node $i$.</p>
+<p>Since every column sums to zero, $\mathbf 1^TA=0$. Two consequences. First, $Ax+s=0$ can only hold if $\mathbf 1^Ts=0$ (total supply equals total demand), which is assumed. Second, the $p$ equations are redundant; deleting any one leaves an independent system $\tilde Ax+\tilde s=0$ with the <strong>reduced incidence matrix</strong> $\tilde A\in\mathbf R^{(p-1)\times n}$ and reduced source vector $\tilde s\in\mathbf R^{p-1}$.</p>
+<p>The cost is separable, $\phi(x)=\sum_{j=1}^n\phi_j(x_j)$, with each arc cost $\phi_j:\mathbf R\to\mathbf R$ <strong>strictly convex</strong>. Other limits, such as $x_j\ge0$ (flow only along the arc direction), are imposed through $\operatorname{dom}\phi_j$. The <strong>single commodity network flow problem</strong> is</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{j=1}^n\phi_j(x_j)\\ \text{subject to} & Ax+s=0.\end{array}\qquad(20)$$
+<p>It is convex and standard methods (Newton's method, if the $\phi_j$ are twice differentiable) solve it easily. The point of dual decomposition here is a decentralized method.</p>
+
+<h3>Dual decomposition (§6.1)</h3>
+<p>With $\nu\in\mathbf R^p$ for the conservation equations,</p>
+$$L(x,\nu)=\phi(x)+\nu^T(Ax+s)=\nu^Ts+\sum_{j=1}^n\big(\phi_j(x_j)+(a_j^T\nu)x_j\big),$$
+<p>where $a_j$ is the $j$th column of $A$. Write $\Delta\nu_j=a_j^T\nu$: because $a_j$ has $+1$ at the end node and $-1$ at the start node, $\Delta\nu_j=\nu_{\text{end}(j)}-\nu_{\text{start}(j)}$. The $\nu_i$ will be read as <strong>potentials</strong> at the nodes and $\Delta\nu_j$ as the potential difference across arc $j$. Minimizing arc by arc,</p>
+$$g(\nu)=\inf_xL(x,\nu)=\nu^Ts+\sum_{j=1}^n\inf_{x_j}\big(\phi_j(x_j)+\Delta\nu_j\,x_j\big)=\nu^Ts-\sum_{j=1}^n\phi_j^*(-\Delta\nu_j),$$
+<p>with the conjugate $\phi_j^*(y)=\sup_{x_j}\big(yx_j-\phi_j(x_j)\big)$. The dual problem is the <strong>unconstrained</strong> concave maximization of $g(\nu)$ over $\nu\in\mathbf R^p$ (no sign constraints, since the primal constraints are equalities).</p>
+<p><strong>Only differences matter.</strong> $g(\nu+c\mathbf 1)=g(\nu)$ for every $c\in\mathbf R$: adding $c\mathbf 1$ leaves every $\Delta\nu_j$ unchanged because $a_j^T\mathbf 1=0$, and changes $\nu^Ts$ by $c\,\mathbf 1^Ts=0$. So one potential can be fixed at zero without loss of generality (a ground node).</p>
+<p><strong>No gap, and the primal comes back.</strong> The constraints are linear equalities, so (given a feasible flow in the relative interior of the domain) strong duality holds. Strict convexity of $\phi_j$ makes the maximizer of $yx_j-\phi_j(x_j)$ unique for each $y$; call it $x_j^*(y)$. If $\phi_j$ is differentiable, the optimality condition $y=\phi_j'(x_j)$ gives $x_j^*(y)=(\phi_j')^{-1}(y)$. Hence, once the optimal potentials $\nu^\star$ are known (by maximizing $g$), the optimal flows are</p>
+$$x_j^\star=x_j^*(-\Delta\nu_j^\star),$$
+<p>because the minimizer of $\phi_j(x_j)+\Delta\nu_jx_j$ is the maximizer of $(-\Delta\nu_j)x_j-\phi_j(x_j)$. The optimal flow on an arc is a function of the optimal potential difference across it, so it can be computed locally from the potentials at its two ends.</p>
+<p><strong>Supergradient.</strong> As before, the $\nu$-coefficient of the Lagrangian at the minimizing $x$ is a supergradient of $g$:</p>
+$$Ax^*(\Delta\nu)+s\ \text{ is a supergradient of }g,\qquad-(Ax^*(\Delta\nu)+s)\in\partial(-g)(\nu),$$
+<p>where $x^*(\Delta\nu)$ denotes the vector with entries $x_j^*(-\Delta\nu_j)$. This is the flow conservation residual. Its $i$th entry $a_i^Tx+s_i$, with $a_i^T$ the $i$th row of $A$, is the <strong>flow surplus</strong> at node $i$: inflow plus supply minus outflow.</p>
+<div class="thm"><p><strong>Dual decomposition network flow algorithm.</strong> Start from a potential vector $\nu$. Repeat:</p>
+<ol>
+<li><em>Determine arc flows from potential differences</em>: $x_j:=x_j^*(-\Delta\nu_j)$, $j=1,\dots,n$.</li>
+<li><em>Compute the flow surplus at each node</em>: $S_i:=a_i^Tx+s_i$, $i=1,\dots,p$.</li>
+<li><em>Update node potentials</em>: $\nu_i:=\nu_i+\alpha_kS_i$, $i=1,\dots,p$.</li>
+</ol>
+<p>Here $\alpha_k\gt0$ is a step length.</p></div>
+<p><strong>Everything is local.</strong> Step 1 for arc $j$ needs only the potentials at its two ends. Step 2 for node $i$ needs only the flows on arcs entering or leaving it. Step 3 needs only the node's own surplus. A node with positive surplus (too much arriving) raises its potential; since flow runs from higher to lower potential, this draws less flow in and sends more out. If the step length can also be chosen locally, the whole method is distributed: no arc or node needs the global topology or the other arcs' cost functions.</p>
+<p><strong>Bounds and feasibility.</strong> Each $g(\nu)$ is a lower bound on $p^\star$, although computing it requires gathering information from every arc. The iterates generally violate conservation, $Ax+s\ne0$, and satisfy it only in the limit. A feasible flow can be built from an iterate, for example by Euclidean projection onto $\{x\mid Ax+s=0\}$; this is efficient but not decentralized.</p>
+
+<h3>Analogy with electrical networks (§6.2)</h3>
+<p>Read the same graph as a circuit:</p>
+<ul>
+<li>$x_j$ is the current in branch $j$ (positive in the reference direction);</li>
+<li>$s_i$ is an external current injected at node $i$, and these must sum to zero;</li>
+<li>$Ax+s=0$ is Kirchhoff's current law (KCL);</li>
+<li>the dual variables $\nu_i$ are node potentials, measured relative to a ground (datum) node chosen arbitrarily, and $\Delta\nu_j$ is the voltage across branch $j$;</li>
+<li>each branch contains a nonlinear resistor with current-voltage characteristic $I_j=x_j^*(-V_j)$.</li>
+</ul>
+<p>The currents and potentials of this circuit are the optimal flows and optimal dual variables: the circuit solves the network flow problem, with branch characteristics determined by the arc costs. (Using analog circuits to solve such problems has in fact been proposed.) The subgradient algorithm becomes an iterative circuit solver: from the node potentials compute the branch currents, compute the KCL mismatch (excess current) at each node, and raise the potential where too much current arrives and lower it where too little arrives. With a constant step, the update behaves roughly like a capacitor from each node to ground, charging up with the excess current.</p>
+
+<h3>Example (§6.3)</h3>
+<div class="ex"><p><strong>Minimum queueing delay.</strong> Take the arc cost</p>
+$$\phi_j(x_j)=\frac{x_j}{c_j-x_j},\qquad\operatorname{dom}\phi_j=[0,c_j),$$
+<p>with capacities $c_j\gt0$. The domain forces flows to be nonnegative and strictly below capacity. This is the expected waiting time in an M/M/1 queue with exponential arrivals at rate $x_j$ and exponential service at rate $c_j$; it blows up as the load approaches capacity.</p>
+<p><em>The conjugate.</em> $\phi_j$ is increasing and strictly convex with $\phi_j'(x)=c_j/(c_j-x)^2$, so $\phi_j'(0)=1/c_j$. For $y\le1/c_j$ the function $yx-\phi_j(x)$ is maximized at $x=0$ (its derivative $y-\phi_j'(x)\le y-1/c_j\le0$), so $\phi_j^*(y)=0$. For $y\gt1/c_j$ set $y=c_j/(c_j-x)^2$, giving $x=c_j-\sqrt{c_j/y}$. Then $c_j-x=\sqrt{c_j/y}$, $\phi_j(x)=\sqrt{c_jy}-1$ and $yx=c_jy-\sqrt{c_jy}$, so</p>
+$$\phi_j^*(y)=\begin{cases}(\sqrt{c_jy}-1)^2 & y\gt1/c_j\\ 0 & y\le1/c_j.\end{cases}$$
+<p>(From the slides.) This conjugate is differentiable (both pieces have value and slope $0$ at $y=1/c_j$), so the dual function is differentiable and a fixed step size is appropriate.</p>
+<p><em>The flow as a function of potentials.</em> From $x_j^*(y)$ above with $y=-\Delta\nu_j=\nu_{\text{start}(j)}-\nu_{\text{end}(j)}$, the potential <em>drop</em> along the arc,</p>
+$$x_j^*(-\Delta\nu_j)=\operatorname*{argmin}_{0\le z\lt c_j}\big(\phi_j(z)+\Delta\nu_jz\big)=\begin{cases}c_j-\sqrt{c_j/(-\Delta\nu_j)} & -\Delta\nu_j\gt1/c_j\\ 0 & -\Delta\nu_j\le1/c_j.\end{cases}\qquad(21)$$
+<p>Flow runs only from higher to lower potential, and only once the drop exceeds the threshold $1/c_j$.</p>
+<p><strong>The picture (Figure 17).</strong> Left: $\phi(x)$ for $c=1$, zero at $x=0$ and rising steeply towards a vertical asymptote at $x=1$. Right: $\phi^*(y)$, identically zero for $y\le1$ and then rising smoothly and convexly (to about $2$ at $y=6$).</p>
+<p><strong>The picture (Figure 18).</strong> The flow-versus-potential characteristic for $c_j=1$, plotted against the potential drop: zero up to a drop of $1$, then increasing and concave, approaching the capacity $1$ from below (about $0.7$ at a drop of $10$). Read as the current-voltage curve of a nonlinear resistor, it is <strong>diode-like</strong>: current passes only in the reference direction.</p>
+<p><em>The instance.</em> $p=5$ nodes, $n=7$ arcs (Figure 19), all capacities $c_j=1$, incidence matrix and sources</p>
+$$A=\begin{bmatrix}-1 & -1 & 0 & 0 & 0 & 0 & 0\\ 1 & 0 & -1 & -1 & 0 & 0 & 0\\ 0 & 1 & 1 & 0 & -1 & -1 & 0\\ 0 & 0 & 0 & 1 & 1 & 0 & -1\\ 0 & 0 & 0 & 0 & 0 & 1 & 1\end{bmatrix},\qquad s=(0.2,\,0.6,\,0,\,0,\,-0.8).$$
+<p>Reading the columns: arc 1 goes $1\to2$, arc 2 $1\to3$, arc 3 $2\to3$, arc 4 $2\to4$, arc 5 $3\to4$, arc 6 $3\to5$, arc 7 $4\to5$. Flow $0.2$ enters at node 1 and $0.6$ at node 2, and $0.8$ leaves at node 5; $\mathbf 1^Ts=0$ as required.</p>
+<p><em>The method.</em> Start from $\nu=0$, keep $\nu_5$ fixed at zero (ground), update the other four potentials, constant step size (justified because $g$ is differentiable; small enough steps converge).</p>
+<p><strong>The picture (Figure 20).</strong> The optimal solution, drawn on the network: node potentials $\nu^\star\approx(4.74,\,4.90,\,3.18,\,2.45,\,0)$ and, next to each arc, the potential drop $\nu_{\text{start}}-\nu_{\text{end}}$: $-0.16$ on arc 1, $1.56$ on arc 2, $1.72$ on arc 3, $2.45$ on arc 4, $0.72$ on arc 5, $3.18$ on arc 6, $2.45$ on arc 7. Arcs 1 and 5 have drops below the threshold $1$ and carry no flow (drawn dashed); arc widths show the flows on the others. From (21), the flows are about $x_2\approx0.20$, $x_3\approx0.24$, $x_4\approx0.36$, $x_6\approx0.44$, $x_7\approx0.36$, which satisfy conservation at every node (for example node 2: $0.6=x_3+x_4$). The total delay, and the optimal value, is $p^\star\approx2.48$.</p>
+<p><strong>The picture (Figures 21–23).</strong> The dual value $g(\nu^{(k)})$ for steps $\alpha=0.3,1,3$ over 100 iterations: with $\alpha=1$ it rises quickly and (slides) reaches $p^\star=2.48$ in about 40 iterations; with $\alpha=0.3$ it climbs more slowly and is still slightly below after 100; with $\alpha=3$ it jumps up fast but then oscillates around $2.1$–$2.2$ without converging. The primal residual $\|Ax^{(k)}+s\|_2$ (the norm of the supergradient) tells the same story: for $\alpha=1$ it decays smoothly to $4.6\times10^{-3}$ after 100 iterations, for $\alpha=0.3$ it plateaus near $0.9$ for about 30 iterations and then decays to about $0.15$, and for $\alpha=3$ it stalls at about $0.65$. For $\alpha=1$ the four free potentials rise monotonically from $0$ and level off at their optimal values, with $\nu_2\gt\nu_1\gt\nu_3\gt\nu_4$, while $\nu_5=0$ throughout.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Complicating <em>variable</em> $y$: primal decomposition fixes $y$, solves the subproblems separately for $\phi_i(y)$, and minimizes the convex master $\phi_1(y)+\phi_2(y)$; a subgradient is $g_1+g_2$, with $(0,g_i)$ a subgradient of $f_i$ at the subproblem optimum.</li>
+<li>Dual decomposition: copy $y$ into $y_1,y_2$, dualize $y_1=y_2$ with price $\nu$; dual subproblems give $g_i$ (conjugates $-f_1^*(0,-\nu)$, $-f_2^*(0,\nu)$); the supergradient is the consistency residual $y_1-y_2$, so $\nu:=\nu-\alpha_k(y_2-y_1)$. Each step gives a lower bound; averaging $\bar y$ (and re-solving for $\phi_i(\bar y)$) gives upper bounds.</li>
+<li>Prices converging does not guarantee consistent primal iterates; strict convexity, re-solving at a fixed allocation, or $\epsilon\|y_i\|^2$ regularization fixes this.</li>
+<li>Complicating <em>constraints</em> $h_1(x_1)+h_2(x_2)\preceq0$: primal decomposition allocates $t$ and $-t$, uses $\lambda_2-\lambda_1\in\partial\phi(t)$ (because $-\lambda(z)\in\partial p(z)$), and keeps every iterate feasible. Dual decomposition prices the resources, $\lambda:=(\lambda+\alpha_k(h_1(\bar x_1)+h_2(\bar x_2)))_+$, and recovers feasibility via $t=(h_1-h_2)/2$.</li>
+<li>Coupling variables and coupling constraints are interchangeable; any structure can be written as subsystems with consistency constraints $y=Ez$ on a hypergraph of nets.</li>
+<li>General primal: $g=\sum_iE_i^Tg_i$, $z:=z-\alpha_kg$. General dual: $E^T\nu=0$, $E^TE=\operatorname{diag}(d_j)$, $\hat z$ = net averages, $\nu:=\nu+\alpha_k(y-E\hat z)$. Both are decentralized.</li>
+<li>Rate control: link prices $\lambda$, route price $\Lambda_j=r_j^T\lambda$, flow $\operatorname{argmax}(U_j-\Lambda_jf_j)$ ($=1/\Lambda_j$ for log utility), $\lambda:=(\lambda-\alpha_k(c-Rf))_+$; $f^{\mathrm{feas}}_j=f_j/\max_{i\in\text{route}}\eta_i$ is feasible.</li>
+<li>Network flow: potentials $\nu$, flow determined by the potential drop across each arc, potentials updated by the node flow surplus; it is an iterative solver for a nonlinear resistive circuit obeying KCL. The 5-node queueing example has $p^\star\approx2.48$, converging for $\alpha=1$ but not $\alpha=3$.</li>
+</ul>

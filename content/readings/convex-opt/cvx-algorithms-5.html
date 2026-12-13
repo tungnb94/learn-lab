@@ -1,0 +1,515 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §10.1–10.4 section by section, in the book's notation: equality constrained problems and their KKT systems, Newton's method with equality constraints, the infeasible start Newton method, and the numerical linear algebra of solving KKT systems. The matching EE364a material is slide deck 10 (equality constrained minimization).</p>
+
+<h3>Equality constrained minimization problems (§10.1)</h3>
+<p>The problem of this chapter is</p>
+$$\begin{array}{ll}\text{minimize} & f(x)\\ \text{subject to} & Ax=b,\end{array}\tag{10.1}$$
+<p>where $f:\mathbf{R}^n\to\mathbf{R}$ is convex and twice continuously differentiable, and $A\in\mathbf{R}^{p\times n}$ has $\operatorname{rank}A=p\lt n$. The rank assumption says two things: there are fewer equality constraints than variables, and the constraints are linearly independent (no row of $A$ is a combination of the others). It is assumed that an optimal point $x^\star$ exists, and $p^\star=\inf\{f(x)\mid Ax=b\}=f(x^\star)$.</p>
+<p>From the earlier lessons on optimality conditions and on KKT conditions, $x^\star\in\operatorname{dom}f$ is optimal for (10.1) if and only if some $\nu^\star\in\mathbf{R}^p$ satisfies</p>
+$$Ax^\star=b,\qquad\nabla f(x^\star)+A^T\nu^\star=0.\tag{10.2}$$
+<p>So solving (10.1) is the same as solving the KKT equations (10.2), a system of $n+p$ equations in the $n+p$ unknowns $(x^\star,\nu^\star)$. The first block, $Ax^\star=b$, are the <strong>primal feasibility equations</strong>; they are linear. The second block, $\nabla f(x^\star)+A^T\nu^\star=0$, are the <strong>dual feasibility equations</strong>; they are nonlinear unless $f$ is quadratic. In a few cases (10.2) can be solved analytically; the most important is quadratic $f$, treated in §10.1.1.</p>
+<p>Three broad strategies are available.</p>
+<ul>
+<li><strong>Elimination</strong> (§10.1.2): parametrize the feasible set, which turns (10.1) into an unconstrained problem that the methods of the previous lessons can solve.</li>
+<li><strong>Duality</strong> (§10.1.3): if the dual function is twice differentiable, maximize it by an unconstrained method and recover $x^\star$ from the dual solution.</li>
+<li><strong>Newton's method extended to handle the constraints directly</strong> (§10.2–10.3), the main subject of the chapter.</li>
+</ul>
+<p>The direct methods are often preferable, for two reasons. Elimination and dualization tend to destroy structure such as sparsity, while a method that keeps the constraints explicit can exploit it. And conceptually, a method that handles the constraints directly is a method for solving the optimality conditions (10.2) themselves.</p>
+
+<h3>Equality constrained convex quadratic minimization (§10.1.1)</h3>
+<p>Consider</p>
+$$\begin{array}{ll}\text{minimize} & f(x)=(1/2)x^TPx+q^Tx+r\\ \text{subject to} & Ax=b,\end{array}\tag{10.3}$$
+<p>with $P\in\mathbf{S}^n_+$ and $A\in\mathbf{R}^{p\times n}$. This problem matters in its own right, and it is the building block of the equality constrained Newton method: each Newton step will solve a problem of exactly this form.</p>
+<p>Since $\nabla f(x)=Px+q$, the optimality conditions (10.2) are $Ax^\star=b$ and $Px^\star+q+A^T\nu^\star=0$, or in block form</p>
+$$\begin{bmatrix}P & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}x^\star\\ \nu^\star\end{bmatrix}=\begin{bmatrix}-q\\ b\end{bmatrix}.\tag{10.4}$$
+<div class="thm"><p><strong>Definition (KKT system, KKT matrix).</strong> The $n+p$ linear equations (10.4) in the $n+p$ variables $(x^\star,\nu^\star)$ are the <strong>KKT system</strong> of the equality constrained quadratic problem (10.3). Its coefficient matrix is the <strong>KKT matrix</strong>.</p></div>
+<p>Three cases arise.</p>
+<ul>
+<li><strong>KKT matrix nonsingular:</strong> there is exactly one optimal primal-dual pair $(x^\star,\nu^\star)$.</li>
+<li><strong>KKT matrix singular, system solvable:</strong> every solution is an optimal pair (the conditions are sufficient for convex problems).</li>
+<li><strong>System not solvable:</strong> the quadratic problem is infeasible or unbounded below.</li>
+</ul>
+<p><em>Proof of the last case.</em> A linear system $Kz=c$ with symmetric $K$ is unsolvable exactly when $c\notin\mathcal{R}(K)=\mathcal{N}(K)^\perp$, i.e. when some $y\in\mathcal{N}(K)$ has $y^Tc\ne0$; flipping the sign of $y$ if necessary, $y^Tc\gt0$. With $K$ the KKT matrix, $y=(v,w)$ and $c=(-q,b)$, this says there are $v\in\mathbf{R}^n$, $w\in\mathbf{R}^p$ with</p>
+$$Pv+A^Tw=0,\qquad Av=0,\qquad-q^Tv+b^Tw\gt0.$$
+<p>If the problem is infeasible there is nothing more to show. Otherwise let $\hat x$ be feasible. Since $Av=0$, every point $\hat x+tv$ is feasible. Expand $f$ along this line, using $Pv=-A^Tw$ (so $v^TP\hat x=-w^TA\hat x=-b^Tw$ and $v^TPv=-w^TAv=0$):</p>
+$$\begin{aligned}f(\hat x+tv)&=f(\hat x)+t(v^TP\hat x+q^Tv)+(1/2)t^2v^TPv\\&=f(\hat x)+t(-\hat x^TA^Tw+q^Tv)-(1/2)t^2w^TAv\\&=f(\hat x)+t(-b^Tw+q^Tv).\end{aligned}$$
+<p>The coefficient of $t$ is negative, so $f$ decreases without bound as $t\to\infty$ along a feasible line. $\blacksquare$</p>
+<h4>Nonsingularity of the KKT matrix</h4>
+<p>Keep the assumptions $P\in\mathbf{S}^n_+$ and $\operatorname{rank}A=p\lt n$. Each of the following is equivalent to nonsingularity of the KKT matrix:</p>
+<ul>
+<li>$\mathcal{N}(P)\cap\mathcal{N}(A)=\{0\}$: $P$ and $A$ have no nonzero common null vector.</li>
+<li>$Ax=0,\ x\ne0\ \Longrightarrow\ x^TPx\gt0$: $P$ is positive definite on the nullspace of $A$.</li>
+<li>$F^TPF\succ0$, where $F\in\mathbf{R}^{n\times(n-p)}$ is any matrix with $\mathcal{R}(F)=\mathcal{N}(A)$.</li>
+</ul>
+<p>In particular, $P\succ0$ guarantees a nonsingular KKT matrix. The book leaves the equivalences as exercise 10.1; the argument is short. <em>Proof.</em> Suppose $(x,z)$ is in the nullspace of the KKT matrix: $Px+A^Tz=0$ and $Ax=0$. Multiplying the first equation by $x^T$ gives $x^TPx=-(Ax)^Tz=0$, and for $P\succeq0$ that forces $Px=0$. So $x\in\mathcal{N}(P)\cap\mathcal{N}(A)$. If that intersection is $\{0\}$, then $x=0$, so $A^Tz=0$, and $z=0$ because $A$ has full row rank: the KKT matrix is nonsingular. Conversely, a nonzero $x\in\mathcal{N}(P)\cap\mathcal{N}(A)$ gives the nonzero null vector $(x,0)$. The first and second conditions are equivalent because for $P\succeq0$, $x^TPx=0$ if and only if $Px=0$. The second and third are equivalent because the vectors $x$ with $Ax=0$ are exactly the vectors $Fu$, and $Fu\ne0$ if and only if $u\ne0$ ($F$ has full column rank $n-p$, its range being $(n-p)$-dimensional). $\blacksquare$</p>
+
+<h3>Eliminating equality constraints (§10.1.2)</h3>
+<p>The elimination approach, introduced in an earlier lesson on equivalent problems, removes the constraints by parametrizing the affine feasible set. Find a matrix $F\in\mathbf{R}^{n\times(n-p)}$ and a vector $\hat x\in\mathbf{R}^n$ with</p>
+$$\{x\mid Ax=b\}=\{Fz+\hat x\mid z\in\mathbf{R}^{n-p}\}.$$
+<p>Any particular solution of $Ax=b$ serves as $\hat x$, and any matrix whose range is $\mathcal{N}(A)$ serves as $F$. The <strong>reduced</strong> or <strong>eliminated</strong> problem is the unconstrained problem</p>
+$$\text{minimize}\quad\tilde f(z)=f(Fz+\hat x)\tag{10.5}$$
+<p>in the variable $z\in\mathbf{R}^{n-p}$. From its solution $z^\star$, the solution of (10.1) is $x^\star=Fz^\star+\hat x$.</p>
+<p><strong>Recovering a dual variable.</strong> An optimal $\nu^\star$ can be constructed as</p>
+$$\nu^\star=-(AA^T)^{-1}A\nabla f(x^\star).$$
+<p>($AA^T$ is invertible because $A$ has full row rank.) To justify it, the dual feasibility condition</p>
+$$\nabla f(x^\star)+A^T\big(-(AA^T)^{-1}A\nabla f(x^\star)\big)=0\tag{10.6}$$
+<p>must be checked. Stack $F^T$ on top of $A$ and multiply the left side of (10.6) by it:</p>
+$$\begin{bmatrix}F^T\\ A\end{bmatrix}\Big(\nabla f(x^\star)-A^T(AA^T)^{-1}A\nabla f(x^\star)\Big)=\begin{bmatrix}F^T\nabla f(x^\star)-(AF)^T(AA^T)^{-1}A\nabla f(x^\star)\\ A\nabla f(x^\star)-AA^T(AA^T)^{-1}A\nabla f(x^\star)\end{bmatrix}=0.$$
+<p>The top block vanishes because $F^T\nabla f(x^\star)=\nabla\tilde f(z^\star)=0$ ($z^\star$ minimizes $\tilde f$) and $AF=0$; the bottom block vanishes identically. The stacked $n\times n$ matrix is nonsingular: its rows are a basis of $\mathcal{N}(A)$ (the columns of $F$) together with a basis of $\mathcal{R}(A^T)=\mathcal{N}(A)^\perp$ (the rows of $A$), $n-p$ plus $p$ independent vectors. Hence the vector in parentheses is zero, which is (10.6).</p>
+<div class="ex"><p><strong>Optimal allocation with resource constraint (Example 10.1).</strong></p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^nf_i(x_i)\\ \text{subject to} & \sum_{i=1}^nx_i=b,\end{array}$$
+<p>with each $f_i:\mathbf{R}\to\mathbf{R}$ convex and twice differentiable and $b\in\mathbf{R}$ given. Read it as dividing a fixed budget $b$ of a single resource among $n$ otherwise independent activities, where $f_i(x_i)$ is the cost of giving $x_i$ to activity $i$.</p>
+<p>Eliminate $x_n$ via $x_n=b-x_1-\cdots-x_{n-1}$. This corresponds to</p>
+$$\hat x=be_n,\qquad F=\begin{bmatrix}I\\ -\mathbf{1}^T\end{bmatrix}\in\mathbf{R}^{n\times(n-1)}:$$
+<p>$\hat x$ puts the whole budget on activity $n$, and $AF=\mathbf{1}^T\begin{bmatrix}I\\ -\mathbf{1}^T\end{bmatrix}=\mathbf{1}^T-\mathbf{1}^T=0$. The reduced problem is</p>
+$$\text{minimize}\quad f_n(b-x_1-\cdots-x_{n-1})+\sum_{i=1}^{n-1}f_i(x_i)$$
+<p>in the variables $x_1,\dots,x_{n-1}$.</p></div>
+<h4>Choice of elimination matrix</h4>
+<p>The elimination matrix is far from unique. If $F$ is one valid choice and $T\in\mathbf{R}^{(n-p)\times(n-p)}$ is nonsingular, then $\tilde F=FT$ is also valid, because $\mathcal{R}(\tilde F)=\mathcal{R}(F)=\mathcal{N}(A)$. Conversely, any two valid choices are related this way: the columns of each form a basis of the same $(n-p)$-dimensional subspace, and the change-of-basis matrix is the nonsingular $T$ with $\tilde F=FT$.</p>
+<p>Using $\tilde F$ instead of $F$ means solving</p>
+$$\text{minimize}\quad f(\tilde F\tilde z+\hat x)=f\big(F(T\tilde z)+\hat x\big),$$
+<p>which is the reduced problem for $F$ after the change of variables $z=T\tilde z$. So choosing a different elimination matrix is nothing more than a linear change of coordinates in the reduced problem. (For Newton's method, which is affine invariant, the choice therefore does not matter at all.)</p>
+
+<h3>Solving equality constrained problems via the dual (§10.1.3)</h3>
+<p>A second approach solves the dual and then recovers $x^\star$, as in the earlier lesson on solving the primal via the dual. The dual function of (10.1) is</p>
+$$\begin{aligned}g(\nu)&=-b^T\nu+\inf_x\big(f(x)+\nu^TAx\big)\\&=-b^T\nu-\sup_x\big((-A^T\nu)^Tx-f(x)\big)\\&=-b^T\nu-f^*(-A^T\nu),\end{aligned}$$
+<p>with $f^*$ the conjugate of $f$, so the dual problem is</p>
+$$\text{maximize}\quad-b^T\nu-f^*(-A^T\nu).$$
+<p>Because an optimal point exists, Slater's condition holds: the constraints are affine, so only a feasible point in the (open) domain of $f$ is needed, and $x^\star$ is one. Hence strong duality holds and the dual optimum is attained: there is $\nu^\star$ with $g(\nu^\star)=p^\star$.</p>
+<p>When $g$ is twice differentiable, the unconstrained methods of the previous lessons can maximize it. ($g$ need not be twice differentiable even when $f$ is.) From an optimal $\nu^\star$ one then reconstructs $x^\star$, which is not always straightforward (see the earlier lesson).</p>
+<div class="ex"><p><strong>Equality constrained analytic center (Example 10.2).</strong></p>
+$$\begin{array}{ll}\text{minimize} & f(x)=-\sum_{i=1}^n\log x_i\\ \text{subject to} & Ax=b,\end{array}\tag{10.7}$$
+<p>with $A\in\mathbf{R}^{p\times n}$ and the implicit constraint $x\succ0$.</p>
+<p><em>The conjugate.</em> For one coordinate, $\sup_{x\gt0}(yx+\log x)$ is finite only for $y\lt0$, where the maximizer is $x=-1/y$ and the value is $-1-\log(-y)$. Summing,</p>
+$$f^*(y)=\sum_{i=1}^n\big(-1-\log(-y_i)\big)=-n-\sum_{i=1}^n\log(-y_i),\qquad\operatorname{dom}f^*=-\mathbf{R}^n_{++}.$$
+<p><em>The dual.</em> Substituting $y=-A^T\nu$,</p>
+$$\text{maximize}\quad g(\nu)=-b^T\nu+n+\sum_{i=1}^n\log(A^T\nu)_i,\tag{10.8}$$
+<p>with implicit constraint $A^T\nu\succ0$.</p>
+<p><em>Recovering $x$.</em> The dual feasibility equation can be solved in closed form: the minimizer of $L(x,\nu)$ satisfies</p>
+$$\nabla f(x)+A^T\nu=-(1/x_1,\dots,1/x_n)+A^T\nu=0,\qquad\text{so}\qquad x_i(\nu)=1/(A^T\nu)_i.\tag{10.9}$$
+<p>So (10.7) can be solved by maximizing the unconstrained dual (10.8) and then applying (10.9).</p></div>
+
+<h3>Newton's method with equality constraints (§10.2)</h3>
+<p>The extension of Newton's method to (10.1) differs from the unconstrained method in only two ways. The starting point must be feasible ($x\in\operatorname{dom}f$ and $Ax=b$), and the Newton step is redefined so that it respects the constraints; in particular it is a <em>feasible direction</em>, $A\Delta x_{\mathrm{nt}}=0$, so that feasibility is never lost.</p>
+
+<h3>The Newton step (§10.2.1)</h3>
+<h4>Definition via second-order approximation</h4>
+<p>At a feasible $x$, replace $f$ by its second-order Taylor approximation and keep the constraint:</p>
+$$\begin{array}{ll}\text{minimize} & \hat f(x+v)=f(x)+\nabla f(x)^Tv+(1/2)v^T\nabla^2f(x)v\\ \text{subject to} & A(x+v)=b,\end{array}\tag{10.10}$$
+<p>in the variable $v$. This is an equality constrained convex quadratic problem of the form (10.3).</p>
+<div class="thm"><p><strong>Definition (Newton step with equality constraints).</strong> The Newton step $\Delta x_{\mathrm{nt}}$ at a feasible $x$ is the solution of (10.10), assuming its KKT matrix is nonsingular. By §10.1.1 (with $P=\nabla^2f(x)$, $q=\nabla f(x)$, and constraint $Av=b-Ax=0$) it is characterized by</p>
+$$\begin{bmatrix}\nabla^2f(x) & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\mathrm{nt}}\\ w\end{bmatrix}=\begin{bmatrix}-\nabla f(x)\\ 0\end{bmatrix},\tag{10.11}$$
+<p>where $w$ is the optimal dual variable of the quadratic problem. The step is defined only at points where this KKT matrix is nonsingular.</p></div>
+<p>In words, $\Delta x_{\mathrm{nt}}$ is what must be added to $x$ to solve the problem when $f$ is replaced by its quadratic model. If $f$ is exactly quadratic, $x+\Delta x_{\mathrm{nt}}$ solves (10.1) exactly and $w$ is the optimal dual variable $\nu^\star$. This suggests that when $f$ is nearly quadratic, $x+\Delta x_{\mathrm{nt}}$ is a very good estimate of $x^\star$ and $w$ a good estimate of $\nu^\star$.</p>
+<h4>Solution of linearized optimality conditions</h4>
+<p>A second derivation starts from the optimality conditions $Ax^\star=b$, $\nabla f(x^\star)+A^T\nu^\star=0$. Put $x+\Delta x_{\mathrm{nt}}$ in place of $x^\star$ and $w$ in place of $\nu^\star$, and replace the gradient by its linearization at $x$:</p>
+$$A(x+\Delta x_{\mathrm{nt}})=b,\qquad\nabla f(x+\Delta x_{\mathrm{nt}})+A^Tw\approx\nabla f(x)+\nabla^2f(x)\Delta x_{\mathrm{nt}}+A^Tw=0.$$
+<p>With $Ax=b$, these become $A\Delta x_{\mathrm{nt}}=0$ and $\nabla^2f(x)\Delta x_{\mathrm{nt}}+A^Tw=-\nabla f(x)$, which are exactly (10.11). The Newton step is the step that solves the linearized KKT conditions.</p>
+<h4>The Newton decrement</h4>
+<div class="thm"><p><strong>Definition (Newton decrement with equality constraints).</strong></p>
+$$\lambda(x)=\big(\Delta x_{\mathrm{nt}}^T\nabla^2f(x)\Delta x_{\mathrm{nt}}\big)^{1/2}.\tag{10.12}$$</div>
+<p>This is the same expression as in the unconstrained case, and it has the same meanings: for instance, it is the length of the Newton step in the norm defined by the Hessian. (Note that the unconstrained formula $(\nabla f^T\nabla^2f^{-1}\nabla f)^{1/2}$ no longer applies, because $\Delta x_{\mathrm{nt}}$ is not $-\nabla^2f^{-1}\nabla f$.)</p>
+<p>Two key identities carry over. Multiply the first block row of (10.11) by $\Delta x_{\mathrm{nt}}^T$ and use $A\Delta x_{\mathrm{nt}}=0$:</p>
+$$\nabla f(x)^T\Delta x_{\mathrm{nt}}=-\Delta x_{\mathrm{nt}}^T\big(\nabla^2f(x)\Delta x_{\mathrm{nt}}+A^Tw\big)=-\Delta x_{\mathrm{nt}}^T\nabla^2f(x)\Delta x_{\mathrm{nt}}=-\lambda(x)^2.$$
+<p>First, the minimum of the quadratic model over the feasible set is attained at $v=\Delta x_{\mathrm{nt}}$, so</p>
+$$f(x)-\inf\{\hat f(x+v)\mid A(x+v)=b\}=-\nabla f(x)^T\Delta x_{\mathrm{nt}}-\tfrac12\Delta x_{\mathrm{nt}}^T\nabla^2f(x)\Delta x_{\mathrm{nt}}=\lambda(x)^2-\tfrac12\lambda(x)^2=\lambda(x)^2/2,\tag{10.13}$$
+<p>exactly as without constraints (this is the book's exercise 10.6). So $\lambda(x)^2/2$ estimates $f(x)-p^\star$ from the quadratic model, and $\lambda(x)$, or a multiple of $\lambda(x)^2$, is the basis of a good stopping criterion. Second, the directional derivative along the Newton step is</p>
+$$\frac{d}{dt}f(x+t\Delta x_{\mathrm{nt}})\Big|_{t=0}=\nabla f(x)^T\Delta x_{\mathrm{nt}}=-\lambda(x)^2,\tag{10.14}$$
+<p>which is what the line search uses.</p>
+<h4>Feasible descent direction</h4>
+<p>Let $Ax=b$. A vector $v$ is a <strong>feasible direction</strong> if $Av=0$; then every point $x+tv$ is feasible. It is a <strong>descent direction</strong> for $f$ at $x$ if $f(x+tv)\lt f(x)$ for all small $t\gt0$. The Newton step is a feasible descent direction unless $x$ is optimal (in which case $\Delta x_{\mathrm{nt}}=0$): $A\Delta x_{\mathrm{nt}}=0$ is the second block of (10.11), and (10.14) gives a negative directional derivative whenever $\lambda(x)\ne0$.</p>
+<h4>Affine invariance</h4>
+<p>Let $T\in\mathbf{R}^{n\times n}$ be nonsingular and $\bar f(y)=f(Ty)$. Then</p>
+$$\nabla\bar f(y)=T^T\nabla f(Ty),\qquad\nabla^2\bar f(y)=T^T\nabla^2f(Ty)T,$$
+<p>and the constraint $Ax=b$ becomes $ATy=b$. The Newton step for minimizing $\bar f(y)$ subject to $ATy=b$ solves</p>
+$$\begin{bmatrix}T^T\nabla^2f(Ty)T & T^TA^T\\ AT & 0\end{bmatrix}\begin{bmatrix}\Delta y_{\mathrm{nt}}\\ \bar w\end{bmatrix}=\begin{bmatrix}-T^T\nabla f(Ty)\\ 0\end{bmatrix}.$$
+<p>The first block row is $T^T\big(\nabla^2f(x)T\Delta y_{\mathrm{nt}}+A^T\bar w+\nabla f(x)\big)=0$ with $x=Ty$; cancel the nonsingular $T^T$. The second is $A(T\Delta y_{\mathrm{nt}})=0$. These are (10.11) for the pair $(T\Delta y_{\mathrm{nt}},\bar w)$, so by uniqueness</p>
+$$T\Delta y_{\mathrm{nt}}=\Delta x_{\mathrm{nt}},\qquad w=\bar w.$$
+<p>The Newton steps are related by the same change of coordinates as the points, and the decrement is the same in both coordinate systems.</p>
+
+<h3>Newton's method with equality constraints (§10.2.2)</h3>
+<p>The algorithm is word for word the unconstrained one, with the new step.</p>
+<div class="thm"><p><strong>Algorithm 10.1 (Newton's method for equality constrained minimization).</strong></p>
+<p><strong>given</strong> a starting point $x\in\operatorname{dom}f$ with $Ax=b$, tolerance $\epsilon\gt0$.<br><strong>repeat</strong></p>
+<ol>
+<li>Compute the Newton step and decrement $\Delta x_{\mathrm{nt}}$, $\lambda(x)$.</li>
+<li><em>Stopping criterion.</em> <strong>quit</strong> if $\lambda^2/2\le\epsilon$.</li>
+<li><em>Line search.</em> Choose a step size $t$ by backtracking line search.</li>
+<li><em>Update.</em> $x:=x+t\Delta x_{\mathrm{nt}}$.</li>
+</ol></div>
+<p>It is a <strong>feasible descent method</strong>: every iterate is feasible, and $f(x^{(k+1)})\lt f(x^{(k)})$ unless $x^{(k)}$ is optimal. It requires the KKT matrix to be invertible at every iterate; the precise assumptions for convergence are in §10.2.4.</p>
+
+<h3>Newton's method and elimination (§10.2.3)</h3>
+<p>The iterates of Algorithm 10.1 coincide with those of the unconstrained Newton method applied to the reduced problem (10.5). Let $\mathcal{R}(F)=\mathcal{N}(A)$, $\operatorname{rank}F=n-p$, $A\hat x=b$. The reduced objective $\tilde f(z)=f(Fz+\hat x)$ has</p>
+$$\nabla\tilde f(z)=F^T\nabla f(Fz+\hat x),\qquad\nabla^2\tilde f(z)=F^T\nabla^2f(Fz+\hat x)F.$$
+<p>By the third nonsingularity criterion of §10.1.1 (with $P=\nabla^2f(x)\succeq0$), the KKT matrix</p>
+$$\begin{bmatrix}\nabla^2f(x) & A^T\\ A & 0\end{bmatrix}$$
+<p>is invertible if and only if $\nabla^2\tilde f(z)=F^T\nabla^2f(x)F$ is invertible (positive definite). So the constrained Newton step is defined exactly when the reduced Newton step is.</p>
+<p>The reduced Newton step is</p>
+$$\Delta z_{\mathrm{nt}}=-\nabla^2\tilde f(z)^{-1}\nabla\tilde f(z)=-(F^T\nabla^2f(x)F)^{-1}F^T\nabla f(x),\tag{10.15}$$
+<p>where $x=Fz+\hat x$, and it moves $x$ in the direction</p>
+$$F\Delta z_{\mathrm{nt}}=-F(F^T\nabla^2f(x)F)^{-1}F^T\nabla f(x).$$
+<div class="thm"><p><strong>Claim.</strong> $F\Delta z_{\mathrm{nt}}=\Delta x_{\mathrm{nt}}$, the Newton step defined by (10.11).</p></div>
+<p><em>Proof.</em> Set $\Delta x_{\mathrm{nt}}=F\Delta z_{\mathrm{nt}}$ and $w=-(AA^T)^{-1}A\big(\nabla f(x)+\nabla^2f(x)\Delta x_{\mathrm{nt}}\big)$, and check the defining equations</p>
+$$\nabla^2f(x)\Delta x_{\mathrm{nt}}+A^Tw+\nabla f(x)=0,\qquad A\Delta x_{\mathrm{nt}}=0.\tag{10.16}$$
+<p>The second holds because $AF=0$. For the first, multiply by the nonsingular matrix $\begin{bmatrix}F^T\\ A\end{bmatrix}$ from §10.1.2:</p>
+$$\begin{bmatrix}F^T\\ A\end{bmatrix}\big(\nabla^2f(x)\Delta x_{\mathrm{nt}}+A^Tw+\nabla f(x)\big)=\begin{bmatrix}F^T\nabla^2f(x)\Delta x_{\mathrm{nt}}+F^TA^Tw+F^T\nabla f(x)\\ A\nabla^2f(x)\Delta x_{\mathrm{nt}}+AA^Tw+A\nabla f(x)\end{bmatrix}=0.$$
+<p>Top block: $F^TA^T=(AF)^T=0$, and $F^T\nabla^2f(x)F\Delta z_{\mathrm{nt}}=-F^T\nabla f(x)$ by (10.15). Bottom block: zero by the choice of $w$. Since the multiplying matrix is nonsingular, (10.16) holds, and by uniqueness of the solution of (10.11), $F\Delta z_{\mathrm{nt}}$ is the Newton step. $\blacksquare$</p>
+<p>The decrements agree as well:</p>
+$$\tilde\lambda(z)^2=\Delta z_{\mathrm{nt}}^T\nabla^2\tilde f(z)\Delta z_{\mathrm{nt}}=\Delta z_{\mathrm{nt}}^TF^T\nabla^2f(x)F\Delta z_{\mathrm{nt}}=\Delta x_{\mathrm{nt}}^T\nabla^2f(x)\Delta x_{\mathrm{nt}}=\lambda(x)^2.$$
+<p>Because the step, the decrement (hence the stopping rule) and the function values along the step all coincide, the backtracking line searches make the same choices too: the two methods generate the same sequence, $x^{(k)}=Fz^{(k)}+\hat x$.</p>
+
+<h3>Convergence analysis (§10.2.4)</h3>
+<p>Since equality constrained Newton <em>is</em> unconstrained Newton on the reduced problem, everything known about the latter transfers. In practice it behaves exactly like unconstrained Newton: once $x^{(k)}$ is near $x^\star$, convergence is extremely fast, reaching high accuracy in a few iterations.</p>
+<h4>Assumptions</h4>
+<ul>
+<li>The sublevel set $S=\{x\mid x\in\operatorname{dom}f,\ f(x)\le f(x^{(0)}),\ Ax=b\}$ is closed, where $x^{(0)}\in\operatorname{dom}f$ and $Ax^{(0)}=b$. This holds if $f$ is closed.</li>
+<li>On $S$, $\nabla^2f(x)\preceq MI$, and
+$$\left\|\begin{bmatrix}\nabla^2f(x) & A^T\\ A & 0\end{bmatrix}^{-1}\right\|_2\le K,\tag{10.17}$$
+i.e. the inverse KKT matrix exists and is bounded on $S$.</li>
+<li>On $S$, $\nabla^2f$ is Lipschitz: $\|\nabla^2f(x)-\nabla^2f(\tilde x)\|_2\le L\|x-\tilde x\|_2$.</li>
+</ul>
+<h4>Bounded inverse KKT matrix assumption</h4>
+<p>Condition (10.17) takes over the role of strong convexity. With no equality constraints it reads $\|\nabla^2f(x)^{-1}\|_2\le K$ on $S$, and one can take $K=1/m$ when $\nabla^2f(x)\succeq mI$ with $m\gt0$. With constraints it is not a lower bound on the smallest eigenvalue of the Hessian. The KKT matrix is symmetric and (when nonsingular) has $n$ positive and $p$ negative eigenvalues; (10.17) says that all of them stay at least $1/K$ away from zero.</p>
+<h4>Analysis via the eliminated problem</h4>
+<p>The three assumptions imply that $\tilde f$ and the starting point $z^{(0)}$ (with $x^{(0)}=\hat x+Fz^{(0)}$) satisfy the assumptions of the classical unconstrained analysis, with constants $\tilde m$, $\tilde M$, $\tilde L$. Hence Algorithm 10.1 converges to $x^\star$, and $\nu^\star$ is obtained as well. Most of the transfer is routine (book exercise 10.4); for example $\nabla^2\tilde f=F^T\nabla^2fF\preceq M\|F\|_2^2I$. The one subtle step is a lower bound on the reduced Hessian.</p>
+<div class="thm"><p><strong>Claim.</strong> The bounded inverse condition (10.17) and $\nabla^2f(x)\preceq MI$ imply $\nabla^2\tilde f(z)\succeq mI$ on $S$, with</p>
+$$m=\frac{\sigma_{\min}(F)^2}{K^2M},\tag{10.18}$$
+<p>which is positive because $F$ has full column rank.</p></div>
+<p><em>Proof.</em> By contradiction. Write $H=\nabla^2f(x)$ and suppose $F^THF\not\succeq mI$. Then there is $u$ with $\|u\|_2=1$ and $u^TF^THFu\lt m$, i.e. $\|H^{1/2}Fu\|_2\lt m^{1/2}$. Since $AF=0$,</p>
+$$\begin{bmatrix}H & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}Fu\\ 0\end{bmatrix}=\begin{bmatrix}HFu\\ 0\end{bmatrix}.$$
+<p>For any invertible matrix $M_0$ and vector $y\ne0$, $\|M_0^{-1}\|_2\ge\|y\|_2/\|M_0y\|_2$ (apply $M_0^{-1}$ to $M_0y$). With $y=(Fu,0)$,</p>
+$$\left\|\begin{bmatrix}H & A^T\\ A & 0\end{bmatrix}^{-1}\right\|_2\ge\frac{\|(Fu,0)\|_2}{\|(HFu,0)\|_2}=\frac{\|Fu\|_2}{\|HFu\|_2}.$$
+<p>Now $\|Fu\|_2\ge\sigma_{\min}(F)$ (as $\|u\|_2=1$), and</p>
+$$\|HFu\|_2\le\|H^{1/2}\|_2\|H^{1/2}Fu\|_2\lt M^{1/2}m^{1/2}.$$
+<p>Therefore</p>
+$$\left\|\begin{bmatrix}H & A^T\\ A & 0\end{bmatrix}^{-1}\right\|_2\ge\frac{\|Fu\|_2}{\|HFu\|_2}\gt\frac{\sigma_{\min}(F)}{M^{1/2}m^{1/2}}=K,$$
+<p>where the last equality is (10.18) solved for $K$. This contradicts (10.17). $\blacksquare$</p>
+<h4>Convergence analysis for self-concordant functions</h4>
+<p>If $f$ is self-concordant, so is $\tilde f(z)=f(Fz+\hat x)$ (composition with an affine map). So the self-concordant analysis of the previous lesson applies verbatim: the number of iterations to reach accuracy $\epsilon$ is at most</p>
+$$\frac{20-8\alpha}{\alpha\beta(1-2\alpha)^2}\big(f(x^{(0)})-p^\star\big)+\log_2\log_2(1/\epsilon),$$
+<p>with $\alpha$, $\beta$ the backtracking parameters, as in (9.56).</p>
+
+<h3>Infeasible start Newton method (§10.3)</h3>
+<p>The method of §10.2 is a feasible descent method: it needs a feasible starting point and keeps all iterates feasible. This section generalizes Newton's method to starting points, and iterates, that violate $Ax=b$.</p>
+
+<h3>Newton step at infeasible points (§10.3.1)</h3>
+<p>Let $x\in\operatorname{dom}f$ be the current point, not necessarily with $Ax=b$. The aim is a step $\Delta x$ with $x+\Delta x$ approximately satisfying the optimality conditions. Substitute $x+\Delta x$ for $x^\star$ and $w$ for $\nu^\star$, and linearize the gradient, $\nabla f(x+\Delta x)\approx\nabla f(x)+\nabla^2f(x)\Delta x$:</p>
+$$A(x+\Delta x)=b,\qquad\nabla f(x)+\nabla^2f(x)\Delta x+A^Tw=0.$$
+<p>This time $Ax=b$ cannot be used to simplify the first equation. In block form,</p>
+$$\begin{bmatrix}\nabla^2f(x) & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x\\ w\end{bmatrix}=-\begin{bmatrix}\nabla f(x)\\ Ax-b\end{bmatrix}.\tag{10.19}$$
+<p>The only difference from (10.11) is the second block of the right side, which contains the residual $Ax-b$ of the equality constraints. At a feasible $x$ it vanishes and (10.19) reduces to (10.11). Since the two definitions agree wherever both apply, the solution of (10.19) is also denoted $\Delta x_{\mathrm{nt}}$ and called the Newton step at $x$.</p>
+<h4>Interpretation as primal-dual Newton step</h4>
+<p>A <strong>primal-dual method</strong> updates both the primal variable $x$ and the dual variable $\nu$, aiming to satisfy the optimality conditions approximately. Write the optimality conditions as $r(x^\star,\nu^\star)=0$, where $r:\mathbf{R}^n\times\mathbf{R}^p\to\mathbf{R}^n\times\mathbf{R}^p$ is</p>
+$$r(x,\nu)=\big(r_{\mathrm{dual}}(x,\nu),\,r_{\mathrm{pri}}(x,\nu)\big),\qquad r_{\mathrm{dual}}(x,\nu)=\nabla f(x)+A^T\nu,\qquad r_{\mathrm{pri}}(x,\nu)=Ax-b,$$
+<p>the <strong>dual residual</strong> and <strong>primal residual</strong>. Write $y=(x,\nu)$. The first-order Taylor approximation of $r$ near the current $y$ is</p>
+$$r(y+z)\approx\hat r(y+z)=r(y)+Dr(y)z,$$
+<p>with $Dr(y)\in\mathbf{R}^{(n+p)\times(n+p)}$ the derivative of $r$ at $y$.</p>
+<div class="thm"><p><strong>Definition (primal-dual Newton step).</strong> $\Delta y_{\mathrm{pd}}=(\Delta x_{\mathrm{pd}},\Delta\nu_{\mathrm{pd}})$ is the step that zeroes the linear model:</p>
+$$Dr(y)\Delta y_{\mathrm{pd}}=-r(y).\tag{10.20}$$</div>
+<p>Both $x$ and $\nu$ are treated as variables, so the step has a primal and a dual part. Since $Dr$ has blocks $\partial r_{\mathrm{dual}}/\partial x=\nabla^2f(x)$, $\partial r_{\mathrm{dual}}/\partial\nu=A^T$, $\partial r_{\mathrm{pri}}/\partial x=A$, $\partial r_{\mathrm{pri}}/\partial\nu=0$, equation (10.20) is</p>
+$$\begin{bmatrix}\nabla^2f(x) & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\mathrm{pd}}\\ \Delta\nu_{\mathrm{pd}}\end{bmatrix}=-\begin{bmatrix}r_{\mathrm{dual}}\\ r_{\mathrm{pri}}\end{bmatrix}=-\begin{bmatrix}\nabla f(x)+A^T\nu\\ Ax-b\end{bmatrix}.\tag{10.21}$$
+<p>Move $A^T\nu$ to the left and write $\nu^+=\nu+\Delta\nu_{\mathrm{pd}}$:</p>
+$$\begin{bmatrix}\nabla^2f(x) & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\mathrm{pd}}\\ \nu^+\end{bmatrix}=-\begin{bmatrix}\nabla f(x)\\ Ax-b\end{bmatrix},\tag{10.22}$$
+<p>which is (10.19). So the solutions of (10.19), (10.21) and (10.22) are related by</p>
+$$\Delta x_{\mathrm{nt}}=\Delta x_{\mathrm{pd}},\qquad w=\nu^+=\nu+\Delta\nu_{\mathrm{pd}}.$$
+<p>The infeasible Newton step is the primal part of the primal-dual Newton step, and $w$ is the updated dual variable. The two forms emphasize different things. (10.21) shows the steps as the solution of a linear system whose right side is the pair of residuals. (10.22) shows that neither the primal step nor the updated dual variable depends on the current $\nu$: the dual variable is only needed to measure the residual.</p>
+<h4>Residual norm reduction property</h4>
+<p>At an infeasible point the Newton direction need not be a descent direction for $f$. From (10.19), $\nabla f(x)=-\nabla^2f(x)\Delta x-A^Tw$ and $A\Delta x=-(Ax-b)$, so</p>
+$$\frac{d}{dt}f(x+t\Delta x)\Big|_{t=0}=\nabla f(x)^T\Delta x=-\Delta x^T\big(\nabla^2f(x)\Delta x+A^Tw\big)=-\Delta x^T\nabla^2f(x)\Delta x+(Ax-b)^Tw,$$
+<p>which can be positive unless $Ax=b$. What does decrease is the norm of the residual. From (10.20),</p>
+$$\frac{d}{dt}\|r(y+t\Delta y_{\mathrm{pd}})\|_2^2\Big|_{t=0}=2r(y)^TDr(y)\Delta y_{\mathrm{pd}}=-2r(y)^Tr(y).$$
+<p>Since $\frac{d}{dt}\|r\|_2^2=2\|r\|_2\frac{d}{dt}\|r\|_2$, dividing by $2\|r(y)\|_2$ gives</p>
+$$\frac{d}{dt}\|r(y+t\Delta y_{\mathrm{pd}})\|_2\Big|_{t=0}=-\|r(y)\|_2.\tag{10.23}$$
+<p>So $\|r\|_2$ can serve as the measure of progress, for instance in the line search. (In the feasible method, $f$ plays this role, at least until the quadratic phase.)</p>
+<h4>Full step feasibility property</h4>
+<p>By construction (the second block of (10.19)),</p>
+$$A(x+\Delta x_{\mathrm{nt}})=b.\tag{10.24}$$
+<p>So a unit step produces a feasible point. From then on the Newton step is a feasible direction ($A\Delta x_{\mathrm{nt}}=0$), and all later iterates stay feasible whatever step sizes are used.</p>
+<p>A damped step $t\in[0,1]$ scales the primal residual. With $x^+=x+t\Delta x_{\mathrm{nt}}$ and (10.24), i.e. $A\Delta x_{\mathrm{nt}}=-(Ax-b)$,</p>
+$$r^+_{\mathrm{pri}}=A(x+t\Delta x_{\mathrm{nt}})-b=(1-t)(Ax-b)=(1-t)r_{\mathrm{pri}}.$$
+<p>If $x^{(i+1)}=x^{(i)}+t^{(i)}\Delta x^{(i)}_{\mathrm{nt}}$ for $i=0,\dots,k-1$, with $\Delta x^{(i)}_{\mathrm{nt}}$ the Newton step at $x^{(i)}\in\operatorname{dom}f$ and $t^{(i)}\in[0,1]$, then by induction</p>
+$$r^{(k)}=\Big(\prod_{i=0}^{k-1}(1-t^{(i)})\Big)r^{(0)},\qquad r^{(i)}=Ax^{(i)}-b.$$
+<p>The primal residual always points in the direction of the initial residual and shrinks at every step; once a full step is taken it is zero forever.</p>
+
+<h3>Infeasible start Newton method (§10.3.2)</h3>
+<p>The method uses the step (10.19) from any $x^{(0)}\in\operatorname{dom}f$, not necessarily with $Ax^{(0)}=b$, and also the dual part of the step: $\Delta\nu_{\mathrm{nt}}=w-\nu$ in the notation of (10.19), which equals $\Delta\nu_{\mathrm{pd}}$ in (10.21).</p>
+<div class="thm"><p><strong>Algorithm 10.2 (infeasible start Newton method).</strong></p>
+<p><strong>given</strong> a starting point $x\in\operatorname{dom}f$, $\nu$, tolerance $\epsilon\gt0$, $\alpha\in(0,1/2)$, $\beta\in(0,1)$.<br><strong>repeat</strong></p>
+<ol>
+<li>Compute primal and dual Newton steps $\Delta x_{\mathrm{nt}}$, $\Delta\nu_{\mathrm{nt}}$.</li>
+<li><em>Backtracking line search on $\|r\|_2$.</em> $t:=1$. <strong>while</strong> $\|r(x+t\Delta x_{\mathrm{nt}},\nu+t\Delta\nu_{\mathrm{nt}})\|_2\gt(1-\alpha t)\|r(x,\nu)\|_2$, $t:=\beta t$.</li>
+<li><em>Update.</em> $x:=x+t\Delta x_{\mathrm{nt}}$, $\nu:=\nu+t\Delta\nu_{\mathrm{nt}}$.</li>
+</ol>
+<p><strong>until</strong> $Ax=b$ and $\|r(x,\nu)\|_2\le\epsilon$.</p></div>
+<p>Compared with Algorithm 10.1 there are three changes: the search direction contains correction terms driven by the primal residual; the line search measures progress by $\|r\|_2$ instead of $f$; and the method stops when the iterate is primal feasible and the (dual) residual is small.</p>
+<p>About the line search: evaluating $\|r\|_2$ is usually only slightly more expensive than evaluating $f$. The line search terminates after finitely many backtracking steps because, by (10.23), the exit condition holds for all small enough $t$ (the residual norm decreases at rate $\|r\|_2$, which exceeds the required rate $\alpha\|r\|_2$). The trial points must also lie in $\operatorname{dom}f$, as usual.</p>
+<p>By (10.24), once a step of length one is taken the iterate is feasible, and from then on the search direction coincides with that of the feasible method of §10.2. Variations are common. One may switch to the feasible method once feasibility is reached (line search on $f$, stop when $\lambda(x)^2/2\le\epsilon$). After feasibility, the two methods differ only in their backtracking and exit rules and behave very similarly.</p>
+<h4>Using infeasible start Newton method to simplify initialization</h4>
+<p>The main advantage of the infeasible start method is initialization. If $\operatorname{dom}f=\mathbf{R}^n$, starting the feasible method only needs a solution of $Ax=b$, so the infeasible variant offers convenience but nothing more. When $\operatorname{dom}f\ne\mathbf{R}^n$, however, finding a point in $\operatorname{dom}f$ with $Ax=b$ can be a real problem. If $\operatorname{dom}f$ is complicated and might not meet $\{z\mid Az=b\}$, a phase I method (a later lesson) is probably the best tool: it finds such a point or proves there is none. If $\operatorname{dom}f$ is simple and known to contain a point with $Ax=b$, the infeasible start method is a simple alternative.</p>
+<p>A typical case is $\operatorname{dom}f=\mathbf{R}^n_{++}$, as in the equality constrained analytic centering problem of Example 10.2,</p>
+$$\begin{array}{ll}\text{minimize} & -\sum_{i=1}^n\log x_i\\ \text{subject to} & Ax=b.\end{array}\tag{10.25}$$
+<p>Starting the feasible method requires some $x^{(0)}\succ0$ with $Ax^{(0)}=b$, i.e. solving a standard form LP feasibility problem. Instead, run the infeasible start method from any positive point, for example $x^{(0)}=\mathbf{1}$.</p>
+<p>The same trick helps unconstrained problems for which no point of $\operatorname{dom}f$ is known. Take the dual of (10.25),</p>
+$$\text{maximize}\quad g(\nu)=-b^T\nu+n+\sum_{i=1}^n\log(A^T\nu)_i.$$
+<p>Starting Newton's method requires $\nu^{(0)}$ with $A^T\nu^{(0)}\succ0$, a system of linear inequalities. Instead, introduce $y\in\mathbf{R}^n$ and rewrite the problem with an equality constraint:</p>
+$$\begin{array}{ll}\text{maximize} & -b^T\nu+n+\sum_{i=1}^n\log y_i\\ \text{subject to} & y=A^T\nu.\end{array}$$
+<p>Now the infeasible start method can be started from any $y^{(0)}\succ0$ and any $\nu^{(0)}$.</p>
+<p>There are two drawbacks. First, if no strictly feasible point exists, the method gives no clear signal: the residual norm simply converges, slowly, to a positive value, whereas a phase I method decides the question unambiguously. Second, convergence before feasibility is reached can be slow (see the later lesson on phase I methods).</p>
+
+<h3>Convergence analysis (§10.3.3)</h3>
+<p>The proof follows the same pattern as the other Newton analyses. Once $\|r\|_2$ is small enough the algorithm takes full steps (so feasibility is reached) and converges quadratically. Before that, each iteration lowers $\|r\|_2$ by at least a fixed amount. Since $\|r\|_2\ge0$, the second phase is reached after finitely many steps.</p>
+<h4>Assumptions</h4>
+<ul>
+<li>The sublevel set
+$$S=\{(x,\nu)\mid x\in\operatorname{dom}f,\ \|r(x,\nu)\|_2\le\|r(x^{(0)},\nu^{(0)})\|_2\}\tag{10.26}$$
+is closed. If $f$ is closed, $\|r\|_2$ is a closed function and this holds for every $x^{(0)}\in\operatorname{dom}f$ and $\nu^{(0)}\in\mathbf{R}^p$ (book exercise 10.7).</li>
+<li>On $S$,
+$$\|Dr(x,\nu)^{-1}\|_2=\left\|\begin{bmatrix}\nabla^2f(x) & A^T\\ A & 0\end{bmatrix}^{-1}\right\|_2\le K\tag{10.27}$$
+for some $K$.</li>
+<li>For $(x,\nu),(\tilde x,\tilde\nu)\in S$, $\|Dr(x,\nu)-Dr(\tilde x,\tilde\nu)\|_2\le L\|(x,\nu)-(\tilde x,\tilde\nu)\|_2$. (Only the $\nabla^2f$ block of $Dr$ varies, so this is equivalent to a Lipschitz condition on $\nabla^2f$.)</li>
+</ul>
+<p>It will turn out that these assumptions force $\operatorname{dom}f$ to meet $\{z\mid Az=b\}$ and an optimal pair $(x^\star,\nu^\star)$ to exist.</p>
+<h4>Comparison with standard Newton method</h4>
+<p>The bounded inverse KKT matrix and Lipschitz assumptions are essentially those of §10.2.4. The sublevel set condition (10.26) is more general than the one in §10.2.4. Consider the equality constrained maximum entropy problem</p>
+$$\begin{array}{ll}\text{minimize} & f(x)=\sum_{i=1}^nx_i\log x_i\\ \text{subject to} & Ax=b,\end{array}$$
+<p>with $\operatorname{dom}f=\mathbf{R}^n_{++}$. This $f$ is not closed: since $x_i\log x_i\to0$ as $x_i\to0$, its sublevel sets contain points arbitrarily close to the boundary without containing the boundary, so they are not closed, and the assumptions of §10.2.4 can fail for some starting points. But (10.26) does hold, because $\partial f/\partial x_i=\log x_i+1\to-\infty$ as $x_i\to0$: the gradient norm, and with it $\|r\|_2$, blows up at the boundary. So the infeasible start method is guaranteed to solve this problem. (Whether the standard method can actually fail here is not known; only its analysis does not apply.) If the starting point is feasible, the two methods differ only in their line searches, and only during the damped phase.</p>
+<h4>A basic inequality</h4>
+<p>Let $y=(x,\nu)\in S$ with $\|r(y)\|_2\ne0$, and let $\Delta y_{\mathrm{nt}}=(\Delta x_{\mathrm{nt}},\Delta\nu_{\mathrm{nt}})$ be the Newton step at $y$. Define</p>
+$$t_{\max}=\inf\{t\gt0\mid y+t\Delta y_{\mathrm{nt}}\notin S\},$$
+<p>with $t_{\max}=\infty$ if the whole ray stays in $S$. Otherwise $t_{\max}$ is the smallest positive $t$ with $\|r(y+t\Delta y_{\mathrm{nt}})\|_2=\|r(y^{(0)})\|_2$ (by closedness and continuity). In either case $y+t\Delta y_{\mathrm{nt}}\in S$ for $0\le t\le t_{\max}$.</p>
+<div class="thm"><p><strong>Basic inequality.</strong> For $0\le t\le\min\{1,t_{\max}\}$,</p>
+$$\|r(y+t\Delta y_{\mathrm{nt}})\|_2\le(1-t)\|r(y)\|_2+(K^2L/2)t^2\|r(y)\|_2^2.\tag{10.28}$$</div>
+<p><em>Proof.</em> By the fundamental theorem of calculus along the segment,</p>
+$$\begin{aligned}r(y+t\Delta y_{\mathrm{nt}})&=r(y)+\int_0^1Dr(y+\tau t\Delta y_{\mathrm{nt}})\,t\Delta y_{\mathrm{nt}}\,d\tau\\&=r(y)+tDr(y)\Delta y_{\mathrm{nt}}+\int_0^1\big(Dr(y+\tau t\Delta y_{\mathrm{nt}})-Dr(y)\big)t\Delta y_{\mathrm{nt}}\,d\tau\\&=r(y)+tDr(y)\Delta y_{\mathrm{nt}}+e\\&=(1-t)r(y)+e,\end{aligned}$$
+<p>where the last step uses $Dr(y)\Delta y_{\mathrm{nt}}=-r(y)$ and</p>
+$$e=\int_0^1\big(Dr(y+\tau t\Delta y_{\mathrm{nt}})-Dr(y)\big)t\Delta y_{\mathrm{nt}}\,d\tau.$$
+<p>For $0\le t\le t_{\max}$ the whole segment lies in $S$, so the Lipschitz condition applies at every $\tau$:</p>
+$$\begin{aligned}\|e\|_2&\le\|t\Delta y_{\mathrm{nt}}\|_2\int_0^1\|Dr(y+\tau t\Delta y_{\mathrm{nt}})-Dr(y)\|_2\,d\tau\\&\le\|t\Delta y_{\mathrm{nt}}\|_2\int_0^1L\|\tau t\Delta y_{\mathrm{nt}}\|_2\,d\tau\\&=(L/2)t^2\|\Delta y_{\mathrm{nt}}\|_2^2\\&=(L/2)t^2\|Dr(y)^{-1}r(y)\|_2^2\\&\le(K^2L/2)t^2\|r(y)\|_2^2,\end{aligned}$$
+<p>using $\int_0^1\tau\,d\tau=1/2$ and finally (10.27). For $0\le t\le\min\{1,t_{\max}\}$, the factor $1-t$ is nonnegative, so by the triangle inequality</p>
+$$\|r(y+t\Delta y_{\mathrm{nt}})\|_2=\|(1-t)r(y)+e\|_2\le(1-t)\|r(y)\|_2+\|e\|_2\le(1-t)\|r(y)\|_2+(K^2L/2)t^2\|r(y)\|_2^2.\ \blacksquare$$
+<h4>Damped Newton phase</h4>
+<div class="thm"><p><strong>Claim.</strong> If $\|r(y)\|_2\gt1/(K^2L)$, one iteration of Algorithm 10.2 lowers $\|r\|_2$ by at least $\alpha\beta/(K^2L)$.</p></div>
+<p><em>Proof.</em> The right side of (10.28) is a convex quadratic in $t$, decreasing from $t=0$ up to its minimizer</p>
+$$\bar t=\frac{1}{K^2L\|r(y)\|_2}\lt1$$
+<p>(set the derivative $-\|r(y)\|_2+K^2Lt\|r(y)\|_2^2$ to zero). First, $t_{\max}\gt\bar t$. Otherwise (10.28) would hold at $t=t_{\max}\le\bar t$, and the decreasing right side would give $\|r(y+t_{\max}\Delta y_{\mathrm{nt}})\|_2\lt\|r(y)\|_2\le\|r(y^{(0)})\|_2$, contradicting the definition of $t_{\max}$. So (10.28) holds at $\bar t$:</p>
+$$\begin{aligned}\|r(y+\bar t\Delta y_{\mathrm{nt}})\|_2&\le\|r(y)\|_2-\frac{1}{K^2L}+\frac{1}{2K^2L}=\|r(y)\|_2-\frac{1}{2K^2L}\\&\le\|r(y)\|_2-\frac{\alpha}{K^2L}\\&=(1-\alpha\bar t)\|r(y)\|_2,\end{aligned}$$
+<p>using $\alpha\lt1/2$. So $\bar t$ passes the line search test, and backtracking stops at some $t\ge\beta\bar t$. By the exit condition,</p>
+$$\|r(y+t\Delta y_{\mathrm{nt}})\|_2\le(1-\alpha t)\|r(y)\|_2\le(1-\alpha\beta\bar t)\|r(y)\|_2=\Big(1-\frac{\alpha\beta}{K^2L\|r(y)\|_2}\Big)\|r(y)\|_2=\|r(y)\|_2-\frac{\alpha\beta}{K^2L}.\ \blacksquare$$
+<p>Consequently at most</p>
+$$\frac{\|r(y^{(0)})\|_2K^2L}{\alpha\beta}$$
+<p>iterations can occur before $\|r(y^{(k)})\|_2\le1/(K^2L)$.</p>
+<h4>Quadratically convergent phase</h4>
+<p>Now let $\|r(y)\|_2\le1/(K^2L)$. Then $(K^2L/2)t^2\|r(y)\|_2^2\le(1/2)t^2\|r(y)\|_2$, and the basic inequality gives</p>
+$$\|r(y+t\Delta y_{\mathrm{nt}})\|_2\le\big(1-t+(1/2)t^2\big)\|r(y)\|_2\tag{10.29}$$
+<p>for $0\le t\le\min\{1,t_{\max}\}$. Here $t_{\max}\gt1$: otherwise (10.29) at $t=t_{\max}\le1$ would give $\|r(y+t_{\max}\Delta y_{\mathrm{nt}})\|_2\lt\|r(y)\|_2$ (as $1-t+t^2/2\lt1$ for $0\lt t\le1$), again contradicting the definition of $t_{\max}$. So (10.29) holds at $t=1$:</p>
+$$\|r(y+\Delta y_{\mathrm{nt}})\|_2\le(1/2)\|r(y)\|_2\le(1-\alpha)\|r(y)\|_2.$$
+<p>The unit step passes the line search test and is taken. The residual then only decreases, so $\|r\|_2\le1/(K^2L)$ at all later iterations and full steps are taken from now on. (In particular the first full step makes the iterate feasible, by §10.3.1.)</p>
+<p>With $t=1$, (10.28) reads $\|r(y^+)\|_2\le(K^2L/2)\|r(y)\|_2^2$, where $y^+=y+\Delta y_{\mathrm{nt}}$; multiplying by $K^2L/2$,</p>
+$$\frac{K^2L\|r(y^+)\|_2}{2}\le\Big(\frac{K^2L\|r(y)\|_2}{2}\Big)^2.$$
+<p>Let $y^{+k}$ be the iterate $k$ steps after an iteration $y$ with $\|r(y)\|_2\le1/(K^2L)$. Applying the inequality $k$ times,</p>
+$$\frac{K^2L\|r(y^{+k})\|_2}{2}\le\Big(\frac{K^2L\|r(y)\|_2}{2}\Big)^{2^k}\le\Big(\frac12\Big)^{2^k}:$$
+<p>$\|r\|_2$ converges to zero quadratically.</p>
+<p><strong>Convergence of the iterates.</strong> It remains to show that the iterates themselves converge, which is done by proving they form a Cauchy sequence. With $y$ as above and all subsequent steps of length one, each step is $y^{+(i+1)}-y^{+i}=-Dr(y^{+i})^{-1}r(y^{+i})$. Hence</p>
+$$\begin{aligned}\|y^{+k}-y\|_2&\le\|y^{+k}-y^{+(k-1)}\|_2+\cdots+\|y^+-y\|_2\\&=\|Dr(y^{+(k-1)})^{-1}r(y^{+(k-1)})\|_2+\cdots+\|Dr(y)^{-1}r(y)\|_2\\&\le K\big(\|r(y^{+(k-1)})\|_2+\cdots+\|r(y)\|_2\big)\\&\le K\|r(y)\|_2\sum_{i=0}^{k-1}\Big(\frac{K^2L\|r(y)\|_2}{2}\Big)^{2^i-1}\\&\le K\|r(y)\|_2\sum_{i=0}^{k-1}\Big(\frac12\Big)^{2^i-1}\\&\le2K\|r(y)\|_2.\end{aligned}$$
+<p>The third line uses (10.27) at every iterate. The fourth uses $\|r(y^{+i})\|_2\le\frac{2}{K^2L}\big(\frac{K^2L\|r(y)\|_2}{2}\big)^{2^i}=\|r(y)\|_2\big(\frac{K^2L\|r(y)\|_2}{2}\big)^{2^i-1}$. The last uses $\sum_{i\ge0}(1/2)^{2^i-1}=1+\tfrac12+\tfrac18+\tfrac1{128}+\cdots\approx1.63\le2$. Applying this bound with $y$ replaced by any later iterate shows that the distance between any two iterates beyond the $j$th is at most $2K\|r(y^{(j)})\|_2\to0$. So $(y^{(k)})$ is a Cauchy sequence and converges to some $y^\star$; it stays in the closed set $S$, and by continuity of $r$, $r(y^\star)=0$. This proves the earlier claim: under the assumptions, an optimal pair $(x^\star,\nu^\star)$ exists (and in particular $\operatorname{dom}f$ meets $\{z\mid Az=b\}$).</p>
+
+<h3>Convex-concave games (§10.3.4)</h3>
+<p>The convergence proof never used that $r$ is the residual of an optimization problem. It used only: $r$ is differentiable, $Dr$ is Lipschitz on $S$, $\|Dr^{-1}\|_2$ is bounded on $S$, and</p>
+$$S=\{x\in\operatorname{dom}r\mid\|r(x)\|_2\le\|r(x^{(0)})\|_2\}$$
+<p>is closed. Under these conditions, for any $r:\mathbf{R}^n\to\mathbf{R}^n$, the infeasible start Newton method started at $x^{(0)}$ converges to a solution of $r(x)=0$ in $S$. One interesting application is the solution of convex-concave games (related games appear in an earlier lesson on saddle-point interpretations of duality, and in book exercise 5.25).</p>
+<p><strong>Games.</strong> An unconstrained zero-sum two-player game on $\mathbf{R}^p\times\mathbf{R}^q$ is given by a payoff function $f:\mathbf{R}^{p+q}\to\mathbf{R}$. Player 1 chooses a move $u\in\mathbf{R}^p$, player 2 chooses $v\in\mathbf{R}^q$, and player 1 pays player 2 the amount $f(u,v)$. Player 1 wants to minimize this payment, player 2 to maximize it.</p>
+<p>If player 1 moves first and player 2 sees the move, player 2 picks $v$ to maximize $f(u,v)$, and the payment is $\sup_vf(u,v)$ (assuming the supremum is attained). Anticipating this, player 1 picks $u$ to minimize it, giving the payoff</p>
+$$\inf_u\sup_vf(u,v).\tag{10.30}$$
+<p>If player 2 moves first, the roles reverse and the payoff is</p>
+$$\sup_v\inf_uf(u,v).\tag{10.31}$$
+<p>Always (10.30) $\ge$ (10.31); the difference measures the advantage of moving second with knowledge of the opponent's move.</p>
+<div class="thm"><p><strong>Definition (solution, saddle-point).</strong> $(u^\star,v^\star)$ is a solution, or saddle-point, of the game if for all $u$, $v$,</p>
+$$f(u^\star,v)\le f(u^\star,v^\star)\le f(u,v^\star).$$
+<p>The game is <strong>convex-concave</strong> if $f(u,v)$ is convex in $u$ for each $v$ and concave in $v$ for each $u$.</p></div>
+<p>When a solution exists, moving second confers no advantage: $f(u^\star,v^\star)$ equals both (10.30) and (10.31) (book exercise 3.14). For differentiable convex-concave $f$, a saddle-point is characterized by $\nabla f(u^\star,v^\star)=0$: the condition $\nabla_uf=0$ says $u^\star$ minimizes the convex function $f(\cdot,v^\star)$, and $\nabla_vf=0$ says $v^\star$ maximizes the concave function $f(u^\star,\cdot)$.</p>
+<h4>Solution via infeasible start Newton method</h4>
+<p>For a convex-concave game with twice differentiable payoff, define the residual</p>
+$$r(u,v)=\nabla f(u,v)=\begin{bmatrix}\nabla_uf(u,v)\\ \nabla_vf(u,v)\end{bmatrix}$$
+<p>and apply the infeasible start Newton method. In this setting it is simply called Newton's method for convex-concave games. Convergence is guaranteed if $Dr=\nabla^2f$ has a bounded inverse and is Lipschitz on</p>
+$$S=\{(u,v)\in\operatorname{dom}f\mid\|r(u,v)\|_2\le\|r(u^{(0)},v^{(0)})\|_2\},$$
+<p>where $(u^{(0)},v^{(0)})$ are the starting moves.</p>
+<p>There is a simple analogue of strong convexity. The game is <strong>strongly convex-concave</strong> if for some $m\gt0$, $\nabla^2_{uu}f(u,v)\succeq mI$ and $\nabla^2_{vv}f(u,v)\preceq-mI$ for all $(u,v)\in S$. This implies the bounded inverse condition (book exercise 10.10). A short argument: write $\nabla^2f=\begin{bmatrix}P & C\\ C^T & -Q\end{bmatrix}$ with $P,Q\succeq mI$. For $z=(a,b)$, $(a,-b)^T\nabla^2f\,z=a^TPa+a^TCb-b^TC^Ta+b^TQb=a^TPa+b^TQb\ge m\|z\|_2^2$, while by Cauchy-Schwarz the left side is at most $\|z\|_2\|\nabla^2f\,z\|_2$. Hence $\|\nabla^2f\,z\|_2\ge m\|z\|_2$ for all $z$, i.e. $\|(\nabla^2f)^{-1}\|_2\le1/m$.</p>
+
+<h3>Examples (§10.3.5)</h3>
+<h4>A simple example</h4>
+<p>The infeasible start method is applied to the equality constrained analytic centering problem (10.25) with $100$ variables and $50$ equality constraints, randomly generated so that the problem is feasible and bounded below. It starts from $x^{(0)}=\mathbf{1}$, $\nu^{(0)}=0$, with backtracking parameters $\alpha=0.01$, $\beta=0.5$.</p>
+<p><strong>The picture (Figures 10.1 and 10.2).</strong> Figure 10.1 plots $\|r_{\mathrm{pri}}\|_2$ (solid) and $\|r_{\mathrm{dual}}\|_2$ (dashed) on a log scale against iteration number. Both start around $10^1$ and decline slowly for seven iterations. At iteration 8 the primal residual drops to about $10^{-13}$ (numerically zero) and stays there; the dual residual then falls quadratically, from about $10^0$ to about $10^{-14}$ in three iterations (9 to 11). Figure 10.2 plots the step length: $t=0.5$ in iterations 1–7, and $t=1$ from iteration 8 on. The full step in iteration 8 is what produces feasibility, exactly as (10.24) predicts.</p>
+<h4>An infeasible example</h4>
+<p>A second instance of the same size is chosen so that $\operatorname{dom}f=\mathbf{R}^{100}_{++}$ does not meet $\{z\mid Az=b\}$: the problem is infeasible. This violates the standing assumption that (10.1) is solvable and the assumptions of the convergence analysis; the point is only to see what the method does.</p>
+<p><strong>The picture (Figures 10.3 and 10.4).</strong> In Figure 10.3 the primal residual decreases from about $100$ to about $20$ over the first few iterations and then levels off, creeping down slowly; the dual residual rises from about $10$ to about $25$ and stays there. Neither converges to zero. Figure 10.4 shows step lengths of $0.25$ for the first four iterations, after which they shrink steadily towards zero. No full step is ever taken, consistent with the fact that a full step would produce a point with $Ax=b$ in $\operatorname{dom}f$, which does not exist.</p>
+<h4>A convex-concave game</h4>
+<p>The last example is a game on $\mathbf{R}^{100}\times\mathbf{R}^{100}$ with payoff</p>
+$$f(u,v)=u^TAv+b^Tu+c^Tv-\log(1-u^Tu)+\log(1-v^Tv),\tag{10.32}$$
+<p>on $\operatorname{dom}f=\{(u,v)\mid u^Tu\lt1,\ v^Tv\lt1\}$, with randomly generated $A$, $b$, $c$. The bilinear and linear terms are both convex in $u$ and concave in $v$; $-\log(1-u^Tu)$ is convex in $u$ and $\log(1-v^Tv)$ is concave in $v$, so the game is convex-concave. Newton's method is started at $u^{(0)}=v^{(0)}=0$ with $\alpha=0.01$, $\beta=0.5$.</p>
+<p><strong>The picture (Figure 10.5).</strong> $\|\nabla f(u,v)\|_2$ on a log scale against iteration number: roughly flat near $10^0$–$10^1$ for the first four iterations, then plunging, with quadratic convergence evident after about five iterations, reaching about $10^{-15}$ at iteration 8.</p>
+
+<h3>Implementation (§10.4)</h3>
+<p>The cost of every method in this chapter is dominated by linear algebra: computing an elimination matrix once, or solving one KKT system per iteration.</p>
+
+<h3>Elimination (§10.4.1)</h3>
+<p>To implement elimination, one needs a full rank $F$ and an $\hat x$ with</p>
+$$\{x\mid Ax=b\}=\{Fz+\hat x\mid z\in\mathbf{R}^{n-p}\}.$$
+<p>Methods for computing them (for instance from a QR or LU factorization of $A^T$ or $A$) are described in the book's appendix C.5.</p>
+
+<h3>Solving KKT systems (§10.4.2)</h3>
+<p>Both the feasible and the infeasible Newton step require solving a linear system of KKT form,</p>
+$$\begin{bmatrix}H & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}v\\ w\end{bmatrix}=-\begin{bmatrix}g\\ h\end{bmatrix},\tag{10.33}$$
+<p>with $H\in\mathbf{S}^n_+$ and $A\in\mathbf{R}^{p\times n}$, $\operatorname{rank}A=p\lt n$. (For the feasible step $h=0$; for the infeasible step $h=Ax-b$.) Similar methods work for the Newton step of a convex-concave game, where the lower right block of the coefficient matrix is negative semidefinite instead of zero (book exercise 10.13).</p>
+<h4>Solving full KKT system</h4>
+<p>The direct approach solves (10.33) as $n+p$ equations in $n+p$ unknowns. The KKT matrix is symmetric but indefinite ($n$ positive and $p$ negative eigenvalues), so Cholesky does not apply; an $LDL^T$ factorization is a good choice. Without exploiting structure it costs $(1/3)(n+p)^3$ flops. This is reasonable for small problems, or when $A$ and $H$ are sparse, in which case a sparse $LDL^T$ factorization can be used.</p>
+<h4>Solving KKT system via elimination</h4>
+<p>Often better is block elimination of $v$. Start with the simplest case $H\succ0$. The KKT equations are</p>
+$$Hv+A^Tw=-g,\qquad Av=-h.$$
+<p>The first gives $v=-H^{-1}(g+A^Tw)$. Substituting into the second, $-AH^{-1}(g+A^Tw)=-h$, i.e. $AH^{-1}A^Tw=h-AH^{-1}g$, so</p>
+$$w=(AH^{-1}A^T)^{-1}(h-AH^{-1}g).$$
+<p>The matrix that appears is, up to sign, the <strong>Schur complement</strong> of $H$ in the KKT matrix:</p>
+$$S=-AH^{-1}A^T.$$
+<p>Because $H\succ0$ and $A$ has full row rank, $AH^{-1}A^T\succ0$ (for $u\ne0$, $A^Tu\ne0$ and $u^TAH^{-1}A^Tu\gt0$), so $S$ is negative definite.</p>
+<div class="thm"><p><strong>Algorithm 10.3 (solving KKT system by block elimination).</strong></p>
+<p><strong>given</strong> a KKT system with $H\succ0$.</p>
+<ol>
+<li>Form $H^{-1}A^T$ and $H^{-1}g$.</li>
+<li>Form the Schur complement $S=-AH^{-1}A^T$.</li>
+<li>Determine $w$ by solving $Sw=AH^{-1}g-h$.</li>
+<li>Determine $v$ by solving $Hv=-A^Tw-g$.</li>
+</ol></div>
+<p><strong>Cost.</strong> Let $f$ denote the cost of factoring $H$ and $s$ the cost of one solve with the factorization. (In this paragraph $f$ and $s$ are flop counts, not the objective.)</p>
+<ul>
+<li>Step 1: Cholesky factorization of $H$ followed by $p+1$ solves (one per column of $A^T$, plus $g$): $f+(p+1)s$.</li>
+<li>Step 2: a $p\times n$ times $n\times p$ product, $p^2n$ flops without structure; only the upper triangle is needed since $S$ is symmetric. Structure in $A$ and $H$ can sometimes reduce this.</li>
+<li>Step 3: Cholesky factorization of $-S$, $(1/3)p^3$ flops without structure.</li>
+<li>Step 4: reuse the factorization of $H$: $2np+s$ flops.</li>
+</ul>
+<p>Keeping dominant terms, the total is</p>
+$$f+ps+p^2n+(1/3)p^3$$
+<p>flops, and less if structure is exploited in forming or factoring $S$.</p>
+<p>If $H$ is cheap to factor, block elimination beats a generic $LDL^T$ of the full matrix. If $H$ is diagonal (separable objective), $f=0$ and $s=n$, and the total is $p^2n+(1/3)p^3$, <em>linear</em> in $n$. If $H$ is banded with bandwidth $k\ll n$, then $f=nk^2$ and $s=4nk$, for a total of about $nk^2+4nkp+p^2n+(1/3)p^3$, still linear in $n$. Other exploitable structures of $H$ include block diagonal (block separable objective), sparse, and diagonal plus low rank (see the previous lesson and the book's appendix C).</p>
+<div class="ex"><p><strong>Equality constrained analytic center (Example 10.3).</strong> For</p>
+$$\begin{array}{ll}\text{minimize} & -\sum_{i=1}^n\log x_i\\ \text{subject to} & Ax=b,\end{array}$$
+<p>the objective is separable and the Hessian is diagonal, $H=\operatorname{diag}(x_1^{-2},\dots,x_n^{-2})$. A generic $LDL^T$ factorization of the KKT matrix costs $(1/3)(n+p)^3$ flops; block elimination costs $np^2+(1/3)p^3$, far less.</p>
+<p>This is the same cost as a Newton step for the dual problem of Example 10.2. The dual Hessian is $H_{\mathrm{dual}}=-ADA^T$ with $D$ diagonal, $D_{ii}=(A^T\nu)_i^{-2}$ (differentiate $\sum_i\log(A^T\nu)_i$ twice). Forming it costs $np^2$ flops, and Cholesky factorization of $-H_{\mathrm{dual}}$ costs $(1/3)p^3$.</p></div>
+<div class="ex"><p><strong>Minimum length piecewise-linear curve subject to equality constraints (Example 10.4).</strong> Consider a piecewise-linear curve in $\mathbf{R}^2$ with knot points $(0,0),(1,x_1),\dots,(n,x_n)$. Segment $i$ joins two knots one unit apart horizontally, so its length is $(1+(\text{vertical change})^2)^{1/2}$. The shortest such curve satisfying $Ax=b$ solves</p>
+$$\begin{array}{ll}\text{minimize} & (1+x_1^2)^{1/2}+\sum_{i=1}^{n-1}\big(1+(x_{i+1}-x_i)^2\big)^{1/2}\\ \text{subject to} & Ax=b,\end{array}$$
+<p>with $x\in\mathbf{R}^n$ and $A\in\mathbf{R}^{p\times n}$. The objective is a sum of functions of pairs of adjacent variables, so $H$ is tridiagonal (Example 9.9 of the previous lesson). Block elimination computes the Newton step in about $p^2n+(1/3)p^3$ flops.</p></div>
+<h4>Elimination with singular H</h4>
+<p>Block elimination needs $H^{-1}$, so it fails when $H$ is singular. A simple modification works in general, based on the following fact.</p>
+<div class="thm"><p><strong>Result.</strong> The KKT matrix is nonsingular if and only if $H+A^TQA\succ0$ for some $Q\succeq0$; in that case $H+A^TQA\succ0$ for <em>every</em> $Q\succ0$. In particular, if the KKT matrix is nonsingular then $H+A^TA\succ0$.</p></div>
+<p><em>Proof</em> (book exercise 10.1). If $H+A^TQA\succ0$ for some $Q\succeq0$, then for $x\ne0$ with $Ax=0$, $x^THx=x^T(H+A^TQA)x\gt0$, so $H$ is positive definite on $\mathcal{N}(A)$ and the KKT matrix is nonsingular by §10.1.1. Conversely, if the KKT matrix is nonsingular and $Q\succ0$, then $x^T(H+A^TQA)x=x^THx+(Ax)^TQ(Ax)\ge0$, with equality only if $Ax=0$ and $x^THx=0$, which by §10.1.1 forces $x=0$. $\blacksquare$</p>
+<p>Pick $Q\succeq0$ with $H+A^TQA\succ0$. Adding $A^TQ$ times the second block equation $Av=-h$ to the first block equation gives the equivalent system</p>
+$$\begin{bmatrix}H+A^TQA & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}v\\ w\end{bmatrix}=-\begin{bmatrix}g+A^TQh\\ h\end{bmatrix},$$
+<p>which has the same solution and a positive definite upper left block, so Algorithm 10.3 applies.</p>
+
+<h3>Examples (§10.4.3)</h3>
+<p>Some longer examples show how structure is exploited in computing the Newton step, with numerical results.</p>
+<h4>Equality constrained analytic centering</h4>
+<p>Return to</p>
+$$\begin{array}{ll}\text{minimize} & f(x)=-\sum_{i=1}^n\log x_i\\ \text{subject to} & Ax=b\end{array}$$
+<p>(Examples 10.2 and 10.3), with $p=100$, $n=500$. Three methods are compared. Throughout, $H=\operatorname{diag}(1/x_1^2,\dots,1/x_n^2)$ and $g=-(1/x_1,\dots,1/x_n)$, so $H^{-1}=\operatorname{diag}(x)^2$ and $H^{-1}g=-x$.</p>
+<p><strong>Method 1: Newton with equality constraints (§10.2).</strong> The step solves (10.11),</p>
+$$\begin{bmatrix}H & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\mathrm{nt}}\\ w\end{bmatrix}=\begin{bmatrix}-g\\ 0\end{bmatrix}.$$
+<p>By elimination: solve $AH^{-1}A^Tw=-AH^{-1}g$, then $\Delta x_{\mathrm{nt}}=-H^{-1}(A^Tw+g)$. Since $-AH^{-1}g=Ax=b$ at a feasible $x$, this is</p>
+$$\Delta x_{\mathrm{nt}}=-\operatorname{diag}(x)^2A^Tw+x,\qquad\text{where}\qquad A\operatorname{diag}(x)^2A^Tw=b.\tag{10.34}$$
+<p>A backtracking line search with $\alpha=0.1$, $\beta=0.5$ is used.</p>
+<p><strong>The picture (Figure 10.6).</strong> The error $f(x^{(k)})-p^\star$ on a log scale against $k$, for four starting points. All curves start around $10^2$ and decrease slowly; two of them turn sharply downward near $k=13$ and reach about $10^{-9}$ by $k=16$, the other two do the same near $k=18$ and reach about $10^{-10}$ at $k=20$. The final quadratic convergence is clear.</p>
+<p><strong>Method 2: Newton on the dual.</strong> Maximize $g(\nu)=-b^T\nu+\sum_{i=1}^n\log(A^T\nu)_i+n$ (Example 10.2). With $y=(1/(A^T\nu)_1,\dots,1/(A^T\nu)_n)$, the gradient is $-b+Ay$ and the Hessian is $-A\operatorname{diag}(y)^2A^T$, so the Newton step solves</p>
+$$A\operatorname{diag}(y)^2A^T\Delta\nu_{\mathrm{nt}}=-b+Ay.\tag{10.35}$$
+<p>(10.34) and (10.35) are systems of the same form and size, so the two methods have the same cost per step. Again $\alpha=0.1$, $\beta=0.5$.</p>
+<p><strong>The picture (Figure 10.7).</strong> The dual error $p^\star-g(\nu^{(k)})$ for four starting points: from about $10^2$, a steady decline for six iterations, then a quadratic plunge to between $10^{-7}$ and $10^{-9}$ by $k=9$.</p>
+<p><strong>Method 3: infeasible start Newton (§10.3)</strong>, applied to $\nabla f(x^\star)+A^T\nu^\star=0$, $Ax^\star=b$. The step solves</p>
+$$\begin{bmatrix}H & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\mathrm{nt}}\\ \Delta\nu_{\mathrm{nt}}\end{bmatrix}=-\begin{bmatrix}g+A^T\nu\\ Ax-b\end{bmatrix},$$
+<p>again by elimination at the same cost as (10.34) or (10.35). With $w=\nu+\Delta\nu_{\mathrm{nt}}$, the first block row is $H\Delta x_{\mathrm{nt}}+A^Tw=-g$, so $\Delta x_{\mathrm{nt}}=-H^{-1}(A^Tw+g)=x-\operatorname{diag}(x)^2A^Tw$. Substituting into the second row, $A\Delta x_{\mathrm{nt}}=b-Ax$, gives $Ax-A\operatorname{diag}(x)^2A^Tw=b-Ax$. So: first solve</p>
+$$A\operatorname{diag}(x)^2A^Tw=2Ax-b,$$
+<p>then</p>
+$$\Delta\nu_{\mathrm{nt}}=w-\nu,\qquad\Delta x_{\mathrm{nt}}=x-\operatorname{diag}(x)^2A^Tw.$$
+<p>The residual is $r(x,\nu)=(\nabla f(x)+A^T\nu,Ax-b)$, and the line search uses $\alpha=0.1$, $\beta=0.5$.</p>
+<p><strong>The picture (Figure 10.8).</strong> $\|r(x^{(k)},\nu^{(k)})\|_2$ on a log scale for four starting points, starting between about $10^1$ and $10^5$. Each curve declines slowly and then drops quadratically, the four finishing (at about $10^{-8}$ to $10^{-10}$) after roughly 10, 13, 15 and 21 iterations.</p>
+<p><strong>Comparison.</strong> On this problem the dual method looks fastest, but only by a factor of two or three: it reaches the quadratic region after about six iterations, against 12–15 for the primal method and 10–20 for the infeasible start method. The methods also need different initializations. The primal method needs a primal feasible point, $Ax^{(0)}=b$, $x^{(0)}\succ0$. The dual method needs a dual feasible point, $A^T\nu^{(0)}\succ0$. Which is easier to find depends on the problem. The infeasible start method needs only $x^{(0)}\succ0$.</p>
+<h4>Optimal network flow</h4>
+<p><strong>Setup.</strong> A connected directed graph has $n$ arcs (edges) and $p+1$ nodes. Let $x_j$ be the flow on arc $j$: $x_j\gt0$ means flow along the arc's direction, $x_j\lt0$ against it. An external source or sink flow $s_i$ enters node $i$ (if $s_i\gt0$) or leaves it (if $s_i\lt0$). <strong>Flow conservation</strong> requires the net flow into every node, external flow included, to be zero: $\tilde Ax=s$, where $\tilde A\in\mathbf{R}^{(p+1)\times n}$ is the <strong>node incidence matrix</strong>,</p>
+$$\tilde A_{ij}=\begin{cases}1 & \text{arc }j\text{ leaves node }i\\ -1 & \text{arc }j\text{ enters node }i\\ 0 & \text{otherwise.}\end{cases}$$
+<p>Each column of $\tilde A$ contains one $+1$ and one $-1$, so $\mathbf{1}^T\tilde A=0$. Hence $\tilde Ax=s$ is inconsistent unless $\mathbf{1}^Ts=0$, which is assumed (total supply equals total demand), and the $p+1$ equations are redundant. Deleting any one of them leaves $Ax=b$, with $A\in\mathbf{R}^{p\times n}$ the <strong>reduced node incidence matrix</strong> (one row of $\tilde A$ removed) and $b\in\mathbf{R}^p$ the reduced source vector. $A$ is very sparse: each column has at most two nonzeros, each $\pm1$.</p>
+<p>With arc flow cost functions $\phi_i:\mathbf{R}\to\mathbf{R}$, strictly convex and twice differentiable, the optimal flow problem is</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^n\phi_i(x_i)\\ \text{subject to} & Ax=b.\end{array}\tag{10.36}$$
+<p>The objective is separable, so $H$ is diagonal (and positive definite).</p>
+<p><strong>Computing the Newton step.</strong> The full KKT system could be solved with a sparse $LDL^T$ factorization. Block elimination is probably better here, because the Schur complement $S=-AH^{-1}A^T$ has a structure that can be read off the graph. Its entries are $S_{ij}=-\sum_kA_{ik}A_{jk}/H_{kk}$. For $i\ne j$, a term is nonzero exactly when arc $k$ touches both nodes $i$ and $j$, and all such terms have the same sign (each is $+1/H_{kk}$, since the arc leaves one node and enters the other), so they cannot cancel. Hence $S_{ij}\ne0$ if and only if nodes $i$ and $j$ are joined by an arc. If the network is sparse (each node connected to few others), $S$ is sparse; sparsity can be exploited when forming $S$, factoring it and solving. The cost of a Newton step can then be expected to grow roughly linearly with the number of arcs, i.e. the number of variables.</p>
+<h4>Optimal control</h4>
+<p>Consider</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{t=1}^N\phi_t(z(t))+\sum_{t=0}^{N-1}\psi_t(u(t))\\ \text{subject to} & z(t+1)=A_tz(t)+B_tu(t),\quad t=0,\dots,N-1,\end{array}$$
+<p>where</p>
+<ul>
+<li>$z(t)\in\mathbf{R}^k$ is the state of the system at time $t$;</li>
+<li>$u(t)\in\mathbf{R}^l$ is the input, or control action, at time $t$;</li>
+<li>$\phi_t:\mathbf{R}^k\to\mathbf{R}$ is the state cost and $\psi_t:\mathbf{R}^l\to\mathbf{R}$ the input cost, both strictly convex and twice differentiable;</li>
+<li>$N$ is the time horizon.</li>
+</ul>
+<p>The variables are $u(0),\dots,u(N-1)$ and $z(1),\dots,z(N)$; the initial state $z(0)$ is given. The linear equality constraints are the <strong>state equations</strong> (dynamic evolution equations). Collect the variables, interleaved in time order, as</p>
+$$x=(u(0),z(1),u(1),\dots,u(N-1),z(N))\in\mathbf{R}^{N(k+l)}.$$
+<p>The objective is block separable, so the Hessian is block diagonal,</p>
+$$H=\operatorname{diag}(R_0,Q_1,R_1,\dots,R_{N-1},Q_N),\qquad R_t=\nabla^2\psi_t(u(t)),\quad Q_t=\nabla^2\phi_t(z(t)).$$
+<p>The state equations, written $-B_0u(0)+z(1)=A_0z(0)$ and $-A_tz(t)-B_tu(t)+z(t+1)=0$ for $t\ge1$, become $Ax=b$ with</p>
+$$A=\begin{bmatrix}-B_0 & I & 0 & 0 & 0 & \cdots & 0 & 0 & 0\\ 0 & -A_1 & -B_1 & I & 0 & \cdots & 0 & 0 & 0\\ 0 & 0 & 0 & -A_2 & -B_2 & \cdots & 0 & 0 & 0\\ \vdots & \vdots & \vdots & \vdots & \vdots & \ddots & \vdots & \vdots & \vdots\\ 0 & 0 & 0 & 0 & 0 & \cdots & I & 0 & 0\\ 0 & 0 & 0 & 0 & 0 & \cdots & -A_{N-1} & -B_{N-1} & I\end{bmatrix},\qquad b=\begin{bmatrix}A_0z(0)\\ 0\\ 0\\ \vdots\\ 0\\ 0\end{bmatrix}.$$
+<p>$A$ has $Nk$ rows (one block row of $k$ equations per time step).</p>
+<p><strong>Cost of the direct approach.</strong> The KKT system has $N(k+l)+Nk$ unknowns, so a dense $LDL^T$ factorization costs</p>
+$$(1/3)(2Nk+Nl)^3=(1/3)N^3(2k+l)^3$$
+<p>flops, cubic in the horizon. A sparse $LDL^T$ would be a great improvement, exploiting the many zeros in $A$ and $H$.</p>
+<p><strong>Block elimination.</strong> Better still, exploit the block structure. Block row $t$ of $A$ touches only $z(t-1)$, $u(t-1)$, $z(t)$, and $H^{-1}$ is block diagonal, so $(AH^{-1}A^T)_{ij}$ is nonzero only when block rows $i$ and $j$ share a variable, which happens only for $|i-j|\le1$. Working out the blocks (row $t$ has $I$ on $z(t)$, row $t+1$ has $-A_t$ on $z(t)$) gives the block tridiagonal Schur complement with $k\times k$ blocks</p>
+$$S=-AH^{-1}A^T=\begin{bmatrix}S_{11} & Q_1^{-1}A_1^T & 0 & \cdots & 0 & 0\\ A_1Q_1^{-1} & S_{22} & Q_2^{-1}A_2^T & \cdots & 0 & 0\\ 0 & A_2Q_2^{-1} & S_{33} & \cdots & 0 & 0\\ \vdots & \vdots & \vdots & \ddots & \vdots & \vdots\\ 0 & 0 & 0 & \cdots & S_{N-1,N-1} & Q_{N-1}^{-1}A_{N-1}^T\\ 0 & 0 & 0 & \cdots & A_{N-1}Q_{N-1}^{-1} & S_{NN}\end{bmatrix},$$
+<p>where</p>
+$$S_{11}=-B_0R_0^{-1}B_0^T-Q_1^{-1},\qquad S_{ii}=-A_{i-1}Q_{i-1}^{-1}A_{i-1}^T-B_{i-1}R_{i-1}^{-1}B_{i-1}^T-Q_i^{-1},\quad i=2,\dots,N.$$
+<p>(For example, the off-diagonal block $(t,t+1)$ of $AH^{-1}A^T$ is $I\cdot Q_t^{-1}\cdot(-A_t)^T$, so that of $S$ is $Q_t^{-1}A_t^T$.) In particular $S$ is banded with bandwidth $2k-1$, so it can be factored in order $k^3N$ flops, and the Newton step costs order $k^3N$ flops (for $k\ll N$). This is linear in the horizon $N$, against $N^3$ for a generic method.</p>
+<p>One can go further and use the block tridiagonal structure of $S$ directly. A standard block tridiagonal factorization reproduces the classical <strong>Riccati recursion</strong> for quadratic optimal control. Using only the band structure already gives an algorithm of the same order.</p>
+<h4>Analytic center of a linear matrix inequality</h4>
+<p>Consider</p>
+$$\begin{array}{ll}\text{minimize} & f(X)=-\log\det X\\ \text{subject to} & \operatorname{tr}(A_iX)=b_i,\quad i=1,\dots,p,\end{array}\tag{10.37}$$
+<p>with variable $X\in\mathbf{S}^n$, data $A_i\in\mathbf{S}^n$, $b_i\in\mathbf{R}$, and $\operatorname{dom}f=\mathbf{S}^n_{++}$. Since $\nabla f(X)=-X^{-1}$ and the gradient of $\operatorname{tr}(A_iX)$ is $A_i$, the KKT conditions are</p>
+$$-X^{\star-1}+\sum_{i=1}^p\nu_i^\star A_i=0,\qquad\operatorname{tr}(A_iX^\star)=b_i,\quad i=1,\dots,p.\tag{10.38}$$
+<p>The variable $X$ has dimension $n(n+1)/2$. Treating it as a plain vector in $\mathbf{R}^{n(n+1)/2}$ and using a generic method with $p$ equality constraints, a Newton step would cost at least</p>
+$$(1/3)\big(n(n+1)/2+p\big)^3$$
+<p>flops, order $n^6$. There are much better options.</p>
+<p><strong>Option 1: the dual.</strong> The conjugate of $f$ is $f^*(Y)=\log\det(-Y)^{-1}-n$ on $\operatorname{dom}f^*=-\mathbf{S}^n_{++}$ (from an earlier lesson on conjugates). With $Y=-\sum_i\nu_iA_i$, the dual problem is</p>
+$$\text{maximize}\quad-b^T\nu+\log\det\Big(\sum_{i=1}^p\nu_iA_i\Big)+n,\tag{10.39}$$
+<p>with domain $\{\nu\mid\sum_{i=1}^p\nu_iA_i\succ0\}$: an unconstrained problem in $\nu\in\mathbf{R}^p$. From an optimal $\nu^\star$, the first equation of (10.38) gives $X^\star=\big(\sum_{i=1}^p\nu_i^\star A_i\big)^{-1}$.</p>
+<p>Cost of a dual Newton step. Write $A=\sum_{i=1}^p\nu_iA_i$ (a matrix, not to be confused with the constraint matrix earlier). Using $\partial\log\det A/\partial\nu_i=\operatorname{tr}(A^{-1}A_i)$ and $\partial A^{-1}/\partial\nu_j=-A^{-1}A_jA^{-1}$,</p>
+$$\nabla^2g(\nu)_{ij}=-\operatorname{tr}(A^{-1}A_iA^{-1}A_j),\quad i,j=1,\dots,p,\qquad\nabla g(\nu)_i=\operatorname{tr}(A^{-1}A_i)-b_i,\quad i=1,\dots,p.$$
+<ul>
+<li>Form $A$: $pn^2$ flops.</li>
+<li>Form $A^{-1}A_j$ for each $j$: $2pn^3$ flops.</li>
+<li>Form $\nabla^2g(\nu)$: each of its $p(p+1)/2$ distinct entries is an inner product of two $n\times n$ matrices, $n(n+1)$ flops each in the book's count, for $(1/2)p^2n^2$ flops to leading order.</li>
+<li>$\nabla g(\nu)$ is cheap, since the $A^{-1}A_i$ are already available.</li>
+<li>Solve for the Newton step $-\nabla^2g(\nu)^{-1}\nabla g(\nu)$: $(1/3)p^3$ flops.</li>
+</ul>
+<p>Total, leading terms: $2pn^3+(1/2)p^2n^2+(1/3)p^3$, order $n^3$ in $n$, far better than order $n^6$.</p>
+<p><strong>Option 2: the primal, with structure.</strong> At a feasible $X$, put $X+\Delta X_{\mathrm{nt}}$ for $X^\star$ and $w$ for $\nu^\star$ in (10.38), and linearize the inverse with $(X+\Delta X_{\mathrm{nt}})^{-1}\approx X^{-1}-X^{-1}\Delta X_{\mathrm{nt}}X^{-1}$. This gives the KKT system</p>
+$$-X^{-1}+X^{-1}\Delta X_{\mathrm{nt}}X^{-1}+\sum_{i=1}^pw_iA_i=0,\qquad\operatorname{tr}(A_i\Delta X_{\mathrm{nt}})=0,\quad i=1,\dots,p,\tag{10.40}$$
+<p>$n(n+1)/2+p$ linear equations in $\Delta X_{\mathrm{nt}}\in\mathbf{S}^n$ and $w\in\mathbf{R}^p$; a generic solver would again cost order $n^6$.</p>
+<p>Block elimination does far better. Multiply the first equation by $X$ on both sides and solve for $\Delta X_{\mathrm{nt}}$:</p>
+$$\Delta X_{\mathrm{nt}}=X-X\Big(\sum_{i=1}^pw_iA_i\Big)X=X-\sum_{i=1}^pw_iXA_iX.\tag{10.41}$$
+<p>Substituting into the second equation,</p>
+$$\operatorname{tr}(A_j\Delta X_{\mathrm{nt}})=\operatorname{tr}(A_jX)-\sum_{i=1}^pw_i\operatorname{tr}(A_jXA_iX)=0,\quad j=1,\dots,p.$$
+<p>This is a $p\times p$ linear system</p>
+$$Cw=d,\qquad C_{ij}=\operatorname{tr}(A_iXA_jX),\qquad d_i=\operatorname{tr}(A_iX).$$
+<p>$C$ is symmetric and positive definite (it is the Gram matrix of the matrices $X^{1/2}A_iX^{1/2}$ under the trace inner product, which are linearly independent when the $A_i$ are), so it can be solved by Cholesky; then (10.41) gives $\Delta X_{\mathrm{nt}}$.</p>
+<ul>
+<li>Form the products $A_iX$: $2pn^3$ flops.</li>
+<li>Form $C$: each of the $p(p+1)/2$ entries is an inner product of two $n\times n$ matrices ($\operatorname{tr}(A_iX\,A_jX)$), $p^2n^2$ flops in total.</li>
+<li>Solve $w=C^{-1}d$: $(1/3)p^3$ flops.</li>
+<li>Compute $\Delta X_{\mathrm{nt}}$ by the first expression in (10.41), forming the sum and then multiplying by $X$ on both sides: about $pn^2+3n^3$ flops.</li>
+</ul>
+<p>Total: $2pn^3+p^2n^2+(1/3)p^3$ flops, order $n^3$ like the dual method and essentially the same cost.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Problem: minimize $f(x)$ subject to $Ax=b$, $\operatorname{rank}A=p\lt n$. Optimality: $Ax^\star=b$, $\nabla f(x^\star)+A^T\nu^\star=0$. For quadratic $f$ this is the KKT system $\begin{bmatrix}P & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}x^\star\\ \nu^\star\end{bmatrix}=\begin{bmatrix}-q\\ b\end{bmatrix}$, nonsingular iff $P$ is positive definite on $\mathcal{N}(A)$; if unsolvable, the problem is infeasible or unbounded below.</li>
+<li>Elimination: $x=Fz+\hat x$ with $\mathcal{R}(F)=\mathcal{N}(A)$; $\nu^\star=-(AA^T)^{-1}A\nabla f(x^\star)$; different $F$ means a linear change of variables. Dual: maximize $-b^T\nu-f^*(-A^T\nu)$; for analytic centering $x_i=1/(A^T\nu)_i$.</li>
+<li>Newton step at feasible $x$: solve $\begin{bmatrix}\nabla^2f & A^T\\ A & 0\end{bmatrix}\begin{bmatrix}\Delta x_{\mathrm{nt}}\\ w\end{bmatrix}=\begin{bmatrix}-\nabla f\\ 0\end{bmatrix}$; it minimizes the quadratic model on the feasible set and solves the linearized KKT conditions. $\lambda(x)^2=\Delta x_{\mathrm{nt}}^T\nabla^2f\Delta x_{\mathrm{nt}}=-\nabla f^T\Delta x_{\mathrm{nt}}$, and $f(x)-\inf\hat f=\lambda^2/2$. Affine invariant.</li>
+<li>Equality constrained Newton equals unconstrained Newton on the eliminated problem, iterate by iterate; so all convergence results transfer, including the self-concordant bound. The bounded inverse KKT condition (norm of the inverse KKT matrix at most $K$) replaces strong convexity, giving $\nabla^2\tilde f\succeq\sigma_{\min}(F)^2/(K^2M)\,I$.</li>
+<li>Infeasible start: right side $-(\nabla f(x),Ax-b)$; it is the primal part of the primal-dual Newton step for $r(x,\nu)=(\nabla f+A^T\nu,Ax-b)$. $\|r\|_2$ decreases at rate $\|r\|_2$ along the step; a step $t$ scales $r_{\mathrm{pri}}$ by $1-t$, and a full step gives exact feasibility for good. Line search on $\|r\|_2$.</li>
+<li>Convergence (bounded $\|Dr^{-1}\|_2\le K$, Lipschitz $Dr$): while $\|r\|_2\gt1/(K^2L)$, each step lowers $\|r\|_2$ by $\alpha\beta/(K^2L)$; afterwards full steps and $\|r^+\|_2\le(K^2L/2)\|r\|_2^2$. The same proof solves any $r(x)=0$, e.g. convex-concave games with $r=\nabla f(u,v)$.</li>
+<li>Infeasible start removes the need for a feasible start point (any $x^{(0)}\in\operatorname{dom}f$, e.g. $\mathbf{1}$), but cannot certify infeasibility: residuals stall at a positive value and steps shrink to zero.</li>
+<li>KKT solves: full $LDL^T$ at $(1/3)(n+p)^3$, or block elimination with the Schur complement $-AH^{-1}A^T$ at $f+ps+p^2n+(1/3)p^3$, linear in $n$ for diagonal or banded $H$; if $H$ is singular, replace it by $H+A^TQA$. Structure examples: diagonal $H$ (analytic centering, network flow, where $S$ inherits the graph's sparsity), block tridiagonal $S$ (optimal control, Riccati, cost linear in $N$), and LMI centering at $O(pn^3)$ instead of $O(n^6)$.</li>
+</ul>

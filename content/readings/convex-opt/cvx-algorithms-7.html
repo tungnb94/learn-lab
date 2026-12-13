@@ -1,0 +1,335 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §11.5–11.6 section by section, in the book's notation: the worst-case complexity of the barrier method via self-concordance, including the $O(\sqrt m)$ bound and the end-to-end phase I/phase II analysis, and the extension of the barrier method to problems with generalized inequalities (generalized logarithms, barriers for SOCP and SDP, and the complexity proof in that setting). The matching EE364a material is the second half of the slide deck on interior-point methods (complexity analysis, generalized inequalities).</p>
+<p>Notation from the previous lesson is used throughout: problem (11.1) with $m$ convex inequalities $f_i(x)\le0$ and equalities $Ax=b$; log barrier $\phi(x)=-\sum_i\log(-f_i(x))$; central points $x^\star(t)$ minimizing $tf_0+\phi$ subject to $Ax=b$; the dual points $\lambda_i^\star(t)=-1/(tf_i(x^\star(t)))$, $\nu^\star(t)$ with duality gap $m/t$; and the barrier method, which needs exactly $\lceil\log(m/(\epsilon t^{(0)}))/\log\mu\rceil$ centering steps after the initial one (11.13).</p>
+
+<h3>Complexity analysis via self-concordance (§11.5)</h3>
+<p>The convergence analysis of the previous lesson counted outer iterations but said nothing about how many Newton steps each centering takes, or whether centering gets harder as $t$ grows. The complexity theory of Newton's method for self-concordant functions (§9.6.4 and §10.2.4, from earlier lessons) fills this gap. For a broad class of problems the outcome is a provable upper limit on the <em>total</em> Newton step count of the barrier method, together with a proof of what the experiments suggested: centering is no more difficult for large $t$ than for small $t$.</p>
+
+<h3>Self-concordance assumption (§11.5.1)</h3>
+<p>Two assumptions are made.</p>
+<ul>
+<li>The function $tf_0+\phi$ is closed and self-concordant for every $t\ge t^{(0)}$.</li>
+<li>The sublevel sets of problem (11.1) are bounded.</li>
+</ul>
+<p>Boundedness of the sublevel sets of (11.1) carries over to the sublevel sets of every centering problem (exercise 11.3 of the book), so a central point exists for each $t$; it also makes the Hessian of $tf_0+\phi$ positive definite at every point (exercise 11.14). The self-concordance assumption limits the <em>analysis</em> to a particular class of problems. It is worth stressing that the barrier method itself works well whether or not the assumption holds.</p>
+<p><strong>Where the assumption holds.</strong> If every $f_i$ is linear or quadratic, then</p>
+$$tf_0-\sum_{i=1}^m\log(-f_i)$$
+<p>is self-concordant for all $t\ge0$ (by the self-concordance calculus of §9.6: linear and convex quadratic functions have zero third derivative, $-\log$ of a concave quadratic is self-concordant, and sums preserve self-concordance). So the analysis covers LPs, QPs and QCQPs.</p>
+<p><strong>Reformulating to obtain self-concordance.</strong> Other problems can be rewritten so that the assumption holds.</p>
+<div class="ex"><p><strong>Linear inequality constrained entropy maximization.</strong> For</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^nx_i\log x_i\\ \text{subject to} & Fx\preceq g\\ & Ax=b,\end{array}$$
+<p>with $f_1^T,\dots,f_m^T$ the rows of $F$, the centering objective</p>
+$$tf_0(x)+\phi(x)=t\sum_{i=1}^nx_i\log x_i-\sum_{i=1}^m\log(g_i-f_i^Tx)$$
+<p>is neither closed (unless $Fx\preceq g$ already forces $x\succeq0$: otherwise, as some $x_i\to0$ inside the region $Fx\prec g$, the function stays bounded while the domain boundary $x_i=0$ is approached) nor self-concordant. Adding the redundant constraints $x\succeq0$ gives the equivalent problem</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^nx_i\log x_i\\ \text{subject to} & Fx\preceq g\\ & Ax=b\\ & x\succeq0,\end{array}\qquad(11.23)$$
+<p>whose centering objective</p>
+$$tf_0(x)+\phi(x)=t\sum_{i=1}^nx_i\log x_i-\sum_{i=1}^n\log x_i-\sum_{i=1}^m\log(g_i-f_i^Tx)$$
+<p>is closed and self-concordant for every $t\ge0$. The key fact is that the scalar function $ty\log y-\log y$ is self-concordant on $\mathbf{R}_{++}$ for all $t\ge0$ (exercise 11.13 of the book). So the analysis applies to (11.23).</p></div>
+<div class="ex"><p><strong>Geometric programming.</strong> For the GP in convex form</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)=\log\Big(\sum_{k=1}^{K_0}\exp(a_{0k}^Tx+b_{0k})\Big)\\ \text{subject to} & \log\Big(\sum_{k=1}^{K_i}\exp(a_{ik}^Tx+b_{ik})\Big)\le0,\quad i=1,\dots,m,\end{array}$$
+<p>it is not known whether</p>
+$$tf_0(x)+\phi(x)=t\log\Big(\sum_{k=1}^{K_0}\exp(a_{0k}^Tx+b_{0k})\Big)-\sum_{i=1}^m\log\Big(-\log\sum_{k=1}^{K_i}\exp(a_{ik}^Tx+b_{ik})\Big)$$
+<p>is self-concordant. The barrier method works on it in practice, but the analysis of this section need not apply.</p>
+<p>A reformulation that certainly satisfies the assumption introduces, for each monomial term, a new variable $y_{ik}$ as an upper bound:</p>
+$$\exp(a_{ik}^Tx+b_{ik})\le y_{ik}.$$
+<p>Then the GP is equivalent to</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{k=1}^{K_0}y_{0k}\\ \text{subject to} & \sum_{k=1}^{K_i}y_{ik}\le1,\quad i=1,\dots,m\\ & a_{ik}^Tx+b_{ik}-\log y_{ik}\le0,\quad i=0,\dots,m,\quad k=1,\dots,K_i\\ & y_{ik}\ge0,\quad i=0,\dots,m,\quad k=1,\dots,K_i.\end{array}$$
+<p>(The objective is now the sum of exponentials rather than its logarithm, which has the same minimizers; and $\log\sum_ky_{ik}\le0$ is the same as $\sum_ky_{ik}\le1$.) The log barrier of this problem is</p>
+$$\sum_{i=0}^m\sum_{k=1}^{K_i}\Big(-\log y_{ik}-\log\big(\log y_{ik}-a_{ik}^Tx-b_{ik}\big)\Big)-\sum_{i=1}^m\log\Big(1-\sum_{k=1}^{K_i}y_{ik}\Big).$$
+<p>Each term in the double sum is a function of the form $-\log y-\log(\log y-u)$ composed with an affine map, which is closed and self-concordant (Example 9.8 of an earlier lesson), and the last sum is a log barrier of linear inequalities. Since the new objective is linear, $tf_0+\phi$ is closed and self-concordant for every $t$.</p></div>
+
+<h3>Newton iterations per centering step (§11.5.2)</h3>
+<p>The self-concordant Newton theory of earlier lessons says that the number of Newton steps needed to minimize a closed, strictly convex, self-concordant function $f$ is at most</p>
+$$\frac{f(x)-p^\star}{\gamma}+c,\qquad(11.24)$$
+<p>where $x$ is the starting point and $p^\star=\inf_xf(x)$. The constant $\gamma$ depends only on the backtracking parameters,</p>
+$$\frac1\gamma=\frac{20-8\alpha}{\alpha\beta(1-2\alpha)^2},$$
+<p>and $c=\log_2\log_2(1/\epsilon_{\rm nt})$ depends only on the Newton tolerance $\epsilon_{\rm nt}$; $c=6$ is a reasonable approximation. Bound (11.24) is very conservative, but the purpose here is to see how the count scales with problem size and algorithm parameters, not to predict it.</p>
+<p><strong>Setting.</strong> Bound the Newton steps of one outer iteration: computing $x^\star(\mu t)$ starting from $x^\star(t)$. Abbreviate $x=x^\star(t)$ (the current iterate), $x^+=x^\star(\mu t)$ (the next one), $\lambda=\lambda^\star(t)$, $\nu=\nu^\star(t)$. The function being minimized is $\mu tf_0+\phi$, started at $x$, with minimum value $\mu tf_0(x^+)+\phi(x^+)$. So by (11.24) the number of Newton steps is at most</p>
+$$\frac{\mu tf_0(x)+\phi(x)-\mu tf_0(x^+)-\phi(x^+)}{\gamma}+c.\qquad(11.25)$$
+<p>This bound is useless as it stands: it involves $x^+$, which is known only after the Newton iteration has been run (and then the exact step count is known too). What is needed is a bound on the numerator that does not involve $x^+$.</p>
+<div class="thm"><p><strong>Result (decrease per outer step).</strong> Under the assumptions of §11.5.1,</p>
+$$\mu tf_0(x)+\phi(x)-\mu tf_0(x^+)-\phi(x^+)\le m(\mu-1-\log\mu).$$
+<p>Consequently the number of Newton steps in one outer iteration of the barrier method is at most</p>
+$$\frac{m(\mu-1-\log\mu)}{\gamma}+c.\qquad(11.26)$$</div>
+<p><em>Proof.</em> The chain is</p>
+$$\begin{aligned}\mu tf_0(x)+\phi(x)-\mu tf_0(x^+)-\phi(x^+)&=\mu tf_0(x)-\mu tf_0(x^+)+\sum_{i=1}^m\log\big(-\mu t\lambda_if_i(x^+)\big)-m\log\mu\\&\le\mu tf_0(x)-\mu tf_0(x^+)-\mu t\sum_{i=1}^m\lambda_if_i(x^+)-m-m\log\mu\\&=\mu tf_0(x)-\mu t\Big(f_0(x^+)+\sum_{i=1}^m\lambda_if_i(x^+)+\nu^T(Ax^+-b)\Big)-m-m\log\mu\\&\le\mu tf_0(x)-\mu tg(\lambda,\nu)-m-m\log\mu\\&=m(\mu-1-\log\mu).\end{aligned}$$
+<p>Line by line:</p>
+<ul>
+<li><em>Line 1.</em> $\phi(x)-\phi(x^+)=\sum_i\big(\log(-f_i(x^+))-\log(-f_i(x))\big)$. Since $\lambda_i=-1/(tf_i(x))$, we have $-f_i(x)=1/(t\lambda_i)$, so $\log(-f_i(x^+))-\log(-f_i(x))=\log(-t\lambda_if_i(x^+))=\log(-\mu t\lambda_if_i(x^+))-\log\mu$. Summing over $i$ gives the line.</li>
+<li><em>Line 2.</em> $\log a\le a-1$ for $a\gt0$, applied to $a=-\mu t\lambda_if_i(x^+)\gt0$ (positive because $\lambda_i\gt0$ and $f_i(x^+)\lt0$).</li>
+<li><em>Line 3.</em> $Ax^+=b$, so the added term $\nu^T(Ax^+-b)$ is zero.</li>
+<li><em>Line 4.</em> By definition of the dual function,
+$$g(\lambda,\nu)=\inf_z\Big(f_0(z)+\sum_{i=1}^m\lambda_if_i(z)+\nu^T(Az-b)\Big)\le f_0(x^+)+\sum_{i=1}^m\lambda_if_i(x^+)+\nu^T(Ax^+-b),$$
+and the bracket is multiplied by $-\mu t\lt0$, which reverses the inequality in the right direction.</li>
+<li><em>Line 5.</em> On the central path $g(\lambda,\nu)=f_0(x)-m/t$, so $\mu tf_0(x)-\mu tg(\lambda,\nu)=\mu m$, and $\mu m-m-m\log\mu=m(\mu-1-\log\mu)$.</li>
+</ul>
+<p>Combining with (11.25) gives (11.26). $\blacksquare$</p>
+<p><strong>The picture.</strong> Figure 11.13 plots $\mu-1-\log\mu$ for $\mu$ from 1 to 3; it rises from $0$ at $\mu=1$ to about $0.9$ at $\mu=3$. Near $\mu=1$ it behaves like $(\mu-1)^2/2$ (second-order Taylor expansion of $\log\mu$), so it is tiny; for large $\mu$ it grows almost linearly. This matches intuition: for $\mu$ close to one, re-centering needs few Newton steps; for large $\mu$ it may need many.</p>
+<p><strong>What the bound depends on.</strong> The per-centering bound (11.26) depends essentially on $\mu$ and on $m$, the number of inequalities; weakly on the backtracking parameters $\alpha,\beta$; and very weakly on the inner tolerance. It does <em>not</em> depend on $n$, on $p$, or on the problem data (given the self-concordance assumption), and it does <em>not</em> depend on $t$. In particular, the number of Newton steps per outer iteration is bounded uniformly as $t\to\infty$: centering does not get harder.</p>
+
+<h3>Total number of Newton iterations (§11.5.3)</h3>
+<p>Excluding the initial centering step (which is analysed with phase I below), multiply the per-centering bound (11.26) by the number of outer iterations (11.13):</p>
+$$N=\left\lceil\frac{\log(m/(t^{(0)}\epsilon))}{\log\mu}\right\rceil\left(\frac{m(\mu-1-\log\mu)}{\gamma}+c\right).\qquad(11.27)$$
+<p>Under the self-concordance assumption this bounds the total Newton steps for every $\mu\gt1$. Reading it in three ways:</p>
+<ul>
+<li><strong>In the accuracy.</strong> For fixed $\mu$ and $m$, $N$ is proportional to $\log(m/(t^{(0)}\epsilon))$, the log of the ratio of initial gap $m/t^{(0)}$ to final gap $\epsilon$. The number of steps grows logarithmically in $1/\epsilon$: the barrier method converges at least linearly.</li>
+<li><strong>In the size.</strong> For fixed $\mu$ and fixed gap reduction, $N$ grows linearly in $m$ and is independent of $n$, $p$ and the data. A $\mu$ that depends on $m$ improves this to $\sqrt m$ (below).</li>
+<li><strong>In $\mu$.</strong> As $\mu\to1$ the first factor blows up (many outer iterations). As $\mu\to\infty$, $N$ grows roughly like $\mu/\log\mu$ because the per-centering bound grows. So $N$ has a minimum over $\mu$, consistent with the trade-off seen in practice.</li>
+</ul>
+<p><strong>The picture.</strong> Figure 11.14 plots $N$ against $\mu\in[1,1.2]$ for $c=6$, $\gamma=1/375$, $m=100$ and gap reduction $m/(t^{(0)}\epsilon)=10^5$. (The value $1/\gamma=375$ corresponds to backtracking parameters $\alpha=0.1$, $\beta=0.8$ in the formula above.) The curve is very large near $\mu=1$, falls to a minimum near $\mu\approx1.02$ of about 8000 Newton steps, and then rises again, more slowly, reaching several times $10^4$ by $\mu=1.2$. The bound is conservative by orders of magnitude (in practice $\mu$ from about 2 to 100 works well and needs a few tens of Newton steps in total), but it captures the qualitative trade-off.</p>
+<h4>Choosing $\mu$ as a function of $m$</h4>
+<p>With $\mu$ fixed, (11.27) grows like $m$. A better exponent comes from letting $\mu$ depend on $m$:</p>
+$$\mu=1+1/\sqrt m.\qquad(11.28)$$
+<div class="thm"><p><strong>Result (the $\sqrt m$ bound).</strong> With $\mu=1+1/\sqrt m$, the total number of Newton steps (excluding initial centering) satisfies</p>
+$$N\le\left\lceil\sqrt m\log_2\big(m/(t^{(0)}\epsilon)\big)\right\rceil\left(\frac{1}{2\gamma}+c\right)\le c_1+c_2\sqrt m,\qquad(11.29)$$
+<p>where</p>
+$$c_1=\frac{1}{2\gamma}+c,\qquad c_2=\log_2\big(m/(t^{(0)}\epsilon)\big)\left(\frac{1}{2\gamma}+c\right).$$</div>
+<p><em>Proof.</em> Two elementary inequalities are needed. First, for $a\ge0$, $-\log(1+a)\le-a+a^2/2$ (the function $\log(1+a)-a+a^2/2$ is zero at $a=0$ and has derivative $\frac{1}{1+a}-1+a=\frac{a^2}{1+a}\ge0$). With $a=1/\sqrt m$,</p>
+$$\mu-1-\log\mu=\frac{1}{\sqrt m}-\log\Big(1+\frac{1}{\sqrt m}\Big)\le\frac{1}{\sqrt m}-\frac{1}{\sqrt m}+\frac{1}{2m}=\frac{1}{2m},$$
+<p>so the second factor of (11.27) is at most $m\cdot\frac{1}{2m}\cdot\frac1\gamma+c=\frac{1}{2\gamma}+c$. Second, $\log(1+a)$ is concave, so on $[0,1]$ it lies above its chord from $(0,0)$ to $(1,\log2)$: $\log(1+a)\ge a\log2$. With $a=1/\sqrt m\le1$,</p>
+$$\log\mu=\log(1+1/\sqrt m)\ge\frac{\log2}{\sqrt m}.$$
+<p>Hence the number of outer iterations satisfies</p>
+$$\frac{\log(m/(t^{(0)}\epsilon))}{\log\mu}\le\frac{\sqrt m\log(m/(t^{(0)}\epsilon))}{\log2}=\sqrt m\log_2\big(m/(t^{(0)}\epsilon)\big),$$
+<p>and the ceiling of the left side is at most the ceiling of the right side. Multiplying the two bounds gives the first inequality in (11.29). The second uses $\lceil u\rceil\le u+1$:</p>
+$$\left\lceil\sqrt m\log_2\big(m/(t^{(0)}\epsilon)\big)\right\rceil\left(\frac{1}{2\gamma}+c\right)\le\Big(1+\sqrt m\log_2\big(m/(t^{(0)}\epsilon)\big)\Big)\left(\frac{1}{2\gamma}+c\right)=c_1+c_2\sqrt m.\ \blacksquare$$
+<p><strong>Reading the constants.</strong> $c_1$ depends only, and weakly, on the parameters of the centering Newton method. $c_2$ depends on these and on the required gap reduction; the factor $\log_2(m/(t^{(0)}\epsilon))$ is exactly the number of <em>bits</em> by which the duality gap must be reduced. For fixed gap reduction the bound grows like $\sqrt m$, compared with $m$ for fixed $\mu$, which is why the barrier method with $\mu=1+1/\sqrt m$ is called an <strong>order $\sqrt m$ method</strong>.</p>
+<p>This value of $\mu$ is far too small to use in practice, and nobody would decrease $\mu$ as $m$ grows. Its only role is that it approximately minimizes a very conservative upper bound and thereby exhibits $\sqrt m$ rather than $m$ growth.</p>
+
+<h3>Feasibility problems (§11.5.4)</h3>
+<p>Now analyse a slight variant of the basic phase I method for a system of convex inequalities</p>
+$$f_1(x)\le0,\quad\dots,\quad f_m(x)\le0,\qquad(11.30)$$
+<p>with $f_i$ convex and twice continuously differentiable (equality constraints are dealt with at the end). Assume that the phase I problem</p>
+$$\begin{array}{ll}\text{minimize} & s\\ \text{subject to} & f_i(x)\le s,\quad i=1,\dots,m\end{array}\qquad(11.31)$$
+<p>satisfies the assumptions of §11.5.1, and in particular that the feasible set of (11.30), possibly empty, lies in a Euclidean ball of radius $R$:</p>
+$$\{x\mid f_i(x)\le0,\ i=1,\dots,m\}\subseteq\{x\mid\|x\|_2\le R\}.$$
+<p>$R$ is a prior bound on the norm of any feasible point; it makes the sublevel sets of the phase I problem bounded. Without loss of generality start at $x=0$, and let $F=\max_if_i(0)$ be the largest constraint violation there, assumed positive (otherwise $x=0$ already solves (11.30)).</p>
+<p><strong>Meaning of $\bar p^\star$.</strong> Let $\bar p^\star$ be the optimal value of (11.31). Its sign decides feasibility; its magnitude measures how clearly. If $\bar p^\star$ is positive and large (near $F$, its largest possible value), the system is badly infeasible: every $x$ violates some inequality by at least $\bar p^\star$. If $\bar p^\star$ is negative and large in magnitude, the system is comfortably feasible: some $x$ makes every $f_i(x)\le\bar p^\star$, well below zero. Small $|\bar p^\star|$ means the system is near the boundary between feasible and infeasible, which is where deciding feasibility is hard.</p>
+<p><strong>The modified phase I problem.</strong> Add a redundant linear inequality $a^Tx\le1$:</p>
+$$\begin{array}{ll}\text{minimize} & s\\ \text{subject to} & f_i(x)\le s,\quad i=1,\dots,m\\ & a^Tx\le1.\end{array}\qquad(11.32)$$
+<p>The vector $a$ will satisfy $\|a\|_2\le1/R$; then $\|x\|_2\le R$ implies $a^Tx\le\|a\|_2\|x\|_2\le1$ by Cauchy-Schwarz, so the new constraint cuts off no feasible point of (11.30). Its role is to let us place the starting point exactly on the central path.</p>
+<p><strong>Choosing $a$, $s_0$ and $t^{(0)}$.</strong> We want $x=0$, $s=s_0$ to be central for (11.32) with parameter $t^{(0)}$, i.e. to minimize</p>
+$$t^{(0)}s-\sum_{i=1}^m\log(s-f_i(x))-\log(1-a^Tx).$$
+<p>Setting the derivative with respect to $s$ to zero at $(0,s_0)$ gives</p>
+$$t^{(0)}=\sum_{i=1}^m\frac{1}{s_0-f_i(0)},\qquad(11.33)$$
+<p>and setting the gradient with respect to $x$ to zero (the last term contributes $a/(1-a^Tx)=a$ at $x=0$) gives</p>
+$$a=-\sum_{i=1}^m\frac{1}{s_0-f_i(0)}\nabla f_i(0).\qquad(11.34)$$
+<p>So only $s_0$ remains to be picked; (11.34) then fixes $a$ and (11.33) fixes $t^{(0)}$. Strict feasibility of $(0,s_0)$ requires $s_0\gt F$. Redundancy requires $\|a\|_2\le1/R$. From (11.34), with $G=\max_i\|\nabla f_i(0)\|_2$ and $s_0-f_i(0)\ge s_0-F$,</p>
+$$\|a\|_2\le\sum_{i=1}^m\frac{1}{s_0-f_i(0)}\|\nabla f_i(0)\|_2\le\frac{mG}{s_0-F}.$$
+<p>Taking $s_0=mGR+F$ makes the right side $1/R$, as needed. Then by (11.33), since each $f_i(0)\le F$ means each denominator is at most $mGR$,</p>
+$$t^{(0)}=\sum_{i=1}^m\frac{1}{mGR+F-f_i(0)}\ge\frac{1}{mGR}.$$
+<p>(Indeed some $f_i(0)$ equals $F$, so at least one term equals $1/(mGR)$.) So $(0,s_0)$ is on the central path of (11.32), which has $m+1$ inequalities, with initial duality gap</p>
+$$\frac{m+1}{t^{(0)}}\le(m+1)mGR.$$
+<p><strong>The bound.</strong> To decide (11.30) one only needs the sign of $\bar p^\star$. Stop as soon as the primal objective of (11.32) is negative (a strictly feasible point has been found) or the dual objective is positive (infeasibility is proved). One of the two must happen once the duality gap is below $|\bar p^\star|$, since the interval $[\text{dual value},\text{primal value}]$ contains $\bar p^\star$ and has width less than $|\bar p^\star|$, so it cannot contain $0$. Running the barrier method from a central point with gap at most $(m+1)mGR$ until the gap is below $|\bar p^\star|$, with $\mu=1+1/\sqrt{m+1}$, the result (11.29) (with $m+1$ inequalities and gap reduction factor $(m+1)mGR/|\bar p^\star|$) bounds the number of Newton steps by</p>
+$$\left\lceil\sqrt{m+1}\,\log_2\frac{m(m+1)GR}{|\bar p^\star|}\right\rceil\left(\frac{1}{2\gamma}+c\right).\qquad(11.35)$$
+<p>This grows only slightly faster than $\sqrt m$ and depends weakly on the centering parameters. Its problem-dependent part is roughly proportional to $\log_2(GR/|\bar p^\star|)$, which can be read as the difficulty of this particular feasibility problem: how close it is to the boundary between feasible and infeasible, measured relative to the scale $GR$ of the constraint functions over the region of interest. This matches the logarithmic growth near the boundary observed in the experiments of the previous lesson.</p>
+<h4>Feasibility problems with equality constraints</h4>
+<p>Equality constraints are handled by eliminating them. Elimination (an affine change of variables) does not affect self-concordance, but $G$ and $R$ must then be taken for the reduced, eliminated problem.</p>
+
+<h3>Combined phase I/phase II complexity (§11.5.5)</h3>
+<p>Now an end-to-end bound for solving</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)\\ \text{subject to} & f_i(x)\le0,\quad i=1,\dots,m\\ & Ax=b\end{array}$$
+<p>with a variant of the barrier method.</p>
+<p><strong>Phase I.</strong> Solve</p>
+$$\begin{array}{ll}\text{minimize} & s\\ \text{subject to} & f_i(x)\le s,\quad i=1,\dots,m\\ & f_0(x)\le M\\ & Ax=b\\ & a^Tx\le1,\end{array}$$
+<p>assumed to satisfy the self-concordance and bounded sublevel set assumptions of §11.5.1. Two redundant inequalities have been added to the basic phase I problem: $f_0(x)\le M$, with $M$ a prior bound on the optimal value, which makes the phase I central path meet the phase II central path as in (11.21) of the previous lesson; and $a^Tx\le1$, with $a$ chosen as in §11.5.4. Use the barrier method with $\mu=1+1/\sqrt{m+2}$ (there are now $m+2$ inequalities) from the starting point $x=0$, $s=s_0$ of §11.5.4. Repeating the construction of §11.5.4 with the extra inequality $f_0(x)\le M$ counted among the constraint functions (the book states the outcome without the details) bounds the initial gap by $(m+1)(m+2)GR$, so finding a strictly feasible point or proving infeasibility takes at most</p>
+$$N_{\rm I}=\left\lceil\sqrt{m+2}\,\log_2\frac{(m+1)(m+2)GR}{|\bar p^\star|}\right\rceil\left(\frac{1}{2\gamma}+c\right)\qquad(11.36)$$
+<p>Newton steps, with $G$ and $R$ as in §11.5.4.</p>
+<p><strong>Phase II.</strong> If phase I proves infeasibility, we are done. Otherwise phase I ends at a point with $s=0$ which lies on the central path of the phase II problem</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)\\ \text{subject to} & f_i(x)\le0,\quad i=1,\dots,m\\ & Ax=b\\ & a^Tx\le1,\end{array}$$
+<p>with initial duality gap at most $(m+1)(M-p^\star)$ by (11.22) (now with $m+1$ inequalities). Assuming the phase II problem also satisfies the assumptions of §11.5.1, the barrier method reduces the gap from at most $(m+1)(M-p^\star)$ to a tolerance $\epsilon\gt0$ in at most</p>
+$$N_{\rm II}=\left\lceil\sqrt{m+1}\,\log_2\frac{(m+1)(M-p^\star)}{\epsilon}\right\rceil\left(\frac{1}{2\gamma}+c\right)\qquad(11.37)$$
+<p>Newton steps.</p>
+<div class="thm"><p><strong>Result (end-to-end complexity).</strong> The total number of Newton steps is at most $N_{\rm I}+N_{\rm II}$. It grows with $m$ roughly like $\sqrt m$ and contains two instance-dependent terms,</p>
+$$\log_2\frac{GR}{|\bar p^\star|},\qquad\log_2\frac{M-p^\star}{\epsilon},$$
+<p>measuring respectively how close the constraints are to the feasible/infeasible boundary, and how much the objective must be reduced relative to the target accuracy.</p></div>
+
+<h3>Summary of the complexity analysis (§11.5.6)</h3>
+<p>The analysis is mostly of theoretical interest. The choice $\mu=1+1/\sqrt m$ would be a very bad one in practice; its only merit is a bound growing like $\sqrt m$ instead of $m$. Likewise, adding the redundant inequality $a^Tx\le1$ is not recommended in practice.</p>
+<p>The bounds are far above the iteration counts actually observed, and even their order seems pessimistic: the best bounds grow like $\sqrt m$, whereas experience shows the number of Newton steps barely grows with $m$, or with anything else.</p>
+<p>The real value of the analysis is the uniform bound per centering step. An obvious worry about the barrier method is that the centering problems might become harder as $t$ grows. Practice says they do not, and the uniform bound (11.26) shows they cannot, when self-concordance holds.</p>
+<p>Finally, it is not clear whether there is a practical benefit to reformulating a problem so that it satisfies the self-concordance assumption. What can be said is that when it holds, the barrier method works well in practice <em>and</em> a worst-case complexity bound is available.</p>
+
+<h3>Problems with generalized inequalities (§11.6)</h3>
+<p>The barrier method extends to problems with generalized inequalities,</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)\\ \text{subject to} & f_i(x)\preceq_{K_i}0,\quad i=1,\dots,m\\ & Ax=b,\end{array}\qquad(11.38)$$
+<p>where $f_0:\mathbf{R}^n\to\mathbf{R}$ is convex, $f_i:\mathbf{R}^n\to\mathbf{R}^{k_i}$ is $K_i$-convex, and $K_i\subseteq\mathbf{R}^{k_i}$ is a proper cone, for $i=1,\dots,m$. As in §11.1, the $f_i$ are twice continuously differentiable, $A\in\mathbf{R}^{p\times n}$ has rank $p$, and the problem is solvable. The KKT conditions are</p>
+$$\begin{aligned}Ax^\star&=b\\ f_i(x^\star)&\preceq_{K_i}0,\quad i=1,\dots,m\\ \lambda_i^\star&\succeq_{K_i^*}0,\quad i=1,\dots,m\\ \nabla f_0(x^\star)+\sum_{i=1}^mDf_i(x^\star)^T\lambda_i^\star+A^T\nu^\star&=0\\ \lambda_i^{\star T}f_i(x^\star)&=0,\quad i=1,\dots,m,\end{aligned}\qquad(11.39)$$
+<p>where $Df_i(x^\star)\in\mathbf{R}^{k_i\times n}$ is the derivative (Jacobian) of $f_i$ at $x^\star$ and $\lambda_i^\star\in\mathbf{R}^{k_i}$ is the multiplier vector of the $i$th generalized inequality. Problem (11.38) is assumed strictly feasible, so these conditions are necessary and sufficient for optimality.</p>
+<p>The development runs parallel to the scalar case. The one new ingredient is a generalization of the logarithm to proper cones; with it a log barrier is defined, and from there the central path, the barrier method and the complexity analysis are very similar to before.</p>
+
+<h3>Logarithmic barrier and central path (§11.6.1)</h3>
+<h4>Generalized logarithm for a proper cone</h4>
+<div class="thm"><p><strong>Definition (generalized logarithm).</strong> Let $K\subseteq\mathbf{R}^q$ be a proper cone. A function $\psi:\mathbf{R}^q\to\mathbf{R}$ is a <strong>generalized logarithm</strong> for $K$ if</p>
+<ul>
+<li>$\psi$ is concave, closed, twice continuously differentiable, $\operatorname{dom}\psi=\operatorname{int}K$, and $\nabla^2\psi(y)\prec0$ for $y\in\operatorname{int}K$;</li>
+<li>there is a constant $\theta\gt0$ such that for all $y\succ_K0$ and all $s\gt0$,
+$$\psi(sy)=\psi(y)+\theta\log s.$$</li>
+</ul>
+<p>The constant $\theta$ is the <strong>degree</strong> of $\psi$.</p></div>
+<p>The second condition says that along every ray in the interior of $K$, $\psi$ behaves like a logarithm. The name "degree" comes from the fact that $\exp\psi$ is positively homogeneous of degree $\theta$: $e^{\psi(sy)}=s^\theta e^{\psi(y)}$. A generalized logarithm is defined only up to an additive constant (if $\psi$ is one, so is $\psi+a$ for any $a\in\mathbf{R}$). The ordinary logarithm is a generalized logarithm for $\mathbf{R}_+$, with degree 1.</p>
+<div class="thm"><p><strong>Two properties.</strong> If $\psi$ is a generalized logarithm for $K$ of degree $\theta$ and $y\succ_K0$, then</p>
+$$\nabla\psi(y)\succ_{K^*}0,\qquad(11.40)$$
+<p>so $\psi$ is $K$-increasing, and</p>
+$$y^T\nabla\psi(y)=\theta.$$</div>
+<p><em>Proof of the identity.</em> Differentiate $\psi(sy)=\psi(y)+\theta\log s$ with respect to $s$: $y^T\nabla\psi(sy)=\theta/s$. Put $s=1$. $\blacksquare$</p>
+<p>The book leaves the proof of (11.40) as an exercise (11.15). The following short argument (not in the book) gives the slightly weaker $\nabla\psi(y)\succeq_{K^*}0$, which is enough for the convexity of the barrier and for dual feasibility of the points defined below; the strict version (11.40) is taken from the book wherever strictness is used. Fix $y,w\in\operatorname{int}K$ and $s\gt0$. Concavity of $\psi$ and the identity give</p>
+$$\psi(w)+\theta\log s=\psi(sw)\le\psi(y)+\nabla\psi(y)^T(sw-y)=\psi(y)-\theta+s\,\nabla\psi(y)^Tw.$$
+<p>If $\nabla\psi(y)^Tw\le0$, the right side stays bounded as $s\to\infty$ while the left side tends to $+\infty$, a contradiction. Hence $\nabla\psi(y)^Tw\gt0$ for every $w\in\operatorname{int}K$, and by continuity $\nabla\psi(y)^Tw\ge0$ for all $w\in K$, i.e. $\nabla\psi(y)\in K^*$.</p>
+<div class="ex"><p><strong>Nonnegative orthant (Example 11.5).</strong> $\psi(x)=\sum_{i=1}^n\log x_i$ is a generalized logarithm for $K=\mathbf{R}^n_+$, of degree $n$: $\psi(sx)=\psi(x)+n\log s$. For $x\succ0$, $\nabla\psi(x)=(1/x_1,\dots,1/x_n)\succ0$, and $x^T\nabla\psi(x)=n$.</p></div>
+<div class="ex"><p><strong>Second-order cone (Example 11.6).</strong> The function</p>
+$$\psi(x)=\log\Big(x_{n+1}^2-\sum_{i=1}^nx_i^2\Big)$$
+<p>is a generalized logarithm for the second-order cone</p>
+$$K=\Big\{x\in\mathbf{R}^{n+1}\ \Big|\ \Big(\sum_{i=1}^nx_i^2\Big)^{1/2}\le x_{n+1}\Big\},$$
+<p>of degree 2: scaling $x$ by $s$ scales the argument of the log by $s^2$. For $x\in\operatorname{int}K$ the gradient is</p>
+$$\frac{\partial\psi(x)}{\partial x_j}=\frac{-2x_j}{x_{n+1}^2-\sum_{i=1}^nx_i^2},\quad j=1,\dots,n,\qquad\frac{\partial\psi(x)}{\partial x_{n+1}}=\frac{2x_{n+1}}{x_{n+1}^2-\sum_{i=1}^nx_i^2}.$$
+<p>Both identities are easy to check. $x^T\nabla\psi(x)=2\big(x_{n+1}^2-\sum_ix_i^2\big)/\big(x_{n+1}^2-\sum_ix_i^2\big)=2$. And $\nabla\psi(x)$ is a positive multiple of $(-x_1,\dots,-x_n,x_{n+1})$, which lies in $\operatorname{int}K$ because $\|(x_1,\dots,x_n)\|_2\lt x_{n+1}$; since the second-order cone is self-dual, $\nabla\psi(x)\in\operatorname{int}K^*=\operatorname{int}K$.</p></div>
+<div class="ex"><p><strong>Positive semidefinite cone (Example 11.7).</strong> $\psi(X)=\log\det X$ is a generalized logarithm for $\mathbf{S}^p_+$ of degree $p$, since</p>
+$$\log\det(sX)=\log\det X+p\log s,\qquad s\gt0.$$
+<p>Its gradient at $X\in\mathbf{S}^p_{++}$ is $\nabla\psi(X)=X^{-1}$. So $\nabla\psi(X)=X^{-1}\succ0$, and the inner product of $X$ and $\nabla\psi(X)$ is $\operatorname{tr}(XX^{-1})=p$.</p></div>
+<h4>Logarithmic barrier functions for generalized inequalities</h4>
+<p>For problem (11.38), let $\psi_1,\dots,\psi_m$ be generalized logarithms for $K_1,\dots,K_m$, with degrees $\theta_1,\dots,\theta_m$.</p>
+<div class="thm"><p><strong>Definition (log barrier for generalized inequalities).</strong></p>
+$$\phi(x)=-\sum_{i=1}^m\psi_i(-f_i(x)),\qquad\operatorname{dom}\phi=\{x\mid f_i(x)\prec_{K_i}0,\ i=1,\dots,m\}.$$</div>
+<p>$\phi$ is convex by the composition rule for generalized inequalities (§3.6.2): $\psi_i$ is concave and $K_i$-increasing, and $-f_i$ is $K_i$-concave, so $\psi_i(-f_i(x))$ is concave.</p>
+<h4>The central path</h4>
+<p>For $t\ge0$ the central point $x^\star(t)$ is defined as the minimizer of $tf_0+\phi$ subject to $Ax=b$, i.e. the solution of</p>
+$$\begin{array}{ll}\text{minimize} & tf_0(x)-\sum_{i=1}^m\psi_i(-f_i(x))\\ \text{subject to} & Ax=b\end{array}$$
+<p>(assuming it exists and is unique). Central points are characterized by the optimality condition: for some $\nu\in\mathbf{R}^p$,</p>
+$$t\nabla f_0(x)+\nabla\phi(x)+A^T\nu=t\nabla f_0(x)+\sum_{i=1}^mDf_i(x)^T\nabla\psi_i(-f_i(x))+A^T\nu=0.\qquad(11.41)$$
+<p>(The chain rule gives $\nabla\big(-\psi_i(-f_i(x))\big)=Df_i(x)^T\nabla\psi_i(-f_i(x))$: the two minus signs cancel.)</p>
+<h4>Dual points on the central path</h4>
+<p>As in the scalar case, central points produce dual feasible points. For $i=1,\dots,m$ define</p>
+$$\lambda_i^\star(t)=\frac1t\nabla\psi_i\big(-f_i(x^\star(t))\big),\qquad(11.42)$$
+<p>and $\nu^\star(t)=\nu/t$, with $\nu$ the multiplier in (11.41).</p>
+<div class="thm"><p><strong>Result (duality gap $\theta/t$).</strong> $(\lambda_1^\star(t),\dots,\lambda_m^\star(t),\nu^\star(t))$ is dual feasible for (11.38), and with</p>
+$$\theta=\sum_{i=1}^m\theta_i$$
+<p>the duality gap between $x^\star(t)$ and this dual point is $\theta/t$.</p></div>
+<p><em>Proof.</em> First, $\lambda_i^\star(t)\succ_{K_i^*}0$ by the monotonicity property (11.40), since $-f_i(x^\star(t))\succ_{K_i}0$. Second, dividing (11.41) by $t$ shows that the gradient in $x$ of the Lagrangian</p>
+$$L(x,\lambda^\star(t),\nu^\star(t))=f_0(x)+\sum_{i=1}^m\lambda_i^\star(t)^Tf_i(x)+\nu^\star(t)^T(Ax-b)$$
+<p>vanishes at $x^\star(t)$. This Lagrangian is convex in $x$ (for $\lambda_i\succeq_{K_i^*}0$, the function $\lambda_i^Tf_i$ is convex because $f_i$ is $K_i$-convex), so $x^\star(t)$ minimizes it. Therefore</p>
+$$\begin{aligned}g(\lambda^\star(t),\nu^\star(t))&=f_0(x^\star(t))+\sum_{i=1}^m\lambda_i^\star(t)^Tf_i(x^\star(t))+\nu^\star(t)^T(Ax^\star(t)-b)\\&=f_0(x^\star(t))+(1/t)\sum_{i=1}^m\nabla\psi_i(-f_i(x^\star(t)))^Tf_i(x^\star(t))\\&=f_0(x^\star(t))-(1/t)\sum_{i=1}^m\theta_i.\end{aligned}$$
+<p>The last line uses $y^T\nabla\psi_i(y)=\theta_i$ with $y=-f_i(x^\star(t))\succ_{K_i}0$, which gives</p>
+$$\lambda_i^\star(t)^Tf_i(x^\star(t))=-\theta_i/t,\quad i=1,\dots,m.\qquad(11.43)$$
+<p>So the gap is $f_0(x^\star(t))-g(\lambda^\star(t),\nu^\star(t))=\theta/t$. $\blacksquare$</p>
+<p>Everything is as in the scalar case except that $\theta$, the sum of the degrees of the generalized logarithms, replaces $m$, the number of inequalities. With $K_i=\mathbf{R}_+$ and $\psi_i=\log$ (degree 1), $\theta=m$ and the old result is recovered. A second-order cone constraint contributes 2 to $\theta$ whatever its dimension; a $p\times p$ matrix inequality contributes $p$.</p>
+<div class="ex"><p><strong>Second-order cone programming (Example 11.8).</strong> Consider the SOCP in $x\in\mathbf{R}^n$</p>
+$$\begin{array}{ll}\text{minimize} & f^Tx\\ \text{subject to} & \|A_ix+b_i\|_2\le c_i^Tx+d_i,\quad i=1,\dots,m,\end{array}\qquad(11.44)$$
+<p>with $A_i\in\mathbf{R}^{n_i\times n}$. By Example 11.6, $\psi(y)=\log\big(y_{p+1}^2-\sum_{i=1}^py_i^2\big)$ is a generalized logarithm of degree 2 for the second-order cone in $\mathbf{R}^{p+1}$. The $i$th constraint says $(A_ix+b_i,\,c_i^Tx+d_i)$ lies in such a cone, so the log barrier of (11.44) is</p>
+$$\phi(x)=-\sum_{i=1}^m\log\big((c_i^Tx+d_i)^2-\|A_ix+b_i\|_2^2\big),\qquad(11.45)$$
+<p>with $\operatorname{dom}\phi=\{x\mid\|A_ix+b_i\|_2\lt c_i^Tx+d_i,\ i=1,\dots,m\}$. The centrality condition is $tf+\nabla\phi(x^\star(t))=0$, where</p>
+$$\nabla\phi(x)=-2\sum_{i=1}^m\frac{1}{(c_i^Tx+d_i)^2-\|A_ix+b_i\|_2^2}\Big((c_i^Tx+d_i)c_i-A_i^T(A_ix+b_i)\Big).$$
+<p>Let $\alpha_i=(c_i^Tx^\star(t)+d_i)^2-\|A_ix^\star(t)+b_i\|_2^2\gt0$ and define</p>
+$$z_i^\star(t)=-\frac{2}{t\alpha_i}(A_ix^\star(t)+b_i),\qquad w_i^\star(t)=\frac{2}{t\alpha_i}(c_i^Tx^\star(t)+d_i),\qquad i=1,\dots,m.$$
+<p>The centrality condition, divided by $t$, says precisely $\sum_i(A_i^Tz_i^\star(t)+c_iw_i^\star(t))=f$, and $\|z_i^\star(t)\|_2\lt w_i^\star(t)$ because $\|A_ix^\star(t)+b_i\|_2\lt c_i^Tx^\star(t)+d_i$. So $(z^\star(t),w^\star(t))$ is strictly feasible for the dual SOCP</p>
+$$\begin{array}{ll}\text{maximize} & -\sum_{i=1}^m(b_i^Tz_i+d_iw_i)\\ \text{subject to} & \sum_{i=1}^m(A_i^Tz_i+c_iw_i)=f\\ & \|z_i\|_2\le w_i,\quad i=1,\dots,m.\end{array}$$
+<p>The duality gap is $f^Tx^\star(t)+\sum_i(b_i^Tz_i^\star+d_iw_i^\star)$; substituting $f=\sum_i(A_i^Tz_i^\star+c_iw_i^\star)$ gives</p>
+$$\sum_{i=1}^m\Big((A_ix^\star(t)+b_i)^Tz_i^\star(t)+(c_i^Tx^\star(t)+d_i)w_i^\star(t)\Big)=\sum_{i=1}^m\frac{2}{t\alpha_i}\Big((c_i^Tx^\star+d_i)^2-\|A_ix^\star+b_i\|_2^2\Big)=\frac{2m}{t},$$
+<p>in agreement with $\theta/t$, since each $\theta_i=2$.</p></div>
+<div class="ex"><p><strong>Semidefinite programming in inequality form (Example 11.9).</strong> Consider the SDP in $x\in\mathbf{R}^n$</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx\\ \text{subject to} & F(x)=x_1F_1+\cdots+x_nF_n+G\preceq0,\end{array}$$
+<p>with $G,F_1,\dots,F_n\in\mathbf{S}^p$, whose dual is</p>
+$$\begin{array}{ll}\text{maximize} & \operatorname{tr}(GZ)\\ \text{subject to} & \operatorname{tr}(F_iZ)+c_i=0,\quad i=1,\dots,n\\ & Z\succeq0.\end{array}$$
+<p>With the generalized logarithm $\log\det X$ for $\mathbf{S}^p_+$ the barrier is</p>
+$$\phi(x)=\log\det\big(-F(x)^{-1}\big)=-\log\det(-F(x)),\qquad\operatorname{dom}\phi=\{x\mid F(x)\prec0\}.$$
+<p>For strictly feasible $x$, using $\partial(-F(x))/\partial x_i=-F_i$ and $d\log\det X=\operatorname{tr}(X^{-1}dX)$,</p>
+$$\frac{\partial\phi(x)}{\partial x_i}=\operatorname{tr}\big(-F(x)^{-1}F_i\big),\quad i=1,\dots,n,$$
+<p>so the central points are characterized by</p>
+$$tc_i+\operatorname{tr}\big(-F(x^\star(t))^{-1}F_i\big)=0,\quad i=1,\dots,n.$$
+<p>Hence the matrix</p>
+$$Z^\star(t)=\frac1t\big(-F(x^\star(t))\big)^{-1}\succ0$$
+<p>satisfies $\operatorname{tr}(F_iZ^\star(t))+c_i=0$ and is strictly dual feasible. The gap is $c^Tx^\star-\operatorname{tr}(GZ^\star)=-\sum_ix_i^\star\operatorname{tr}(F_iZ^\star)-\operatorname{tr}(GZ^\star)=-\operatorname{tr}(F(x^\star)Z^\star)=\frac1t\operatorname{tr}(I_p)=p/t$, which is $\theta/t$ with $\theta=p$.</p></div>
+
+<h3>Barrier method (§11.6.2)</h3>
+<p>The key properties of the central path carry over:</p>
+<ul>
+<li>computing a central point means minimizing a twice differentiable convex function subject to equality constraints, which Newton's method can do;</li>
+<li>each central point $x^\star(t)$ comes with a dual feasible $(\lambda^\star(t),\nu^\star(t))$ with duality gap $\theta/t$, so $x^\star(t)$ is at most $\theta/t$-suboptimal.</li>
+</ul>
+<p>Hence the barrier method of §11.3 applies verbatim to (11.38), with stopping criterion $\theta/t\lt\epsilon$. The number of centering steps needed to reach gap $\epsilon$ from $x^\star(t^{(0)})$ is</p>
+$$\left\lceil\frac{\log(\theta/(t^{(0)}\epsilon))}{\log\mu}\right\rceil,$$
+<p>plus the initial centering step: the scalar formula with $\theta$ in place of $m$.</p>
+<h4>Phase I and feasibility problems</h4>
+<p>The phase I methods of §11.4 extend directly. Choose $K_i$-positive vectors $e_i\succ_{K_i}0$, $i=1,\dots,m$ (for example $e_i=\mathbf{1}$ for an orthant, $e_i=I$ for a PSD cone). To decide feasibility of</p>
+$$f_1(x)\preceq_{K_1}0,\quad\dots,\quad f_m(x)\preceq_{K_m}0,\qquad Ax=b,$$
+<p>solve</p>
+$$\begin{array}{ll}\text{minimize} & s\\ \text{subject to} & f_i(x)\preceq_{K_i}se_i,\quad i=1,\dots,m\\ & Ax=b\end{array}$$
+<p>in $x$ and $s\in\mathbf{R}$. Its optimal value $\bar p^\star$ decides feasibility exactly as for scalar inequalities, and when $\bar p^\star\gt0$ any dual feasible point with positive objective yields a theorem-of-alternatives certificate that the system is infeasible (§5.9 of an earlier lesson).</p>
+
+<h3>Examples (§11.6.3)</h3>
+<div class="ex"><p><strong>A small SOCP.</strong> The SOCP</p>
+$$\begin{array}{ll}\text{minimize} & f^Tx\\ \text{subject to} & \|A_ix+b_i\|_2\le c_i^Tx+d_i,\quad i=1,\dots,m,\end{array}$$
+<p>with $x\in\mathbf{R}^{50}$, $m=50$ and $A_i\in\mathbf{R}^{5\times50}$, is generated randomly to be strictly primal and dual feasible with $p^\star=1$. The method starts on the central path with gap 100 and uses the barrier</p>
+$$\phi(x)=-\sum_{i=1}^m\log\big((c_i^Tx+d_i)^2-\|A_ix+b_i\|_2^2\big),$$
+<p>with the centering parameters of §11.3.2 ($\alpha=0.01$, $\beta=0.5$, stop when $\lambda(x)^2/2\le10^{-5}$).</p>
+<p><strong>The picture.</strong> Figure 11.15 (gap from $10^2$ down to below $10^{-6}$ against cumulative Newton steps, for $\mu=2$, $50$, $200$) looks very much like the LP and GP plots: staircases with nearly constant treads, hence approximately linear convergence. Figure 11.16 plots the total Newton steps to reduce the gap from 100 to $10^{-3}$ against $\mu$ from 0 to 200: high for $\mu$ near 1, then flat. As before, $\mu$ hardly matters once it is at least 10 or so, and $\mu$ between 10 and 100 gives a total of about 30 Newton steps. Note that the duality gap here is $\theta/t=2m/t$.</p></div>
+<div class="ex"><p><strong>A small SDP.</strong> The SDP</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx\\ \text{subject to} & \sum_{i=1}^nx_iF_i+G\preceq0\end{array}\qquad(11.46)$$
+<p>with $x\in\mathbf{R}^{100}$ and $F_i,G\in\mathbf{S}^{100}$ is generated randomly to be strictly primal and dual feasible with $p^\star=1$; the start is on the central path with gap 100; the barrier is</p>
+$$\phi(x)=-\log\det\Big(-\sum_{i=1}^nx_iF_i-G\Big).$$
+<p><strong>The picture.</strong> Figure 11.17 shows the gap against cumulative Newton steps for $\mu=2$, $50$, $150$, and once more it resembles the LP, GP and SOCP plots. Figure 11.18 shows the Newton steps needed to reduce the gap by a factor $10^5$ (from 100 to $10^{-3}$) against $\mu$: again $\mu$ has little effect unless it is too small.</p></div>
+<div class="ex"><p><strong>A family of SDPs.</strong> To see the effect of size, consider</p>
+$$\begin{array}{ll}\text{minimize} & \mathbf{1}^Tx\\ \text{subject to} & A+\operatorname{diag}(x)\succeq0,\end{array}\qquad(11.47)$$
+<p>with variable $x\in\mathbf{R}^n$ and parameter $A\in\mathbf{S}^n$. $A$ is generated by drawing $A_{ij}$ for $i\ge j$ i.i.d. $\mathcal N(0,1)$, setting $A_{ij}=A_{ji}$ for $i\lt j$, and scaling so that the spectral norm is one. Settings: $\mu=20$; the usual centering parameters; start on the central path with $t^{(0)}=1$ (gap $n$, since $\theta=n$ for an $n\times n$ matrix inequality); stop when the gap has been reduced by a factor 8000, i.e. after three outer iterations ($20^3=8000$).</p>
+<p><strong>The picture.</strong> Figure 11.19 shows gap against Newton steps for instances with $n=50$, $500$, $1000$; the curves look like the others and very much like the LP family. Figure 11.20 shows, for 100 instances at each of 20 values of $n$ from 10 to 1000, the mean and standard deviation of the Newton step count: it grows very slowly, from about 20 to about 26, over a hundredfold increase in size, just as for the LPs.</p></div>
+
+<h3>Complexity analysis via self-concordance (§11.6.4)</h3>
+<p>The analysis of §11.5 extends with $\theta$ in place of $m$. The number of outer iterations is already known to be</p>
+$$\left\lceil\frac{\log(\theta/(t^{(0)}\epsilon))}{\log\mu}\right\rceil$$
+<p>plus the initial centering. To bound the Newton steps per centering, make the same assumptions as in §11.5 (and, for simplicity, ignore the cost of the initial centering): $tf_0+\phi$ is closed and self-concordant for all $t\ge t^{(0)}$, and the sublevel sets of (11.38) are bounded.</p>
+<div class="ex"><p><strong>Second-order cone programming (Example 11.10).</strong> The function</p>
+$$-\psi(x)=-\log\Big(x_{p+1}^2-\sum_{i=1}^px_i^2\Big)$$
+<p>is self-concordant (Example 9.8), so the barrier (11.45), a sum of such functions composed with affine maps, meets the closedness and self-concordance assumption for the SOCP (11.44).</p></div>
+<div class="ex"><p><strong>Semidefinite programming (Example 11.11).</strong> The assumption holds for general SDPs with $\log\det X$ as generalized logarithm. For example, for the standard form SDP</p>
+$$\begin{array}{ll}\text{minimize} & \operatorname{tr}(CX)\\ \text{subject to} & \operatorname{tr}(A_iX)=b_i,\quad i=1,\dots,p\\ & X\succeq0,\end{array}$$
+<p>with variable $X\in\mathbf{S}^n$, the function $t^{(0)}\operatorname{tr}(CX)-\log\det X$ is closed and self-concordant for every $t^{(0)}\ge0$.</p></div>
+<p>The heart of the matter is the analogue of the bound of §11.5.2:</p>
+$$\mu tf_0(x^\star(t))+\phi(x^\star(t))-\mu tf_0(x^\star(\mu t))-\phi(x^\star(\mu t))\le\theta(\mu-1-\log\mu).\qquad(11.48)$$
+<p>Given (11.48), under the self-concordance and bounded sublevel set assumptions, each centering step needs at most</p>
+$$\frac{\theta(\mu-1-\log\mu)}{\gamma}+c$$
+<p>Newton steps, and the rest of the analysis (total count, the choice $\mu=1+1/\sqrt\theta$ giving an $O(\sqrt\theta)$ bound, phase I) is identical to the scalar case with $\theta$, the sum of the cone degrees, in place of $m$, the number of inequalities.</p>
+<p>The scalar proof used $\log a\le a-1$ termwise. For cones, the substitute is an inequality between a generalized logarithm and its "conjugate".</p>
+<h4>Generalized logarithm for the dual cone</h4>
+<p>Let $\psi$ be a generalized logarithm for $K$ with degree $\theta$. The conjugate of the convex function $-\psi$ is</p>
+$$(-\psi)^*(v)=\sup_u\big(v^Tu+\psi(u)\big),$$
+<p>which is convex with domain $-\operatorname{int}K^*=\{v\mid v\prec_{K^*}0\}$. Define</p>
+$$\overline\psi(v)=-(-\psi)^*(-v)=\inf_u\big(v^Tu-\psi(u)\big),\qquad\operatorname{dom}\overline\psi=\operatorname{int}K^*.\qquad(11.49)$$
+<div class="thm"><p><strong>Dual logarithm.</strong> $\overline\psi$ is concave and is a generalized logarithm for the dual cone $K^*$, with the same degree $\theta$ (exercise 11.17 of the book). It is called the <strong>dual logarithm</strong> associated with $\psi$. For any $u\succ_K0$ and $v\succ_{K^*}0$,</p>
+$$\overline\psi(v)+\psi(u)\le u^Tv,\qquad(11.50)$$
+<p>with equality if and only if $\nabla\psi(u)=v$ (equivalently, $\nabla\overline\psi(v)=u$).</p></div>
+<p>Inequality (11.50) is immediate from (11.49): the infimum is at most the value at the particular $u$, so $\overline\psi(v)\le v^Tu-\psi(u)$. Equality holds when $u$ attains the infimum, which for the strictly concave differentiable $\psi$ means the gradient of $v^Tu-\psi(u)$ vanishes, $v=\nabla\psi(u)$. This is a version of Young's (Fenchel's) inequality for concave functions. Two consequences of homogeneity are worth noting. At the equality point, $u^Tv=u^T\nabla\psi(u)=\theta$. And the degree of $\overline\psi$ is $\theta$: substituting $u=w/s$ in (11.49), $\overline\psi(sv)=\inf_w\big(v^Tw-\psi(w)\big)+\theta\log s=\overline\psi(v)+\theta\log s$.</p>
+<div class="ex"><p><strong>Second-order cone (Example 11.12).</strong> For $\psi(x)=\log\big(x_{p+1}^2-\sum_{i=1}^px_i^2\big)$ with $\operatorname{dom}\psi=\{x\in\mathbf{R}^{p+1}\mid x_{p+1}\gt(\sum_{i=1}^px_i^2)^{1/2}\}$, the dual logarithm is</p>
+$$\overline\psi(y)=\log\Big(y_{p+1}^2-\sum_{i=1}^py_i^2\Big)+2-\log4,$$
+<p>on $\operatorname{dom}\overline\psi=\{y\in\mathbf{R}^{p+1}\mid y_{p+1}\gt(\sum_{i=1}^py_i^2)^{1/2}\}$ (compare exercise 3.36). Up to a constant it is the same function. To see this, write $J=\operatorname{diag}(-1,\dots,-1,1)$ so $\psi(u)=\log(u^TJu)$. The infimum in (11.49) is attained where $y=\nabla\psi(u)=2Ju/(u^TJu)$. Then $u^Ty=2$, and $y^TJy=4\,u^TJu/(u^TJu)^2=4/(u^TJu)$, so $\psi(u)=\log4-\log(y^TJy)$. Hence $\overline\psi(y)=u^Ty-\psi(u)=2-\log4+\log(y^TJy)$.</p></div>
+<div class="ex"><p><strong>Positive semidefinite cone (Example 11.13).</strong> For $\psi(X)=\log\det X$ on $\mathbf{S}^p_{++}$, the dual logarithm is</p>
+$$\overline\psi(Y)=\log\det Y+p,\qquad\operatorname{dom}\overline\psi=\mathbf{S}^p_{++}$$
+<p>(compare Example 3.23). Indeed $\inf_{X\succ0}\big(\operatorname{tr}(YX)-\log\det X\big)$ is attained at $X=Y^{-1}$, with value $p+\log\det Y$. Again, the same generalized logarithm up to a constant.</p></div>
+<h4>Derivation of the basic bound</h4>
+<p>Abbreviate $x=x^\star(t)$, $x^+=x^\star(\mu t)$, $\lambda_i=\lambda_i^\star(t)$, $\nu=\nu^\star(t)$.</p>
+<p><em>Proof of (11.48).</em> <em>Step 1: an equality at $x$.</em> By (11.42), $t\lambda_i=\nabla\psi_i(-f_i(x))$, so (11.50) holds with equality for $u=-f_i(x)$, $v=t\lambda_i$. Together with (11.43), $-t\lambda_i^Tf_i(x)=\theta_i$, this gives</p>
+$$\psi_i(-f_i(x))+\overline\psi_i(t\lambda_i)=-t\lambda_i^Tf_i(x)=\theta_i.\qquad(11.51)$$
+<p><em>Step 2: an inequality at $x^+$.</em> Apply (11.50) to $u=-f_i(x^+)\succ_{K_i}0$ and $v=\mu t\lambda_i\succ_{K_i^*}0$:</p>
+$$\psi_i(-f_i(x^+))+\overline\psi_i(\mu t\lambda_i)\le-\mu t\lambda_i^Tf_i(x^+).$$
+<p>By logarithmic homogeneity of $\overline\psi_i$ (degree $\theta_i$), $\overline\psi_i(\mu t\lambda_i)=\overline\psi_i(t\lambda_i)+\theta_i\log\mu$, so</p>
+$$\psi_i(-f_i(x^+))+\overline\psi_i(t\lambda_i)+\theta_i\log\mu\le-\mu t\lambda_i^Tf_i(x^+).$$
+<p><em>Step 3: subtract and sum.</em> Subtracting (11.51) eliminates $\overline\psi_i(t\lambda_i)$:</p>
+$$-\psi_i(-f_i(x))+\psi_i(-f_i(x^+))+\theta_i\log\mu\le-\theta_i-\mu t\lambda_i^Tf_i(x^+).$$
+<p>Summing over $i$ and recalling $\phi=-\sum_i\psi_i(-f_i)$,</p>
+$$\phi(x)-\phi(x^+)+\theta\log\mu\le-\theta-\mu t\sum_{i=1}^m\lambda_i^Tf_i(x^+).\qquad(11.52)$$
+<p><em>Step 4: use the dual function.</em> As in the scalar case, since $g(\lambda,\nu)=f_0(x)-\theta/t$ and $Ax^+=b$,</p>
+$$f_0(x)-\theta/t=g(\lambda,\nu)\le f_0(x^+)+\sum_{i=1}^m\lambda_i^Tf_i(x^+)+\nu^T(Ax^+-b)=f_0(x^+)+\sum_{i=1}^m\lambda_i^Tf_i(x^+).$$
+<p><em>Step 5: combine.</em> Multiply the last inequality by $\mu t\gt0$ and add it to (11.52). The terms $\mu t\sum_i\lambda_i^Tf_i(x^+)$ cancel, leaving</p>
+$$\phi(x)-\phi(x^+)+\theta\log\mu+\mu tf_0(x)-\mu\theta\le\mu tf_0(x^+)-\theta,$$
+<p>which rearranges to</p>
+$$\mu tf_0(x)+\phi(x)-\mu tf_0(x^+)-\phi(x^+)\le\theta(\mu-1-\log\mu).\ \blacksquare$$
+<p>For $K_i=\mathbf{R}_+$ and $\psi_i=\log$, the dual logarithm is $\overline\psi_i(v)=\inf_u(vu-\log u)=1+\log v$, and (11.50) becomes $1+\log(uv)\le uv$, i.e. $\log a\le a-1$: exactly the inequality used in the scalar proof.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Assumptions for the analysis: $tf_0+\phi$ closed and self-concordant for $t\ge t^{(0)}$, bounded sublevel sets. They hold for LPs, QPs, QCQPs, and can be arranged for entropy maximization (add $x\succeq0$) and GPs (bound each exponential term by a new variable).</li>
+<li>Newton steps per centering, by the self-concordant Newton bound $(f(x)-p^\star)/\gamma+c$: at most $m(\mu-1-\log\mu)/\gamma+c$, independent of $n$, $p$, the data, and $t$. The proof uses $\lambda_i=-1/(tf_i(x))$, $\log a\le a-1$, and $g(\lambda,\nu)=f_0(x)-m/t$.</li>
+<li>Total: $N=\lceil\log(m/(t^{(0)}\epsilon))/\log\mu\rceil\,(m(\mu-1-\log\mu)/\gamma+c)$. With $\mu=1+1/\sqrt m$: $N\le\lceil\sqrt m\log_2(m/(t^{(0)}\epsilon))\rceil(1/(2\gamma)+c)$, an order-$\sqrt m$ method; $\log_2(m/(t^{(0)}\epsilon))$ is the number of bits of gap reduction.</li>
+<li>Phase I can be started exactly on its central path by adding a redundant $a^Tx\le1$; its cost is about $\sqrt m\log_2(GR/|\bar p^\star|)$, growing as the problem nears the feasible/infeasible boundary. Phase I plus phase II costs $N_{\rm I}+N_{\rm II}$, about $\sqrt m$ times $\log_2(GR/|\bar p^\star|)+\log_2((M-p^\star)/\epsilon)$.</li>
+<li>The bounds are very pessimistic (thousands of steps where practice needs a few tens); their value is the guarantee that centering never gets harder as $t\to\infty$.</li>
+<li>Generalized logarithm of degree $\theta$: concave, $\psi(sy)=\psi(y)+\theta\log s$, $\nabla\psi(y)\succ_{K^*}0$, $y^T\nabla\psi(y)=\theta$. Examples: $\sum\log x_i$ ($\theta=n$), $\log(x_{n+1}^2-\|x_{1:n}\|_2^2)$ ($\theta=2$), $\log\det X$ ($\theta=p$).</li>
+<li>Barrier $\phi=-\sum_i\psi_i(-f_i)$; dual points $\lambda_i^\star(t)=\frac1t\nabla\psi_i(-f_i(x^\star(t)))$; duality gap $\theta/t$ with $\theta=\sum_i\theta_i$. SOCP: gap $2m/t$; SDP with a $p\times p$ inequality: gap $p/t$, $Z^\star(t)=\frac1t(-F(x^\star(t)))^{-1}$.</li>
+<li>The barrier method, phase I and complexity analysis carry over with $\theta$ in place of $m$; the key bound $\theta(\mu-1-\log\mu)$ is proved with the dual logarithm and the Young-type inequality $\overline\psi(v)+\psi(u)\le u^Tv$. Empirically SOCPs and SDPs behave like LPs: about 20–30 Newton steps, almost independent of size.</li>
+</ul>
