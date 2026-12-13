@@ -122,9 +122,6 @@
         <a class="card subject" href="#/materials" style="--sc:var(--hi)"><span class="glyph" aria-hidden="true">✎</span><h3>My Materials</h3>
           <p>Papers and lecture notes you bring yourself, turned into outlines, deep questions and connections by <code>/study-material</code> in Claude Code.</p>
           <p class="meta">${allMats().length} material(s) on this device</p></a>
-        <a class="card subject" href="stochastic-notes/" style="--sc:#6a4ce2"><span class="glyph" aria-hidden="true">∫</span><h3>Stochastic Processes — lecture notes</h3>
-          <p>14 chapters for roadmap B.4: time series, volatility, Markov chains and HMMs, martingales, mean reversion, Poisson and Hawkes, Brownian motion, Itô, SDEs, optimal stopping, HJB.</p>
-          <p class="meta">Book · MIT 6.262 / 18.S096 / Shreve II · exercises with solutions</p></a>
         <div class="card subject planned"><span class="glyph" aria-hidden="true">+</span><h3>Next subjects</h3>
           <p>Reinforcement learning, GPU / CUDA performance — added one at a time in the same format.</p></div>
       </div>
@@ -740,6 +737,22 @@
         : `<div class="done-box"><h3>${localMode ? "No materials yet" : "Materials live on your computer"}</h3><p>${localMode ? "" : "This public site never contains your papers. Open the site from your local copy to see them.<br><br>"}To add one: put the PDF in <code>learn-lab/local/inbox/</code>, open Claude Code in <code>learn-lab</code> and run <code>/study-material local/inbox/&lt;file&gt;.pdf</code> (an arXiv link works too). Then reload this page.</p></div>`}
       <div class="card"><h3>How it works</h3><ol><li>Claude reads the whole document section by section.</li><li>It writes an outline, deep questions anchored to sections and equations, formula flashcards, connections to modules, and related work it has verified (what this builds on, what challenges it).</li><li>You study it here; use "Ask Socratically" on any question to argue it out in Claude Code.</li></ol></div>`;
   }
+  const BOOKS = [
+    { href: "intraday-book/", glyph: "⇅", color: "#1f5fa8", title: "Intraday Trading in Futures & Warrants",
+      sub: "From bars to high-frequency trading", pdf: "intraday-book/intraday-book.pdf",
+      blurb: "Futures and warrant mechanics, microstructure, bar strategies, mid-frequency ML, HFT and market making, low-latency systems.",
+      meta: "Trading book · exercises with solutions" },
+    { href: "stochastic-notes/", glyph: "∫", color: "#6a4ce2", title: "Stochastic Processes for Quant Research",
+      sub: "Lecture notes: from time series to stochastic control", pdf: "stochastic-notes/stochastic-notes.pdf",
+      blurb: "Time series and unit roots, volatility, Markov chains and HMMs, martingales, mean reversion, Poisson and Hawkes, Brownian motion, Itô, SDEs, optimal stopping, HJB.",
+      meta: "Roadmap B.4 · MIT 6.262 / 18.S096 / Shreve II · exercises with solutions" },
+  ];
+  function viewBooks() {
+    main().innerHTML = `<header class="mod-h"><h1>Books</h1><p class="lede">Long-form texts written for this lab. Every number in them is produced by code in their repositories; each chapter ends with exam-style problems and solutions.</p></header>
+      <div class="grid subjects">${BOOKS.map(b => `<div class="card subject" style="--sc:${b.color}"><span class="glyph" aria-hidden="true">${b.glyph}</span>
+        <h3><a href="${b.href}">${esc(b.title)}</a></h3><p class="meta">${esc(b.sub)}</p><p>${esc(b.blurb)}</p><p class="meta">${esc(b.meta)}</p>
+        <p><a class="btn primary" href="${b.href}">Open</a> <a class="btn" href="${b.href}book.html">Single page</a>${b.pdf ? ` <a class="btn" href="${b.pdf}">PDF</a>` : ""}</p></div>`).join("")}</div>`;
+  }
   function viewMaterial(id, tab, arg) {
     const m = S.mats[id]; if (!m) return notFound();
     tab = MAT_TABS.some(t => t[0] === tab) ? tab : "overview";
@@ -953,6 +966,7 @@
     else if (a === "mistakes") viewMistakes();
     else if (a === "lab") viewLab(b);
     else if (a === "materials") viewMaterials();
+    else if (a === "books") viewBooks();
     else if (a === "feed") viewFeed(b);
     else if (a === "mat") viewMaterial(b, c, d);
     else if (a === "progress") viewProgress();
