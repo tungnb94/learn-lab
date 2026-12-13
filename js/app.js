@@ -122,6 +122,9 @@
         <a class="card subject" href="#/materials" style="--sc:var(--hi)"><span class="glyph" aria-hidden="true">✎</span><h3>My Materials</h3>
           <p>Papers and lecture notes you bring yourself, turned into outlines, deep questions and connections by <code>/study-material</code> in Claude Code.</p>
           <p class="meta">${allMats().length} material(s) on this device</p></a>
+        <a class="card subject" href="stochastic-notes/" style="--sc:#6a4ce2"><span class="glyph" aria-hidden="true">∫</span><h3>Stochastic Processes — lecture notes</h3>
+          <p>14 chapters for roadmap B.4: time series, volatility, Markov chains and HMMs, martingales, mean reversion, Poisson and Hawkes, Brownian motion, Itô, SDEs, optimal stopping, HJB.</p>
+          <p class="meta">Book · MIT 6.262 / 18.S096 / Shreve II · exercises with solutions</p></a>
         <div class="card subject planned"><span class="glyph" aria-hidden="true">+</span><h3>Next subjects</h3>
           <p>Reinforcement learning, GPU / CUDA performance — added one at a time in the same format.</p></div>
       </div>

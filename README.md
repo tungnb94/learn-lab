@@ -61,7 +61,7 @@ tools/check-links.js                node tools/check-links.js → reference URLs
 
 The site installs as an app from the browser menu (Android/desktop Chrome: *Install app*; iPhone Safari: *Share → Add to Home Screen*).
 `sw.js` keeps the study lab readable offline: the lab's own scripts and data are saved at install time from `precache.json`,
-and book pages under `intraday-book/` are saved as they are opened. After adding or removing files under `css/`, `js/` or `data/`,
+and book pages under `intraday-book/` and `stochastic-notes/` are saved as they are opened. After adding or removing files under `css/`, `js/` or `data/`,
 run `node tools/make-precache.mjs`. Bump `VERSION` in `sw.js` only to force every device to drop its saved copies.
 
 ## Ask Claude (questions answered by Claude Code on this computer)
