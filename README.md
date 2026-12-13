@@ -79,3 +79,16 @@ answer back into the page.
   MCP servers or skills: it cannot run commands, edit files, use the network or read files elsewhere on the disk.
 - Only conversations the helper itself started can be continued.
 - Without the helper (for example on a phone) the panel offers to copy the question with its context instead.
+
+## Notebook (handwritten and typed notes)
+
+Every lesson, problem set and question list has a **✎ Notes** button: a sheet of paper beside the content for a pen
+(pressure-sensitive), a finger or a mouse, with highlighter, eraser (also the pen's eraser button), undo/redo, several
+pages, lined / grid / dot paper, PNG export, and a **Text** tab for typed notes. All notes are listed under **Notes**.
+
+- Saved on the device at once (IndexedDB), so it works offline.
+- Shared between your devices through the helper (`ask-claude.cmd`), at the same address and with the same key as
+  Ask Claude. The helper keeps one file per page of notes in `%LOCALAPPDATA%\learn-lab-ask\notes\`, outside this folder.
+  Copies are merged, so you can write on two devices at once: strokes are only added, erasing is a time-stamped mark,
+  typed text keeps the newest version.
+- When a pen is first used, fingers switch to scrolling (palm rejection); ☝ turns finger drawing back on.

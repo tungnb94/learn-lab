@@ -48,7 +48,7 @@ Format: plain Markdown (short paragraphs, lists, **bold**, fenced code). Maths i
 function cors(req, res) {
   const o = req.headers.origin || "";
   const ok = (!o && req.method === "GET") || ORIGINS.has(o) || isLocal(o);
-  if (ok && o) { res.setHeader("Access-Control-Allow-Origin", o); res.setHeader("Vary", "Origin"); res.setHeader("Access-Control-Allow-Headers", "content-type"); res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); res.setHeader("Access-Control-Allow-Private-Network", "true"); res.setHeader("Access-Control-Max-Age", "600"); }
+  if (ok && o) { res.setHeader("Access-Control-Allow-Origin", o); res.setHeader("Vary", "Origin"); res.setHeader("Access-Control-Allow-Headers", "content-type, x-lab-key"); res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); res.setHeader("Access-Control-Allow-Private-Network", "true"); res.setHeader("Access-Control-Max-Age", "600"); }
   return ok;
 }
 const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
@@ -108,10 +108,80 @@ function ask(req, res, body) {
   console.log(new Date().toTimeString().slice(0, 8), session ? "follow-up" : "question", "·", clip(c.item || "", 60), "·", clip(question.replace(/\s+/g, " "), 70));
 }
 
+/* ---------- handwritten and typed notes, kept on this computer and shared with your other devices ---------- */
+// One JSON file per page of notes, outside the study folder (so the read-only Claude above cannot read them).
+// Every device keeps its own copy and sends it here; the server merges copies, so two devices can write at once:
+// strokes are only ever added, erasing is a time-stamped mark, and typed text keeps the newest version.
+const NOTES_DIR = process.env.LAB_NOTES_DIR || path.join(path.dirname(KEY_FILE), "notes");   // LAB_NOTES_DIR: only for tests
+const NOTE_ID = /^[a-z0-9][a-z0-9-]{0,119}$/;
+const MAX_NOTE = 12 * 1024 * 1024;
+const num = (v, lo, hi, d) => (typeof v === "number" && isFinite(v) && v >= lo && v <= hi) ? v : d;
+const str = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
+function cleanNote(id, n) {
+  n = n && typeof n === "object" ? n : {};
+  const out = { id, title: str(n.title, 300), href: /^#\/[\w\-\/]*$/.test(n.href || "") ? n.href.slice(0, 200) : "", strokes: {}, del: {}, res: {},
+    text: { v: str((n.text || {}).v, 200000), t: num((n.text || {}).t, 0, 1e14, 0) },
+    pages: { n: Math.floor(num((n.pages || {}).n, 1, 300, 1)), t: num((n.pages || {}).t, 0, 1e14, 0) },
+    paper: { v: ["lined", "grid", "dots", "blank"].includes((n.paper || {}).v) ? n.paper.v : "lined", t: num((n.paper || {}).t, 0, 1e14, 0) },
+    updated: num(n.updated, 0, 1e14, 0) };
+  const sid = /^[a-z0-9]{4,40}$/;
+  for (const [k, s] of Object.entries(n.strokes || {}).slice(0, 60000)) {
+    if (!sid.test(k) || !s || !Array.isArray(s.pts) || s.pts.length % 3 || s.pts.length > 60000 || !s.pts.every(Number.isInteger)) continue;
+    out.strokes[k] = { id: k, pg: Math.floor(num(s.pg, 0, 299, 0)), tool: s.tool === "hl" ? "hl" : "pen", c: /^#[0-9a-f]{6}$/i.test(s.c || "") ? s.c : "#1d2433", w: num(s.w, 0.3, 80, 3), pts: s.pts, t: num(s.t, 0, 1e14, 0) };
+  }
+  for (const f of ["del", "res"]) for (const [k, t] of Object.entries(n[f] || {}).slice(0, 120000)) if (sid.test(k)) out[f][k] = num(t, 0, 1e14, 0);
+  return out;
+}
+function mergeNotes(a, b) {
+  const m = { id: a.id, title: b.title || a.title, href: b.href || a.href, strokes: Object.assign({}, a.strokes), del: Object.assign({}, a.del), res: Object.assign({}, a.res),
+    text: b.text.t > a.text.t ? b.text : a.text, pages: b.pages.n > a.pages.n ? b.pages : a.pages, paper: b.paper.t > a.paper.t ? b.paper : a.paper, updated: Math.max(a.updated, b.updated) };
+  for (const k in b.strokes) if (!m.strokes[k]) m.strokes[k] = b.strokes[k];
+  for (const f of ["del", "res"]) for (const k in b[f]) m[f][k] = Math.max(m[f][k] || 0, b[f][k]);
+  return m;
+}
+const noteFile = id => path.join(NOTES_DIR, id + ".json");
+function readNote(id) { try { return JSON.parse(fs.readFileSync(noteFile(id), "utf8")); } catch (e) { return null; } }
+function writeNote(rec) { fs.mkdirSync(NOTES_DIR, { recursive: true }); const tmp = noteFile(rec.note.id) + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(rec)); fs.renameSync(tmp, noteFile(rec.note.id)); }
+// Notes need the same permission as questions: the site itself on this computer, or the key.
+const notesAllowed = req => (!viaProxy(req) && req.headers.origin === SITE) || keyOk(req.headers["x-lab-key"]);
+function notes(req, res, url, query) {
+  const json = (code, o) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(o));
+  if (!notesAllowed(req)) { res.writeHead(401).end("key required"); return; }
+  if (url === "/api/notes" && req.method === "GET") {
+    const index = {};
+    try { for (const f of fs.readdirSync(NOTES_DIR)) if (f.endsWith(".json")) { const r = readNote(f.slice(0, -5)); if (r) index[r.note.id] = { rev: r.rev, updated: r.note.updated, title: r.note.title, href: r.note.href }; } } catch (e) { }
+    return json(200, index);
+  }
+  const id = url.slice("/api/notes/".length);
+  if (!NOTE_ID.test(id)) { res.writeHead(400).end("bad id"); return; }
+  if (req.method === "GET") {
+    const r = readNote(id); if (!r) { res.writeHead(404).end("none"); return; }
+    if (String(r.rev) === query.get("rev")) { res.writeHead(204).end(); return; }
+    return json(200, r);
+  }
+  if (req.method === "POST") {
+    if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) { res.writeHead(415).end("json only"); return; }
+    const chunks = []; let size = 0, big = false;
+    req.on("data", d => { size += d.length; if (size > MAX_NOTE) { big = true; req.destroy(); } else chunks.push(d); });
+    req.on("end", () => {
+      if (big) return;
+      let inc; try { inc = cleanNote(id, JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch (e) { res.writeHead(400).end("bad json"); return; }
+      const old = readNote(id), base = old ? cleanNote(id, old.note) : cleanNote(id, {});
+      const merged = mergeNotes(base, inc), changed = !old || JSON.stringify(merged) !== JSON.stringify(base);
+      const rec = { rev: old ? old.rev + (changed ? 1 : 0) : 1, note: merged };
+      try { if (changed) writeNote(rec); } catch (e) { res.writeHead(500).end("could not save"); return; }
+      json(200, rec);
+    });
+    return;
+  }
+  res.writeHead(405).end("method");
+}
+
 const server = http.createServer((req, res) => {
   if (!cors(req, res)) { res.writeHead(403).end("origin not allowed"); return; }
   if (req.method === "OPTIONS") { res.writeHead(204).end(); return; }
-  const url = (req.url || "").split("?")[0];
+  const [url, qs] = (req.url || "").split("?");
+  if (url === "/api/notes" || url.startsWith("/api/notes/")) return notes(req, res, url, new URLSearchParams(qs || ""));
   if (req.method === "GET" && url === "/api/health") { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: !!CLAUDE, app: "ask-claude", claude: !!CLAUDE })); return; }
   if (req.method === "POST" && url === "/api/ask") {
     if (!CLAUDE) { res.writeHead(500).end("Claude Code not found"); return; }

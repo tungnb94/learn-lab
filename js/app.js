@@ -272,7 +272,8 @@
       outline.scrollTop = top;
     };
     redrawOutline();
-    ctxNow = { course: s.title, module: m.title, moduleId: m.id, item: tab === "learn" ? m.lessons[li].title : m.title + " — " + cur.title, lessonId: tab === "learn" ? m.lessons[li].id : "" };
+    ctxNow = { course: s.title, module: m.title, moduleId: m.id, item: tab === "learn" ? m.lessons[li].title : m.title + " — " + cur.title, lessonId: tab === "learn" ? m.lessons[li].id : "",
+      noteId: tab === "learn" ? m.lessons[li].id : m.id + "--" + tab, noteTitle: s.title + " · " + (tab === "learn" ? m.lessons[li].title : m.title + " — " + cur.title), href: tab === "learn" ? `#/m/${m.id}/learn/${li}` : `#/m/${m.id}/${tab}` };
     const on = $("a.on", outline); if (on && on.offsetTop + on.offsetHeight > outline.clientHeight) outline.scrollTop = on.offsetTop - outline.clientHeight / 2;
     $("#olOpen").addEventListener("click", () => setOpen(true));
     $("#olBack").addEventListener("click", () => setOpen(false));
@@ -952,8 +953,10 @@
     else if (a === "feed") viewFeed(b);
     else if (a === "mat") viewMaterial(b, c, d);
     else if (a === "progress") viewProgress();
+    else if (a === "notes" && window.LAB_NOTES) window.LAB_NOTES.view(main());
     else notFound();
     updateDue();
+    document.dispatchEvent(new Event("lab:route"));   // the notebook (js/notes.js) follows what is open
     window.scrollTo(0, 0);
     main().focus({ preventScroll: true });
   }

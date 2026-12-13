@@ -48,6 +48,7 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET" || req.headers.has("range")) return;
   const url = new URL(req.url);
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
+  if (url.pathname.startsWith("/api/")) return;                            // the helper on your computer (questions, notes): never cache
   const same = url.origin === self.location.origin;
   if (same && /\.pdf$/i.test(url.pathname)) return;                       // large download, leave to the browser
   const asset = !same || /\.(svg|png|jpg|jpeg|webp|woff2?|ttf)$/i.test(url.pathname) || /\/katex\//.test(url.pathname);

@@ -13,6 +13,7 @@
     return H.url !== LOCAL || !v;
   }
   try { setHelper(localStorage.getItem(HKEY)); } catch (e) { }
+  window.LAB_HELPER = () => H;   // shared with the notebook (js/notes.js), which syncs through the same helper
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let T = { session: null, msgs: [] };   // current conversation: msgs = [{role: "q"|"a"|"err", text, item}]
