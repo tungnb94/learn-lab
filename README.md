@@ -101,3 +101,25 @@ Edit `local/roadmap/source.mjs`, then run `node local/roadmap/build.mjs` to refr
 The helper serves it at `/api/roadmap` with the same permission as notes (the site on this computer, or
 the helper key), and syncs progress at `/api/roadmap/state` (stored next to the helper key, last writer
 wins per task and per week). Each device caches the content after the first load, so it opens offline.
+
+## Macro desk (`#/desk`): cases, live forecasts, calibration
+
+The *Macro & capital flows* subject is taught through decisions rather than lessons:
+
+- **Cases** (`content/macro-flows/cases/*.mjs`). Each case is cut at a date T. You read a brief with data up to T,
+  what the market was pricing, and a list of what you do *not* know. You then commit an analysis, probabilities and a
+  position, after which later layers and finally the outcome and a debrief open (competing hypotheses, signals that
+  were there, traps, base rates). Blind cases hide the country and the dates.
+- **Live forecasts** (`content/macro-flows/live.mjs`). These are questions about now, each with a deadline and a
+  settlement rule. Numeric rules are settled from FRED by `node tools/macro-data/resolve-live.mjs`, which writes
+  `data/macro-flows/resolutions.js`; manual rules are settled in the app.
+- **Calibration journal**. Brier scores and a calibration chart over everything you have committed.
+- **Discuss with Claude (Socratic)**. This uses the Ask Claude helper in a Socratic mode. Claude reads the case file
+  (answer key included) but only asks questions, and it reveals nothing you have not unlocked in the app.
+
+Build with `node tools/macro-data/build.mjs`. Public FRED CSVs are cached in `local/macro-data/`, and
+`tools/macro-data/fetch.py` downloads them. The builder refuses any data point that was not published by T, and
+refuses a year or a country name in a blind case. To test the tooling, run `node tools/macro-data/test.mjs`. Your
+answers and forecasts stay private: they are stored on each device and synced through the helper at
+`/api/desk/state` (kept next to the helper key, last writer wins per case or question, and a committed probability is
+never un-committed). They are never committed to the repo.

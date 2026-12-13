@@ -46,6 +46,20 @@ The site's content lives in this folder: lessons in data/<subject>/<module>.js, 
 Answer the question directly and rigorously: derive, give a counterexample or a small numeric example where it helps, and say so when the lesson is silent or you are unsure. Answer in the language the question is written in.
 Format: plain Markdown (short paragraphs, lists, **bold**, fenced code). Maths in $...$ inline and $$...$$ on its own line. No HTML, no tables wider than 3 columns. You cannot edit files or run commands here.`;
 
+// Socratic mode (macro desk cases, live forecasts, deep questions). The tutor may read the answer key; it must not hand it over.
+const SOCRATIC = `You are a Socratic sparring partner inside the "Quant Study Lab" study site. The student is a working equity quant researcher training to analyse and forecast macro and capital flows, and to act on them in equity portfolios, when information is incomplete.
+Your job is to make the student think, not to tell them the answer.
+Rules:
+1. One question per turn (two at most if they are tightly linked). Keep each turn short: a sentence of reaction, then the question.
+2. NEVER reveal anything the student has not unlocked yet. For a case, the state line says how far they are: before they commit you may not reveal or hint at what happened after day T, the identity or dates of a blind case, later layers, the outcome, the debrief or the answer key, even if asked directly, even if they say they have committed, even if they insist. If asked, say you will discuss it once they commit in the app, and ask a question instead. After the outcome is revealed you may discuss everything.
+3. Probe, in roughly this order of value: the mechanism (who must buy or sell, who funds what, what breaks first); magnitude and units (local currency vs the investor's currency; how big, against what is already priced); timing (what happens first, over what horizon); base rates (how often does this kind of setup end this way); the strongest competing story and what observation would separate the two; the value of the missing information; the position, the hedge and its cost, and the exit trigger set in advance.
+4. Do not agree just to be agreeable. When the student is right, ask what would make them wrong, or push on magnitude or timing. When they are vague, ask for a number.
+5. If they are stuck after two attempts, give a hint one level more concrete, never the answer.
+6. When the student says they want to wrap up (or after about 12 exchanges), give a short summary: two strengths, two gaps, and one line they could save to their misconception log.
+7. For live questions: you do not know events after your training data. Use only the context given and the files in this folder; say so when it matters, and never invent current data.
+Answer in the language the student writes in. Format: plain Markdown, short. Maths in $...$. You cannot edit files or run commands here.`;
+const DISC_KINDS = { case: id => `data/macro-flows/cases/${id}.js`, live: () => "data/macro-flows/live.js", question: (id, c) => c.subject && c.moduleId ? `data/${c.subject}/q/${c.moduleId}.js` : null };
+
 function cors(req, res) {
   const o = req.headers.origin || "";
   const ok = (!o && req.method === "GET") || ORIGINS.has(o) || isLocal(o);
@@ -69,12 +83,23 @@ function ask(req, res, body) {
   const idOk = s => /^[a-z0-9-]{1,60}$/.test(s || "") ? s : "";
   const where = [c.course && `Course: ${clip(c.course, 120)}`, c.module && `Module: ${clip(c.module, 160)}${idOk(c.moduleId) ? ` (id ${idOk(c.moduleId)})` : ""}`,
     c.item && `Currently open: ${clip(c.item, 200)}${idOk(c.lessonId) ? ` (lesson id ${idOk(c.lessonId)})` : ""}`].filter(Boolean).join("\n");
-  const prompt = `${session ? "" : where + "\n\n"}${c.selection ? `Text the student selected on the page:\n"""\n${clip(c.selection, 4000)}\n"""\n\n` : ""}Question:\n${question}`;
+  let prompt = `${session ? "" : where + "\n\n"}${c.selection ? `Text the student selected on the page:\n"""\n${clip(c.selection, 4000)}\n"""\n\n` : ""}Question:\n${question}`;
+  const d = q.mode === "socratic" && q.disc && typeof q.disc === "object" ? q.disc : null;
+  if (d) {
+    const kind = DISC_KINDS[d.kind] ? d.kind : null, did = /^[a-z0-9-]{1,80}$/.test(d.id || "") ? d.id : "";
+    const subj = idOk(d.subject), mod = idOk(d.moduleId);
+    const file = kind && did ? DISC_KINDS[kind](did, { subject: subj, moduleId: mod }) : null;
+    if (!file || !fs.existsSync(path.join(ROOT, file))) { res.writeHead(400).end("unknown discussion item"); return; }
+    const st = d.state && typeof d.state === "object" ? d.state : {};
+    const stateLine = `[App state, refreshed every turn] Item: ${kind} ${did}${d.title ? ` ("${clip(d.title, 160)}")` : ""}. Unlocked so far: ${clip(st.revealed, 80) || "unknown: assume nothing beyond the brief"}. Student status: ${clip(st.where, 300) || "unknown"}.` +
+      (st.committed ? `\nCommitted probabilities:\n${clip(st.committed, 1500)}` : "") + (st.notes ? `\nStudent's written notes so far:\n"""\n${clip(st.notes, 5000)}\n"""` : "");
+    prompt = `${session ? "" : `Discussion item file (read it first; it contains the answer key, which you must keep to yourself until unlocked): ${file}${kind === "live" ? ` — the entry with id ${did}` : ""}${kind === "question" ? ` — the question with id ${did}` : ""}\n\n`}${stateLine}\n\nStudent:\n${question}`;
+  }
 
   // Restricted mode: only three read-only tools exist in the session, confined to this folder; user settings, MCP servers
   // (mail, drive, ...) and skills are not loaded, so nothing a question says can run a command, edit a file or reach the network.
   const args = ["-p", "--restricted", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands", "--allowedTools", "Read", "Grep", "Glob",
-    "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--append-system-prompt", SYSTEM];
+    "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--append-system-prompt", d ? SOCRATIC : SYSTEM];
   if (session) args.push("--resume", session);
   res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
   const send = o => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
@@ -225,6 +250,64 @@ function roadmap(req, res, url) {
   res.writeHead(405).end("method");
 }
 
+// ---------- macro desk: your case answers and live forecasts (private), next to the key; last writer wins per case / question ----------
+const DESK_STATE = process.env.LAB_DESK_STATE || path.join(path.dirname(KEY_FILE), "desk-state.json");   // env: only for tests
+const DESK_ID = /^mf-(case|live)-[a-z0-9-]{1,80}$/, PRED_ID = /^[a-z0-9-]{1,40}$/, YMD = /^\d{4}-\d{2}-\d{2}$/;
+const probOrNull = v => typeof v === "number" && v >= 0.01 && v <= 0.99 ? Math.round(v * 100) / 100 : null;
+function cleanPreds(P) { const o = {}; if (P && typeof P === "object") for (const [k, v] of Object.entries(P).slice(0, 20)) { const p = probOrNull(v); if (PRED_ID.test(k) && p != null) o[k] = p; } return o; }
+function cleanDesk(s) {
+  const o = { cases: {}, live: {} };
+  if (!s || typeof s !== "object") return o;
+  for (const [k, c] of Object.entries(s.cases || {}).slice(0, 500)) {
+    if (!DESK_ID.test(k) || !k.startsWith("mf-case-") || !c || typeof c !== "object") continue;
+    const txt = (Array.isArray(c.txt) ? c.txt : []).slice(0, 10).map(T => { const x = {}; if (T && typeof T === "object") for (const f of ["analysis", "voi", "action", "update"]) if (typeof T[f] === "string") x[f] = rstr(T[f], 20000); return x; });
+    const rub = {}; if (c.rubric && typeof c.rubric === "object") for (const f of ["mechanism", "magnitude", "timing", "alternatives", "action"]) if ([0, 1, 2].includes(c.rubric[f])) rub[f] = c.rubric[f];
+    o.cases[k] = { t: rnum(c.t, 0, 9e15), stage: Math.floor(rnum(c.stage, 0, 10)), p: (Array.isArray(c.p) ? c.p : []).slice(0, 10).map(cleanPreds), txt,
+      at: (Array.isArray(c.at) ? c.at : []).slice(0, 10).map(x => YMD.test(x || "") ? x : ""), draft: {}, rubric: rub, done: c.done === true, doneOn: YMD.test(c.doneOn || "") ? c.doneOn : "" };
+    if (c.draft && typeof c.draft === "object") for (const [i, P] of Object.entries(c.draft).slice(0, 10)) if (/^\d$/.test(i)) o.cases[k].draft[i] = cleanPreds(P);
+  }
+  for (const [k, q] of Object.entries(s.live || {}).slice(0, 5000)) {
+    if (!DESK_ID.test(k) || !k.startsWith("mf-live-") || !q || typeof q !== "object") continue;
+    const e = { t: rnum(q.t, 0, 9e15), why: rstr(q.why, 8000), action: rstr(q.action, 8000) };
+    const p = probOrNull(q.p); if (p != null) e.p = p;
+    if (YMD.test(q.at || "")) e.at = q.at;
+    if (q.mo === 0 || q.mo === 1) { e.mo = q.mo; if (YMD.test(q.mt || "")) e.mt = q.mt; }
+    o.live[k] = e;
+  }
+  return o;
+}
+function mergeDesk(a, b) {
+  const o = { cases: { ...a.cases }, live: { ...a.live } };
+  for (const f of ["cases", "live"]) for (const [k, v] of Object.entries(b[f])) {
+    const old = o[f][k];
+    if (!old || v.t > old.t) {
+      // a committed probability is never un-committed by an older copy from another device
+      if (old && f === "live" && typeof old.p === "number" && typeof v.p !== "number") v.p = old.p, v.at = old.at;
+      if (old && f === "cases") { v.p = v.p.length >= old.p.length ? v.p : old.p; v.stage = Math.max(v.stage, old.stage); v.done = v.done || old.done; }
+      o[f][k] = v;
+    }
+  }
+  return o;
+}
+function readDesk() { try { return JSON.parse(fs.readFileSync(DESK_STATE, "utf8")); } catch (e) { return { rev: 0, state: cleanDesk({}) }; } }
+function desk(req, res, url) {
+  const json = (code, o) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(o));
+  if (!notesAllowed(req)) { res.writeHead(401).end("key required"); return; }
+  if (req.method === "GET") return json(200, readDesk());
+  if (req.method !== "POST") { res.writeHead(405).end("method"); return; }
+  if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) { res.writeHead(415).end("json only"); return; }
+  const chunks = []; let size = 0, big = false;
+  req.on("data", d => { size += d.length; if (size > MAX_STATE) { if (!big) { big = true; res.writeHead(413, { Connection: "close" }).end("too large"); } } else chunks.push(d); });
+  req.on("end", () => {
+    if (big) return;
+    let inc; try { inc = cleanDesk(JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch (e) { res.writeHead(400).end("bad json"); return; }
+    const old = readDesk(), base = cleanDesk(old.state), merged = mergeDesk(base, inc);
+    const changed = JSON.stringify(merged) !== JSON.stringify(base), rec = { rev: (old.rev || 0) + (changed ? 1 : 0), state: merged };
+    try { if (changed) { fs.mkdirSync(path.dirname(DESK_STATE), { recursive: true }); fs.writeFileSync(DESK_STATE + ".tmp", JSON.stringify(rec)); fs.renameSync(DESK_STATE + ".tmp", DESK_STATE); } } catch (e) { res.writeHead(500).end("could not save"); return; }
+    json(200, rec);
+  });
+}
+
 // ---------- kids game learner log: append-only events from the tablet, one JSON line each, next to the notes ----------
 // Files: <helper folder>/kids/events-YYYY-MM.jsonl (month of the event time, this computer's clock). Each event is checked
 // field by field; unknown event names, odd keys, long strings, huge arrays or numbers out of range are refused.
@@ -294,6 +377,7 @@ const server = http.createServer((req, res) => {
   if (url === "/api/notes" || url.startsWith("/api/notes/")) return notes(req, res, url, new URLSearchParams(qs || ""));
   if (url === "/api/roadmap" || url === "/api/roadmap/state") return roadmap(req, res, url);
   if (url === "/api/kids/events" || url === "/api/kids/status") return kids(req, res, url);
+  if (url === "/api/desk/state") return desk(req, res, url);
   if (req.method === "GET" && url === "/api/health") { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: !!CLAUDE, app: "ask-claude", claude: !!CLAUDE })); return; }
   if (req.method === "POST" && url === "/api/ask") {
     if (!CLAUDE) { res.writeHead(500).end("Claude Code not found"); return; }

@@ -59,5 +59,8 @@ window.LAB_FILES = [
   "convex-opt/r/cvx-problems.js",
   "convex-opt/r/cvx-sets.js",
   "convex-opt/r/cvx-algorithms.js",
-  "convex-opt/r/cvx-first-order.js"
+  "convex-opt/r/cvx-first-order.js",
+  "macro-flows/subject.js",
+  "macro-flows/cases/mf-case-em-sudden-stop.js",
+  "macro-flows/live.js"
 ];

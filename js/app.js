@@ -8,7 +8,11 @@
     extend(id, x) { S.ext[id] = x; },
     reading(lessonId, html) { S.readings[lessonId] = html; },   // full written lesson for an external-course lesson (data/<subject>/r/)
     material(m) { m.isMaterial = true; S.mats[m.id] = m; },
-    feed(w) { S.feeds[w.week] = w; }
+    feed(w) { S.feeds[w.week] = w; },
+    // Macro desk (js/desk.js): cases cut at a date, live forecast questions, and their settled outcomes
+    cases(list) { const d = window.LAB_DESK_DATA = window.LAB_DESK_DATA || { cases: [], live: [], res: {} }; list.forEach(c => { if (!d.cases.some(x => x.id === c.id)) d.cases.push(c); }); },
+    live(list) { const d = window.LAB_DESK_DATA = window.LAB_DESK_DATA || { cases: [], live: [], res: {} }; list.forEach(q => { if (!d.live.some(x => x.id === q.id)) d.live.push(q); }); },
+    liveRes(map) { const d = window.LAB_DESK_DATA = window.LAB_DESK_DATA || { cases: [], live: [], res: {} }; Object.assign(d.res, map); }
   };
 
   /* ---------- helpers ---------- */
@@ -191,6 +195,7 @@
         <div class="course-h-main"><p class="eyebrow">Course</p><h1>${esc(s.title)}</h1><p class="lede">${esc(s.blurb)}</p>
           ${s.course ? `<p class="meta">Follows: ${s.course.url ? `<a href="${esc(s.course.url)}" target="_blank" rel="noopener">${esc(s.course.name)}</a>` : esc(s.course.name)}${s.course.note ? ` — ${esc(s.course.note)}` : ""}</p>` : ""}
           ${s.roadmap ? `<p class="meta">Roadmap: ${esc(s.roadmap)}</p>` : ""}
+          ${s.desk ? `<p class="course-desk"><a class="btn primary" href="${esc(s.desk.href)}">${esc(s.desk.label)}</a> <span class="meta">${esc(s.desk.note || "")}</span></p>` : ""}
           <ul class="facts"><li><b>${ms.length}</b> modules</li><li><b>${sum("L")}</b> lessons</li><li><b>≈ ${fmtMin(mins)}</b> of reading</li>${sum("PR") ? `<li><b>${sum("PR")}</b> problems</li>` : ""}<li><b>${sum("Q")}</b> deep questions</li></ul>
         </div>
         <div class="course-h-cta">
@@ -375,6 +380,7 @@
           <div class="row">
             ${shown < q.hints.length ? `<button class="btn" type="button" id="hint">Hint ${shown + 1} of ${q.hints.length}</button>` : ""}
             <button class="btn primary" type="button" id="reveal">Compare with key points</button>
+            ${!u.isMaterial ? `<button class="btn" type="button" id="discuss">Discuss with Claude (Socratic)</button>` : ""}
             <button class="btn" type="button" id="socratic">${q.type === "debate" ? "Debate it with Claude" : "Ask Socratically"} (copy prompt)</button>
           </div>
           <div id="kp" ${a.revealed ? "" : "hidden"}>
@@ -392,6 +398,8 @@
       const hb = $("#hint"); if (hb) hb.addEventListener("click", () => { a.hints = shown + 1; save(); draw(); });
       $("#reveal").addEventListener("click", () => { a.revealed = true; save(); $("#kp").hidden = false; renderMath($("#kp")); $("#kp").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
       $("#socratic").addEventListener("click", e => copyText(socraticPrompt(u, q), e.currentTarget));
+      const db = $("#discuss"); if (db && window.LAB_ASK) db.addEventListener("click", () => window.LAB_ASK.discuss({ kind: "question", id: q.id, title: strip(q.prompt).slice(0, 90), subject: u.subject, moduleId: u.id,
+        state: () => ({ revealed: a.revealed ? "everything (the student has opened the key points)" : `the question and ${a.hints || 0} hint(s); key points NOT revealed`, where: a.revealed ? "has compared with the key points" : "working on an answer", notes: a.text ? "Student's written answer:\n" + a.text.slice(0, 4000) : "" }) }));
       $$("[data-rate]", pane).forEach(b => b.addEventListener("click", () => {
         const r = +b.dataset.rate; a.rating = r; a.ratedOn = Store.today(); save(); Store.gradeQ("Q:" + q.id, r); updateDue();
         $$("[data-rate]", pane).forEach(x => x.classList.toggle("picked", x === b));
@@ -971,6 +979,7 @@
     else if (a === "materials") viewMaterials();
     else if (a === "books") viewBooks();
     else if (a === "roadmap" && window.LAB_ROADMAP) window.LAB_ROADMAP.view(main(), b);
+    else if (a === "desk" && window.LAB_DESK) window.LAB_DESK.view(main(), b, c);
     else if (a === "feed") viewFeed(b);
     else if (a === "mat") viewMaterial(b, c, d);
     else if (a === "progress") viewProgress();

@@ -17,8 +17,13 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let T = { session: null, msgs: [] };   // current conversation: msgs = [{role: "q"|"a"|"err", text, item}]
-  try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && Array.isArray(s.msgs)) T = s; } catch (e) { }
-  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify({ session: T.session, msgs: T.msgs.slice(-40) })); } catch (e) { } };
+  // Socratic discussion of one item (macro desk case or live question, deep question): its own thread, kept per item.
+  // disc = {kind, id, title, state(), subject?, moduleId?, anchor}; null = the ordinary Ask Claude conversation.
+  let disc = null;
+  const tkey = () => disc ? "lab-disc-" + disc.id : KEY;
+  const loadT = () => { T = { session: null, msgs: [] }; try { const s = JSON.parse(localStorage.getItem(tkey()) || "null"); if (s && Array.isArray(s.msgs)) T = s; } catch (e) { } };
+  loadT();
+  const persist = () => { try { localStorage.setItem(tkey(), JSON.stringify({ session: T.session, msgs: T.msgs.slice(-60) })); } catch (e) { } };
   let busy = null, selection = "";
 
   /* ---- small Markdown renderer (maths and code are set aside first, so their symbols are left alone) ---- */
@@ -61,10 +66,12 @@
   }
   function draw() {
     const log = $("#askLog"); log.innerHTML = "";
-    if (!T.msgs.length) log.innerHTML = `<p class="ask-empty">Ask anything about what you are reading. Claude Code on this computer reads the lesson files and answers here. Select text on the page first to ask about that passage.</p>`;
+    if (!T.msgs.length && disc) log.innerHTML = `<p class="ask-empty"><b>Socratic mode.</b> Claude has the case file, answer key included, but will only ask questions and will not reveal anything you have not unlocked in the app. Start with your view in two or three sentences: what is happening, and what you would do.</p>`;
+    else if (!T.msgs.length) log.innerHTML = `<p class="ask-empty">Ask anything about what you are reading. Claude Code on this computer reads the lesson files and answers here. Select text on the page first to ask about that passage.</p>`;
     T.msgs.forEach(m => log.appendChild(bubble(m)));
     log.scrollTop = log.scrollHeight;
-    const c = ctx(); $("#askCtx").textContent = c.item ? `About: ${c.item}` : "No lesson open: a general question";
+    const c = ctx(); $("#askCtx").textContent = disc ? `Discussing: ${disc.title}` : c.item ? `About: ${c.item}` : "No lesson open: a general question";
+    $("#askTitle").textContent = disc ? "Socratic discussion" : "Ask Claude"; $("#askBack").hidden = !disc; $("#askSend").textContent = busy ? "Stop" : disc ? "Reply" : "Ask";
     $("#askSel").hidden = !selection; if (selection) $("#askSelT").textContent = selection.length > 90 ? selection.slice(0, 90) + "…" : selection;
   }
   function open(on) {
@@ -82,7 +89,8 @@
     let text = "", timer = null, failed = null;
     const paint = () => { timer = null; const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80; live.innerHTML = md(text); typeset(live); if (near) log.scrollTop = log.scrollHeight; };
     try {
-      const r = await fetch(H.url + "/api/ask", { method: "POST", headers: { "content-type": "application/json" }, signal: ctl.signal, body: JSON.stringify({ question: q, session: T.session, key: H.key, context: Object.assign({}, c, { selection: sel }) }) });
+      const extra = disc ? { mode: "socratic", disc: { kind: disc.kind, id: disc.id, title: disc.title, subject: disc.subject, moduleId: disc.moduleId, state: (() => { try { return disc.state ? disc.state() : {}; } catch (e) { return {}; } })() } } : {};
+      const r = await fetch(H.url + "/api/ask", { method: "POST", headers: { "content-type": "application/json" }, signal: ctl.signal, body: JSON.stringify(Object.assign({ question: q, session: T.session, key: H.key, context: Object.assign({}, c, { selection: sel }) }, extra)) });
       if (!r.ok) throw new Error(r.status === 401 ? "The helper refused the key. Paste the helper address again (it is printed in the helper window)." : r.status === 429 ? "The helper is still answering another question." : `The helper answered ${r.status}.`);
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "";
       for (;;) {
@@ -101,7 +109,7 @@
       if (e.name === "AbortError") failed = "Stopped.";
       else if (e instanceof TypeError) failed = "offline"; else failed = e.message;
     }
-    clearTimeout(timer); busy = null; $("#askSend").textContent = "Ask"; selection = "";
+    clearTimeout(timer); busy = null; $("#askSend").textContent = disc ? "Reply" : "Ask"; selection = "";
     if (text) T.msgs.push({ role: "a", text });
     if (failed === "offline") T.msgs.push({ role: "err", text: `<p><b>The helper could not be reached${H.url === LOCAL ? " on this device" : " at " + esc(H.url)}.</b> On your computer, double-click <code>ask-claude.cmd</code> in the <code>learn-lab</code> folder, leave its window open, then ask again. If the browser asks whether this site may reach devices on your local network, choose Allow.</p><p>On a phone: turn Tailscale on, then set <b>Helper address</b> below to the address printed in the helper window.</p><button class="btn small" type="button" data-copy="${esc(promptText(q, c))}">Copy the question with its lesson context</button>` });
     else if (failed && !(failed === "cancelled")) T.msgs.push({ role: "err", text: `<p>${esc(failed)}</p>` });
@@ -112,7 +120,7 @@
     document.body.insertAdjacentHTML("beforeend", `
       <button id="askBtn" class="ask-fab" type="button" aria-controls="askPanel" aria-expanded="false">Ask Claude</button>
       <aside id="askPanel" class="ask-panel" aria-label="Ask Claude" hidden>
-        <header><b>Ask Claude</b><span class="ask-h-tools"><button class="btn small" id="askNew" type="button">New conversation</button><button class="icon-btn small" id="askClose" type="button" aria-label="Close">✕</button></span></header>
+        <header><b id="askTitle">Ask Claude</b><span class="ask-h-tools"><button class="btn small" id="askBack" type="button" hidden>Back to Ask</button><button class="btn small" id="askNew" type="button">New conversation</button><button class="icon-btn small" id="askClose" type="button" aria-label="Close">✕</button></span></header>
         <div id="askLog" class="ask-log" aria-live="polite"></div>
         <form id="askForm" class="ask-form">
           <p class="meta" id="askCtx"></p>
@@ -126,6 +134,7 @@
     $("#askBtn").addEventListener("pointerdown", grab);
     $("#askBtn").addEventListener("click", () => open($("#askPanel").hidden));
     $("#askClose").addEventListener("click", () => open(false));
+    $("#askBack").addEventListener("click", () => { if (busy) busy.abort(); disc = null; loadT(); draw(); });
     $("#askNew").addEventListener("click", () => { if (busy) busy.abort(); T = { session: null, msgs: [] }; selection = ""; persist(); draw(); $("#askIn").focus(); });
     const showH = () => { $("#askHelperMsg").textContent = H.url === LOCAL ? "Using this device (127.0.0.1)." : "Using " + H.url + (H.key ? " with a key." : " without a key."); };
     try { $("#askHelper").value = localStorage.getItem(HKEY) || ""; } catch (e) { } showH();
@@ -135,8 +144,16 @@
     $("#askForm").addEventListener("submit", e => { e.preventDefault(); if (busy) busy.abort(); else send(); });
     $("#askIn").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } e.stopPropagation(); });
     $("#askLog").addEventListener("click", async e => { const b = e.target.closest("[data-copy]"); if (!b) return; try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied ✓"; } catch (x) { b.textContent = "Copy failed"; } });
-    window.addEventListener("hashchange", () => { if (!$("#askPanel").hidden) setTimeout(draw, 50); });
+    window.addEventListener("hashchange", () => { if (disc && location.hash !== disc.anchor) { if (busy) busy.abort(); disc = null; loadT(); } if (!$("#askPanel").hidden) setTimeout(draw, 50); });
     document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#askPanel").hidden) open(false); });
   }
+  // Open the panel in Socratic mode for one item (called by js/desk.js and the deep-question pane).
+  window.LAB_ASK = {
+    discuss(o) {
+      if (!o || !/^[a-z0-9-]{1,80}$/.test(o.id || "")) return;
+      if (busy) busy.abort();
+      disc = Object.assign({}, o, { anchor: location.hash }); loadT(); selection = ""; open(true);
+    }
+  };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();
