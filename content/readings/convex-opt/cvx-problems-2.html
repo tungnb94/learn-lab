@@ -1,0 +1,130 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §4.3 section by section, in the book's notation. The matching EE364a material is the linear and linear-fractional programming part of the "Convex optimization problems" deck (section: some standard convex problems).</p>
+
+<h3>Linear programs (§4.3)</h3>
+<p>When the objective and all constraint functions are affine, the problem is a <strong>linear program</strong> (LP). A general LP has the form</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx+d\\ \text{subject to} & Gx\preceq h\\ & Ax=b,\end{array}\tag{4.27}$$
+<p>with $G\in\mathbf{R}^{m\times n}$ and $A\in\mathbf{R}^{p\times n}$. Affine functions are convex, so every LP is a convex optimization problem.</p>
+<p>Two conventions are common. The constant $d$ is usually dropped, because adding a constant to the objective changes neither the feasible set nor the optimal set. And a problem that <em>maximizes</em> an affine objective subject to affine constraints is also called an LP, since maximizing $c^Tx+d$ is the same as minimizing the affine, hence convex, function $-c^Tx-d$.</p>
+<p><strong>The picture.</strong> The feasible set of (4.27) is a polyhedron $\mathcal P$, and the task is to minimize the linear function $c^Tx$ over it (the constant $d$ plays no role). In the book's figure, $\mathcal P$ is a shaded polygon and the level sets of $c^Tx$ are parallel dashed lines, all perpendicular to $c$. The optimum $x^\star$ is the point of $\mathcal P$ that lies furthest in the direction $-c$; in the figure it is a vertex of the polygon, where the last level line still touching $\mathcal P$ meets it.</p>
+
+<h4>Standard and inequality form linear programs</h4>
+<p>Two special cases of (4.27) occur so often that they have names. A <strong>standard form LP</strong> has equality constraints and, as its only inequalities, componentwise nonnegativity of the variable:</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx\\ \text{subject to} & Ax=b\\ & x\succeq0.\end{array}\tag{4.28}$$
+<p>An <strong>inequality form LP</strong> has no equality constraints and is usually written</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx\\ \text{subject to} & Ax\preceq b.\end{array}\tag{4.29}$$
+<p>(Note that $A$ and $b$ play different roles in the two forms.)</p>
+
+<h4>Converting LPs to standard form</h4>
+<p>Some algorithms accept only standard form, so it is useful to know how to convert a general LP (4.27). It takes two steps.</p>
+<p><em>Step 1: slack variables.</em> Replace the inequalities $Gx\preceq h$ by $Gx+s=h$ with a new variable $s\succeq0$:</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx+d\\ \text{subject to} & Gx+s=h\\ & Ax=b\\ & s\succeq0.\end{array}$$
+<p><em>Step 2: split the free variable.</em> The variable $x$ still has no sign restriction. Write it as a difference of two nonnegative vectors, $x=x^+-x^-$ with $x^+,x^-\succeq0$, and substitute:</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx^+-c^Tx^-+d\\ \text{subject to} & Gx^+-Gx^-+s=h\\ & Ax^+-Ax^-=b\\ & x^+\succeq0,\quad x^-\succeq0,\quad s\succeq0.\end{array}$$
+<p>This is a standard form LP in the stacked variable $(x^+,x^-,s)$. It is equivalent to (4.27) (book exercise 4.10): any feasible $x$ of the original gives a feasible point by taking $x^+=\max\{x,0\}$, $x^-=\max\{-x,0\}$ componentwise and $s=h-Gx$, with the same objective value; and any feasible $(x^+,x^-,s)$ gives the feasible point $x=x^+-x^-$ of (4.27), again with the same objective value.</p>
+<p>With these and many similar manipulations, a large range of problems can be written as LPs. By a common abuse of terminology, a problem that <em>can be formulated</em> as an LP is itself called an LP, even when it is not written in the form (4.27).</p>
+
+<h3>Examples (§4.3.1)</h3>
+<p>LPs appear in a very wide range of fields. The following examples are typical.</p>
+
+<h4>Diet problem</h4>
+<p>A healthy diet must contain at least the amounts $b_1,\dots,b_m$ of $m$ nutrients. It is made up of nonnegative quantities $x_1,\dots,x_n$ of $n$ foods. One unit of food $j$ contains the amount $a_{ij}$ of nutrient $i$ and costs $c_j$. The cheapest diet meeting the requirements solves the LP</p>
+$$\begin{array}{ll}\text{minimize} & c^Tx\\ \text{subject to} & Ax\succeq b\\ & x\succeq0.\end{array}$$
+<p>Row $i$ of $Ax\succeq b$ says the diet contains enough of nutrient $i$. Variations remain LPs: requiring an exact amount of a nutrient adds a linear equality, and capping a nutrient from above, in addition to the lower bound, adds a linear inequality.</p>
+
+<h4>Chebyshev center of a polyhedron</h4>
+<p>We want the largest Euclidean ball contained in a polyhedron given by linear inequalities,</p>
+$$\mathcal P=\{x\in\mathbf{R}^n\mid a_i^Tx\le b_i,\ i=1,\dots,m\}.$$
+<p>The center of an optimal ball is the <em>Chebyshev center</em> of $\mathcal P$: the point deepest inside $\mathcal P$, that is, farthest from its boundary (the topic returns in a later lesson on geometric problems). Represent the ball as</p>
+$$\mathcal B=\{x_c+u\mid\|u\|_2\le r\},$$
+<p>with variables the center $x_c\in\mathbf{R}^n$ and the radius $r$. The goal is to maximize $r$ subject to $\mathcal B\subseteq\mathcal P$.</p>
+<p><em>One halfspace at a time.</em> The ball lies in the halfspace $\{x\mid a_i^Tx\le b_i\}$ exactly when</p>
+$$\|u\|_2\le r\ \Longrightarrow\ a_i^T(x_c+u)\le b_i.\tag{4.30}$$
+<p>This must hold for the worst $u$ in the ball, so (4.30) says $a_i^Tx_c+\sup\{a_i^Tu\mid\|u\|_2\le r\}\le b_i$. By the Cauchy–Schwarz inequality $a_i^Tu\le\|a_i\|_2\|u\|_2\le r\|a_i\|_2$, with equality at $u=ra_i/\|a_i\|_2$ (any $u$ works if $a_i=0$). So</p>
+$$\sup\{a_i^Tu\mid\|u\|_2\le r\}=r\|a_i\|_2,$$
+<p>and (4.30) is the same as</p>
+$$a_i^Tx_c+r\|a_i\|_2\le b_i.\tag{4.31}$$
+<p>The numbers $\|a_i\|_2$ are data, so (4.31) is a <em>linear</em> inequality in the variables $(x_c,r)$. The containment of a ball in a halfspace, which looks like infinitely many conditions, is a single linear inequality.</p>
+<p><em>All halfspaces.</em> $\mathcal B\subseteq\mathcal P$ holds if and only if (4.31) holds for every $i=1,\dots,m$. The Chebyshev center is therefore found by solving the LP</p>
+$$\begin{array}{ll}\text{maximize} & r\\ \text{subject to} & a_i^Tx_c+r\|a_i\|_2\le b_i,\quad i=1,\dots,m,\end{array}$$
+<p>with variables $r$ and $x_c$.</p>
+
+<h4>Dynamic activity planning</h4>
+<p>We plan the activity levels of $n$ activities, or sectors of an economy, over $N$ time periods. Let $x_j(t)\ge0$, $t=1,\dots,N$, be the level of activity $j$ in period $t$. Activities both use and produce goods, in proportion to their levels: one unit of activity $j$ produces $a_{ij}$ units of good $i$ and consumes $b_{ij}$ units of it. With $x(t)\in\mathbf{R}^n$ the vector of levels, the goods produced in period $t$ are $Ax(t)\in\mathbf{R}^m$ and those consumed are $Bx(t)\in\mathbf{R}^m$. ("Goods" may include unwanted outputs such as pollutants.)</p>
+<p><em>Constraints.</em> What is consumed in a period cannot exceed what was produced in the period before: $Bx(t+1)\preceq Ax(t)$ for $t=1,\dots,N$. (For $t=N$ read $x(N+1)=0$: nothing is consumed after the horizon, so the whole output $Ax(N)$ of the last period is surplus.) A vector $g_0\in\mathbf{R}^m$ of initial goods limits the first period: $Bx(1)\preceq g_0$.</p>
+<p><em>Excess goods.</em> The goods left over, not consumed by the activities, are</p>
+$$\begin{aligned}s(0)&=g_0-Bx(1)\\ s(t)&=Ax(t)-Bx(t+1),\quad t=1,\dots,N-1\\ s(N)&=Ax(N).\end{aligned}$$
+<p><em>Objective.</em> Maximize the discounted total value of the excess goods,</p>
+$$c^Ts(0)+\gamma c^Ts(1)+\dots+\gamma^Nc^Ts(N),$$
+<p>where $c\in\mathbf{R}^m$ holds the values of the goods and $\gamma\gt0$ is a discount factor. A negative $c_i$ marks an unwanted product such as a pollutant, and $|c_i|$ is then its disposal cost per unit.</p>
+<p><em>The LP.</em> Collecting everything,</p>
+$$\begin{array}{ll}\text{maximize} & c^Ts(0)+\gamma c^Ts(1)+\dots+\gamma^Nc^Ts(N)\\ \text{subject to} & x(t)\succeq0,\quad t=1,\dots,N\\ & s(t)\succeq0,\quad t=0,\dots,N\\ & s(0)=g_0-Bx(1)\\ & s(t)=Ax(t)-Bx(t+1),\quad t=1,\dots,N-1\\ & s(N)=Ax(N),\end{array}$$
+<p>with variables $x(1),\dots,x(N),s(0),\dots,s(N)$. It is a standard form LP: linear equalities and nonnegative variables. The $s(t)$ are exactly the slack variables of the inequalities $Bx(1)\preceq g_0$ and $Bx(t+1)\preceq Ax(t)$; nonnegativity of $s(t)$ is the original constraint.</p>
+
+<h4>Chebyshev inequalities</h4>
+<p>Let $x$ be a discrete random variable taking values in a known set $\{u_1,\dots,u_n\}\subseteq\mathbf{R}$. Its distribution is a vector $p\in\mathbf{R}^n$ with</p>
+$$p_i=\mathbf{prob}(x=u_i),$$
+<p>so $p\succeq0$ and $\mathbf{1}^Tp=1$; conversely every such $p$ is a distribution for $x$. The values $u_i$ are fixed and known; the distribution $p$ is not.</p>
+<p>The key observation is that the quantities we care about are <em>linear in $p$</em>. For any function $f$ of $x$,</p>
+$$\mathbf{E}f=\sum_{i=1}^np_if(u_i),$$
+<p>and for any $S\subseteq\mathbf{R}$,</p>
+$$\mathbf{prob}(x\in S)=\sum_{u_i\in S}p_i.$$
+<p>Suppose we know upper and lower bounds on the expectations of some functions of $x$ and on the probabilities of some sets. Each such fact is a pair of linear inequalities on $p$, so the prior knowledge takes the form</p>
+$$\alpha_i\le a_i^Tp\le\beta_i,\quad i=1,\dots,m.$$
+<p>The aim is to bound $\mathbf{E}f_0(x)=a_0^Tp$ for some given function $f_0$, where $a_0$ has entries $f_0(u_i)$. The lower bound is the optimal value of the LP</p>
+$$\begin{array}{ll}\text{minimize} & a_0^Tp\\ \text{subject to} & p\succeq0,\quad\mathbf{1}^Tp=1\\ & \alpha_i\le a_i^Tp\le\beta_i,\quad i=1,\dots,m,\end{array}$$
+<p>with variable $p$. Its optimal value is the smallest value of $\mathbf{E}f_0(x)$ over all distributions consistent with the prior information. The bound is <em>sharp</em>: an optimal $p$ is itself a consistent distribution that attains it, so no better bound can be derived from the same information. The best upper bound is obtained in the same way by maximizing $a_0^Tp$ over the same constraints. (A later lesson on statistical estimation returns to Chebyshev bounds.)</p>
+
+<h4>Piecewise-linear minimization</h4>
+<p>Consider the unconstrained minimization of the convex piecewise-linear function</p>
+$$f(x)=\max_{i=1,\dots,m}(a_i^Tx+b_i).$$
+<p>First pass to the epigraph form, introducing $t$ as an upper bound on $f(x)$:</p>
+$$\begin{array}{ll}\text{minimize} & t\\ \text{subject to} & \max_{i=1,\dots,m}(a_i^Tx+b_i)\le t.\end{array}$$
+<p>A maximum is at most $t$ exactly when each of its terms is at most $t$, so the single constraint splits into $m$ linear ones:</p>
+$$\begin{array}{ll}\text{minimize} & t\\ \text{subject to} & a_i^Tx+b_i\le t,\quad i=1,\dots,m.\end{array}$$
+<p>This is an inequality form LP in the variables $x$ and $t$.</p>
+
+<h3>Linear-fractional programming (§4.3.2)</h3>
+<p>Minimizing a ratio of affine functions over a polyhedron is a <strong>linear-fractional program</strong>:</p>
+$$\begin{array}{ll}\text{minimize} & f_0(x)\\ \text{subject to} & Gx\preceq h\\ & Ax=b,\end{array}\tag{4.32}$$
+<p>with objective</p>
+$$f_0(x)=\frac{c^Tx+d}{e^Tx+f},\qquad\operatorname{dom}f_0=\{x\mid e^Tx+f\gt0\}.$$
+<p>The objective is quasiconvex; in fact it is quasilinear, being both quasiconvex and quasiconcave (an earlier lesson showed this: on its domain, $f_0(x)\le t$ is the halfspace $c^Tx+d\le t(e^Tx+f)$, and similarly for $\ge$). So a linear-fractional program is a quasiconvex optimization problem and could be solved by bisection. It can do better than that: it reduces to a single LP.</p>
+
+<h4>Transforming to a linear program</h4>
+<div class="thm"><p><strong>Result.</strong> If the set $\{x\mid Gx\preceq h,\ Ax=b,\ e^Tx+f\gt0\}$ is nonempty, the linear-fractional program (4.32) is equivalent to the LP</p>
+$$\begin{array}{ll}\text{minimize} & c^Ty+dz\\ \text{subject to} & Gy-hz\preceq0\\ & Ay-bz=0\\ & e^Ty+fz=1\\ & z\ge0\end{array}\tag{4.33}$$
+<p>with variables $y$ and $z$.</p></div>
+<p>The idea is to rescale $x$ by the positive denominator: $y=x/(e^Tx+f)$ and $z=1/(e^Tx+f)$. Dividing numerator and denominator of $f_0$ by $e^Tx+f$ turns the denominator into the constant $1$, which becomes the constraint $e^Ty+fz=1$, and the numerator into the linear function $c^Ty+dz$.</p>
+<p><em>Proof.</em> We show that each optimal value is at most the other.</p>
+<p><em>(4.33) is no worse than (4.32).</em> Let $x$ be feasible for (4.32) and set</p>
+$$y=\frac{x}{e^Tx+f},\qquad z=\frac{1}{e^Tx+f}.$$
+<p>Then $z\gt0$, and multiplying the constraints of (4.32) by $z$ gives $Gy-hz=z(Gx-h)\preceq0$, $Ay-bz=z(Ax-b)=0$, and $e^Ty+fz=z(e^Tx+f)=1$. So $(y,z)$ is feasible for (4.33), and its objective value is $c^Ty+dz=z(c^Tx+d)=f_0(x)$. Every objective value achieved in (4.32) is therefore achieved in (4.33), so the optimal value of (4.32) is greater than or equal to that of (4.33).</p>
+<p><em>(4.32) is no worse than (4.33).</em> Let $(y,z)$ be feasible for (4.33). There are two cases.</p>
+<ul>
+<li>If $z\ne0$, then $z\gt0$; put $x=y/z$. Dividing the constraints of (4.33) by $z$ gives $Gx\preceq h$, $Ax=b$, and $e^Tx+f=1/z\gt0$, so $x$ is feasible for (4.32). Its objective value is $f_0(x)=(c^Ty/z+d)/(1/z)=c^Ty+dz$.</li>
+<li>If $z=0$, the constraints say $Gy\preceq0$, $Ay=0$ and $e^Ty=1$. Let $x_0$ be any feasible point of (4.32), which exists by assumption, and consider $x=x_0+ty$ for $t\ge0$. Then $Gx=Gx_0+tGy\preceq h$, $Ax=Ax_0=b$, and $e^Tx+f=e^Tx_0+f+t\gt0$, so $x$ is feasible for every $t\ge0$. Its objective value is
+$$f_0(x_0+ty)=\frac{c^Tx_0+d+t\,c^Ty}{e^Tx_0+f+t}\ \longrightarrow\ c^Ty=c^Ty+dz\quad(t\to\infty).$$
+So (4.32) has feasible points whose objective values come arbitrarily close to that of $(y,z)$.</li>
+</ul>
+<p>In both cases the objective value of $(y,z)$ is matched, or approached arbitrarily closely, by feasible points of (4.32), so the optimal value of (4.32) is less than or equal to that of (4.33). The two optimal values are equal. $\blacksquare$</p>
+<p>The proof also shows how to recover a solution: from an optimal $(y^\star,z^\star)$ with $z^\star\gt0$, the point $x^\star=y^\star/z^\star$ is optimal for (4.32). If $z^\star=0$, the optimal value of (4.32) is approached along the ray $x_0+ty$ but may not be attained.</p>
+
+<h4>Generalized linear-fractional programming</h4>
+<p>The <strong>generalized linear-fractional program</strong> replaces the single ratio by the largest of several:</p>
+$$f_0(x)=\max_{i=1,\dots,r}\frac{c_i^Tx+d_i}{e_i^Tx+f_i},\qquad\operatorname{dom}f_0=\{x\mid e_i^Tx+f_i\gt0,\ i=1,\dots,r\},$$
+<p>minimized over a polyhedron as in (4.32). The objective is a pointwise maximum of $r$ quasiconvex functions and is therefore quasiconvex, so the problem is a quasiconvex optimization problem. With $r=1$ it is the ordinary linear-fractional program. Unlike that case, it does not in general reduce to one LP, but it can be solved by the bisection method of an earlier lesson. For fixed $t$, on the domain, $f_0(x)\le t$ holds exactly when $c_i^Tx+d_i\le t(e_i^Tx+f_i)$ for all $i$, which are linear inequalities in $x$; so each bisection step is an LP feasibility problem.</p>
+<div class="ex"><p><strong>Von Neumann growth problem (Example 4.7).</strong> An economy has $n$ sectors with activity levels $x_i\gt0$ in the current period and $x_i^+\gt0$ in the next; only one period is considered. There are $m$ goods, which the activities both consume and produce: activity vector $x$ consumes the goods $Bx\in\mathbf{R}^m$ and produces $Ax$. What is consumed next period cannot exceed what is produced this period, $Bx^+\preceq Ax$. The growth rate of sector $i$ over the period is $x_i^+/x_i$.</p>
+<p>Von Neumann's problem asks for activity levels that maximize the smallest growth rate over all sectors. It is the generalized linear-fractional problem</p>
+$$\begin{array}{ll}\text{maximize} & \min_{i=1,\dots,n}x_i^+/x_i\\ \text{subject to} & x^+\succeq0\\ & Bx^+\preceq Ax,\end{array}$$
+<p>with variables $x$ and $x^+$ and domain $\{(x,x^+)\mid x\succ0\}$. Maximizing $\min_i x_i^+/x_i$ is the same as minimizing $\max_i(-x_i^+)/x_i$, which is of the generalized linear-fractional form with $c_i^T(x,x^+)=-x_i^+$ and $e_i^T(x,x^+)=x_i$.</p>
+<p>The problem is <em>homogeneous</em>: multiplying $(x,x^+)$ by any $\alpha\gt0$ leaves the objective unchanged and keeps the constraints satisfied. Any $x\succ0$ can be scaled so that its smallest entry is at least one. Therefore the implicit constraint $x\succ0$ can be replaced by the explicit constraint $x\succeq\mathbf{1}$ without changing the optimal value.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>An LP minimizes an affine function subject to affine inequalities and equalities, $Gx\preceq h$, $Ax=b$; the feasible set is a polyhedron and the optimum is the point furthest in the direction $-c$.</li>
+<li>Standard form: minimize $c^Tx$ subject to $Ax=b$, $x\succeq0$. Inequality form: minimize $c^Tx$ subject to $Ax\preceq b$. A general LP becomes standard form via slacks $s\succeq0$ and the split $x=x^+-x^-$.</li>
+<li>Diet: minimize $c^Tx$ subject to $Ax\succeq b$, $x\succeq0$. Chebyshev center: maximize $r$ subject to $a_i^Tx_c+r\|a_i\|_2\le b_i$, since $\sup_{\|u\|_2\le r}a_i^Tu=r\|a_i\|_2$. Dynamic activity planning is a standard form LP with excess goods as slacks.</li>
+<li>Expectations and probabilities are linear in the distribution $p$, so sharp bounds on $\mathbf{E}f_0$ under linear prior information are LPs over the probability simplex.</li>
+<li>Epigraph trick: minimizing $\max_i(a_i^Tx+b_i)$ is the LP minimize $t$ subject to $a_i^Tx+b_i\le t$.</li>
+<li>A linear-fractional program $\min\,(c^Tx+d)/(e^Tx+f)$ over a polyhedron is quasiconvex and is equivalent to an LP under $y=x/(e^Tx+f)$, $z=1/(e^Tx+f)$, with the normalization $e^Ty+fz=1$. The generalized version (a max of ratios) is quasiconvex and solvable by bisection; Von Neumann's growth problem is an instance.</li>
+</ul>
