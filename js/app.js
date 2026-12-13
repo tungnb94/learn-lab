@@ -123,7 +123,7 @@
           <p>Papers and lecture notes you bring yourself, turned into outlines, deep questions and connections by <code>/study-material</code> in Claude Code.</p>
           <p class="meta">${allMats().length} material(s) on this device</p></a>
         <div class="card subject planned"><span class="glyph" aria-hidden="true">+</span><h3>Next subjects</h3>
-          <p>Reinforcement learning, convex optimization, GPU / CUDA performance, AI systems &amp; agents — added one at a time in the same format.</p></div>
+          <p>Reinforcement learning, GPU / CUDA performance — added one at a time in the same format.</p></div>
       </div>
       <div class="grid two">
         ${feedWeeks().length ? `<a class="card linkcard" href="#/feed"><h3>Weekly feed · ${esc(feedWeeks()[0])}</h3><p>This week's papers, blogs and podcasts ranked by your keywords, linked to the modules they touch. ${savedFeed().length} saved so far.</p></a>` : ""}
