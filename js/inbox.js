@@ -147,6 +147,7 @@
     addEventListener("online", sync);
     if (Object.keys(S.items).length) sync();
   }
-  window.LAB_INBOX = { mount, markdown, capture, count: () => live().filter(([, x]) => ACTIVE.includes(x.status)).length };
+  window.LAB_INBOX = { mount, markdown, capture, count: () => live().filter(([, x]) => ACTIVE.includes(x.status)).length,
+    stale: () => live().filter(([, x]) => x.status === "new" && now() - (x.c || 0) > 7 * 864e5).length };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

@@ -359,5 +359,7 @@
     else viewHome(main);
     sync();
   }
-  window.LAB_DESK = { view, state: () => S };
+  // For the daily notice (js/today.js): live questions open for a call, and ones past their deadline still unsettled.
+  const brief = () => ({ todo: D.live.filter(q => needsCall(q) && q.opened <= today() && q.resolveBy > today()).length, due: D.live.filter(q => due(q) && !needsCall(q)).length });
+  window.LAB_DESK = { view, state: () => S, brief };
 })();

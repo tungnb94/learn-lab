@@ -75,12 +75,17 @@
   }
   function tabs(tab) { return `<nav class="tabs" aria-label="Các mục lộ trình">${TABS.map(([k, l]) => `<a href="#/roadmap/${k}" class="${k === tab ? "on" : ""}"${k === tab ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav>`; }
 
-  function vToday() {
+  // Today's study block and the unfinished tasks of the current phase that belong to it (also used by the daily notice, js/today.js).
+  function plan() {
     const i = todayIdx(), s = C.SLOTS[i], p = phaseOf(weekIndex()), idx = C.PHASES.indexOf(p), lg = logFor(isoWeek(new Date()));
     let cats = s.c.slice(); if (p.k === "w0") cats.unshift("setup");
     let pool = ALL.filter(t => t.ph === p.k && cats.includes(t.c) && !isDone(t.id)), note = `Lấy từ ${p.name}, các việc chưa xong thuộc nhóm của buổi hôm nay.`;
     if (!pool.length && cats.length && C.PHASES[idx + 1]) { pool = ALL.filter(t => t.ph === C.PHASES[idx + 1].k && cats.includes(t.c) && !isDone(t.id)); note = `Nhóm này của ${p.name} đã xong. Gợi ý xem trước ${C.PHASES[idx + 1].name}.`; }
     if (!cats.length) note = "Hôm nay là ngày dự phòng. Nếu còn việc tồn trong tuần, làm ở đây.";
+    return { i, s, p, idx, lg, cats, pool, note, week: Math.max(0, weekIndex()), started: !!S.start.v };
+  }
+  function vToday() {
+    const { i, s, p, lg, pool, note } = plan();
     const gates = ALL.filter(t => t.ph === p.k && t.c === "gate");
     return `<div class="card rm-slot"><p class="meta">${s.h ? s.h + " giờ theo khung" : "Không tính giờ"} · ${esc(s.d)} ${fmtD(new Date())}</p><h2>${esc(s.t)}</h2><p>${esc(s.x)}</p>
         <div class="rm-row"><label for="rmTodayH">Giờ đã học hôm nay</label><input type="number" id="rmTodayH" min="0" max="16" step="0.5" inputmode="decimal" value="${lg && lg.h[i] ? lg.h[i] : ""}"><span class="meta">Tuần này: ${fmtH(sumH(lg))} / 16 giờ</span></div></div>
@@ -171,5 +176,19 @@
       setStatus("Đang dùng bản lưu trên thiết bị (helper chưa chạy)");
     }
   }
-  window.LAB_ROADMAP = { view };
+  // For the daily notice: today's plan from the copy on this device, refreshed from the helper when it can be reached.
+  async function today() {
+    const prep = () => { ALL = C.PHASES.flatMap(p => p.tasks.map(t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", ph: p.k }))); };
+    let err = "";
+    try {
+      const fresh = await api("/api/roadmap"); if (!C || fresh.version !== C.version) { C = fresh; save(CKEY, C); }
+      try { const r = await api("/api/roadmap/state"); S = merge(S, r.state); save(SKEY, S); } catch (e) { }
+    } catch (e) { err = e.message === "401" ? "Helper từ chối key." : "Không kết nối được helper."; }
+    if (!C) return { ok: false, err: err || "Chưa có lộ trình trên thiết bị này." };
+    prep(); const P = plan();
+    return { ok: true, offline: !!err, slot: P.s, phase: P.p.name, week: P.week, started: P.started, note: P.note, tasks: P.pool.slice(0, 3).map(t => ({ id: t.id, t: t.t, u: t.u, gate: t.c === "gate" })),
+      left: P.pool.length, hToday: P.lg ? P.lg.h[P.i] || 0 : 0, hWeek: sumH(P.lg) };
+  }
+  function tick(id, v) { S.done[id] = { v: !!v, t: now() }; changed(); }
+  window.LAB_ROADMAP = { view, today, tick };
 })();

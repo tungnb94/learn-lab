@@ -102,6 +102,16 @@ The helper serves it at `/api/roadmap` with the same permission as notes (the si
 the helper key), and syncs progress at `/api/roadmap/state` (stored next to the helper key, last writer
 wins per task and per week). Each device caches the content after the first load, so it opens offline.
 
+## Daily notice ("Hôm nay")
+
+The first time the app opens each day (or comes back to the screen on a new day) it shows what the roadmap
+says to study today: the week and phase, today's block from the weekly frame, and up to three unfinished
+tasks of the current phase for that block, which can be ticked off right there (synced like the Roadmap tab).
+Below it: reviews due, live forecasts waiting for a call or past their deadline, and ideas waiting more than a
+week. The 🔔 button in the top bar (red dot = not seen today) opens it at any time; a checkbox turns the
+automatic popup off. Code: `js/today.js`; it reads `LAB_ROADMAP.today()` (private roadmap via the helper,
+cached on the device), `LAB_DESK.brief()`, `LAB_INBOX.stale()` and `LAB_DUE()`.
+
 ## Idea inbox (quick capture, private)
 
 Press `i` or the 💡 button in the top bar on any page to write down a passing idea; the page you were on is

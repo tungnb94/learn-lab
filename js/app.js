@@ -93,6 +93,7 @@
     Object.entries(st.mis).forEach(([id, m]) => { if (Store.isScheduledDue("M:" + id)) out.push({ kind: "mis", id, m }); });
     return out;
   }
+  window.LAB_DUE = () => dueItems().length;   // read by the daily notice (js/today.js)
   function updateDue() { const n = dueItems().length, el = $("#dueCount"); if (el) { el.hidden = !n; el.textContent = n; } }
 
   /* ---------- home ---------- */
