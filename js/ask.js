@@ -66,7 +66,8 @@
   }
   function draw() {
     const log = $("#askLog"); log.innerHTML = "";
-    if (!T.msgs.length && disc) log.innerHTML = `<p class="ask-empty"><b>Socratic mode.</b> Claude has the case file, answer key included, but will only ask questions and will not reveal anything you have not unlocked in the app. Start with your view in two or three sentences: what is happening, and what you would do.</p>`;
+    if (!T.msgs.length && disc && disc.kind === "idea") log.innerHTML = `<p class="ask-empty"><b>Thinking an idea through.</b> Claude sees this idea card and will mostly ask questions: what exactly the claim is, why it might be true, what data could test it, what would kill it, and the smallest next step. Start by saying in a sentence or two why the idea caught your attention.</p>`;
+    else if (!T.msgs.length && disc) log.innerHTML = `<p class="ask-empty"><b>Socratic mode.</b> Claude has the case file, answer key included, but will only ask questions and will not reveal anything you have not unlocked in the app. Start with your view in two or three sentences: what is happening, and what you would do.</p>`;
     else if (!T.msgs.length) log.innerHTML = `<p class="ask-empty">Ask anything about what you are reading. Claude Code on this computer reads the lesson files and answers here. Select text on the page first to ask about that passage.</p>`;
     T.msgs.forEach(m => log.appendChild(bubble(m)));
     log.scrollTop = log.scrollHeight;

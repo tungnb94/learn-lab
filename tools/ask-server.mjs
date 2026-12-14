@@ -57,6 +57,7 @@ Rules:
 5. If they are stuck after two attempts, give a hint one level more concrete, never the answer.
 6. When the student says they want to wrap up (or after about 12 exchanges), give a short summary: two strengths, two gaps, and one line they could save to their misconception log.
 7. For live questions: you do not know events after your training data. Use only the context given and the files in this folder; say so when it matters, and never invent current data.
+8. For an idea from the student's private inbox (item kind "idea"): there is no file and no answer key; nothing is hidden. Help them turn a passing thought into something they could act on: what exactly is the claim, why might it be true (mechanism), has it been done (ask what they already know; name a paper only if you are sure it exists), what public data could test it, the quickest test that could kill it and the kill criterion decided in advance, and the smallest next step. Still one question per turn; at wrap-up, propose a one-line hypothesis and a next step they can paste into the idea card.
 Answer in the language the student writes in. Format: plain Markdown, short. Maths in $...$. You cannot edit files or run commands here.`;
 const DISC_KINDS = { case: id => `data/macro-flows/cases/${id}.js`, live: () => "data/macro-flows/live.js", question: (id, c) => c.subject && c.moduleId ? `data/${c.subject}/q/${c.moduleId}.js` : null };
 
@@ -88,12 +89,13 @@ function ask(req, res, body) {
   if (d) {
     const kind = DISC_KINDS[d.kind] ? d.kind : null, did = /^[a-z0-9-]{1,80}$/.test(d.id || "") ? d.id : "";
     const subj = idOk(d.subject), mod = idOk(d.moduleId);
+    const idea = d.kind === "idea" && /^i[a-z0-9]{6,30}$/.test(did);
     const file = kind && did ? DISC_KINDS[kind](did, { subject: subj, moduleId: mod }) : null;
-    if (!file || !fs.existsSync(path.join(ROOT, file))) { res.writeHead(400).end("unknown discussion item"); return; }
+    if (!idea && (!file || !fs.existsSync(path.join(ROOT, file)))) { res.writeHead(400).end("unknown discussion item"); return; }
     const st = d.state && typeof d.state === "object" ? d.state : {};
-    const stateLine = `[App state, refreshed every turn] Item: ${kind} ${did}${d.title ? ` ("${clip(d.title, 160)}")` : ""}. Unlocked so far: ${clip(st.revealed, 80) || "unknown: assume nothing beyond the brief"}. Student status: ${clip(st.where, 300) || "unknown"}.` +
+    const stateLine = `[App state, refreshed every turn] Item: ${idea ? "idea" : kind} ${did}${d.title ? ` ("${clip(d.title, 160)}")` : ""}. Unlocked so far: ${clip(st.revealed, 80) || "unknown: assume nothing beyond the brief"}. Student status: ${clip(st.where, 300) || "unknown"}.` +
       (st.committed ? `\nCommitted probabilities:\n${clip(st.committed, 1500)}` : "") + (st.notes ? `\nStudent's written notes so far:\n"""\n${clip(st.notes, 5000)}\n"""` : "");
-    prompt = `${session ? "" : `Discussion item file (read it first; it contains the answer key, which you must keep to yourself until unlocked): ${file}${kind === "live" ? ` — the entry with id ${did}` : ""}${kind === "question" ? ` — the question with id ${did}` : ""}\n\n`}${stateLine}\n\nStudent:\n${question}`;
+    prompt = idea ? `${stateLine}\n\nStudent:\n${question}` : `${session ? "" : `Discussion item file (read it first; it contains the answer key, which you must keep to yourself until unlocked): ${file}${kind === "live" ? ` — the entry with id ${did}` : ""}${kind === "question" ? ` — the question with id ${did}` : ""}\n\n`}${stateLine}\n\nStudent:\n${question}`;
   }
 
   // Restricted mode: only three read-only tools exist in the session, confined to this folder; user settings, MCP servers
@@ -308,6 +310,46 @@ function desk(req, res, url) {
   });
 }
 
+// ---------- idea inbox: quick ideas captured on any page (private), next to the key; last writer wins per idea ----------
+const INBOX_STATE = process.env.LAB_INBOX_STATE || path.join(path.dirname(KEY_FILE), "inbox-state.json");   // env: only for tests
+const IDEA_ID = /^i[a-z0-9]{6,30}$/, IDEA_ST = ["new", "thinking", "todo", "done", "dropped"];
+function cleanInbox(s) {
+  const o = { items: {} };
+  if (!s || typeof s !== "object" || !s.items || typeof s.items !== "object") return o;
+  for (const [k, x] of Object.entries(s.items).slice(0, 5000)) {
+    if (!IDEA_ID.test(k) || !x || typeof x !== "object") continue;
+    const e = { t: rnum(x.t, 0, 9e15), c: rnum(x.c, 0, 9e15), status: IDEA_ST.includes(x.status) ? x.status : "new", text: rstr(x.text, 8000), tags: rstr(x.tags, 200), plan: rstr(x.plan, 20000), next: rstr(x.next, 8000) };
+    if (x.from && typeof x.from === "object") e.from = { h: /^#\/[^\s<>"]{0,299}$/.test(x.from.h || "") ? x.from.h : "", title: rstr(x.from.title, 160) };
+    if (x.del === true) { e.del = true; e.text = e.tags = e.plan = e.next = ""; delete e.from; }
+    o.items[k] = e;
+  }
+  return o;
+}
+// newer copy wins; a deletion is final, so an older copy on another device cannot bring the idea back
+function mergeInbox(a, b) {
+  const o = { items: { ...a.items } };
+  for (const [k, v] of Object.entries(b.items)) { const w = o.items[k]; if (!w || (v.del && !w.del) || (v.t > w.t && !w.del)) o.items[k] = v; }
+  return o;
+}
+function readInbox() { try { return JSON.parse(fs.readFileSync(INBOX_STATE, "utf8")); } catch (e) { return { rev: 0, state: cleanInbox({}) }; } }
+function inbox(req, res) {
+  const json = (code, o) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(o));
+  if (!notesAllowed(req)) { res.writeHead(401).end("key required"); return; }
+  if (req.method === "GET") return json(200, readInbox());
+  if (req.method !== "POST") { res.writeHead(405).end("method"); return; }
+  if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) { res.writeHead(415).end("json only"); return; }
+  const chunks = []; let size = 0, big = false;
+  req.on("data", d => { size += d.length; if (size > MAX_STATE) { if (!big) { big = true; res.writeHead(413, { Connection: "close" }).end("too large"); } } else chunks.push(d); });
+  req.on("end", () => {
+    if (big) return;
+    let inc; try { inc = cleanInbox(JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch (e) { res.writeHead(400).end("bad json"); return; }
+    const old = readInbox(), base = cleanInbox(old.state), merged = mergeInbox(base, inc);
+    const changed = JSON.stringify(merged) !== JSON.stringify(base), rec = { rev: (old.rev || 0) + (changed ? 1 : 0), state: merged };
+    try { if (changed) { fs.mkdirSync(path.dirname(INBOX_STATE), { recursive: true }); fs.writeFileSync(INBOX_STATE + ".tmp", JSON.stringify(rec)); fs.renameSync(INBOX_STATE + ".tmp", INBOX_STATE); } } catch (e) { res.writeHead(500).end("could not save"); return; }
+    json(200, rec);
+  });
+}
+
 // ---------- kids game learner log: append-only events from the tablet, one JSON line each, next to the notes ----------
 // Files: <helper folder>/kids/events-YYYY-MM.jsonl (month of the event time, this computer's clock). Each event is checked
 // field by field; unknown event names, odd keys, long strings, huge arrays or numbers out of range are refused.
@@ -378,6 +420,7 @@ const server = http.createServer((req, res) => {
   if (url === "/api/roadmap" || url === "/api/roadmap/state") return roadmap(req, res, url);
   if (url === "/api/kids/events" || url === "/api/kids/status") return kids(req, res, url);
   if (url === "/api/desk/state") return desk(req, res, url);
+  if (url === "/api/inbox/state") return inbox(req, res);
   if (req.method === "GET" && url === "/api/health") { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: !!CLAUDE, app: "ask-claude", claude: !!CLAUDE })); return; }
   if (req.method === "POST" && url === "/api/ask") {
     if (!CLAUDE) { res.writeHead(500).end("Claude Code not found"); return; }

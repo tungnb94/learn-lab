@@ -687,6 +687,7 @@
     const hyps = Object.entries(st.hyps).sort((a, b) => String(b[1].date).localeCompare(String(a[1].date)));
     const fsaved = savedFeed();
     main().innerHTML = `<header class="mod-h"><h1>Idea Lab</h1><p class="lede">Creativity is mostly recombination. Collide two concepts from different modules, keep the collisions that survive a minute of thought, and write them as hypotheses with a kill criterion.</p></header>
+      <section class="ib-host" id="inboxHost"></section>
       <section class="card collide"><div class="pane-h"><h3>Concept collision</h3><button class="btn primary" type="button" id="spin">Collide two concepts</button></div><div id="pair"><p class="meta">${pool.length} concepts available from ${allUnits().length} modules/materials.</p></div></section>
       <h2 class="section-h">Hypothesis cards <span class="meta">(${hyps.length})</span></h2>
       <div class="row"><button class="btn" type="button" id="newH">+ New hypothesis</button>${hyps.length ? `<button class="btn" type="button" id="mdH">Export for research ledger (Markdown)</button>` : ""}</div>
@@ -700,6 +701,10 @@
       ${notes.length ? `<h2 class="section-h">Deep-dive notes</h2>${notes.map(u => `<article class="card idea"><h3><a href="${unitHref(u, u.isMaterial ? "notes" : "frontier")}">${esc(u.title)}</a></h3><div class="idea-note">${esc(st.ideas[u.id]).replace(/\n/g, "<br>")}</div></article>`).join("")}` : ""}
       <div class="row"><button class="btn small" type="button" id="mdAll">Export everything as Markdown</button></div>`;
     renderMath(main());
+    if (window.LAB_INBOX) window.LAB_INBOX.mount($("#inboxHost"), { toHyp(text, plan) {
+      const id = Store.uid("h"); st.hyps[id] = { hypothesis: text, why: plan || "", status: "idea", date: Store.today() }; Store.save(); viewIdeas();
+      setTimeout(() => { const el = document.querySelector(`[data-h="${id}"]`); if (el) { el.scrollIntoView({ block: "center" }); const t = el.querySelector("textarea"); if (t) t.focus(); } }, 50);
+    } });
     $("#spin").addEventListener("click", () => {
       if (pool.length < 2) return;
       let a, b, guard = 0; do { a = pool[Math.floor(Math.random() * pool.length)]; b = pool[Math.floor(Math.random() * pool.length)]; } while ((a.u === b.u) && guard++ < 50);
@@ -716,7 +721,7 @@
     const mdH = () => "| Date | Hypothesis | Dataset | Quick test | Kill criterion | Result | Status |\n|---|---|---|---|---|---|---|\n" + Object.values(st.hyps).map(h => `| ${h.date || ""} | ${[h.hypothesis, h.a && h.b ? `(${h.a} × ${h.b})` : ""].filter(Boolean).join(" ").replace(/\|/g, "/").replace(/\n/g, " ")} | ${(h.dataset || "").replace(/\n/g, " ")} | ${(h.test || "").replace(/\n/g, " ")} | ${(h.kill || "").replace(/\n/g, " ")} | ${(h.result || "").replace(/\n/g, " ")} | ${h.status} |`).join("\n") + "\n";
     const b1 = $("#mdH"); if (b1) b1.addEventListener("click", () => download("hypotheses-" + Store.today() + ".md", "# Hypotheses — " + Store.today() + "\n\n" + mdH(), "text/markdown"));
     $("#mdAll").addEventListener("click", () => {
-      const md = `# Idea Lab — ${Store.today()}\n\n## Hypotheses\n\n${mdH()}\n## Starred threads\n\n${starred.map(x => `- ${x.t.title} (${x.m.title})`).join("\n")}\n\n## Saved from the feed\n\n${fsaved.map(([, r]) => `- [${r.item.t}](${r.item.u}) (${r.item.src}, ${r.week})${r.note ? " — " + r.note.replace(/\n/g, " ") : ""}`).join("\n")}\n\n## Notes\n\n${notes.map(u => `### ${u.title}\n\n${st.ideas[u.id]}\n`).join("\n")}`;
+      const md = `# Idea Lab — ${Store.today()}\n\n${window.LAB_INBOX ? "## Inbox\n\n" + window.LAB_INBOX.markdown() + "\n" : ""}## Hypotheses\n\n${mdH()}\n## Starred threads\n\n${starred.map(x => `- ${x.t.title} (${x.m.title})`).join("\n")}\n\n## Saved from the feed\n\n${fsaved.map(([, r]) => `- [${r.item.t}](${r.item.u}) (${r.item.src}, ${r.week})${r.note ? " — " + r.note.replace(/\n/g, " ") : ""}`).join("\n")}\n\n## Notes\n\n${notes.map(u => `### ${u.title}\n\n${st.ideas[u.id]}\n`).join("\n")}`;
       download("ideas-" + Store.today() + ".md", md, "text/markdown");
     });
   }

@@ -102,6 +102,17 @@ The helper serves it at `/api/roadmap` with the same permission as notes (the si
 the helper key), and syncs progress at `/api/roadmap/state` (stored next to the helper key, last writer
 wins per task and per week). Each device caches the content after the first load, so it opens offline.
 
+## Idea inbox (quick capture, private)
+
+Press `i` or the 💡 button in the top bar on any page to write down a passing idea; the page you were on is
+recorded with it. Ideas collect in the **Inbox** at the top of the Idea Lab (`#/ideas`), where each one gets
+a status (New, Thinking, Will do, Done, Dropped), tags, "how would I do it" and "smallest next step" fields,
+a Socratic discussion with Claude (the idea travels in the request; there is no file to read), or a
+one-click promotion to a hypothesis card. Ideas waiting more than a week are flagged.
+Code: `js/inbox.js`. The ideas themselves are private: stored on the device (`lab-inbox-v1`) and synced
+through the helper at `/api/inbox/state` (`inbox-state.json` next to the helper key, last writer wins per
+idea, deletions are final). Never in the repo.
+
 ## Macro desk (`#/desk`): cases, live forecasts, calibration
 
 The *Macro & capital flows* subject is taught through decisions rather than lessons:
