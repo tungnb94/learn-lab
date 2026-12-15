@@ -52,6 +52,11 @@
     a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
+  // Send a ready-made prompt to the Ask Claude panel (the answer appears there); copy it instead if the panel is missing.
+  function askClaude(text, label, btn) {
+    text = text.replace(/^\/socratic-tutor\s+/, "");
+    if (window.LAB_ASK && window.LAB_ASK.ask) window.LAB_ASK.ask(text, label); else copyText(text, btn);
+  }
   async function copyText(text, btn) {
     let ok = false;
     try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
@@ -383,7 +388,7 @@
             ${shown < q.hints.length ? `<button class="btn" type="button" id="hint">Hint ${shown + 1} of ${q.hints.length}</button>` : ""}
             <button class="btn primary" type="button" id="reveal">Compare with key points</button>
             ${!u.isMaterial ? `<button class="btn" type="button" id="discuss">Discuss with Claude (Socratic)</button>` : ""}
-            <button class="btn" type="button" id="socratic">${q.type === "debate" ? "Debate it with Claude" : "Ask Socratically"} (copy prompt)</button>
+            ${u.isMaterial || q.type === "debate" ? `<button class="btn" type="button" id="socratic">${q.type === "debate" ? "Debate it with Claude" : "Ask Socratically"}</button>` : ""}
           </div>
           <div id="kp" ${a.revealed ? "" : "hidden"}>
             <h4>A strong answer covers</h4><ul class="kp">${q.keyPoints.map(x => `<li>${x}</li>`).join("")}</ul>
@@ -399,7 +404,7 @@
       $("#ans").addEventListener("input", e => { a.text = e.target.value; a.date = Store.today(); save(); });
       const hb = $("#hint"); if (hb) hb.addEventListener("click", () => { a.hints = shown + 1; save(); draw(); });
       $("#reveal").addEventListener("click", () => { a.revealed = true; save(); $("#kp").hidden = false; renderMath($("#kp")); $("#kp").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
-      $("#socratic").addEventListener("click", e => copyText(socraticPrompt(u, q), e.currentTarget));
+      const sb = $("#socratic"); if (sb) sb.addEventListener("click", e => askClaude(socraticPrompt(u, q), q.type === "debate" ? "Debate this question with me; you take the other side." : "Quiz me on this question; do not give me the answer.", e.currentTarget));
       const db = $("#discuss"); if (db && window.LAB_ASK) db.addEventListener("click", () => window.LAB_ASK.discuss({ kind: "question", id: q.id, title: strip(q.prompt).slice(0, 90), subject: u.subject, moduleId: u.id,
         state: () => ({ revealed: a.revealed ? "everything (the student has opened the key points)" : `the question and ${a.hints || 0} hint(s); key points NOT revealed`, where: a.revealed ? "has compared with the key points" : "working on an answer", notes: a.text ? "Student's written answer:\n" + a.text.slice(0, 4000) : "" }) }));
       $$("[data-rate]", pane).forEach(b => b.addEventListener("click", () => {
@@ -451,9 +456,10 @@
               ${r.shown[pt.label] ? `<div class="sol"><h4>Worked solution</h4>${pt.solution}
                 <h4>Score yourself</h4><ul class="rubric">${pt.rubric.map((x, k) => `<li><label><input type="checkbox" data-rub="${k}"${got[k] ? " checked" : ""}> <span class="meta">[${x.pts}]</span> ${x.item}</label></li>`).join("")}</ul></div>` : ""}
             </section>`; }).join("")}
+          <div class="row"><button class="btn" type="button" id="socratic">Work through it with Claude (Socratic)</button></div>
           ${done ? `<div class="prob-foot"><p><b>Score: <span id="pscore">${sc}</span> / ${p.points}</b> <span class="meta">${r.ratedOn ? "· recorded " + r.ratedOn : ""}</span></p>
             ${p.takeaway ? `<p class="why-m"><b>Takeaway.</b> ${p.takeaway}</p>` : ""}
-            <div class="row"><button class="btn primary" type="button" id="record">Record score and schedule review</button><button class="btn" type="button" id="socratic">Ask Socratically (copy prompt)</button></div>
+            <div class="row"><button class="btn primary" type="button" id="record">Record score and schedule review</button></div>
             <div id="misBox" hidden><label class="notes">Where did my thinking go wrong? (goes to the misconception log)<textarea id="misText" rows="3"></textarea></label><button class="btn" type="button" id="misSave">Save to misconception log</button></div></div>` : ""}
         </article>
         <div class="pager inner">${i > 0 ? `<button class="btn small" data-go="${i - 1}" type="button">← Previous</button>` : "<span></span>"}${i < all.length - 1 ? `<button class="btn small" data-go="${i + 1}" type="button">Next →</button>` : "<span></span>"}</div>`;
@@ -466,6 +472,7 @@
         const sb = $("[data-show]", sec); if (sb) sb.addEventListener("click", () => { if (!(r.ans[L] || "").trim() && !confirm("Open the solution without writing an attempt? Attempting first is where the learning happens.")) return; r.shown[L] = true; Store.touch(); save(); draw(); });
         $$("[data-rub]", sec).forEach(cb => cb.addEventListener("change", () => { const g = r.got[L] = r.got[L] || []; g[+cb.dataset.rub] = cb.checked; save(); const el = $("#pscore"); if (el) el.textContent = probScore(p, r); }));
       });
+      const sq = $("#socratic"); if (sq) sq.addEventListener("click", e => askClaude(`/socratic-tutor I am working this exam-style problem from "${u.title}". Do not give me the solution; ask one probing question at a time until I can derive each part myself.\n\n${strip(p.stem)}\n${p.parts.map(pt => `${pt.label}) ${strip(pt.prompt)}`).join("\n")}`, "Guide me through this problem with questions; do not give me the solution.", e.currentTarget));
       const rec = $("#record");
       if (rec) {
         rec.addEventListener("click", () => {
@@ -474,7 +481,6 @@
           $$(".dot", pane)[i].className = "dot on " + ["missed", "partial", "solid"][rt];
           $("#misBox").hidden = rt === 2;
         });
-        $("#socratic").addEventListener("click", e => copyText(`/socratic-tutor I am working this exam-style problem from "${u.title}". Do not give me the solution; ask one probing question at a time until I can derive each part myself.\n\n${strip(p.stem)}\n${p.parts.map(pt => `${pt.label}) ${strip(pt.prompt)}`).join("\n")}`, e.currentTarget));
         $("#misSave").addEventListener("click", () => {
           const t = $("#misText").value.trim(); if (!t) { $("#misText").focus(); return; }
           const id = Store.uid("m"); st.mis[id] = { qid: p.id, unit: u.id, prompt: (p.title + ": " + strip(p.stem)).slice(0, 300), text: t, date: Store.today() }; Store.save(); Store.schedule("M:" + id, 1);
@@ -494,13 +500,13 @@
       <p class="lede">Explain <b>${esc(u.title)}</b> to a junior quant researcher in about 300 words, without looking at the lesson. Gaps you cannot explain are gaps you do not understand yet.</p>
       <label class="notes big">Your explanation<textarea id="teach" rows="12" placeholder="Start from the problem it solves, then the mechanism, then when it breaks.">${esc(text)}</textarea></label>
       <p class="meta" id="wc"></p>
-      <div class="row"><button class="btn primary" type="button" id="review">Ask Claude to find the gaps (copy prompt)</button><button class="btn" type="button" id="check">Show the idea checklist</button></div>
+      <div class="row"><button class="btn primary" type="button" id="review">Ask Claude to find the gaps</button><button class="btn" type="button" id="check">Show the idea checklist</button></div>
       <div id="checklist" hidden><h4>Did you cover…</h4><ul class="checks">${ideas.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
     const wc = () => { const n = ($("#teach").value.trim().match(/\S+/g) || []).length; $("#wc").textContent = n + " words"; };
     wc();
     $("#teach").addEventListener("input", e => { st.teach[u.id] = e.target.value; Store.save(); wc(); });
     $("#check").addEventListener("click", () => { $("#checklist").hidden = false; });
-    $("#review").addEventListener("click", e => copyText(`You are a demanding senior quant researcher reviewing a junior colleague's understanding.\nTopic: "${u.title}".\nKey ideas the explanation should cover: ${ideas.join("; ")}.\n\nHere is my explanation:\n"""\n${$("#teach").value}\n"""\n\n1) List every statement that is wrong or imprecise, and why.\n2) List important ideas that are missing.\n3) Ask me three probing questions that would expose whether I really understand it. Do not give the answers.`, e.currentTarget));
+    $("#review").addEventListener("click", e => { if (!$("#teach").value.trim()) { const b = e.currentTarget, t = b.textContent; b.textContent = "Write your explanation first"; setTimeout(() => { b.textContent = t; }, 1800); return; } askClaude(`You are a demanding senior quant researcher reviewing a junior colleague's understanding.\nTopic: "${u.title}".\nKey ideas the explanation should cover: ${ideas.join("; ")}.\n\nHere is my explanation:\n"""\n${$("#teach").value}\n"""\n\n1) List every statement that is wrong or imprecise, and why.\n2) List important ideas that are missing.\n3) Ask me three probing questions that would expose whether I really understand it. Do not give the answers.`, "Review my explanation: what is wrong, what is missing, and three probing questions.", e.currentTarget); });
   }
 
   /* ---------- flashcards and review sessions ---------- */

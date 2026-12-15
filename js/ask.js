@@ -82,10 +82,11 @@
   }
   const promptText = (q, c) => [c.course && `Course: ${c.course}`, c.module && `Module: ${c.module}`, c.item && `Lesson: ${c.item}`, selection && `Passage:\n"""\n${selection}\n"""`, `Question: ${q}`].filter(Boolean).join("\n");
 
-  async function send() {
-    const input = $("#askIn"), q = input.value.trim(); if (!q || busy) return;
+  // preset: a ready-made prompt from a page button (sent as is); label: the short line shown in its place in the log
+  async function send(preset, label) {
+    const input = $("#askIn"), q = String(preset || input.value).trim(); if (!q || busy) return;
     const c = ctx(), sel = selection;
-    T.msgs.push({ role: "q", text: q, item: c.item || "" }); input.value = ""; persist(); draw();
+    T.msgs.push({ role: "q", text: preset ? (label || q) : q, item: c.item || "" }); if (!preset) input.value = ""; persist(); draw();
     const log = $("#askLog"), live = document.createElement("div"); live.className = "ask-msg a live"; live.innerHTML = `<p class="ask-status">Starting Claude Code…</p>`; log.appendChild(live); log.scrollTop = log.scrollHeight;
     const ctl = new AbortController(); busy = ctl; $("#askSend").textContent = "Stop";
     let text = "", timer = null, failed = null;
@@ -151,6 +152,13 @@
   }
   // Open the panel in Socratic mode for one item (called by js/desk.js and the deep-question pane).
   window.LAB_ASK = {
+    // Ask the helper a ready-made prompt in a new ordinary conversation; the answer streams into the panel.
+    ask(text, label) {
+      if (!text) return;
+      if (busy) busy.abort();
+      const go = () => { disc = null; T = { session: null, msgs: [] }; selection = ""; open(true); send(text, label); };
+      if (busy) setTimeout(go, 150); else go();
+    },
     discuss(o) {
       if (!o || !/^[a-z0-9-]{1,80}$/.test(o.id || "")) return;
       if (busy) busy.abort();

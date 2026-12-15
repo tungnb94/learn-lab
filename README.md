@@ -4,7 +4,7 @@ A personal, zero-build study site for quantitative finance, ML and systems. Each
 
 **lesson → cheatsheet → deep questions → prediction lab → teach it back → project → research frontier**
 
-- **Deep Questions**: hard, open-ended questions. Each one has a type: derive, critique, counterexample, predict, design, connect or debate. Each comes with tiered hints, the key points a strong answer covers, follow-ups and a verified source. You rate yourself Missed / Partial / Solid, and the question comes back on a spaced schedule. "Ask Socratically" copies a prompt for the `socratic-tutor` skill in Claude Code. Debate questions copy a prompt where Claude argues the opposite side.
+- **Deep Questions**: hard, open-ended questions. Each one has a type: derive, critique, counterexample, predict, design, connect or debate. Each comes with tiered hints, the key points a strong answer covers, follow-ups and a verified source. You rate yourself Missed / Partial / Solid, and the question comes back on a spaced schedule. "Discuss with Claude (Socratic)" and, on debate questions, "Debate it with Claude" send the question to the Ask Claude helper and show the reply in the panel; nothing is copied to the clipboard. The same holds for "Work through it with Claude" on problems and "Ask Claude to find the gaps" in Teach it.
 - **Prediction Lab**: you type a number before the simulation is allowed to run. Your errors are recorded so you can see where your intuition is biased.
 - **Teach it**: explain the module in about 300 words. A button copies a reviewer prompt that finds the gaps.
 - **Misconception log**: when you rate a question Missed or Partial, the site asks where your reasoning went wrong. The entry comes back in review.
