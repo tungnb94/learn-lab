@@ -77,7 +77,7 @@
   /* ---------- charts (one series per chart, one axis, hover readout) ---------- */
   const isBlind = c => c && c.mode === "blind";
   const xNum = x => typeof x === "number" ? x : Date.parse(x + "T00:00:00Z") / 864e5;
-  const xLab = x => typeof x === "number" ? (x === 0 ? "t0" : x > 0 ? "t+" + x : "t−" + (-x)) : x.slice(0, 7);
+  const xLab = x => typeof x === "number" ? (x === 0 ? "t0" : x > 0 ? "t+" + x : "t−" + (-x)) : x.slice(8) === "01" ? x.slice(0, 7) : x;
   const fmtV = v => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
   function chart(s, opt) {
     opt = opt || {};

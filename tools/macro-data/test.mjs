@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { ROOT, readFred } from "./lib.mjs";
+import { ROOT, readFred, buildSeries } from "./lib.mjs";
 import { evaluate, earlyHit } from "./resolve-live.mjs";
 
 let fail = 0, pass = 0;
@@ -12,6 +12,14 @@ const ok = (cond, msg) => { if (cond) pass++; else { fail++; console.log("✗", 
 const at = (id, d) => readFred(id).find(r => r[0] === d)[1];
 const T = "2026-12-14";
 const q = (o, c) => Object.assign({ id: "t", opened: "2020-01-01", resolveBy: "2020-12-31" }, o, { criterion: c });
+
+// --- as-of cut happens before resampling: a weekly or monthly point never contains days after T
+{
+  const w = buildSeries({ fred: "DGS10", freq: "W" }, { from: "2020-03-01", to: "2020-03-18" });   // a Wednesday
+  ok(w[w.length - 1][0] === "2020-03-18" && w[w.length - 1][1] === at("DGS10", "2020-03-18"), "weekly series ends on the as-of day, not on that week's Friday");
+  const m = buildSeries({ fred: "VIXCLS", agg: "max" }, { from: "2020-03-01", to: "2020-03-10" });
+  ok(m.length === 1 && m[0][1] < 60, "a partial month is built only from days up to the as-of date (VIX max to 10 Mar 2020 is below the 16 Mar peak)");
+}
 
 // --- resolver on known history
 let r = evaluate(q({ opened: "2026-12-01", resolveBy: "2026-12-11" }, { type: "level", series: "DFF", op: ">=", value: 4.10 }), readFred, T);

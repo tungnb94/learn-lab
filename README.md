@@ -150,7 +150,8 @@ The *Macro & capital flows* subject is taught through decisions rather than less
   (answer key included) but only asks questions, and it reveals nothing you have not unlocked in the app.
 
 Build with `node tools/macro-data/build.mjs`. Public FRED CSVs are cached in `local/macro-data/`, and
-`tools/macro-data/fetch.py` downloads them. The builder refuses any data point that was not published by T, and
+`tools/macro-data/fetch.py` downloads them. Vietnam series (VN-Index, HOSE turnover and foreign flows, IMF monthly
+data) come from other public sources through `tools/macro-data/fetch-vn.py` and use ids starting `VN_`. The builder refuses any data point that was not published by T, and
 refuses a year or a country name in a blind case. To test the tooling, run `node tools/macro-data/test.mjs`. Your
 answers and forecasts stay private: they are stored on each device and synced through the helper at
 `/api/desk/state` (kept next to the helper key, last writer wins per case or question, and a committed probability is

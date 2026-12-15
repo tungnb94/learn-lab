@@ -62,5 +62,8 @@ window.LAB_FILES = [
   "convex-opt/r/cvx-first-order.js",
   "macro-flows/subject.js",
   "macro-flows/cases/mf-case-em-sudden-stop.js",
-  "macro-flows/live.js"
+  "macro-flows/live.js",
+  "macro-flows/cases/mf-case-vn-2011-tightening.js",
+  "macro-flows/cases/mf-case-vn-2018-supply.js",
+  "macro-flows/cases/mf-case-vn-2022-bonds.js"
 ];
