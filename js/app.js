@@ -231,6 +231,7 @@
   let redrawOutline = () => { };
   let ctxNow = null;                       // what is open right now, for the Ask Claude panel (js/ask.js)
   window.LAB_CTX = () => ctxNow;
+  window.LAB_SETCTX = c => { ctxNow = c || null; document.dispatchEvent(new Event("lab:ctx")); };   // pages drawn outside this file (the task workspace) say what is open
   function seqAround(m, tab, arg) {
     const s = subjOf(m.subject), seq = modsOf(s).flatMap(x => modItems(x).map(it => Object.assign(it, { m: x })));
     const i = seq.findIndex(it => it.m === m && it.tab === tab && (tab !== "learn" || it.arg === arg));
@@ -973,7 +974,7 @@
     $("#results").hidden = true;
     const navKey = !a ? "home" : a === "s" || a === "m" ? "home" : a === "mat" ? "materials" : a;
     $$(".nav a").forEach(x => x.classList.toggle("on", x.dataset.nav === navKey));
-    main().classList.toggle("wide", a === "m"); document.body.classList.toggle("player", a === "m");
+    main().classList.toggle("wide", a === "m" || (a === "roadmap" && b === "do")); document.body.classList.toggle("player", a === "m");
     session.key = null; ctxNow = null;
     if (!a) viewHome();
     else if (a === "s") viewSubject(b);
@@ -984,7 +985,7 @@
     else if (a === "lab") viewLab(b);
     else if (a === "materials") viewMaterials();
     else if (a === "books") viewBooks();
-    else if (a === "roadmap" && window.LAB_ROADMAP) window.LAB_ROADMAP.view(main(), b);
+    else if (a === "roadmap" && window.LAB_ROADMAP) window.LAB_ROADMAP.view(main(), b, c);
     else if (a === "desk" && window.LAB_DESK) window.LAB_DESK.view(main(), b, c);
     else if (a === "feed") viewFeed(b);
     else if (a === "mat") viewMaterial(b, c, d);

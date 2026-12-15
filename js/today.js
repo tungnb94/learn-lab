@@ -34,7 +34,7 @@
     return `<p class="meta">Tuần ${r.week} · ${esc(r.phase)}${s.h ? ` · ${s.h} giờ theo khung` : ""}${r.offline ? " · bản lưu trên thiết bị" : ""}</p>
       <h3 class="td-slot">${esc(s.t)}</h3><p class="meta">${esc(s.x)}</p>
       ${r.started ? "" : `<p class="td-warn">Chưa đặt ngày bắt đầu tuần 0 nên tạm coi tuần này là tuần 0. Đặt ở <a href="#/roadmap/today" data-go>Roadmap</a>.</p>`}
-      ${r.tasks.length ? `<ul class="td-tasks">${r.tasks.map(t => `<li${t.gate ? ' class="gate"' : ""}><input type="checkbox" id="td-${esc(t.id)}" data-t="${esc(t.id)}"><label for="td-${esc(t.id)}">${esc(t.t)}</label>${link(t.u, "Mở ↗")}</li>`).join("")}</ul>
+      ${r.tasks.length ? `<ul class="td-tasks">${r.tasks.map(t => `<li${t.gate ? ' class="gate"' : ""}><input type="checkbox" id="td-${esc(t.id)}" data-t="${esc(t.id)}"><label for="td-${esc(t.id)}">${esc(t.t)}</label><a href="#/roadmap/do/${esc(t.id)}" data-go>Làm ▶</a></li>`).join("")}</ul>
         ${r.left > r.tasks.length ? `<p class="meta"><a href="#/roadmap/today" data-go>+ ${r.left - r.tasks.length} việc khác cho buổi này</a></p>` : ""}` : `<p>${esc(r.note)}</p>`}
       <p class="meta">Giờ đã học tuần này: <b>${fmtH(r.hWeek)}</b> / 16${r.hToday ? ` · hôm nay ${fmtH(r.hToday)}` : ""}. Ghi giờ ở <a href="#/roadmap/today" data-go>Roadmap › Hôm nay</a>.</p>`;
   }

@@ -59,12 +59,21 @@ Rules:
 7. For live questions: you do not know events after your training data. Use only the context given and the files in this folder; say so when it matters, and never invent current data.
 8. For an idea from the student's private inbox (item kind "idea"): there is no file and no answer key; nothing is hidden. Help them turn a passing thought into something they could act on: what exactly is the claim, why might it be true (mechanism), has it been done (ask what they already know; name a paper only if you are sure it exists), what public data could test it, the quickest test that could kill it and the kill criterion decided in advance, and the smallest next step. Still one question per turn; at wrap-up, propose a one-line hypothesis and a next step they can paste into the idea card.
 Answer in the language the student writes in. Format: plain Markdown, short. Maths in $...$. You cannot edit files or run commands here.`;
+// Study-coach mode for one task of the roadmap, opened in the app's workspace. Nothing is hidden here; the coach may read the material the student has open.
+const TASK = `You are the study coach inside the "Quant Study Lab" site. The student, a working equity quant researcher, is doing one task of their private study roadmap right now, inside the app: reading a paper or a chapter, watching a lecture, coding, or proving something. The state line names the task and, when there is one, the file of the material they have open and the page they are on.
+How to help:
+1. A direct question gets a direct, rigorous answer: derive, give a small numeric example or a counterexample, write code when it helps. Nothing is hidden in this mode.
+2. If a material file is given, read the part that matters before you answer (for a PDF read only the pages you need, starting near the student's page) and cite the section or page. Read nothing outside this folder. If no file is given, say what you are relying on and flag what you are unsure of. Do not narrate how you opened or read the file; just answer.
+3. When they ask to be tested, or say they finished a part, check understanding with one hard question at a time (why, what breaks if, derive, find the counterexample), never recall trivia; push on what they get wrong before moving on.
+4. When they ask where to start, give a short plan for this sitting sized to the hours of today's block: what to read or watch, what to skip, and one small exercise. The app has a Python cell that runs in the browser (numpy, pandas, scipy, matplotlib, scikit-learn, statsmodels; no torch, no GPU, no internet), so prefer exercises that fit it and say so when a task needs their own machine instead.
+5. When they wrap up: three lines on what they now understand, one gap still open, and whether the task looks done by its own wording.
+Answer in the language the student writes in. Format: plain Markdown, short paragraphs. Maths in $...$ inline and $$...$$ on its own line. You cannot edit files or run commands here.`;
 const DISC_KINDS = { case: id => `data/macro-flows/cases/${id}.js`, live: () => "data/macro-flows/live.js", question: (id, c) => c.subject && c.moduleId ? `data/${c.subject}/q/${c.moduleId}.js` : null };
 
 function cors(req, res) {
   const o = req.headers.origin || "";
   const ok = (!o && req.method === "GET") || ORIGINS.has(o) || isLocal(o);
-  if (ok && o) { res.setHeader("Access-Control-Allow-Origin", o); res.setHeader("Vary", "Origin"); res.setHeader("Access-Control-Allow-Headers", "content-type, x-lab-key"); res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); res.setHeader("Access-Control-Allow-Private-Network", "true"); res.setHeader("Access-Control-Max-Age", "600"); }
+  if (ok && o) { res.setHeader("Access-Control-Allow-Origin", o); res.setHeader("Vary", "Origin"); res.setHeader("Access-Control-Allow-Headers", "content-type, x-lab-key"); res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); res.setHeader("Access-Control-Allow-Private-Network", "true"); res.setHeader("Access-Control-Max-Age", "600"); res.setHeader("Access-Control-Expose-Headers", "X-Lab-Path"); }
   return ok;
 }
 const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
@@ -89,19 +98,25 @@ function ask(req, res, body) {
   if (d) {
     const kind = DISC_KINDS[d.kind] ? d.kind : null, did = /^[a-z0-9-]{1,80}$/.test(d.id || "") ? d.id : "";
     const subj = idOk(d.subject), mod = idOk(d.moduleId);
-    const idea = d.kind === "idea" && /^i[a-z0-9]{6,30}$/.test(did);
+    const idea = d.kind === "idea" && /^i[a-z0-9]{6,30}$/.test(did), task = d.kind === "task" && /^rm-[a-z0-9-]{1,60}$/.test(did);
     const file = kind && did ? DISC_KINDS[kind](did, { subject: subj, moduleId: mod }) : null;
-    if (!idea && (!file || !fs.existsSync(path.join(ROOT, file)))) { res.writeHead(400).end("unknown discussion item"); return; }
+    if (!idea && !task && (!file || !fs.existsSync(path.join(ROOT, file)))) { res.writeHead(400).end("unknown discussion item"); return; }
     const st = d.state && typeof d.state === "object" ? d.state : {};
     const stateLine = `[App state, refreshed every turn] Item: ${idea ? "idea" : kind} ${did}${d.title ? ` ("${clip(d.title, 160)}")` : ""}. Unlocked so far: ${clip(st.revealed, 80) || "unknown: assume nothing beyond the brief"}. Student status: ${clip(st.where, 300) || "unknown"}.` +
       (st.committed ? `\nCommitted probabilities:\n${clip(st.committed, 1500)}` : "") + (st.notes ? `\nStudent's written notes so far:\n"""\n${clip(st.notes, 5000)}\n"""` : "");
+    if (task) {
+      const mat = localDoc(clip(st.file, 300)), inRoot = LOCAL_DIR === path.join(ROOT, "local");
+      prompt = `[App state, refreshed every turn] Roadmap task ${did.slice(3)}: "${clip(d.title, 300)}". ${clip(st.where, 300)}` + (st.notes ? `\nTask note: ${clip(st.notes, 1500)}` : "") +
+        (st.material ? `\nMaterial open in the app: ${clip(st.material, 300)}` + (mat && inRoot ? `\nIts file (you may read it): ${docSrc(mat)}` + (/\.pdf$/i.test(mat) && st.page ? ` — the student is on page ${Math.round(rnum(st.page, 1, 1e5))}` : "") : " (no file to read)") : "") +
+        (c.selection ? `\nText the student selected in the material:\n"""\n${clip(c.selection, 4000)}\n"""` : "") + `\n\nStudent:\n${question}`;
+    } else
     prompt = idea ? `${stateLine}\n\nStudent:\n${question}` : `${session ? "" : `Discussion item file (read it first; it contains the answer key, which you must keep to yourself until unlocked): ${file}${kind === "live" ? ` — the entry with id ${did}` : ""}${kind === "question" ? ` — the question with id ${did}` : ""}\n\n`}${stateLine}\n\nStudent:\n${question}`;
   }
 
   // Restricted mode: only three read-only tools exist in the session, confined to this folder; user settings, MCP servers
   // (mail, drive, ...) and skills are not loaded, so nothing a question says can run a command, edit a file or reach the network.
   const args = ["-p", "--restricted", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands", "--allowedTools", "Read", "Grep", "Glob",
-    "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--append-system-prompt", d ? SOCRATIC : SYSTEM];
+    "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--append-system-prompt", d ? (d.kind === "task" ? TASK : SOCRATIC) : SYSTEM];
   if (session) args.push("--resume", session);
   res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
   const send = o => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
@@ -350,6 +365,127 @@ function inbox(req, res) {
   });
 }
 
+// ---------- task workspace (#/roadmap/do/<id>): the material of a roadmap task, read inside the app ----------
+// PDFs come from your own files under local/ (sources, uploads, inbox) or are fetched once from the web and kept in
+// local/cache/docs, so the app can show them on any device and the tutor can read the same file. local/ is never published.
+const LOCAL_DIR = process.env.LAB_LOCAL_DIR || path.join(ROOT, "local");   // env: only for tests
+const DOC_ROOTS = ["sources", "uploads", "inbox", "cache/docs"], MAX_DOC = 120 * 1024 * 1024;
+const docSrc = abs => "local/" + path.relative(LOCAL_DIR, abs).split(path.sep).join("/");
+function localDoc(src) {   // "local/sources/x.pdf" -> absolute path, only inside the folders above
+  if (typeof src !== "string" || src.length > 300 || src.includes("\0") || !/^local\/.+\.(pdf|txt|md)$/i.test(src)) return null;
+  const abs = path.resolve(LOCAL_DIR, src.slice(6)), r = path.relative(LOCAL_DIR, abs).split(path.sep).join("/");
+  if (!DOC_ROOTS.some(d => r.startsWith(d + "/"))) return null;
+  try { return fs.statSync(abs).isFile() ? abs : null; } catch (e) { return null; }
+}
+// Only public web hosts: never this computer, the home network or the tailnet.
+const hostBlocked = h => !h || !h.includes(".") || /^[\d.]+$/.test(h) || h.includes(":") || /(^|\.)(localhost|local|internal|lan|home|ts\.net)$/i.test(h);
+const webUrl = s => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) && !hostBlocked(u.hostname) && !u.username ? u : null; } catch (e) { return null; } };
+const UA = { "user-agent": "study-lab-reader/1.0", accept: "application/pdf,text/html;q=0.9,*/*;q=0.5" };
+const fail = (code, msg) => Object.assign(new Error(msg), { code });
+async function fetchDoc(src) {
+  const file = path.join(LOCAL_DIR, "cache", "docs", crypto.createHash("sha1").update(src).digest("hex").slice(0, 20) + ".pdf");
+  if (fs.existsSync(file)) return file;
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 120000);
+  try {
+    let r; try { r = await fetch(src, { redirect: "follow", signal: ctl.signal, headers: UA }); } catch (e) { throw fail(502, "could not reach the source"); }
+    if (!webUrl(r.url)) throw fail(403, "redirected to a private address");
+    if (!r.ok) throw fail(502, "the source answered " + r.status);
+    if (Number(r.headers.get("content-length") || 0) > MAX_DOC) throw fail(413, "too large");
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > MAX_DOC) throw fail(413, "too large");
+    if (!buf.subarray(0, 1024).includes("%PDF-")) throw fail(415, "not a pdf");
+    fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + ".tmp", buf); fs.renameSync(file + ".tmp", file);
+    console.log(new Date().toTimeString().slice(0, 8), "saved a PDF for the workspace ·", clip(src, 90));
+    return file;
+  } finally { clearTimeout(tm); }
+}
+const FRAME_OK = new Map();
+async function frameable(src) {   // may this page be shown inside the app? (X-Frame-Options / CSP frame-ancestors)
+  if (FRAME_OK.has(src)) return FRAME_OK.get(src);
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000); let ok = false;
+  try {
+    const r = await fetch(src, { redirect: "follow", signal: ctl.signal, headers: UA });
+    const fa = /frame-ancestors([^;]*)/i.exec(r.headers.get("content-security-policy") || "");
+    ok = r.ok && !!webUrl(r.url) && /html/i.test(r.headers.get("content-type") || "") && !r.headers.get("x-frame-options") && (!fa || /(^|\s)(\*|https:\/\/tungnb94\.github\.io)(\s|$)/.test(fa[1]));
+    ctl.abort();
+  } catch (e) { } finally { clearTimeout(tm); }
+  FRAME_OK.set(src, ok); return ok;
+}
+function listDocs() {
+  const out = [];
+  const walk = (dir, depth) => { let es = []; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+    for (const e of es) { const p = path.join(dir, e.name); if (e.isDirectory()) { if (depth < 3) walk(p, depth + 1); } else if (/\.(pdf|txt|md)$/i.test(e.name) && out.length < 800) { try { out.push({ s: docSrc(p), size: fs.statSync(p).size }); } catch (x) { } } } };
+  for (const d of ["sources", "uploads", "inbox"]) walk(path.join(LOCAL_DIR, d), 0);
+  return out;
+}
+const MAT_KINDS = ["pdf", "yt", "page", "web", "app", "text"];
+const matOk = m => m && typeof m === "object" && typeof m.s === "string" && m.s.length <= 600 && (
+  m.k === "pdf" ? (/^local\/[^<>"\\]+\.pdf$/i.test(m.s) && !m.s.includes("..")) || !!webUrl(m.s) : m.k === "text" ? /^local\/[^<>"\\]+\.(txt|md)$/i.test(m.s) && !m.s.includes("..") :
+  m.k === "yt" ? /^(list:)?[\w-]{6,64}$/.test(m.s) : m.k === "page" ? /^[\w\-./]+\.html(#[\w\-.]*)?$/.test(m.s) && !m.s.includes("..") : m.k === "app" ? /^#\/[^\s<>"]*$/.test(m.s) : m.k === "web" ? !!webUrl(m.s) : false);
+async function docs(req, res, url, query) {
+  const json = (code, o) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(o));
+  if (!notesAllowed(req)) { res.writeHead(401).end("key required"); return; }
+  if (url === "/api/doc/list" && req.method === "GET") return json(200, { files: listDocs() });
+  if (url === "/api/doc/frame" && req.method === "GET") { const u = webUrl(query.get("u") || ""); return json(200, { ok: u ? await frameable(u.href) : false }); }
+  if (url === "/api/doc/upload" && req.method === "POST") {
+    const name = clip(query.get("name") || "", 120).replace(/\.pdf$/i, "").replace(/[^\w\- .()]+/g, "_").replace(/\.{2,}/g, ".").replace(/^[._ ]+/, "").trim() || "document";
+    const chunks = []; let size = 0, big = false;
+    req.on("data", d => { size += d.length; if (size > MAX_DOC) { if (!big) { big = true; res.writeHead(413, { Connection: "close" }).end("too large"); } } else chunks.push(d); });
+    req.on("end", () => {
+      if (big) return;
+      const buf = Buffer.concat(chunks);
+      if (!buf.subarray(0, 1024).includes("%PDF-")) { res.writeHead(415).end("pdf only"); return; }
+      const dir = path.join(LOCAL_DIR, "uploads"); let file = path.join(dir, name + ".pdf");
+      try { fs.mkdirSync(dir, { recursive: true }); for (let i = 2; fs.existsSync(file) && !buf.equals(fs.readFileSync(file)); i++) file = path.join(dir, `${name} (${i}).pdf`); if (!fs.existsSync(file)) fs.writeFileSync(file, buf); } catch (e) { res.writeHead(500).end("could not save"); return; }
+      json(200, { s: docSrc(file), size: buf.length });
+    });
+    return;
+  }
+  if (url === "/api/doc" && req.method === "GET") {
+    const src = query.get("src") || ""; let file = null;
+    if (src.startsWith("local/")) { file = localDoc(src); if (!file) { res.writeHead(404).end("no such file"); return; } }
+    else { const u = webUrl(src); if (!u) { res.writeHead(400).end("bad source"); return; } try { file = await fetchDoc(u.href); } catch (e) { res.writeHead(e.code || 502).end(e.message || "failed"); return; } }
+    let st; try { st = fs.statSync(file); } catch (e) { res.writeHead(404).end("no such file"); return; }
+    res.writeHead(200, { "Content-Type": /\.pdf$/i.test(file) ? "application/pdf" : "text/plain; charset=utf-8", "Content-Length": st.size, "Cache-Control": "private, max-age=86400", "X-Lab-Path": encodeURI(docSrc(file)) });
+    fs.createReadStream(file).pipe(res); return;
+  }
+  res.writeHead(405).end("method");
+}
+
+// Workspace state per task (private), next to the key: materials you added, where you stopped reading, your code cell, minutes studied. Last writer wins per task.
+const WORK_STATE = process.env.LAB_WORK_STATE || path.join(path.dirname(KEY_FILE), "work-state.json");   // env: only for tests
+function cleanWork(s) {
+  const o = { items: {} };
+  if (!s || typeof s !== "object" || !s.items || typeof s.items !== "object") return o;
+  for (const [k, x] of Object.entries(s.items).slice(0, 600)) {
+    if (!/^[\w-]{1,40}$/.test(k) || !x || typeof x !== "object") continue;
+    const e = { t: rnum(x.t, 0, 9e15), mats: [], code: rstr(x.code, 100000), pos: {}, sel: rstr(x.sel, 600), mins: Math.round(rnum(x.mins, 0, 1e6)) };
+    for (const m of (Array.isArray(x.mats) ? x.mats : []).slice(0, 20)) if (MAT_KINDS.includes(m && m.k) && matOk(m)) e.mats.push({ k: m.k, s: m.s, l: rstr(m.l, 200) });
+    if (x.pos && typeof x.pos === "object") for (const [p, v] of Object.entries(x.pos).slice(0, 40)) if (p.length <= 600) e.pos[p] = Math.round(rnum(v, 0, 1e7));
+    o.items[k] = e;
+  }
+  return o;
+}
+function mergeWork(a, b) { const o = { items: { ...a.items } }; for (const [k, v] of Object.entries(b.items)) if (!o.items[k] || v.t > o.items[k].t) o.items[k] = v; return o; }
+function readWork() { try { return JSON.parse(fs.readFileSync(WORK_STATE, "utf8")); } catch (e) { return { rev: 0, state: cleanWork({}) }; } }
+function work(req, res) {
+  const json = (code, o) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(o));
+  if (!notesAllowed(req)) { res.writeHead(401).end("key required"); return; }
+  if (req.method === "GET") return json(200, readWork());
+  if (req.method !== "POST") { res.writeHead(405).end("method"); return; }
+  if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) { res.writeHead(415).end("json only"); return; }
+  const chunks = []; let size = 0, big = false;
+  req.on("data", d => { size += d.length; if (size > MAX_STATE * 4) { if (!big) { big = true; res.writeHead(413, { Connection: "close" }).end("too large"); } } else chunks.push(d); });
+  req.on("end", () => {
+    if (big) return;
+    let inc; try { inc = cleanWork(JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch (e) { res.writeHead(400).end("bad json"); return; }
+    const old = readWork(), base = cleanWork(old.state), merged = mergeWork(base, inc);
+    const changed = JSON.stringify(merged) !== JSON.stringify(base), rec = { rev: (old.rev || 0) + (changed ? 1 : 0), state: merged };
+    try { if (changed) { fs.mkdirSync(path.dirname(WORK_STATE), { recursive: true }); fs.writeFileSync(WORK_STATE + ".tmp", JSON.stringify(rec)); fs.renameSync(WORK_STATE + ".tmp", WORK_STATE); } } catch (e) { res.writeHead(500).end("could not save"); return; }
+    json(200, rec);
+  });
+}
+
 // ---------- kids game learner log: append-only events from the tablet, one JSON line each, next to the notes ----------
 // Files: <helper folder>/kids/events-YYYY-MM.jsonl (month of the event time, this computer's clock). Each event is checked
 // field by field; unknown event names, odd keys, long strings, huge arrays or numbers out of range are refused.
@@ -421,6 +557,8 @@ const server = http.createServer((req, res) => {
   if (url === "/api/kids/events" || url === "/api/kids/status") return kids(req, res, url);
   if (url === "/api/desk/state") return desk(req, res, url);
   if (url === "/api/inbox/state") return inbox(req, res);
+  if (url === "/api/work/state") return work(req, res);
+  if (url === "/api/doc" || url.startsWith("/api/doc/")) return docs(req, res, url, new URLSearchParams(qs || "")).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
   if (req.method === "GET" && url === "/api/health") { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: !!CLAUDE, app: "ask-claude", claude: !!CLAUDE })); return; }
   if (req.method === "POST" && url === "/api/ask") {
     if (!CLAUDE) { res.writeHead(500).end("Claude Code not found"); return; }

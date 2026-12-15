@@ -375,7 +375,7 @@
       if (z || y) { e.preventDefault(); e.stopPropagation(); doUndo(z && !e.shiftKey); }
     }, true);
     let rt = null; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { if (isOpen() && st.tab === "draw") layout(); }, 120); }).observe($("#nbScroll"));
-    document.addEventListener("lab:route", follow);
+    document.addEventListener("lab:route", follow); document.addEventListener("lab:ctx", follow);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && cur) { putLocal(cur); if (cur.dirty) syncNow(); } else if (isOpen()) syncNow(); });
     addEventListener("online", () => { syncNow(); flushOthers(); });
     bindView(); const nbEl = document.getElementById("nb"); nbEl.addEventListener("gesturestart", e => e.preventDefault());

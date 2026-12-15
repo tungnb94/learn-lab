@@ -60,7 +60,7 @@
 
   /* ---------- rendering ---------- */
   const link = (u, txt) => !u ? "" : u.startsWith("#") ? `<a href="${esc(u)}">${txt}</a>` : `<a href="${esc(u)}" target="_blank" rel="noopener">${txt}</a>`;
-  const taskLi = t => `<li class="rm-task${t.c === "gate" ? " gate" : ""}${isDone(t.id) ? " done" : ""}"><input type="checkbox" id="rmt-${t.id}" data-t="${t.id}"${isDone(t.id) ? " checked" : ""}><label for="rmt-${t.id}"><span>${esc(t.t)}</span>${t.n ? `<span class="n">${esc(t.n)}</span>` : ""}</label>${link(t.u, "Mở ↗")}</li>`;
+  const taskLi = t => `<li class="rm-task${t.c === "gate" ? " gate" : ""}${isDone(t.id) ? " done" : ""}"><input type="checkbox" id="rmt-${t.id}" data-t="${t.id}"${isDone(t.id) ? " checked" : ""}><label for="rmt-${t.id}"><span>${esc(t.t)}</span>${t.n ? `<span class="n">${esc(t.n)}</span>` : ""}</label><a class="rm-do" href="#/roadmap/do/${esc(t.id)}" title="Mở bàn làm việc: tài liệu, ghi chép, Claude, Python">Làm ▶</a>${link(t.u, "Mở ↗")}</li>`;
   const pbar = p => `<div class="bar-track"><span style="width:${Math.round(p * 100)}%"></span></div>`;
 
   function header() {
@@ -163,9 +163,27 @@
       <p><button class="btn primary" type="button" id="rmRetry">Thử lại</button></p></div>`;
     $("#rmRetry").addEventListener("click", () => view(main, tab));
   }
-  async function view(main, sub) {
+  const prep = () => { ALL = C.PHASES.flatMap(p => p.tasks.map(t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", ph: p.k }))); };
+  // #/roadmap/do/<id>: the workspace of one task (js/work.js), where the material is read and the work is done inside the app.
+  async function doView(main, id) {
+    root = null;
+    const show = () => {
+      prep(); const t = ALL.find(x => x.id === id);
+      if (!t || !window.LAB_WORK) { main.innerHTML = `<nav class="crumbs"><a href="#/roadmap/today">Roadmap</a></nav><div class="card"><h3>Không tìm thấy việc này</h3><p>Việc “${esc(id || "")}” không có trong lộ trình hiện tại. <a href="#/roadmap/plan">Xem lộ trình</a>.</p></div>`; return; }
+      const p = C.PHASES.find(x => x.k === t.ph), s = C.SLOTS[todayIdx()];
+      window.LAB_WORK.view(main, { task: t, phase: p.name, cat: C.CAT[t.c] || "", mats: (C.MAT && C.MAT[t.id]) || [], slot: s });
+    };
+    const here = () => location.hash === "#/roadmap/do/" + id;
+    if (C) show(); else main.innerHTML = `<p class="meta">Đang lấy lộ trình từ helper…</p>`;
+    try {
+      const fresh = await api("/api/roadmap"), had = !!C;
+      if (!C || fresh.version !== C.version) { C = fresh; save(CKEY, C); if (!had && here()) show(); }
+      try { const r = await api("/api/roadmap/state"); S = merge(S, r.state); save(SKEY, S); sync(); if (here() && window.LAB_WORK) window.LAB_WORK.refresh(); } catch (e) { }
+    } catch (e) { if (!C && here()) noContent(main, e.message === "401" ? "Helper từ chối key." : "Không kết nối được helper."); }
+  }
+  async function view(main, sub, arg) {
+    if (sub === "do") return doView(main, arg);
     tab = TABS.some(t => t[0] === sub) ? sub : "today"; root = main;
-    const prep = () => { ALL = C.PHASES.flatMap(p => p.tasks.map(t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", ph: p.k }))); };
     if (C) { prep(); draw(); } else main.innerHTML = `<p class="meta">Đang lấy lộ trình từ helper…</p>`;
     try {
       const fresh = await api("/api/roadmap");
@@ -178,7 +196,6 @@
   }
   // For the daily notice: today's plan from the copy on this device, refreshed from the helper when it can be reached.
   async function today() {
-    const prep = () => { ALL = C.PHASES.flatMap(p => p.tasks.map(t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", ph: p.k }))); };
     let err = "";
     try {
       const fresh = await api("/api/roadmap"); if (!C || fresh.version !== C.version) { C = fresh; save(CKEY, C); }
@@ -190,5 +207,8 @@
       left: P.pool.length, hToday: P.lg ? P.lg.h[P.i] || 0 : 0, hWeek: sumH(P.lg) };
   }
   function tick(id, v) { S.done[id] = { v: !!v, t: now() }; changed(); }
-  window.LAB_ROADMAP = { view, today, tick };
+  // Hours from the workspace timer go to today's cell of this week's log, the same number the Roadmap tab shows.
+  function addHours(h) { const lg = logFor(isoWeek(new Date()), true), i = todayIdx(); lg.h[i] = Math.min(16, Math.round((lg.h[i] + h) * 100) / 100); lg.t = now(); changed(); return lg.h[i]; }
+  const hours = () => { const lg = logFor(isoWeek(new Date())); return { today: lg ? lg.h[todayIdx()] || 0 : 0, week: sumH(lg) }; };
+  window.LAB_ROADMAP = { view, today, tick, isDone, addHours, hours, api };
 })();

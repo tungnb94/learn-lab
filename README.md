@@ -112,6 +112,17 @@ week. The 🔔 button in the top bar (red dot = not seen today) opens it at any 
 automatic popup off. Code: `js/today.js`; it reads `LAB_ROADMAP.today()` (private roadmap via the helper,
 cached on the device), `LAB_DESK.brief()`, `LAB_INBOX.stale()` and `LAB_DUE()`.
 
+## Task workspace (do a roadmap task inside the app)
+
+Every roadmap task has a **Làm ▶** link (also in the daily notice) that opens `#/roadmap/do/<id>`, one page where the task is done without leaving the app (`js/work.js`):
+
+- **Material**: PDFs in a built-in reader (pdf.js: outline, page jump, zoom, selectable text, full screen, remembers the page you stopped at), YouTube lectures, chapters of this site, and web pages that allow embedding (the helper checks; others get an open-in-tab button). Materials come from `MAT` in `local/roadmap/source.mjs`, from the task link (arXiv links become PDFs), and from what you add in the workspace: a pasted link, a PDF you upload, or a file under `local/sources`.
+- **Where PDFs live**: the helper fetches a web PDF once into `local/cache/docs/` and serves your own files from `local/sources`, `local/uploads` and `local/inbox` (`/api/doc`, key required, public hosts only). Nothing under `local/` is ever published. The browser keeps a copy too, so a PDF opened once reopens without the helper.
+- **Study coach**: "Học kèm Claude" opens Ask Claude for this task; it knows the task, the open material and your page, and can read that PDF. Select a passage first to ask about it.
+- **Python**: a cell that runs in the browser (Pyodide in a worker: numpy, pandas, scipy, matplotlib, scikit-learn, statsmodels; no torch, GPU or local files). Variables persist between runs; code is saved per task.
+- **Timer**: start/stop writes the hours into today's cell of the roadmap log; it keeps running while you move around the app (chip in the top bar) and stops itself after 4 hours.
+- **Notebook** and the **done** tick work as elsewhere. Materials you added, page positions, code and minutes sync through the helper (`/api/work/state`, stored next to the key, last writer wins per task).
+
 ## Idea inbox (quick capture, private)
 
 Press `i` or the 💡 button in the top bar on any page to write down a passing idea; the page you were on is

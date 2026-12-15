@@ -67,12 +67,13 @@
   function draw() {
     const log = $("#askLog"); log.innerHTML = "";
     if (!T.msgs.length && disc && disc.kind === "idea") log.innerHTML = `<p class="ask-empty"><b>Thinking an idea through.</b> Claude sees this idea card and will mostly ask questions: what exactly the claim is, why it might be true, what data could test it, what would kill it, and the smallest next step. Start by saying in a sentence or two why the idea caught your attention.</p>`;
+    else if (!T.msgs.length && disc && disc.kind === "task") log.innerHTML = `<p class="ask-empty"><b>Học kèm việc này.</b> Claude biết bạn đang làm việc nào và đọc được tài liệu đang mở (nếu là PDF trên máy bạn). Hỏi thẳng chỗ chưa hiểu, bôi đen một đoạn rồi hỏi, nhờ lên kế hoạch cho buổi học, hoặc gõ “kiểm tra tôi” khi học xong một phần.</p>`;
     else if (!T.msgs.length && disc) log.innerHTML = `<p class="ask-empty"><b>Socratic mode.</b> Claude has the case file, answer key included, but will only ask questions and will not reveal anything you have not unlocked in the app. Start with your view in two or three sentences: what is happening, and what you would do.</p>`;
     else if (!T.msgs.length) log.innerHTML = `<p class="ask-empty">Ask anything about what you are reading. Claude Code on this computer reads the lesson files and answers here. Select text on the page first to ask about that passage.</p>`;
     T.msgs.forEach(m => log.appendChild(bubble(m)));
     log.scrollTop = log.scrollHeight;
     const c = ctx(); $("#askCtx").textContent = disc ? `Discussing: ${disc.title}` : c.item ? `About: ${c.item}` : "No lesson open: a general question";
-    $("#askTitle").textContent = disc ? "Socratic discussion" : "Ask Claude"; $("#askBack").hidden = !disc; $("#askSend").textContent = busy ? "Stop" : disc ? "Reply" : "Ask";
+    $("#askTitle").textContent = disc ? (disc.kind === "task" ? "Học kèm Claude" : "Socratic discussion") : "Ask Claude"; $("#askBack").hidden = !disc; $("#askSend").textContent = busy ? "Stop" : disc ? "Reply" : "Ask";
     $("#askSel").hidden = !selection; if (selection) $("#askSelT").textContent = selection.length > 90 ? selection.slice(0, 90) + "…" : selection;
   }
   function open(on) {
@@ -153,7 +154,7 @@
     discuss(o) {
       if (!o || !/^[a-z0-9-]{1,80}$/.test(o.id || "")) return;
       if (busy) busy.abort();
-      disc = Object.assign({}, o, { anchor: location.hash }); loadT(); selection = ""; open(true);
+      disc = Object.assign({}, o, { anchor: location.hash }); loadT(); selection = o.selection ? String(o.selection).slice(0, 4000) : ""; open(true);
     }
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
