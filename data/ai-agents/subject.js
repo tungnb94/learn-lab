@@ -8,7 +8,7 @@ LAB.subject({
   "course": { "name": "Stanford CS329Z Engineering AI Agents (Yang, Ryan, Yang), Fall 2026", "url": "https://cs329z.stanford.edu/", "note": "public slides, lecture videos and readings; module 9 follows CS329A Self-Improving AI Agents, and one security lesson comes from CS329T" },
   "modules": [
     "agt-foundations", "agt-blocks", "agt-harness", "agt-memory-multi", "agt-optimization-data",
-    "agt-evaluation", "agt-safety", "agt-applications", "agt-self-improving"
+    "agt-evaluation", "agt-safety", "agt-applications", "agt-self-improving", "agt-project-analyst"
   ],
   "planned": {
     "agt-foundations": "Foundations: agentic systems and the LLMs under them (lectures 1–2)",
@@ -19,6 +19,7 @@ LAB.subject({
     "agt-evaluation": "Evaluating agents (lectures 10, 13, 15 and the SWE-bench guest lecture)",
     "agt-safety": "Safety, privacy and security of agents (lecture 17 + CS329T)",
     "agt-applications": "Agents in use: coding agents and proactive agents (lectures 18–19)",
-    "agt-self-improving": "Self-improving agents (CS329A research supplement)"
+    "agt-self-improving": "Self-improving agents (CS329A research supplement)",
+    "agt-project-analyst": "Project: a fundamental equity analyst agent (build-along, beside the course)"
   }
 });
