@@ -227,8 +227,14 @@ const MAX_STATE = 2 * 1024 * 1024;
 const rnum = (v, lo, hi) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : 0; };
 const rstr = (v, n) => String(v == null ? "" : v).slice(0, n);
 function cleanState(s) {
-  const o = { start: { v: null, t: 0 }, done: {}, logs: {} };
+  const o = { start: { v: null, t: 0 }, done: {}, logs: {}, days: {}, move: {} };
   if (!s || typeof s !== "object") return o;
+  const YMD = /^\d{4}-\d{2}-\d{2}$/, TID = /^[\w-]{1,40}$/;
+  // days: the tasks planned for each study day; move: a task the person moved to another date (d null = back to the queue)
+  if (s.days && typeof s.days === "object") for (const [k, d] of Object.entries(s.days)) if (YMD.test(k) && d && typeof d === "object" && Array.isArray(d.ids))
+    o.days[k] = { ids: d.ids.filter(x => typeof x === "string" && TID.test(x)).slice(0, 12), t: rnum(d.t, 0, 9e15) };
+  if (s.move && typeof s.move === "object") for (const [k, m] of Object.entries(s.move)) if (TID.test(k) && m && typeof m === "object")
+    o.move[k] = { d: YMD.test(m.d || "") ? m.d : null, t: rnum(m.t, 0, 9e15) };
   if (s.start && typeof s.start === "object") o.start = { v: /^\d{4}-\d{2}-\d{2}$/.test(s.start.v || "") ? s.start.v : null, t: rnum(s.start.t, 0, 9e15) };
   if (s.done && typeof s.done === "object") for (const [k, d] of Object.entries(s.done)) if (/^[\w-]{1,40}$/.test(k) && d && typeof d === "object") o.done[k] = { v: d.v === true, t: rnum(d.t, 0, 9e15) };
   if (s.logs && typeof s.logs === "object") for (const [k, l] of Object.entries(s.logs)) if (/^\d{4}-W\d{2}$/.test(k) && l && typeof l === "object")
@@ -236,7 +242,8 @@ function cleanState(s) {
   return o;
 }
 function mergeState(a, b) {   // last writer wins per entry (start, each task, each week)
-  const o = { start: b.start.t > a.start.t ? b.start : a.start, done: { ...a.done }, logs: { ...a.logs } };
+  const o = { start: b.start.t > a.start.t ? b.start : a.start, done: { ...a.done }, logs: { ...a.logs }, days: { ...a.days }, move: { ...a.move } };
+  for (const f of ["days", "move"]) for (const [k, d] of Object.entries(b[f])) if (!o[f][k] || d.t > o[f][k].t) o[f][k] = d;
   for (const [k, d] of Object.entries(b.done)) if (!o.done[k] || d.t > o.done[k].t) o.done[k] = d;
   for (const [k, l] of Object.entries(b.logs)) if (!o.logs[k] || l.t > o.logs[k].t) o.logs[k] = l;
   return o;

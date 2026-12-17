@@ -18,11 +18,12 @@
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
 
   /* ---------- state ---------- */
-  const blank = () => ({ start: { v: null, t: 0 }, done: {}, logs: {} });
+  const blank = () => ({ start: { v: null, t: 0 }, done: {}, logs: {}, days: {}, move: {} });
   let C = load(CKEY, null), S = Object.assign(blank(), load(SKEY, {})), status = "", syncTimer = null, syncing = false, again = false;
   const now = () => Date.now();
   function merge(a, b) {
-    const o = { start: (b.start && b.start.t > a.start.t) ? b.start : a.start, done: Object.assign({}, a.done), logs: Object.assign({}, a.logs) };
+    const o = { start: (b.start && b.start.t > a.start.t) ? b.start : a.start, done: Object.assign({}, a.done), logs: Object.assign({}, a.logs), days: Object.assign({}, a.days), move: Object.assign({}, a.move) };
+    for (const f of ["days", "move"]) for (const [k, d] of Object.entries(b[f] || {})) if (!o[f][k] || d.t > o[f][k].t) o[f][k] = d;   // an older helper drops these two: the device copy is kept
     for (const [k, d] of Object.entries(b.done || {})) if (!o.done[k] || d.t > o.done[k].t) o.done[k] = d;
     for (const [k, l] of Object.entries(b.logs || {})) if (!o.logs[k] || l.t > o.logs[k].t) o.logs[k] = l;
     return o;
@@ -86,7 +87,7 @@
 
   /* ---------- rendering ---------- */
   const link = (u, txt) => !u ? "" : u.startsWith("#") ? `<a href="${esc(u)}">${txt}</a>` : `<a href="${esc(u)}" target="_blank" rel="noopener">${txt}</a>`;
-  const taskLi = t => `<li class="rm-task${t.c === "gate" ? " gate" : ""}${isDone(t.id) ? " done" : ""}"><input type="checkbox" id="rmt-${t.id}" data-t="${t.id}"${isDone(t.id) ? " checked" : ""}><label for="rmt-${t.id}"><span>${esc(t.t)}</span>${t.n ? `<span class="n">${esc(t.n)}</span>` : ""}</label>${t.s ? `<a class="rm-do" href="${esc(t.s)}" title="Mở phần cần học trong app">Học ▶</a>` : ""}<a class="rm-do" href="#/roadmap/do/${esc(t.id)}" title="Mở bàn làm việc: tài liệu, ghi chép, Claude, Python">Làm ▶</a>${t.u && !inApp(t.u) ? link(t.u, "Mở ↗") : ""}</li>`;
+  const taskLi = (t, sub) => `<li class="rm-task${t.c === "gate" ? " gate" : ""}${isDone(t.id) ? " done" : ""}"><input type="checkbox" id="rmt-${t.id}" data-t="${t.id}"${isDone(t.id) ? " checked" : ""}><div class="rm-tx"><label for="rmt-${t.id}"><span>${esc(t.t)}</span>${t.n ? `<span class="n">${esc(t.n)}</span>` : ""}</label>${sub || ""}</div>${t.s ? `<a class="rm-do" href="${esc(t.s)}" title="Mở phần cần học trong app">Học ▶</a>` : ""}<a class="rm-do" href="#/roadmap/do/${esc(t.id)}" title="Mở bàn làm việc: tài liệu, ghi chép, Claude, Python">Làm ▶</a>${t.u && !inApp(t.u) ? link(t.u, "Mở ↗") : ""}</li>`;
   const pbar = p => `<div class="bar-track"><span style="width:${Math.round(p * 100)}%"></span></div>`;
 
   function header() {
@@ -102,34 +103,99 @@
   function tabs(tab) { return `<nav class="tabs" aria-label="Các mục lộ trình">${TABS.map(([k, l]) => `<a href="#/roadmap/${k}" class="${k === tab ? "on" : ""}"${k === tab ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav>`; }
 
   // Today's study block and the unfinished tasks of the current phase that belong to it (also used by the daily notice, js/today.js).
+  /* Day plans and missed sessions. The first time a study day's plan is shown, its tasks are kept (S.days[date]).
+     A planned day that ends with no hours logged and nothing ticked is missed: its unfinished tasks move to the
+     same weekday next week, and again a week later if that day passes too. The person can pick another date or
+     send a task back to the normal queue (S.move[id]); the latest of plan and choice wins. */
+  const addDays = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; };
+  const dayIdx = s => (parseYmd(s).getDay() + 6) % 7;
+  const dayLabel = s => `${C.SLOTS[dayIdx(s)].d} ${fmtD(parseYmd(s))}`;
+  const PLAN_N = 3;
+  function attended(day) {
+    const lg = logFor(isoWeek(parseYmd(day)));
+    return !!(lg && lg.h[dayIdx(day)] > 0) || Object.values(S.done).some(d => d.v && ymd(new Date(d.t)) === day);
+  }
+  const rollTo = (d, today) => { while (ymd(d) < today) d = addDays(d, 7); return ymd(d); };
+  function moves() {   // id -> { d: date it is due, from: the missed day, user: moved by hand }
+    const today = ymd(new Date()), out = {}, seen = {};
+    for (const day of Object.keys(S.days).sort()) {
+      const P = S.days[day];
+      for (const id of P.ids) {
+        seen[id] = Math.max(seen[id] || 0, P.t || 0);
+        if (day >= today) continue;
+        if (attended(day)) delete out[id];
+        else out[id] = { d: rollTo(addDays(parseYmd(day), 7), today), from: day, user: false };
+      }
+    }
+    for (const [id, m] of Object.entries(S.move)) {
+      if (!(m.t > (seen[id] || 0))) continue;   // a later day plan already took the task in
+      if (!m.d) { delete out[id]; continue; }
+      out[id] = { d: rollTo(parseYmd(m.d), today), from: out[id] ? out[id].from : "", user: true };
+    }
+    for (const id of Object.keys(out)) if (isDone(id) || !ALL.some(t => t.id === id)) delete out[id];
+    return out;
+  }
+  const optional = t => /^\((Tuỳ chọn|Khi cần|Tra cứu)\)/.test(t.t);
   function plan() {
-    const i = todayIdx(), s = C.SLOTS[i], p = phaseOf(weekIndex()), idx = C.PHASES.indexOf(p), lg = logFor(isoWeek(new Date()));
-    let cats = s.c.slice(); if (p.k === "w0") cats.unshift("setup");
-    let pool = ALL.filter(t => t.ph === p.k && cats.includes(t.c) && !isDone(t.id)), note = `Lấy từ ${p.name}, các việc chưa xong thuộc nhóm của buổi hôm nay.`;
-    if (!pool.length && cats.length && C.PHASES[idx + 1]) { pool = ALL.filter(t => t.ph === C.PHASES[idx + 1].k && cats.includes(t.c) && !isDone(t.id)); note = `Nhóm này của ${p.name} đã xong. Gợi ý xem trước ${C.PHASES[idx + 1].name}.`; }
-    if (!cats.length) note = "Hôm nay là ngày dự phòng. Nếu còn việc tồn trong tuần, làm ở đây.";
-    const w = weekIndex(), kind = weekKind(w);
+    const i = todayIdx(), s = C.SLOTS[i], w = weekIndex(), p = phaseOf(w), idx = C.PHASES.indexOf(p), lg = logFor(isoWeek(new Date())), today = ymd(new Date());
+    let cats = s.c.slice(); if (p.k === "w0" || cats.length) cats.unshift("setup");   // unfinished setup work rides along on every study day
+    const rank = t => C.PHASES.findIndex(x => x.k === t.ph);
+    // Unfinished tasks of earlier phases come first, so a phase that ends on the calendar does not drop them (optional ones are left out).
+    const earlier = ALL.filter(t => rank(t) < idx && cats.includes(t.c) && !isDone(t.id) && !optional(t) && t.c !== "gate");
+    let pool = earlier.concat(ALL.filter(t => t.ph === p.k && cats.includes(t.c) && !isDone(t.id))), note = earlier.length ? `Còn ${earlier.length} việc chưa xong của giai đoạn trước, xếp lên đầu; sau đó là ${p.name}.` : `Lấy từ ${p.name}, các việc chưa xong thuộc nhóm của buổi hôm nay.`;
+    if (!pool.length && s.c.length && C.PHASES[idx + 1]) { pool = ALL.filter(t => t.ph === C.PHASES[idx + 1].k && cats.includes(t.c) && !isDone(t.id)); note = `Nhóm này của ${p.name} đã xong. Gợi ý xem trước ${C.PHASES[idx + 1].name}.`; }
+    if (!s.c.length) note = "Hôm nay là ngày dự phòng. Nếu còn việc tồn trong tuần, làm ở đây.";
+    const kind = weekKind(w);
     if (kind.k === "rest") {   // the quarterly review comes first in a rest week
       const qr = ALL.filter(t => t.ph === p.k && /^qr-/.test(t.id) && !isDone(t.id));
       pool = qr.concat(pool.filter(t => !qr.includes(t)));
     }
-    return { i, s, p, idx, lg, cats, pool, note, kind, target: weekTarget(w), week: Math.max(0, w), started: !!S.start.v };
+    // Today's plan: tasks moved to today first, then the queue, minus tasks moved to a later date.
+    const mv = moves(), byId = id => ALL.find(t => t.id === id);
+    const dueToday = Object.keys(mv).filter(id => mv[id].d === today), later = new Set(Object.keys(mv).filter(id => mv[id].d > today));
+    let snap = S.days[today];
+    if (!snap && S.start.v && w >= 0) {
+      const ids = dueToday.concat(pool.map(t => t.id).filter(id => !later.has(id) && !dueToday.includes(id)).slice(0, s.c.length ? PLAN_N : 0));
+      if (ids.length) {
+        snap = S.days[today] = { ids, t: now() };
+        const old = ymd(addDays(new Date(), -120)); for (const k of Object.keys(S.days)) if (k < old) delete S.days[k];
+        changed();
+      }
+    }
+    const away = id => S.move[id] && S.move[id].t > (snap ? snap.t : 0) && S.move[id].d !== today;
+    const planned = (snap ? snap.ids : []).filter(id => !away(id) && !(mv[id] && mv[id].d > today));
+    for (const id of dueToday) if (!planned.includes(id)) planned.push(id);
+    const tasks = planned.map(byId).filter(Boolean);
+    const extra = pool.filter(t => !planned.includes(t.id) && !later.has(t.id));
+    const upcoming = Object.keys(mv).filter(id => mv[id].d > today).sort((a, b) => mv[a].d < mv[b].d ? -1 : 1).map(byId).filter(Boolean);
+    return { i, s, p, idx, lg, cats, pool, tasks, extra, upcoming, mv, note, kind, target: weekTarget(w), week: Math.max(0, w), started: !!S.start.v };
+  }
+  // The "moved from" line and the move control shown under a task.
+  const fromNote = (P, id) => P.mv[id] && P.mv[id].from ? `Dời từ ${dayLabel(P.mv[id].from)} (buổi bị lỡ)` : P.mv[id] && P.mv[id].user ? "Bạn đã dời sang hôm nay" : "";
+  function moveCtl(P, t) {
+    const today = ymd(new Date()), m = P.mv[t.id], def = m && m.d > today ? m.d : ymd(addDays(new Date(), 7));
+    const when = m && m.d > today ? `<span class="n">Hẹn ${dayLabel(m.d)}${m.from ? `, dời từ ${dayLabel(m.from)}` : ""}</span>` : (fromNote(P, t.id) ? `<span class="n">${esc(fromNote(P, t.id))}</span>` : "");
+    return `${when}<details class="rm-mv"><summary>Dời sang ngày khác</summary><span class="rm-mvrow"><input type="date" data-mv="${esc(t.id)}" value="${def}" min="${today}" aria-label="Ngày làm việc này"> ${m ? `<button class="btn small" type="button" data-mvq="${esc(t.id)}">Về hàng đợi</button>` : ""}</span></details>`;
   }
   const kindLabel = k => k === "rest" ? "Tuần nghỉ" : k === "light" ? "Tuần nhẹ" : "";
   function vToday() {
-    const { i, s, p, lg, pool, note, kind, target } = plan();
-    const gates = ALL.filter(t => t.ph === p.k && t.c === "gate");
+    const P = plan(), { i, s, p, lg, tasks, extra, upcoming, note, kind, target } = P;
+    const gates = ALL.filter(t => t.ph === p.k && t.c === "gate"), li = t => taskLi(t, moveCtl(P, t));
+    const planCard = `<div class="card rm-plan"><h3>Kế hoạch buổi hôm nay</h3><p class="meta">${esc(note)} Buổi đã có kế hoạch mà không ghi giờ và không tích việc nào thì tính là bị lỡ: việc chưa xong tự dời sang cùng thứ tuần sau. Muốn chọn ngày khác, bấm “Dời sang ngày khác”.</p>
+        ${tasks.length ? `<ul class="rm-tasks">${tasks.map(li).join("")}</ul>` : `<p>${P.started ? "Hôm nay không có việc lên lịch." : "Đặt ngày bắt đầu tuần 0 ở trên để app bắt đầu lên kế hoạch từng buổi."}</p>`}
+        ${extra.length && s.c.length ? `<h4>Nếu còn thời gian</h4><ul class="rm-tasks">${extra.slice(0, Math.max(2, 5 - tasks.length)).map(t => taskLi(t)).join("")}</ul>` : ""}</div>`;
+    const upCard = upcoming.length ? `<div class="card rm-up"><h3>Việc đã dời</h3><p class="meta">Mỗi việc hiện lại đúng ngày hẹn. Đổi ngày, hoặc trả về hàng đợi để nó vào buổi kế tiếp cùng nhóm.</p><ul class="rm-tasks">${upcoming.map(li).join("")}</ul></div>` : "";
     return `${kind.k !== "normal" ? `<div class="card rm-kind ${kind.k}"><b>${kindLabel(kind.k)}</b> · ${esc(kind.t)}</div>` : ""}<div class="card rm-slot"><p class="meta">${s.h ? s.h + " giờ theo khung" : "Không tính giờ"} · ${esc(s.d)} ${fmtD(new Date())}</p><h2>${esc(s.t)}</h2><p>${esc(s.x)}</p>
         <div class="rm-row"><label for="rmTodayH">Giờ đã học hôm nay</label><input type="number" id="rmTodayH" min="0" max="16" step="0.5" inputmode="decimal" value="${lg && lg.h[i] ? lg.h[i] : ""}"><span class="meta">Tuần này: ${fmtH(sumH(lg))} / ${fmtH(target)} giờ</span></div></div>
-      <div class="card"><h3>Việc gợi ý cho buổi hôm nay</h3><p class="meta">${esc(note)}</p><ul class="rm-tasks">${pool.slice(0, 5).map(taskLi).join("")}</ul></div>
-      ${gates.length ? `<div class="card"><h3>Cổng của giai đoạn hiện tại</h3><p class="meta">Tự đánh giá hằng tháng. Chỉ sang giai đoạn sau khi qua hết các cổng.</p><ul class="rm-tasks">${gates.map(taskLi).join("")}</ul></div>` : ""}`;
+      ${planCard}${upCard}
+      ${gates.length ? `<div class="card"><h3>Cổng của giai đoạn hiện tại</h3><p class="meta">Tự đánh giá hằng tháng. Chỉ sang giai đoạn sau khi qua hết các cổng.</p><ul class="rm-tasks">${gates.map(t => taskLi(t)).join("")}</ul></div>` : ""}`;
   }
   function vPlan() {
     const cur = phaseOf(weekIndex());
     return `<div class="card"><p>${C.META.phasesNote}</p></div>` + C.PHASES.map(p => {
       const ts = ALL.filter(t => t.ph === p.k), dn = ts.filter(t => isDone(t.id)).length, gs = ts.filter(t => t.c === "gate"), gd = gs.filter(t => isDone(t.id)).length;
       const weeks = p.k === "w0" ? "Tuần 0" : `Tuần ${p.w0}–${p.w1}${p.k === "pm" ? "+" : ""}`;
-      const body = C.ORDER.map(c => { const g = ts.filter(t => t.c === c); return g.length ? `<div><p class="rm-gh">${esc(C.CAT[c])}</p><ul class="rm-tasks">${g.map(taskLi).join("")}</ul></div>` : ""; }).join("");
+      const body = C.ORDER.map(c => { const g = ts.filter(t => t.c === c); return g.length ? `<div><p class="rm-gh">${esc(C.CAT[c])}</p><ul class="rm-tasks">${g.map(t => taskLi(t)).join("")}</ul></div>` : ""; }).join("");
       return `<details class="card rm-phase" id="rmph-${p.k}"${p === cur ? " open" : ""}><summary><b>${esc(p.name)} · ${esc(p.sub)}</b> <span class="meta">${dn}/${ts.length}</span>
         <span class="chips">${p === cur ? '<span class="chip on">Đang ở đây</span>' : ""}<span class="chip">${esc(p.months || "Một tuần")} · ${weeks}</span>${gs.length ? `<span class="chip gate">Cổng ${gd}/${gs.length}</span>` : ""}</span>${pbar(dn / ts.length)}</summary><div class="rm-pbody">${body}</div></details>`;
     }).join("");
@@ -173,6 +239,8 @@
   function bind() {
     $("#rmStart", root).addEventListener("change", e => { if (!e.target.value) return; S.start = { v: ymd(mondayOf(parseYmd(e.target.value))), t: now() }; changed(); draw(); });
     $$("input[data-t]", root).forEach(cb => cb.addEventListener("change", () => { S.done[cb.dataset.t] = { v: cb.checked, t: now() }; changed(); draw(); }));
+    $$("input[data-mv]", root).forEach(inp => inp.addEventListener("change", () => { if (!/^\d{4}-\d{2}-\d{2}$/.test(inp.value)) return; moveTask(inp.dataset.mv, inp.value); draw(); }));
+    $$("[data-mvq]", root).forEach(b => b.addEventListener("click", () => { moveTask(b.dataset.mvq, null); draw(); }));
     const th = $("#rmTodayH", root);
     if (th) th.addEventListener("change", () => { const lg = logFor(isoWeek(new Date()), true); lg.h[todayIdx()] = num(th.value); lg.t = now(); changed(); draw(); });
     $$("input[data-h]", root).forEach(inp => inp.addEventListener("input", () => { const lg = logFor(isoWeek(logMon), true); lg.h[+inp.dataset.h] = num(inp.value); lg.t = now(); $("#rmTot", root).textContent = fmtH(sumH(lg) - lg.h[4]); changed(); }));
@@ -235,10 +303,11 @@
     } catch (e) { err = e.message === "401" ? "Helper từ chối key." : "Không kết nối được helper."; }
     if (!C) return { ok: false, err: err || "Chưa có lộ trình trên thiết bị này." };
     prep(); const P = plan();
-    return { ok: true, offline: !!err, slot: P.s, phase: P.p.name, week: P.week, started: P.started, note: P.note, tasks: P.pool.slice(0, 3).map(t => ({ id: t.id, t: t.t, u: t.u, s: t.s, gate: t.c === "gate" })), kind: P.kind, target: P.target,
-      left: P.pool.length, hToday: P.lg ? P.lg.h[P.i] || 0 : 0, hWeek: sumH(P.lg) };
+    return { ok: true, offline: !!err, slot: P.s, phase: P.p.name, week: P.week, started: P.started, note: P.note, tasks: P.tasks.map(t => ({ id: t.id, t: t.t, u: t.u, s: t.s, gate: t.c === "gate", done: isDone(t.id), from: fromNote(P, t.id) })), kind: P.kind, target: P.target,
+      left: P.tasks.length + (P.s.c.length ? P.extra.length : 0), moved: P.upcoming.length, hToday: P.lg ? P.lg.h[P.i] || 0 : 0, hWeek: sumH(P.lg) };
   }
   function tick(id, v) { S.done[id] = { v: !!v, t: now() }; changed(); }
+  function moveTask(id, d) { S.move[id] = { d: d || null, t: now() }; changed(); }
   // Hours from the workspace timer go to today's cell of this week's log, the same number the Roadmap tab shows.
   function addHours(h) { const lg = logFor(isoWeek(new Date()), true), i = todayIdx(); lg.h[i] = Math.min(16, Math.round((lg.h[i] + h) * 100) / 100); lg.t = now(); changed(); return lg.h[i]; }
   const hours = () => { const lg = logFor(isoWeek(new Date())); return { today: lg ? lg.h[todayIdx()] || 0 : 0, week: sumH(lg) }; };
