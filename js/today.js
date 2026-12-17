@@ -1,5 +1,5 @@
 /* Daily notice ("Hôm nay"): the first time the app opens each day it shows what the roadmap says to study today
-   (today's block and its next unfinished tasks, tickable here), plus what else is waiting: reviews due, live forecasts
+   (today's block and its next unfinished tasks, tickable here, each with a link to where it is studied in the app), plus what else is waiting: reviews due, live forecasts
    to call or settle, ideas waiting more than a week. The 🔔 button in the top bar opens it again at any time.
    Reads js/roadmap.js (private roadmap via the helper, cached on the device), js/desk.js, js/inbox.js and the review queue. */
 (function () {
@@ -32,11 +32,12 @@
     if (!r.ok) return `<p class="meta">${esc(r.err)} Lộ trình là dữ liệu riêng, do helper trên máy tính gửi tới. Chạy <code>ask-claude.cmd</code>, hoặc trên điện thoại dán địa chỉ helper trong Ask Claude › Helper address.</p>`;
     const s = r.slot;
     return `<p class="meta">Tuần ${r.week} · ${esc(r.phase)}${s.h ? ` · ${s.h} giờ theo khung` : ""}${r.offline ? " · bản lưu trên thiết bị" : ""}</p>
+      ${r.kind && r.kind.k !== "normal" ? `<p class="td-kind ${esc(r.kind.k)}"><b>${r.kind.k === "rest" ? "Tuần nghỉ" : "Tuần nhẹ"}</b> · ${esc(r.kind.t)}</p>` : ""}
       <h3 class="td-slot">${esc(s.t)}</h3><p class="meta">${esc(s.x)}</p>
       ${r.started ? "" : `<p class="td-warn">Chưa đặt ngày bắt đầu tuần 0 nên tạm coi tuần này là tuần 0. Đặt ở <a href="#/roadmap/today" data-go>Roadmap</a>.</p>`}
-      ${r.tasks.length ? `<ul class="td-tasks">${r.tasks.map(t => `<li${t.gate ? ' class="gate"' : ""}><input type="checkbox" id="td-${esc(t.id)}" data-t="${esc(t.id)}"><label for="td-${esc(t.id)}">${esc(t.t)}</label><a href="#/roadmap/do/${esc(t.id)}" data-go>Làm ▶</a></li>`).join("")}</ul>
+      ${r.tasks.length ? `<ul class="td-tasks">${r.tasks.map(t => `<li${t.gate ? ' class="gate"' : ""}><input type="checkbox" id="td-${esc(t.id)}" data-t="${esc(t.id)}"><label for="td-${esc(t.id)}">${esc(t.t)}</label><span class="td-go">${t.s ? `<a href="${esc(t.s)}" data-go title="Mở phần cần học trong app">Học ▶</a>` : ""}<a href="#/roadmap/do/${esc(t.id)}" data-go title="Bàn làm việc: tài liệu, ghi chép, Claude">Làm ▶</a></span></li>`).join("")}</ul>
         ${r.left > r.tasks.length ? `<p class="meta"><a href="#/roadmap/today" data-go>+ ${r.left - r.tasks.length} việc khác cho buổi này</a></p>` : ""}` : `<p>${esc(r.note)}</p>`}
-      <p class="meta">Giờ đã học tuần này: <b>${fmtH(r.hWeek)}</b> / 16${r.hToday ? ` · hôm nay ${fmtH(r.hToday)}` : ""}. Ghi giờ ở <a href="#/roadmap/today" data-go>Roadmap › Hôm nay</a>.</p>`;
+      <p class="meta">Giờ đã học tuần này: <b>${fmtH(r.hWeek)}</b> / ${fmtH(r.target || 16)}${r.hToday ? ` · hôm nay ${fmtH(r.hToday)}` : ""}. Ghi giờ ở <a href="#/roadmap/today" data-go>Roadmap › Hôm nay</a>.</p>`;
   }
   let last = null;
   function render() {

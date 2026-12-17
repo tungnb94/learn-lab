@@ -57,19 +57,45 @@
   const logFor = (wk, create) => { if (!S.logs[wk] && create) S.logs[wk] = { h: Array(7).fill(0), planned: "", done: "", paper: "", block: "", next: "", t: 0 }; return S.logs[wk] || null; };
   const sumH = l => l ? l.h.reduce((a, b) => a + b, 0) : 0;
   let ALL = [];
+  // Hours per normal week come from the roadmap (META.target); older content without it keeps 16.
+  const TARGET = () => (C && C.META && C.META.target) || 16;
+  // Planned rest (META.cycle): inside each quarter some weeks are light (about half the hours, nothing new)
+  // and the last is a rest week for the quarterly review. Week 0 is preparation and never counts.
+  function weekKind(w) {
+    const cy = C && C.META && C.META.cycle;
+    if (!cy || w < 1) return { k: "normal", t: "" };
+    const q = (w - 1) % cy.len;
+    return q === cy.rest ? { k: "rest", t: cy.restText || "" } : cy.light.includes(q) ? { k: "light", t: cy.lightText || "" } : { k: "normal", t: "" };
+  }
+  const weekTarget = w => { const k = weekKind(w).k, cy = C && C.META && C.META.cycle; return k === "rest" ? (cy.restH || 0) : k === "light" ? Math.round(TARGET()) / 2 : TARGET(); };
+  // Where a task is studied inside this app: the roadmap's STUDY map first, then the task's own link or an
+  // in-app material, if either points into the app (a #/ route or a page of this site such as the notes).
+  const SITE = "https://tungnb94.github.io/learn-lab/";
+  function inApp(u) {
+    if (!u) return "";
+    if (u.startsWith(SITE)) u = u.slice(SITE.length) || "#/";
+    if (/^#\/[^\s<>"]*$/.test(u)) return u;
+    return /^[\w\-./]+\.html(#[\w\-.]*)?$/.test(u) && !u.includes("..") ? u : "";
+  }
+  function studyOf(id, u) {
+    const s = C.STUDY && C.STUDY[id]; if (s && inApp(s)) return inApp(s);
+    const a = inApp(u); if (a) return a;
+    const m = ((C.MAT && C.MAT[id]) || []).find(x => x.k === "app" || x.k === "page");
+    return m ? inApp(m.s) : "";
+  }
 
   /* ---------- rendering ---------- */
   const link = (u, txt) => !u ? "" : u.startsWith("#") ? `<a href="${esc(u)}">${txt}</a>` : `<a href="${esc(u)}" target="_blank" rel="noopener">${txt}</a>`;
-  const taskLi = t => `<li class="rm-task${t.c === "gate" ? " gate" : ""}${isDone(t.id) ? " done" : ""}"><input type="checkbox" id="rmt-${t.id}" data-t="${t.id}"${isDone(t.id) ? " checked" : ""}><label for="rmt-${t.id}"><span>${esc(t.t)}</span>${t.n ? `<span class="n">${esc(t.n)}</span>` : ""}</label><a class="rm-do" href="#/roadmap/do/${esc(t.id)}" title="Mở bàn làm việc: tài liệu, ghi chép, Claude, Python">Làm ▶</a>${link(t.u, "Mở ↗")}</li>`;
+  const taskLi = t => `<li class="rm-task${t.c === "gate" ? " gate" : ""}${isDone(t.id) ? " done" : ""}"><input type="checkbox" id="rmt-${t.id}" data-t="${t.id}"${isDone(t.id) ? " checked" : ""}><label for="rmt-${t.id}"><span>${esc(t.t)}</span>${t.n ? `<span class="n">${esc(t.n)}</span>` : ""}</label>${t.s ? `<a class="rm-do" href="${esc(t.s)}" title="Mở phần cần học trong app">Học ▶</a>` : ""}<a class="rm-do" href="#/roadmap/do/${esc(t.id)}" title="Mở bàn làm việc: tài liệu, ghi chép, Claude, Python">Làm ▶</a>${t.u && !inApp(t.u) ? link(t.u, "Mở ↗") : ""}</li>`;
   const pbar = p => `<div class="bar-track"><span style="width:${Math.round(p * 100)}%"></span></div>`;
 
   function header() {
-    const w = weekIndex(), p = phaseOf(w), lg = logFor(isoWeek(new Date())), n = ALL.filter(t => isDone(t.id)).length, max = 130, x = v => Math.min(100, v / max * 100);
+    const w = weekIndex(), p = phaseOf(w), lg = logFor(isoWeek(new Date())), n = ALL.filter(t => isDone(t.id)).length, max = C.PHASES[C.PHASES.length - 1].w1 || 130, x = v => Math.min(100, v / max * 100);
     let rail = C.PHASES.map(ph => { const a = x(ph.w0), b = x(ph.w1 + 1), cls = w > ph.w1 ? " done" : (w >= ph.w0 && w <= ph.w1 ? " cur" : ""); return `<div class="seg${cls}" style="left:${a}%;width:max(4px,calc(${b - a}% - 2px))"></div>` + (ph.k !== "w0" ? `<span class="rm-lab" style="left:${a}%">${esc(ph.name.replace("Phase ", "P").replace("Stage ", "S"))}</span>` : ""); }).join("");
     if (w >= 0) rail += `<div class="pin" style="left:${x(Math.min(w, max))}%"></div>`;
     return `<header class="mod-h rm-head"><p class="meta">${esc(C.META.eyebrow)}</p><h1>${esc(C.META.title)}</h1><p class="lede">${esc(C.META.lede)}</p>
       <div class="rm-start"><label for="rmStart">Ngày bắt đầu tuần 0</label><input type="date" id="rmStart" value="${ymd(startDate())}"><span class="meta" id="rmStatus">${esc(status)}</span></div>
-      <div class="rm-stats"><div class="card"><b>${w < 0 ? "–" : w}</b><span>${w < 0 ? "Còn " + (-w) + " tuần" : "Tuần thứ"}</span></div><div class="card"><b>${esc(p.name)}</b><span>${esc(p.sub)}</span></div><div class="card"><b>${fmtH(sumH(lg))}</b><span>Giờ học tuần này / 16</span></div><div class="card"><b>${n}/${ALL.length}</b><span>Việc đã xong</span></div></div>
+      <div class="rm-stats"><div class="card"><b>${w < 0 ? "–" : w}</b><span>${w < 0 ? "Còn " + (-w) + " tuần" : "Tuần thứ"}</span></div><div class="card"><b>${esc(p.name)}</b><span>${esc(p.sub)}</span></div><div class="card"><b>${fmtH(sumH(lg))}</b><span>Giờ học tuần này / ${fmtH(weekTarget(w))}</span></div><div class="card"><b>${n}/${ALL.length}</b><span>Việc đã xong</span></div></div>
       <div class="rm-rail" aria-hidden="true">${rail}</div>
       <p class="meta">${S.start.v ? `Bạn đang ở tuần ${Math.max(0, w)}, ${esc(p.name)}${p.months ? " (" + esc(p.months) + ")" : ""}.` : "Chưa chọn ngày bắt đầu nên tạm coi tuần này là tuần 0."}</p></header>`;
   }
@@ -82,13 +108,19 @@
     let pool = ALL.filter(t => t.ph === p.k && cats.includes(t.c) && !isDone(t.id)), note = `Lấy từ ${p.name}, các việc chưa xong thuộc nhóm của buổi hôm nay.`;
     if (!pool.length && cats.length && C.PHASES[idx + 1]) { pool = ALL.filter(t => t.ph === C.PHASES[idx + 1].k && cats.includes(t.c) && !isDone(t.id)); note = `Nhóm này của ${p.name} đã xong. Gợi ý xem trước ${C.PHASES[idx + 1].name}.`; }
     if (!cats.length) note = "Hôm nay là ngày dự phòng. Nếu còn việc tồn trong tuần, làm ở đây.";
-    return { i, s, p, idx, lg, cats, pool, note, week: Math.max(0, weekIndex()), started: !!S.start.v };
+    const w = weekIndex(), kind = weekKind(w);
+    if (kind.k === "rest") {   // the quarterly review comes first in a rest week
+      const qr = ALL.filter(t => t.ph === p.k && /^qr-/.test(t.id) && !isDone(t.id));
+      pool = qr.concat(pool.filter(t => !qr.includes(t)));
+    }
+    return { i, s, p, idx, lg, cats, pool, note, kind, target: weekTarget(w), week: Math.max(0, w), started: !!S.start.v };
   }
+  const kindLabel = k => k === "rest" ? "Tuần nghỉ" : k === "light" ? "Tuần nhẹ" : "";
   function vToday() {
-    const { i, s, p, lg, pool, note } = plan();
+    const { i, s, p, lg, pool, note, kind, target } = plan();
     const gates = ALL.filter(t => t.ph === p.k && t.c === "gate");
-    return `<div class="card rm-slot"><p class="meta">${s.h ? s.h + " giờ theo khung" : "Không tính giờ"} · ${esc(s.d)} ${fmtD(new Date())}</p><h2>${esc(s.t)}</h2><p>${esc(s.x)}</p>
-        <div class="rm-row"><label for="rmTodayH">Giờ đã học hôm nay</label><input type="number" id="rmTodayH" min="0" max="16" step="0.5" inputmode="decimal" value="${lg && lg.h[i] ? lg.h[i] : ""}"><span class="meta">Tuần này: ${fmtH(sumH(lg))} / 16 giờ</span></div></div>
+    return `${kind.k !== "normal" ? `<div class="card rm-kind ${kind.k}"><b>${kindLabel(kind.k)}</b> · ${esc(kind.t)}</div>` : ""}<div class="card rm-slot"><p class="meta">${s.h ? s.h + " giờ theo khung" : "Không tính giờ"} · ${esc(s.d)} ${fmtD(new Date())}</p><h2>${esc(s.t)}</h2><p>${esc(s.x)}</p>
+        <div class="rm-row"><label for="rmTodayH">Giờ đã học hôm nay</label><input type="number" id="rmTodayH" min="0" max="16" step="0.5" inputmode="decimal" value="${lg && lg.h[i] ? lg.h[i] : ""}"><span class="meta">Tuần này: ${fmtH(sumH(lg))} / ${fmtH(target)} giờ</span></div></div>
       <div class="card"><h3>Việc gợi ý cho buổi hôm nay</h3><p class="meta">${esc(note)}</p><ul class="rm-tasks">${pool.slice(0, 5).map(taskLi).join("")}</ul></div>
       ${gates.length ? `<div class="card"><h3>Cổng của giai đoạn hiện tại</h3><p class="meta">Tự đánh giá hằng tháng. Chỉ sang giai đoạn sau khi qua hết các cổng.</p><ul class="rm-tasks">${gates.map(taskLi).join("")}</ul></div>` : ""}`;
   }
@@ -110,20 +142,20 @@
     const N = 12, weeks = []; for (let k = N - 1; k >= 0; k--) { const d = mondayOf(new Date()); d.setDate(d.getDate() - 7 * k); weeks.push(d); }
     const vals = weeks.map(d => sumH(logFor(isoWeek(d)))), yMax = Math.max(20, Math.ceil(Math.max(...vals) / 4) * 4), W = 640, H = 200, pl = 30, pb = 24, bw = (W - pl - 6) / N, y = v => 8 + (1 - v / yMax) * (H - 8 - pb);
     let g = ""; for (let v = 0; v <= yMax; v += 4) g += `<line x1="${pl}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${pl - 5}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
-    vals.forEach((v, k) => { const x0 = pl + k * bw + bw * .18, w = bw * .64; g += `<rect x="${x0}" y="${y(v)}" width="${w}" height="${Math.max(0, y(0) - y(v))}" rx="3" class="${v >= 16 ? "ok" : k === N - 1 ? "cur" : ""}"><title>${isoWeek(weeks[k])}: ${fmtH(v)} giờ</title></rect>`; if (k % 2 === (N - 1) % 2) g += `<text x="${x0 + w / 2}" y="${H - 7}" text-anchor="middle">${fmtD(weeks[k])}</text>`; });
-    g += `<line x1="${pl}" x2="${W - 6}" y1="${y(16)}" y2="${y(16)}" class="target"/>`;
+    vals.forEach((v, k) => { const x0 = pl + k * bw + bw * .18, w = bw * .64; g += `<rect x="${x0}" y="${y(v)}" width="${w}" height="${Math.max(0, y(0) - y(v))}" rx="3" class="${v >= weekTarget(weekIndex(weeks[k])) && v > 0 ? "ok" : k === N - 1 ? "cur" : ""}"><title>${isoWeek(weeks[k])}: ${fmtH(v)} giờ</title></rect>`; if (k % 2 === (N - 1) % 2) g += `<text x="${x0 + w / 2}" y="${H - 7}" text-anchor="middle">${fmtD(weeks[k])}</text>`; });
+    g += `<line x1="${pl}" x2="${W - 6}" y1="${y(TARGET())}" y2="${y(TARGET())}" class="target"/>`;
     return `<div class="card"><div class="rm-row" style="justify-content:space-between"><h3>Nhật ký tuần ${esc(wk)}</h3><span><button class="btn small" type="button" id="rmPrev">‹ Tuần trước</button> <button class="btn small" type="button" id="rmNext">Tuần sau ›</button></span></div>
         <p class="meta">${fmtD(logMon)} – ${fmtD(end)}${wi >= 0 ? ` · tuần ${wi} của lộ trình, ${esc(phaseOf(wi).name)}` : " · trước ngày bắt đầu"}</p>
         <div class="rm-hours">${C.SLOTS.map((s, k) => `<label>${esc(s.d)}<input type="number" data-h="${k}" min="0" max="16" step="0.5" inputmode="decimal" value="${lg.h[k] || ""}" placeholder="${s.h || 0}"></label>`).join("")}</div>
-        <p><b id="rmTot">${fmtH(tot)}</b> <span class="meta">/ 16 giờ. Thứ 6 là ngày dự phòng, không tính vào khung.</span></p>
+        <p><b id="rmTot">${fmtH(tot)}</b> <span class="meta">/ ${fmtH(weekTarget(wi))} giờ${kindLabel(weekKind(wi).k) ? " (" + kindLabel(weekKind(wi).k).toLowerCase() + ")" : ""}. Thứ 6 là ngày dự phòng, không tính vào khung.</span></p>
         ${LF.map(([k, l]) => `<label class="rm-field">${l}<textarea data-f="${k}">${esc(lg[k] || "")}</textarea></label>`).join("")}
         <p><button class="btn primary" type="button" id="rmCopy">Sao chép dạng Markdown</button> <span class="meta" id="rmCopyMsg">Dán vào progress_log.md trong thư mục roadmap.</span></p></div>
-      <div class="card"><h3>Giờ học 12 tuần gần nhất</h3><svg class="rm-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Giờ học 12 tuần gần nhất">${g}</svg><p class="meta">Cột xanh lá là tuần đạt 16 giờ; đường ngang là mục tiêu 16 giờ.</p></div>`;
+      <div class="card"><h3>Giờ học 12 tuần gần nhất</h3><svg class="rm-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Giờ học 12 tuần gần nhất">${g}</svg><p class="meta">Cột xanh lá là tuần đạt mục tiêu của tuần đó (tuần nhẹ và tuần nghỉ có mục tiêu thấp hơn); đường ngang là mục tiêu ${fmtH(TARGET())} giờ của tuần bình thường.</p></div>`;
   }
   function vWeek() {
     const i = todayIdx();
-    return `<div class="card"><h3>Khung tuần cố định, 16 giờ</h3><p class="meta">Khoảng 65% đọc và lý thuyết, 22% lập trình, 13% bài tập toán và tổng kết. Hàng tô màu là hôm nay.</p>
-      <div class="rm-tbl"><table><thead><tr><th>Buổi</th><th>Giờ</th><th>Nội dung</th></tr></thead><tbody>${C.SLOTS.map((s, k) => `<tr${k === i ? ' class="today"' : ""}><td><b>${esc(s.d)}</b></td><td>${s.h || "–"}</td><td>${esc(s.t)}<br><span class="meta">${esc(s.x)}</span></td></tr>`).join("")}<tr><td><b>Tổng</b></td><td>16</td><td class="meta">8 giờ buổi tối + 8 giờ cuối tuần</td></tr></tbody></table></div></div><div class="grid two">${C.WEEK_HTML}</div>`;
+    return `<div class="card"><h3>Khung tuần bình thường, ${fmtH(TARGET())} giờ</h3><p class="meta">Hàng tô màu là hôm nay.</p>
+      <div class="rm-tbl"><table><thead><tr><th>Buổi</th><th>Giờ</th><th>Nội dung</th></tr></thead><tbody>${C.SLOTS.map((s, k) => `<tr${k === i ? ' class="today"' : ""}><td><b>${esc(s.d)}</b></td><td>${s.h || "–"}</td><td>${esc(s.t)}<br><span class="meta">${esc(s.x)}</span></td></tr>`).join("")}<tr><td><b>Tổng</b></td><td>${fmtH(TARGET())}</td><td class="meta">${fmtH(C.SLOTS.slice(0, 5).reduce((a, s) => a + (s.h || 0), 0))} giờ buổi tối + ${fmtH(C.SLOTS.slice(5).reduce((a, s) => a + (s.h || 0), 0))} giờ cuối tuần</td></tr></tbody></table></div></div><div class="grid two">${C.WEEK_HTML}</div>`;
   }
   const vCareer = () => `<div class="grid two">${C.CAREER_HTML}</div>`;
   const vRes = () => `<div class="grid two">${C.RES.map(([h, items]) => `<div class="card"><h3>${esc(h)}</h3><ul>${items.map(([t, u]) => `<li>${u ? link(u, esc(t)) : esc(t)}</li>`).join("")}</ul></div>`).join("")}</div>`;
@@ -152,7 +184,7 @@
     if (cp) cp.addEventListener("click", () => {
       const wk = isoWeek(logMon), lg = logFor(wk) || { h: Array(7).fill(0) }, wi = weekIndex(logMon), p = phaseOf(Math.max(0, wi)), H = lg.h;
       const month = Math.max(1, Math.floor(Math.max(0, wi) / 4.35) + 1), tot = sumH(lg) - H[4];
-      const md = `## ${wk} — ${p.name}, Month ${month}\n\n**Planned (from last week):**\n${lg.planned || "-"}\n\n**Hours logged:** ${fmtH(tot)} / 16   (Mon ${fmtH(H[0])}, Tue ${fmtH(H[1])}, Wed ${fmtH(H[2])}, Thu ${fmtH(H[3])}, Sat ${fmtH(H[5])}, Sun ${fmtH(H[6])})\n\n**Done:**\n${lg.done || "-"}\n\n**Digest paper of the week:** ${lg.paper || "-"}\n\n**Blockers / what didn't stick:**\n${lg.block || "-"}\n\n**Next week plan:**\n${lg.next || "-"}\n`;
+      const md = `## ${wk} — ${p.name}, Month ${month}\n\n**Planned (from last week):**\n${lg.planned || "-"}\n\n**Hours logged:** ${fmtH(tot)} / ${fmtH(weekTarget(wi))}   (Mon ${fmtH(H[0])}, Tue ${fmtH(H[1])}, Wed ${fmtH(H[2])}, Thu ${fmtH(H[3])}, Sat ${fmtH(H[5])}, Sun ${fmtH(H[6])})\n\n**Done:**\n${lg.done || "-"}\n\n**Digest paper of the week:** ${lg.paper || "-"}\n\n**Blockers / what didn't stick:**\n${lg.block || "-"}\n\n**Next week plan:**\n${lg.next || "-"}\n`;
       const msg = $("#rmCopyMsg", root);
       (navigator.clipboard ? navigator.clipboard.writeText(md) : Promise.reject()).then(() => { msg.textContent = "Đã sao chép. Dán vào progress_log.md, dưới dòng “Entries below”."; }, () => { msg.textContent = "Trình duyệt chặn sao chép; bản Markdown ở ô dưới."; const ta = document.createElement("textarea"); ta.value = md; ta.readOnly = true; ta.style.minHeight = "180px"; msg.after(ta); ta.select(); });
     });
@@ -163,7 +195,7 @@
       <p><button class="btn primary" type="button" id="rmRetry">Thử lại</button></p></div>`;
     $("#rmRetry").addEventListener("click", () => view(main, tab));
   }
-  const prep = () => { ALL = C.PHASES.flatMap(p => p.tasks.map(t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", ph: p.k }))); };
+  const prep = () => { ALL = C.PHASES.flatMap(p => p.tasks.map(t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", ph: p.k, s: studyOf(t[0], t[3] || "") }))); };
   // #/roadmap/do/<id>: the workspace of one task (js/work.js), where the material is read and the work is done inside the app.
   async function doView(main, id) {
     root = null;
@@ -203,7 +235,7 @@
     } catch (e) { err = e.message === "401" ? "Helper từ chối key." : "Không kết nối được helper."; }
     if (!C) return { ok: false, err: err || "Chưa có lộ trình trên thiết bị này." };
     prep(); const P = plan();
-    return { ok: true, offline: !!err, slot: P.s, phase: P.p.name, week: P.week, started: P.started, note: P.note, tasks: P.pool.slice(0, 3).map(t => ({ id: t.id, t: t.t, u: t.u, gate: t.c === "gate" })),
+    return { ok: true, offline: !!err, slot: P.s, phase: P.p.name, week: P.week, started: P.started, note: P.note, tasks: P.pool.slice(0, 3).map(t => ({ id: t.id, t: t.t, u: t.u, s: t.s, gate: t.c === "gate" })), kind: P.kind, target: P.target,
       left: P.pool.length, hToday: P.lg ? P.lg.h[P.i] || 0 : 0, hWeek: sumH(P.lg) };
   }
   function tick(id, v) { S.done[id] = { v: !!v, t: now() }; changed(); }
