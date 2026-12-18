@@ -169,7 +169,7 @@
       const rest = pool.filter(t => t.c !== "math" && t.c !== "pp");
       pool = rest.filter(t => t.c === "setup").concat(lane, rest.filter(t => t.c !== "setup"));
       if (cats.includes("math")) math = L.cur ? `Toán · ${L.cur.k} ${L.cur.name} · lý thuyết ${L.cur.thD}/${L.cur.thN}` : "Toán · đã xong lý thuyết các course";
-      if (cats.includes("pp")) math = L.cur ? `Toán · bài tập ${L.cur.k} ${L.cur.name} ${L.cur.exD}/${L.cur.exN} · sổ giấy bút ${L.moreD}/${L.moreN}` : `Toán · bài tập và sổ giấy bút ${L.moreD}/${L.moreN}`;
+      if (cats.includes("pp")) math = L.cur ? `Toán · chứng minh ${L.cur.k} ${L.cur.name} ${L.cur.exD}/${L.cur.exN} · sổ giấy bút ${L.moreD}/${L.moreN}` : `Toán · chứng minh và sổ giấy bút ${L.moreD}/${L.moreN}`;
     }
     const kind = weekKind(w);
     if (kind.k === "rest") {   // the quarterly review comes first in a rest week
@@ -219,7 +219,7 @@
   function vPlan() {
     const cur = phaseOf(weekIndex());
     const L = mathLanes(C.PHASES.indexOf(cur));
-    const mathCard = L ? `<div class="card rm-mathcard"><h3>Toán theo course</h3><p class="meta">Thứ 5 học lý thuyết của course đang học, Chủ nhật làm bài tập của course đó và sổ giấy bút. Xong lý thuyết (không tính việc Tuỳ chọn, Khi cần, Tra cứu) thì sang course sau.</p><ol class="rm-courses">${L.courses.map(c => `<li class="${c.cur ? "cur" : c.thD === c.thN && c.exD === c.exN ? "done" : ""}"><b>${esc(c.k)} ${esc(c.name)}</b>${c.cur ? ' <span class="chip on">Đang học</span>' : ""}<span class="meta">Lý thuyết ${c.thD}/${c.thN} · bài tập ${c.exD}/${c.exN}</span></li>`).join("")}</ol><p class="meta">Sổ giấy bút ML/DL/RL đi cùng các giai đoạn: ${L.moreD}/${L.moreN} phần lõi.</p></div>` : "";
+    const mathCard = L ? `<div class="card rm-mathcard"><h3>Toán theo course</h3><p class="meta">Thứ 5 học lý thuyết của course đang học, Chủ nhật chứng minh các định lý của course đó (kèm vài phép tính tay cỡ nhỏ) và sổ giấy bút. Xong lý thuyết (không tính việc Tuỳ chọn, Khi cần, Tra cứu) thì sang course sau.</p><ol class="rm-courses">${L.courses.map(c => `<li class="${c.cur ? "cur" : c.thD === c.thN && c.exD === c.exN ? "done" : ""}"><b>${esc(c.k)} ${esc(c.name)}</b>${c.cur ? ' <span class="chip on">Đang học</span>' : ""}<span class="meta">Lý thuyết ${c.thD}/${c.thN} · chứng minh ${c.exD}/${c.exN}</span></li>`).join("")}</ol><p class="meta">Sổ chứng minh ML/RL đi cùng các giai đoạn: ${L.moreD}/${L.moreN} phần lõi.</p></div>` : "";
     return `<div class="card"><p>${C.META.phasesNote}</p></div>` + mathCard + C.PHASES.map(p => {
       const ts = ALL.filter(t => t.ph === p.k), dn = ts.filter(t => isDone(t.id)).length, gs = ts.filter(t => t.c === "gate"), gd = gs.filter(t => isDone(t.id)).length;
       const weeks = p.k === "w0" ? "Tuần 0" : `Tuần ${p.w0}–${p.w1}${p.k === "pm" ? "+" : ""}`;
