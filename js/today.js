@@ -33,7 +33,7 @@
     const s = r.slot;
     return `<p class="meta">Tuần ${r.week} · ${esc(r.phase)}${s.h ? ` · ${s.h} giờ theo khung` : ""}${r.offline ? " · bản lưu trên thiết bị" : ""}</p>
       ${r.kind && r.kind.k !== "normal" ? `<p class="td-kind ${esc(r.kind.k)}"><b>${r.kind.k === "rest" ? "Tuần nghỉ" : "Tuần nhẹ"}</b> · ${esc(r.kind.t)}</p>` : ""}
-      <h3 class="td-slot">${esc(s.t)}</h3><p class="meta">${esc(s.x)}</p>
+      <h3 class="td-slot">${esc(s.t)}</h3>${r.math ? `<p class="td-math"><b>${esc(r.math)}</b></p>` : ""}<p class="meta">${esc(s.x)}</p>
       ${r.started ? "" : `<p class="td-warn">Chưa đặt ngày bắt đầu tuần 0 nên tạm coi tuần này là tuần 0. Đặt ở <a href="#/roadmap/today" data-go>Roadmap</a>.</p>`}
       ${r.tasks.length ? `<ul class="td-tasks">${r.tasks.map(t => `<li class="${t.gate ? "gate" : ""}${t.done ? " done" : ""}"><input type="checkbox" id="td-${esc(t.id)}" data-t="${esc(t.id)}"${t.done ? " checked" : ""}><label for="td-${esc(t.id)}">${esc(t.t)}${t.from ? `<span class="td-from">${esc(t.from)}</span>` : ""}</label><span class="td-go">${t.s ? `<a href="${esc(t.s)}" data-go title="Mở phần cần học trong app">Học ▶</a>` : ""}<a href="#/roadmap/do/${esc(t.id)}" data-go title="Bàn làm việc: tài liệu, ghi chép, Claude">Làm ▶</a></span></li>`).join("")}</ul>
         ${r.left > r.tasks.length ? `<p class="meta"><a href="#/roadmap/today" data-go>+ ${r.left - r.tasks.length} việc khác nếu còn thời gian</a></p>` : ""}` : `<p>${esc(r.note)}</p>`}

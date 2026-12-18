@@ -136,6 +136,23 @@
     return out;
   }
   const optional = t => /^\((Tuỳ chọn|Khi cần|Tra cứu)\)/.test(t.t);
+  /* Math as courses (content MATH): Thursday takes the theory of the first course whose required theory is unfinished,
+     Sunday the exercises of the courses started so far, interleaved with the pen-and-paper books of the phases reached.
+     Courses are not tied to the phase calendar: a course that runs late simply continues. */
+  function mathLanes(idx) {
+    const M = C.MATH; if (!M || !M.courses) return null;
+    const byId = id => ALL.find(t => t.id === id), req = id => { const t = byId(id); return !!t && !optional(t); };
+    const rank = t => C.PHASES.findIndex(x => x.k === t.ph);
+    const curI = M.courses.findIndex(c => c.th.some(id => req(id) && !isDone(id)));
+    const courses = M.courses.map((c, k) => { const thR = c.th.filter(req), exR = c.ex.filter(req); return { k: c.k, name: c.name, thD: thR.filter(isDone).length, thN: thR.length, exD: exR.filter(isDone).length, exN: exR.length, cur: k === curI }; });
+    const started = curI < 0 ? M.courses.length : curI + 1;
+    const th = curI < 0 ? [] : M.courses[curI].th.filter(id => !isDone(id)).sort((a, b) => req(b) - req(a)).map(byId).filter(Boolean);
+    const exC = M.courses.slice(0, started).flatMap(c => c.ex).filter(id => req(id) && !isDone(id)).map(byId);
+    const exM = M.more.map(byId).filter(t => t && !isDone(t.id) && !optional(t) && rank(t) <= idx);
+    const ex = []; for (let k = 0; k < Math.max(exC.length, exM.length); k++) { if (exC[k]) ex.push(exC[k]); if (exM[k]) ex.push(exM[k]); }
+    const more = M.more.map(byId).filter(t => t && !optional(t));
+    return { cur: curI < 0 ? null : courses[curI], courses, th, ex, moreD: more.filter(t => isDone(t.id)).length, moreN: more.length };
+  }
   function plan() {
     const i = todayIdx(), s = C.SLOTS[i], w = weekIndex(), p = phaseOf(w), idx = C.PHASES.indexOf(p), lg = logFor(isoWeek(new Date())), today = ymd(new Date());
     let cats = s.c.slice(); if (p.k === "w0" || cats.length) cats.unshift("setup");   // unfinished setup work rides along on every study day
@@ -145,6 +162,15 @@
     let pool = earlier.concat(ALL.filter(t => t.ph === p.k && cats.includes(t.c) && !isDone(t.id))), note = earlier.length ? `Còn ${earlier.length} việc chưa xong của giai đoạn trước, xếp lên đầu; sau đó là ${p.name}.` : `Lấy từ ${p.name}, các việc chưa xong thuộc nhóm của buổi hôm nay.`;
     if (!pool.length && s.c.length && C.PHASES[idx + 1]) { pool = ALL.filter(t => t.ph === C.PHASES[idx + 1].k && cats.includes(t.c) && !isDone(t.id)); note = `Nhóm này của ${p.name} đã xong. Gợi ý xem trước ${C.PHASES[idx + 1].name}.`; }
     if (!s.c.length) note = "Hôm nay là ngày dự phòng. Nếu còn việc tồn trong tuần, làm ở đây.";
+    // Math and exercises come from the course lanes, not from the phase.
+    const L = mathLanes(idx); let math = "";
+    if (L) {
+      const lane = (cats.includes("math") ? L.th : []).concat(cats.includes("pp") ? L.ex : []);
+      const rest = pool.filter(t => t.c !== "math" && t.c !== "pp");
+      pool = rest.filter(t => t.c === "setup").concat(lane, rest.filter(t => t.c !== "setup"));
+      if (cats.includes("math")) math = L.cur ? `Toán · ${L.cur.k} ${L.cur.name} · lý thuyết ${L.cur.thD}/${L.cur.thN}` : "Toán · đã xong lý thuyết các course";
+      if (cats.includes("pp")) math = L.cur ? `Toán · bài tập ${L.cur.k} ${L.cur.name} ${L.cur.exD}/${L.cur.exN} · sổ giấy bút ${L.moreD}/${L.moreN}` : `Toán · bài tập và sổ giấy bút ${L.moreD}/${L.moreN}`;
+    }
     const kind = weekKind(w);
     if (kind.k === "rest") {   // the quarterly review comes first in a rest week
       const qr = ALL.filter(t => t.ph === p.k && /^qr-/.test(t.id) && !isDone(t.id));
@@ -168,7 +194,7 @@
     const tasks = planned.map(byId).filter(Boolean);
     const extra = pool.filter(t => !planned.includes(t.id) && !later.has(t.id));
     const upcoming = Object.keys(mv).filter(id => mv[id].d > today).sort((a, b) => mv[a].d < mv[b].d ? -1 : 1).map(byId).filter(Boolean);
-    return { i, s, p, idx, lg, cats, pool, tasks, extra, upcoming, mv, note, kind, target: weekTarget(w), week: Math.max(0, w), started: !!S.start.v };
+    return { i, s, p, idx, lg, cats, pool, tasks, extra, upcoming, mv, note, kind, math, L, target: weekTarget(w), week: Math.max(0, w), started: !!S.start.v };
   }
   // The "moved from" line and the move control shown under a task.
   const fromNote = (P, id) => P.mv[id] && P.mv[id].from ? `Dời từ ${dayLabel(P.mv[id].from)} (buổi bị lỡ)` : P.mv[id] && P.mv[id].user ? "Bạn đã dời sang hôm nay" : "";
@@ -185,14 +211,16 @@
         ${tasks.length ? `<ul class="rm-tasks">${tasks.map(li).join("")}</ul>` : `<p>${P.started ? "Hôm nay không có việc lên lịch." : "Đặt ngày bắt đầu tuần 0 ở trên để app bắt đầu lên kế hoạch từng buổi."}</p>`}
         ${extra.length && s.c.length ? `<h4>Nếu còn thời gian</h4><ul class="rm-tasks">${extra.slice(0, Math.max(2, 5 - tasks.length)).map(t => taskLi(t)).join("")}</ul>` : ""}</div>`;
     const upCard = upcoming.length ? `<div class="card rm-up"><h3>Việc đã dời</h3><p class="meta">Mỗi việc hiện lại đúng ngày hẹn. Đổi ngày, hoặc trả về hàng đợi để nó vào buổi kế tiếp cùng nhóm.</p><ul class="rm-tasks">${upcoming.map(li).join("")}</ul></div>` : "";
-    return `${kind.k !== "normal" ? `<div class="card rm-kind ${kind.k}"><b>${kindLabel(kind.k)}</b> · ${esc(kind.t)}</div>` : ""}<div class="card rm-slot"><p class="meta">${s.h ? s.h + " giờ theo khung" : "Không tính giờ"} · ${esc(s.d)} ${fmtD(new Date())}</p><h2>${esc(s.t)}</h2><p>${esc(s.x)}</p>
+    return `${kind.k !== "normal" ? `<div class="card rm-kind ${kind.k}"><b>${kindLabel(kind.k)}</b> · ${esc(kind.t)}</div>` : ""}<div class="card rm-slot"><p class="meta">${s.h ? s.h + " giờ theo khung" : "Không tính giờ"} · ${esc(s.d)} ${fmtD(new Date())}</p><h2>${esc(s.t)}</h2>${P.math ? `<p class="rm-math"><b>${esc(P.math)}</b></p>` : ""}<p>${esc(s.x)}</p>
         <div class="rm-row"><label for="rmTodayH">Giờ đã học hôm nay</label><input type="number" id="rmTodayH" min="0" max="16" step="0.5" inputmode="decimal" value="${lg && lg.h[i] ? lg.h[i] : ""}"><span class="meta">Tuần này: ${fmtH(sumH(lg))} / ${fmtH(target)} giờ</span></div></div>
       ${planCard}${upCard}
       ${gates.length ? `<div class="card"><h3>Cổng của giai đoạn hiện tại</h3><p class="meta">Tự đánh giá hằng tháng. Chỉ sang giai đoạn sau khi qua hết các cổng.</p><ul class="rm-tasks">${gates.map(t => taskLi(t)).join("")}</ul></div>` : ""}`;
   }
   function vPlan() {
     const cur = phaseOf(weekIndex());
-    return `<div class="card"><p>${C.META.phasesNote}</p></div>` + C.PHASES.map(p => {
+    const L = mathLanes(C.PHASES.indexOf(cur));
+    const mathCard = L ? `<div class="card rm-mathcard"><h3>Toán theo course</h3><p class="meta">Thứ 5 học lý thuyết của course đang học, Chủ nhật làm bài tập của course đó và sổ giấy bút. Xong lý thuyết (không tính việc Tuỳ chọn, Khi cần, Tra cứu) thì sang course sau.</p><ol class="rm-courses">${L.courses.map(c => `<li class="${c.cur ? "cur" : c.thD === c.thN && c.exD === c.exN ? "done" : ""}"><b>${esc(c.k)} ${esc(c.name)}</b>${c.cur ? ' <span class="chip on">Đang học</span>' : ""}<span class="meta">Lý thuyết ${c.thD}/${c.thN} · bài tập ${c.exD}/${c.exN}</span></li>`).join("")}</ol><p class="meta">Sổ giấy bút ML/DL/RL đi cùng các giai đoạn: ${L.moreD}/${L.moreN} phần lõi.</p></div>` : "";
+    return `<div class="card"><p>${C.META.phasesNote}</p></div>` + mathCard + C.PHASES.map(p => {
       const ts = ALL.filter(t => t.ph === p.k), dn = ts.filter(t => isDone(t.id)).length, gs = ts.filter(t => t.c === "gate"), gd = gs.filter(t => isDone(t.id)).length;
       const weeks = p.k === "w0" ? "Tuần 0" : `Tuần ${p.w0}–${p.w1}${p.k === "pm" ? "+" : ""}`;
       const body = C.ORDER.map(c => { const g = ts.filter(t => t.c === c); return g.length ? `<div><p class="rm-gh">${esc(C.CAT[c])}</p><ul class="rm-tasks">${g.map(t => taskLi(t)).join("")}</ul></div>` : ""; }).join("");
@@ -303,7 +331,7 @@
     } catch (e) { err = e.message === "401" ? "Helper từ chối key." : "Không kết nối được helper."; }
     if (!C) return { ok: false, err: err || "Chưa có lộ trình trên thiết bị này." };
     prep(); const P = plan();
-    return { ok: true, offline: !!err, slot: P.s, phase: P.p.name, week: P.week, started: P.started, note: P.note, tasks: P.tasks.map(t => ({ id: t.id, t: t.t, u: t.u, s: t.s, gate: t.c === "gate", done: isDone(t.id), from: fromNote(P, t.id) })), kind: P.kind, target: P.target,
+    return { ok: true, offline: !!err, slot: P.s, phase: P.p.name, week: P.week, started: P.started, note: P.note, tasks: P.tasks.map(t => ({ id: t.id, t: t.t, u: t.u, s: t.s, gate: t.c === "gate", done: isDone(t.id), from: fromNote(P, t.id) })), kind: P.kind, target: P.target, math: P.math,
       left: P.tasks.length + (P.s.c.length ? P.extra.length : 0), moved: P.upcoming.length, hToday: P.lg ? P.lg.h[P.i] || 0 : 0, hWeek: sumH(P.lg) };
   }
   function tick(id, v) { S.done[id] = { v: !!v, t: now() }; changed(); }
