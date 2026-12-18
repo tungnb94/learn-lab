@@ -1,0 +1,117 @@
+<p>This lesson covers why estimated covariance matrices destabilise mean-variance optimisers and how random matrix theory separates noise from signal in their spectrum: the material of MLAM ch. 2 (at chapter level), the Marchenko–Pastur law, and the empirical finding of Laloux, Cizeau, Bouchaud &amp; Potters (1999). The "Markowitz's curse" framing is also in López de Prado (2016) and AFML ch. 16.</p>
+
+<h3>Why sample covariance matrices break optimisers</h3>
+<h4>The two optimisers and their inverse</h4>
+<p>With $N$ assets, covariance matrix $\Sigma$ and expected excess returns $\mu$, the two portfolios used throughout this module are</p>
+$$w_{\text{MV}}=\frac{\Sigma^{-1}\mathbf 1}{\mathbf 1'\Sigma^{-1}\mathbf 1}\quad\text{(minimum variance)},\qquad w_{\text{MS}}\propto\Sigma^{-1}\mu\quad\text{(maximum Sharpe)}.$$
+<p>The first solves $\min_w w'\Sigma w$ subject to $\mathbf 1'w=1$: the Lagrangian $w'\Sigma w-2\lambda(\mathbf 1'w-1)$ has gradient $2\Sigma w-2\lambda\mathbf 1$, so $w=\lambda\Sigma^{-1}\mathbf 1$ and the budget fixes $\lambda$. The second maximises $w'\mu/\sqrt{w'\Sigma w}$, which is scale-free; its first-order condition gives $\Sigma w\propto\mu$. Both are linear in $\Sigma^{-1}$.</p>
+<div class="thm"><p><strong>Result (inverse in the eigenbasis).</strong> If $\Sigma=W\Lambda W'$ with orthonormal eigenvectors $w_i$ and eigenvalues $\lambda_1\ge\dots\ge\lambda_N\gt0$, then</p>
+$$\Sigma^{-1}=W\Lambda^{-1}W'=\sum_{i=1}^N\lambda_i^{-1}w_iw_i',\qquad \Sigma^{-1}\mu=\sum_{i=1}^N\frac{w_i'\mu}{\lambda_i}\,w_i.$$</div>
+<p><em>Proof.</em> $W\Lambda W'\cdot W\Lambda^{-1}W'=W\Lambda\Lambda^{-1}W'=WW'=I$, using $W'W=I$. Expanding the product column by column gives the sum. $\blacksquare$</p>
+<p>The optimiser decomposes the problem along the principal portfolios $w_i$ and scales each by $1/\lambda_i$. The directions with the <em>smallest</em> variance get the largest weight. In an equity correlation matrix those are typically long/short combinations of very similar stocks (two share classes, two banks, two oil majors), whose spread looks almost riskless in the sample.</p>
+
+<h4>A two-asset example</h4>
+<p>For two assets with volatilities $\sigma_1,\sigma_2$ and correlation $\rho$, the correlation matrix $\begin{pmatrix}1&\rho\\\rho&1\end{pmatrix}$ has eigenvalues $1+\rho$ (eigenvector $(1,1)/\sqrt2$, the "market") and $1-\rho$ (eigenvector $(1,-1)/\sqrt2$, the spread). Its condition number is $(1+\rho)/(1-\rho)$. Solving the minimum-variance problem directly,</p>
+$$w_1=\frac{\sigma_2^2-\rho\sigma_1\sigma_2}{\sigma_1^2+\sigma_2^2-2\rho\sigma_1\sigma_2},\qquad w_2=1-w_1.$$
+<div class="ex"><p><strong>Worked example (sensitivity to one correlation).</strong> Take $\sigma_1=10\%$, $\sigma_2=12\%$.</p>
+<table><thead><tr><th>$\rho$</th><th>eigenvalues</th><th>condition number</th><th>$w_1$</th><th>$w_2$</th></tr></thead>
+<tbody>
+<tr><td>0.80</td><td>1.80, 0.20</td><td>9</td><td>0.923</td><td>0.077</td></tr>
+<tr><td>0.85</td><td>1.85, 0.15</td><td>12.3</td><td>1.050</td><td>−0.050</td></tr>
+<tr><td>0.90</td><td>1.90, 0.10</td><td>19</td><td>1.286</td><td>−0.286</td></tr>
+<tr><td>0.95</td><td>1.95, 0.05</td><td>39</td><td>1.875</td><td>−0.875</td></tr>
+</tbody></table>
+<p>For $\rho=0.9$: numerator $0.0144-0.9\times0.012=0.0036$, denominator $0.01+0.0144-0.0216=0.0028$, so $w_1=1.286$. A change in the correlation of $0.05$, larger than the standard error on a year of daily data ($(1-\rho^2)/\sqrt T\approx0.017$ at $\rho=0.85$, $T=252$) but within the error on five years of monthly data ($\approx0.036$) and well within the drift of realised correlations from one window to the next, moves the portfolio from long-only to a leveraged spread. Maximum Sharpe is just as fragile: with $\mu=(5\%,7\%)$, the normalised weights are $(0.03,0.97)$ at $\rho=0.85$ and $(-0.29,1.29)$ at $\rho=0.90$.</p></div>
+<p>The pattern generalises: the more correlated the assets, the smaller the smallest eigenvalue, the larger the condition number, and the more the solution depends on small errors. López de Prado calls this <strong>Markowitz's curse</strong>: diversification is most needed when assets are highly correlated, which is exactly when the optimiser is least stable.</p>
+
+<h4>Noise makes the spectrum wider</h4>
+<p>The sample covariance has $N(N+1)/2$ free parameters estimated from $NT$ numbers. When $N/T$ is not small, the estimation errors do not just add noise to each entry: they distort the spectrum in a systematic direction.</p>
+<div class="thm"><p><strong>Result (eigenvalue bias).</strong> If $S$ is an unbiased estimator of $\Sigma$, then $\mathbb{E}[\lambda_{\min}(S)]\le\lambda_{\min}(\Sigma)$ and $\mathbb{E}[\lambda_{\max}(S)]\ge\lambda_{\max}(\Sigma)$.</p></div>
+<p><em>Proof.</em> By the Rayleigh quotient, $\lambda_{\min}(S)=\min_{\lVert v\rVert=1}v'Sv$. For the fixed unit vector $v^*$ that attains $\lambda_{\min}(\Sigma)$, $\lambda_{\min}(S)\le v^{*\prime}Sv^*$. Take expectations: $\mathbb{E}[\lambda_{\min}(S)]\le v^{*\prime}\Sigma v^*=\lambda_{\min}(\Sigma)$. The same argument with a maximum gives the other inequality. $\blacksquare$</p>
+<p>In words: for every fixed portfolio the sample variance is unbiased, but the optimiser does not hold a fixed portfolio, it picks the one that <em>looks</em> least risky, and that choice exploits the noise. The trace is preserved on average ($\mathbb{E}[\operatorname{tr}S]=\operatorname{tr}\Sigma$), so mass moves from the middle of the spectrum to both ends: the smallest eigenvalues are too small, the largest too large, and the condition number explodes. In a simulation with $N=500$ uncorrelated standard normal series and $T=1000$ observations, every true eigenvalue of the correlation matrix is $1$, yet the sample eigenvalues range from about $0.09$ to $2.83$, a condition number of about $31$ for a matrix whose true condition number is $1$.</p>
+<p>Two distinct problems are mixed here and should be kept apart: <strong>noise</strong> (finite-sample error in the estimate) and <strong>signal structure</strong> (a dominant market mode and clusters, which make the true matrix ill-conditioned even without noise). Denoising targets the first; clustering-based allocation (a later lesson) targets the second.</p>
+
+<h3>The Marchenko–Pastur benchmark</h3>
+<p>To tell noise eigenvalues from signal eigenvalues, we need to know what the spectrum of a pure-noise matrix looks like. Random matrix theory gives the answer in the limit of many assets.</p>
+<div class="thm"><p><strong>Result (Marchenko–Pastur law).</strong> Let $X\in\mathbb{R}^{T\times N}$ have IID entries with mean zero and variance $\sigma^2$, and let $C=X'X/T$. Let $N,T\to\infty$ with $q=T/N$ fixed, $q\ge1$. Then the empirical distribution of the eigenvalues of $C$ converges to the distribution with density</p>
+$$f(\lambda)=\frac{q}{2\pi\sigma^2\lambda}\sqrt{(\lambda_+-\lambda)(\lambda-\lambda_-)},\qquad \lambda\in[\lambda_-,\lambda_+],\qquad \lambda_\pm=\sigma^2\left(1\pm\sqrt{1/q}\right)^2,$$
+<p>and $f=0$ outside $[\lambda_-,\lambda_+]$. For $q\lt1$ the same formula holds for the non-zero eigenvalues, with an additional mass $1-q$ at zero (the matrix has rank $T\lt N$).</p></div>
+<p>The convention $q=T/N$ follows MLAM; many random-matrix texts use the reciprocal $N/T$. The proof (by the method of moments or the Stieltjes transform) is beyond what this module needs. Its main idea can be seen in the first two moments of the spectrum, which are easy to compute.</p>
+<p><strong>Why the spectrum spreads: the second moment.</strong> The average eigenvalue is $\frac1N\operatorname{tr}C=\frac1N\sum_iC_{ii}\to\sigma^2$, since each diagonal entry is a sample variance. The average squared eigenvalue is $\frac1N\operatorname{tr}(C^2)=\frac1N\sum_{i,j}C_{ij}^2$. The $N$ diagonal terms contribute about $N\sigma^4$. Each of the $N(N-1)$ off-diagonal entries is a sample covariance of two independent series, with mean $0$ and variance $\sigma^4/T$, so they contribute about $N^2\sigma^4/T$. Hence</p>
+$$\frac1N\operatorname{tr}(C^2)\approx\sigma^4\left(1+\frac NT\right)=\sigma^4\left(1+\frac1q\right),\qquad\text{so the eigenvalues have variance}\approx\frac{\sigma^4}{q}.$$
+<p>The true matrix $\sigma^2I$ has all eigenvalues equal, with zero dispersion. The sample has dispersion $\sigma^4/q$, which does not vanish as $N$ grows unless $T$ grows faster. Each off-diagonal error is small ($1/\sqrt T$), but there are $N^2$ of them, and they add up in the spectrum. The Marchenko–Pastur density has exactly this mean $\sigma^2$ and variance $\sigma^4/q$ (both can be checked by numerical integration).</p>
+<div class="ex"><p><strong>Worked example (edges).</strong> For a correlation matrix of pure noise, $\sigma^2=1$.</p>
+<ul>
+<li>$N=500$, $T=1000$: $q=2$, $\sqrt{1/q}\approx0.707$, so $\lambda_-=(0.293)^2\approx0.086$ and $\lambda_+=(1.707)^2\approx2.914$. The simulation above, with sample range $0.09$ to $2.83$, sits inside this band.</li>
+<li>$q=5$: band $[0.31,2.09]$. $q=10$: band $[0.47,1.73]$.</li>
+<li>Even at ten observations per asset, pure noise produces eigenvalues more than 70% above their true value.</li>
+</ul></div>
+<p>Eigenvalues of an empirical correlation matrix that lie inside the band are statistically indistinguishable from noise; those above $\lambda_+$ carry signal. Laloux, Cizeau, Bouchaud and Potters (1999) found that for S&amp;P 500 stocks the overwhelming majority of eigenvalues sit inside the band, with a market mode and a handful of sector-like modes outside it. That is the empirical basis of everything that follows: a large equity correlation matrix has only a few reliable directions, and an optimiser that inverts the whole matrix is mostly trading noise.</p>
+
+<h3>Fitting MP to real eigenvalues</h3>
+<p>In real data the bulk is not centred at $\sigma^2=1$: the signal eigenvalues absorb part of the trace, so the noise variance is $\sigma^2\lt1$ for a correlation matrix. The trace of an $N\times N$ correlation matrix is $N$. If $K$ signal eigenvalues take $\sum_{i\le K}\lambda_i$ of it, the remaining $N-K$ eigenvalues average $(N-\sum_{i\le K}\lambda_i)/(N-K)$, which is roughly the scale $\sigma^2$ of the noise bulk. A market mode with $\lambda_1=30$ in a 100-stock matrix already pulls $\sigma^2$ down to about $0.7$. Using $\sigma^2=1$ would put $\lambda_+$ too high and misclassify weaker signal eigenvalues as noise. The MLAM recipe fits $\sigma^2$ by matching densities:</p>
+<ol>
+<li>Compute the eigenvalues of the empirical correlation matrix.</li>
+<li>Fit a kernel density estimate (Gaussian kernel, bandwidth around 0.01–0.25 depending on $N$) to the eigenvalues.</li>
+<li>For candidate $\sigma^2$, evaluate the MP density at the same grid points and minimise the sum of squared differences.</li>
+<li>Set $\lambda_+=\hat\sigma^2(1+\sqrt{1/q})^2$ and let $K=\#\{\lambda_i\gt\lambda_+\}$ be the number of signal factors.</li>
+</ol>
+<div class="ex"><p><strong>Worked example (a simulated sector market).</strong> Simulate $N=100$ stocks in four sectors of 25 over $T=500$ days ($q=5$). Each stock loads $0.5$ on a market factor and $0.4$ on its sector factor, with idiosyncratic noise making unit variance. The true correlation is $0.25$ between sectors and $0.41$ within a sector. Its eigenvalues are $29.59$, then $4.59$ three times, then $0.59$ for the remaining 96. (There are four signal eigenvalues, not five: the market loading is the same for all stocks and is spanned by the four sector indicators.)</p>
+<ul>
+<li>The sample eigenvalues are $27.81, 5.32, 4.68, 4.36$, then $1.22, 1.17, 1.14,\dots$ down to $0.20$. The noise bulk, whose true value is $0.59$ everywhere, now spreads from $0.20$ to $1.22$.</li>
+<li>Trace argument: $(100-27.81-5.32-4.68-4.36)/96\approx57.83/96\approx0.602$, close to the true bulk value $0.59$.</li>
+<li>KDE fit: with bandwidth $0.01$, $\hat\sigma^2\approx0.618$ and $\lambda_+\approx1.29$; with $0.05$, $0.621$ and $1.30$; with $0.1$, $0.643$ and $1.35$; with $0.25$, $0.745$ and $1.56$. In every case $K=4$.</li>
+<li>With $\sigma^2=1$, $\lambda_+=(1+\sqrt{0.2})^2\approx2.09$, which also gives $K=4$ here because the sector eigenvalues are strong; a weaker sector factor sitting between $1.3$ and $2.1$ would have been lost.</li>
+</ul></div>
+<p>Equity returns are not IID (volatility clustering, heavy tails, cross-sectional heteroskedasticity), so the fitted band is an approximation. In practice standardise returns (or use correlations of vol-scaled returns), check the fit visually, and treat $K$ as a robust count rather than an exact one; small changes in bandwidth should not move $K$ by more than one or two.</p>
+
+<pre><code class="language-python">import numpy as np
+from scipy.optimize import minimize_scalar
+from sklearn.neighbors import KernelDensity
+
+def mp_pdf(var, q, pts=1000):
+    lmin, lmax = var * (1 - (1/q)**0.5)**2, var * (1 + (1/q)**0.5)**2
+    x = np.linspace(lmin, lmax, pts)
+    pdf = q / (2 * np.pi * var * x) * np.sqrt((lmax - x) * (x - lmin))
+    return x, pdf
+
+def kde_at(obs, x, bw=0.01):
+    kd = KernelDensity(kernel="gaussian", bandwidth=bw).fit(obs.reshape(-1, 1))
+    return np.exp(kd.score_samples(x.reshape(-1, 1)))
+
+def fit_mp(evals, q, bw=0.01):
+    def sse(var):
+        x, pdf = mp_pdf(var, q)
+        return ((kde_at(evals, x, bw) - pdf) ** 2).sum()
+    var = minimize_scalar(sse, bounds=(1e-5, 1 - 1e-5), method="bounded").x
+    return var, var * (1 + (1/q)**0.5)**2          # sigma^2, lambda_plus
+
+def denoise_constant(corr, n_facts):
+    evals, evecs = np.linalg.eigh(corr)
+    idx = evals.argsort()[::-1]; evals, evecs = evals[idx], evecs[:, idx]
+    ev = evals.copy()
+    ev[n_facts:] = ev[n_facts:].mean()                 # preserve trace
+    c = evecs @ np.diag(ev) @ evecs.T
+    d = np.sqrt(np.diag(c))
+    return c / np.outer(d, d)                          # back to unit diagonal
+</code></pre>
+<p>The KDE is fitted to all eigenvalues, including the signal ones; with a small bandwidth they contribute little density on the bulk's grid, but a few very large eigenvalues still distort the fit for large bandwidths, which is why the fitted $\sigma^2$ drifts upward with the bandwidth in the example. Removing the obvious signal eigenvalues before fitting, or fitting only on $[0,\lambda_+]$ iteratively, are common refinements.</p>
+
+<h4>What breaks on real equity data</h4>
+<ul>
+<li><strong>Common volatility.</strong> The MP law assumes IID rows. If all stocks share a time-varying volatility, the rows are not identically distributed and the bulk widens. In a simulation with $N=500$ uncorrelated series and $T=1000$ days that share one volatility factor $s_t=e^{0.5z_t}$ ($z_t$ standard normal, so the log-volatility has standard deviation $0.5$), the largest correlation eigenvalue ranged from about $8$ to $15$ across three seeds and 32 to 34 eigenvalues exceeded the MP edge $2.91$, all of them noise. The size of the largest eigenvalue depends strongly on the seed and on the vol-of-vol. Standardising each day's returns by a volatility forecast before computing correlations removes most of this effect.</li>
+<li><strong>Effective sample size.</strong> Exponentially weighted covariances use fewer effective observations than the window length. The right $q$ is the effective $T$ divided by $N$, and it is usually much smaller than the nominal one.</li>
+<li><strong>Non-stationarity.</strong> A correlation structure that changes within the window (a crisis, a sector rotation) creates eigenvalues that are neither noise nor stable signal. A two-year window that straddles a regime change can show an extra "factor" that will not persist.</li>
+<li><strong>Small $N$.</strong> The law is asymptotic. With $N=49$ industry portfolios the edges are fuzzy and $K$ is sensitive to the bandwidth; report $K$ for several bandwidths.</li>
+<li><strong>Eigenvectors are noisy too.</strong> MP tells you which eigenvalues to distrust. It says nothing about how well the sample eigenvectors of the signal eigenvalues are estimated, and those matter for maximum-Sharpe portfolios.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Mean-variance weights are linear in $\Sigma^{-1}=\sum_i\lambda_i^{-1}w_iw_i'$, so they are dominated by the smallest eigenvalues.</li>
+<li>For any unbiased $S$, the smallest sample eigenvalue is biased down and the largest up (Rayleigh quotient argument); the condition number explodes.</li>
+<li>For pure noise with $q=T/N$, eigenvalues fill $[\sigma^2(1-\sqrt{1/q})^2,\sigma^2(1+\sqrt{1/q})^2]$ with the Marchenko–Pastur density, mean $\sigma^2$ and variance $\sigma^4/q$.</li>
+<li>Eigenvalues above $\lambda_+$ are signal; in large equity matrices they are a market mode and a few sector modes.</li>
+<li>Fit $\sigma^2\lt1$ by matching a KDE of the eigenvalues; the trace taken by the signal explains why. Check that $K$ is stable across bandwidths.</li>
+<li>Common volatility, short effective samples and regime changes widen the bulk and create spurious "factors".</li>
+</ul>

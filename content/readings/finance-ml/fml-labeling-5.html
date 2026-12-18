@@ -1,0 +1,120 @@
+<p>This lesson covers bet sizing from predicted probabilities, the averaging of active bets, size discretisation and dynamic position sizing with limit prices, from López de Prado, <em>Advances in Financial Machine Learning</em> (AFML), ch. 10, and assembles the labeling pipeline of this module.</p>
+
+<h3>From probabilities to bet sizes</h3>
+<p>The previous lessons produced, for each event $i$, a side $s_i\in\{-1,+1\}$ and (from a meta-labeling or direct classifier) a probability $p_i$ that the bet in that direction succeeds. A portfolio needs a number: what fraction of the maximum position to hold. The sizing function maps $(s_i,p_i)$ to a size $m_i\in[-1,1]$, where $\pm1$ means the full allowed position.</p>
+<p>The requirements are natural. The size should be zero when the model has no edge ($p_i=1/2$ for a binary bet), increase monotonically with $p_i$, take the sign of the side, and stay within $[-1,1]$. Many functions satisfy these; AFML's choice goes through a test statistic.</p>
+
+<h4>The Gaussian-CDF mapping</h4>
+<p>For a binary outcome with success probability $p$, consider the null hypothesis $H_0:p=1/2$ (no edge). Standardising the distance from the null by the standard deviation of one Bernoulli trial gives</p>
+$$z=\frac{p-\tfrac12}{\sqrt{p(1-p)}}.$$
+<p>The size is then</p>
+$$m=s\,\big(2\,\Phi(z)-1\big)\in[-1,1],$$
+<p>where $\Phi$ is the standard normal CDF. For $z\gt0$, $2\Phi(z)-1=\mathbb{P}[|Z|\lt z]$, the probability mass that a standard normal places within $z$ of zero, so the size measures how far the edge is from "no edge" on a probability scale.</p>
+<div class="thm"><p><strong>Properties.</strong> As a function of $p\in(0,1)$ for $s=+1$: (i) $m=0$ at $p=1/2$, (ii) $m$ is strictly increasing in $p$, (iii) $m\to1$ as $p\to1$, and (iv) near $p=1/2$, $m\approx4\varphi(0)\,(p-\tfrac12)\approx1.596\,(p-\tfrac12)$.</p></div>
+<p><em>Proof.</em> (i) is immediate. (ii): differentiating $z=(p-\tfrac12)\,(p(1-p))^{-1/2}$,</p>
+$$z'(p)=(p(1-p))^{-3/2}\Big[p(1-p)+\big(p-\tfrac12\big)^2\Big]=\tfrac14\,(p(1-p))^{-3/2}\gt0,$$
+<p>because $p(1-p)+(p-\tfrac12)^2=\tfrac14$. Since $\Phi$ is increasing, so is $m$. (iii): $z\to\infty$ as $p\to1$. (iv): $z(1/2)=0$ and $z'(1/2)=\tfrac14\cdot8=2$, so $z\approx2(p-\tfrac12)$, and $m=2\Phi(z)-1\approx2\varphi(0)\,z=4\varphi(0)(p-\tfrac12)$ with $4\varphi(0)=4/\sqrt{2\pi}=1.596$. $\blacksquare$</p>
+<div class="ex"><p><strong>Sizes for a few probabilities.</strong></p>
+<table><thead><tr><th>$p$</th><th>0.55</th><th>0.60</th><th>0.70</th><th>0.80</th><th>0.90</th></tr></thead>
+<tbody><tr><td>$z$</td><td>0.101</td><td>0.204</td><td>0.436</td><td>0.750</td><td>1.333</td></tr>
+<tr><td>$m=2\Phi(z)-1$</td><td>0.080</td><td>0.162</td><td>0.337</td><td>0.547</td><td>0.818</td></tr>
+<tr><td>$2p-1$ (Kelly, even-money bet)</td><td>0.10</td><td>0.20</td><td>0.40</td><td>0.60</td><td>0.80</td></tr></tbody></table>
+<p>For $p=0.6$: $z=0.1/\sqrt{0.24}=0.1/0.4899=0.204$ and $m=2\Phi(0.204)-1=0.162$. For $p=0.8$: $z=0.3/0.4=0.75$ and $m=0.547$. The last row is the Kelly fraction for an even-money bet, shown only for comparison: the Gaussian-CDF map is slightly more conservative than Kelly for moderate probabilities, then overtakes it close to $p=1$.</p></div>
+
+<h4>More than two classes</h4>
+<p>For a classifier with $K$ classes and predicted probability $\tilde p$ for the top class, the no-edge benchmark is $1/K$:</p>
+$$z=\frac{\tilde p-1/K}{\sqrt{\tilde p(1-\tilde p)}},\qquad m=s\,\big(2\Phi(z)-1\big),$$
+<p>with $s$ the side associated with the predicted class. For $K=3$ and $\tilde p=0.5$, $z=(0.5-0.333)/0.5=0.333$ and $m=0.261$: a top-class probability of one half is a meaningful edge when there are three classes. In meta-labeling, $K=2$, $p=\hat p_i$ from the secondary model and $s=s_i$ from the primary.</p>
+
+<h4>Why this shape</h4>
+<p>The mapping is flat near $p=1/2$ in the sense that low-conviction predictions get small positions (about 1.6 units of size per unit of edge), which limits turnover from noise in $\hat p$. It saturates near 1, so a probability of 0.99 and one of 0.95 give similar sizes: overconfident probabilities are damped. Note that $z$ is not a test statistic in the usual sense: it does not scale with any sample size, and its "null distribution" plays no role. It is a standardisation chosen for its shape. Other monotone maps (a linear map $2p-1$, a fractional Kelly rule, a sigmoid of the log-odds) satisfy the same requirements, and the choice among them is an empirical question, settled by the downstream backtest with costs.</p>
+
+<h4>Calibration is a prerequisite</h4>
+<p>The mapping presumes that $\hat p$ means what it says: among bets with $\hat p\approx0.7$, about 70% should succeed. Random forests and gradient-boosted trees produce scores that are usually not calibrated. Two standard fixes, fitted on held-out (purged, out-of-fold) predictions:</p>
+<ul>
+<li><strong>Platt scaling:</strong> fit a logistic regression of the outcome on the raw score, $\hat p=1/(1+e^{-(a+b\,\text{score})})$.</li>
+<li><strong>Isotonic regression:</strong> fit the best nondecreasing step function from score to outcome frequency; more flexible, needs more data.</li>
+</ul>
+<p>Calibration is checked with a reliability diagram (bin the predictions, plot the realised success rate against the mean prediction in each bin; a calibrated model lies on the diagonal) and the Brier score $\frac1n\sum_i(\hat p_i-z_i)^2$. For predictions $0.7,\ 0.6,\ 0.8$ with outcomes $1,\ 0,\ 1$, the Brier score is $(0.09+0.36+0.04)/3=0.163$.</p>
+
+<h3>Averaging active bets and discretising</h3>
+<p>Signals arrive at event times $t_{i,0}$, but a bet is held until its end time $t_{i,1}$ (the first barrier touch). At a given time several bets with overlapping intervals can be active. Letting the latest signal override the whole position throws away the earlier ones and makes the position jump at every event. AFML averages instead.</p>
+<div class="thm"><p><strong>Definition (average of active bets).</strong> With $\mathcal A_t=\{i:t_{i,0}\le t\lt t_{i,1}\}$ the set of bets active at $t$,</p>
+$$m_t=\frac{1}{|\mathcal A_t|}\sum_{i\in\mathcal A_t}m_i,\qquad m_t=0\ \text{if}\ \mathcal A_t=\varnothing.$$</div>
+<p>The average stays in $[-1,1]$ and changes only when a bet starts or ends.</p>
+<p>Small changes in $m_t$ still cause trades, and each trade costs money. Discretising the target to a grid of step $d\in(0,1]$ suppresses changes smaller than about $d/2$:</p>
+$$m^*_t=\operatorname{round}\!\left(\frac{m_t}{d}\right)d,\qquad m^*_t\leftarrow\max\big(-1,\min(1,m^*_t)\big).$$
+<div class="ex"><p><strong>Three overlapping bets.</strong> Bet A is active on $[0,4)$ with size $0.4$, bet B on $[1,3)$ with $-0.2$, bet C on $[2,6)$ with $0.6$. With step $d=0.25$:</p>
+<table><thead><tr><th>$t$</th><th>active sizes</th><th>$m_t$</th><th>$m_t/d$</th><th>$m^*_t$</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>0.4</td><td>0.400</td><td>1.60</td><td>0.50</td></tr>
+<tr><td>1</td><td>0.4, −0.2</td><td>0.100</td><td>0.40</td><td>0.00</td></tr>
+<tr><td>2</td><td>0.4, −0.2, 0.6</td><td>0.267</td><td>1.07</td><td>0.25</td></tr>
+<tr><td>3</td><td>0.4, 0.6</td><td>0.500</td><td>2.00</td><td>0.50</td></tr>
+<tr><td>4</td><td>0.6</td><td>0.600</td><td>2.40</td><td>0.50</td></tr>
+<tr><td>5</td><td>0.6</td><td>0.600</td><td>2.40</td><td>0.50</td></tr>
+<tr><td>6</td><td>none</td><td>0</td><td>0</td><td>0.00</td></tr>
+</tbody></table>
+<p>At $t=4$ bet A ends and the average moves from 0.5 to 0.6, but the discretised target stays at 0.5: no trade. The price of that saving is a tracking error of 0.1 against the undiscretised target.</p></div>
+<p>The step $d$ trades tracking error against turnover and should be chosen with a transaction-cost model: the expected cost of a trade of size $d$ against the expected loss from holding a position up to $d/2$ away from the target.</p>
+<pre><code>import numpy as np, pandas as pd
+
+def avg_active_sizes(bets, times):
+    # bets: DataFrame with columns t0, t1, m (one row per bet); times: index to evaluate on
+    out = []
+    for t in times:
+        act = bets[(bets.t0 &lt;= t) &amp; (t &lt; bets.t1)]
+        out.append(act.m.mean() if len(act) else 0.0)
+    return pd.Series(out, index=times)
+
+def discretise(m, d=0.25):
+    return (np.round(m / d) * d).clip(-1, 1)
+</code></pre>
+<p>NumPy's <code>round</code> rounds halves to the nearest even integer, so $m_t/d=2.5$ gives 2, not 3; if exact halves are common, decide on a rule.</p>
+
+<h4>Dynamic sizing and limit prices</h4>
+<p>AFML also describes sizing as a function of the gap between a forecast price and the current price, which links the size to execution. Let $f$ be the forecast price, $p$ the current price and $x=f-p$ the divergence. A sigmoid-type size function is</p>
+$$m(\omega,x)=\frac{x}{\sqrt{\omega+x^2}},$$
+<p>which is odd in $x$, increasing, and tends to $\pm1$ as $|x|\to\infty$. The parameter $\omega\gt0$ sets how fast the size saturates. It is calibrated by choosing a divergence $x^\circ$ that should map to a size $m^\circ$: solving $m^\circ=x^\circ/\sqrt{\omega+x^{\circ2}}$ gives</p>
+$$\omega=x^{\circ2}\left(\frac{1}{m^{\circ2}}-1\right).$$
+<p>The function inverts in closed form: the divergence at which the size equals $m$ is $x(m)=m\sqrt{\omega/(1-m^2)}$, so the price at which a target size is justified is $p(m)=f-x(m)$.</p>
+<div class="ex"><p><strong>Calibrating and inverting.</strong> Require a divergence of 10 to give a size of 0.95. Then $\omega=100\,(1/0.9025-1)=10.80$. A divergence of 5 gives $m=5/\sqrt{10.80+25}=0.836$ and a divergence of 15 gives $0.977$.</p>
+<p>Now let the forecast be $f=115$ and the maximum position $Q=10$ units. The $j$-th unit is justified when $m=j/Q$, that is at the price $p_j=115-x(j/10)$:</p>
+<ul>
+<li>$p_1=115-0.1\sqrt{10.80/0.99}=114.67$, $p_2=114.33$, $p_3=113.97$, $p_4=113.57$, $p_5=113.10$.</li>
+</ul>
+<p>To build a position of 5 units from flat, each unit should be bought at or below its own price; averaging $p_1,\dots,p_5$ gives a limit price of 113.93 for the whole order, at which the order as a whole is not worse than buying each unit at its breakeven price.</p></div>
+<p>This construction is useful for strategies whose signal is a price target (fair-value or mean-reversion models), where the position should grow as the price moves away from the target and limit orders should reflect that.</p>
+
+<div class="callout warn"><strong>Pitfall: sizing on uncalibrated or in-sample probabilities.</strong> The Gaussian-CDF map assumes $\hat p$ means what it says. Probabilities from a model evaluated on its own training data, or from trees with many overlapping (non-unique) samples, are typically overconfident; sizes then concentrate near $\pm 1$ and realised volatility far exceeds the target. Calibrate on purged out-of-fold predictions, check a reliability diagram and Brier score per year, and compare against a constant-size baseline. Also remember that $|\mathcal{A}_t|$ depends on how many events fired; scale to a risk target rather than letting event frequency drive gross exposure.</div>
+
+<h4>What goes wrong on real equity data</h4>
+<ul>
+<li><strong>Size is not risk.</strong> $m_t=0.5$ in a 15%-volatility stock and in a 60%-volatility stock are very different risks. In a cross-section, multiply the size by a volatility-scaled notional so that a unit of $m$ is a unit of risk.</li>
+<li><strong>Correlated bets.</strong> Averaging is done per instrument. Across a cross-section, fifty bets of size 0.5 in stocks of one sector are one large sector bet; portfolio construction must see the covariance.</li>
+<li><strong>Calibration drift.</strong> A model calibrated on one regime is miscalibrated in the next. Recalibrate on a rolling window and monitor the reliability diagram by year.</li>
+<li><strong>Costs not in the loop.</strong> The step $d$ and the probability threshold are chosen to look good gross of costs unless the backtest includes realistic costs; the gains from more precise sizing are often small next to the cost of the extra turnover.</li>
+</ul>
+
+<h3>Putting it together</h3>
+<p>The complete pipeline of the last two modules, with the hyperparameters introduced at each step:</p>
+<ol>
+<li><strong>Bars:</strong> dollar bars with a point-in-time threshold (bars per day $k$).</li>
+<li><strong>Events:</strong> CUSUM filter on bar log prices with $h_t=c\,\hat\sigma_{t-1}$ ($c$, volatility span).</li>
+<li><strong>Primary side:</strong> for example a moving-average crossover or a fundamental signal (its own parameters), generated out-of-sample.</li>
+<li><strong>Labels:</strong> triple-barrier with side, keeping $t_{i,1}$ ($u$, $\ell$, $h$, volatility span).</li>
+<li><strong>Secondary model:</strong> classifier with uniqueness weights and purged cross-validation (model hyperparameters, probability threshold).</li>
+<li><strong>Calibration:</strong> Platt or isotonic on out-of-fold predictions.</li>
+<li><strong>Sizing:</strong> Gaussian-CDF map, averaging of active bets, discretisation ($d$).</li>
+<li><strong>Backtest</strong> with costs, scaled to a risk target.</li>
+</ol>
+<p>Every step has a hyperparameter that is easy to tune on the full sample without noticing. Log every configuration tried: the number of trials is an input to the deflated Sharpe ratio and the other overfitting diagnostics of later modules, and a result whose number of trials is unknown cannot be assessed.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Binary sizing: $z=(p-\tfrac12)/\sqrt{p(1-p)}$, $m=s(2\Phi(z)-1)$; $K$ classes: replace $1/2$ by $1/K$. Example: $p=0.6\Rightarrow m=0.162$, $p=0.8\Rightarrow m=0.547$.</li>
+<li>The map is zero at no edge, increasing, about $1.6(p-\tfrac12)$ near $1/2$, saturating near 1; it requires calibrated probabilities (Platt, isotonic; check reliability and Brier score).</li>
+<li>Average the sizes of active bets, $m_t=|\mathcal A_t|^{-1}\sum_{i\in\mathcal A_t}m_i$, then discretise $m^*_t=\operatorname{round}(m_t/d)\,d$, clipped to $[-1,1]$.</li>
+<li>Dynamic sizing $m=x/\sqrt{\omega+x^2}$, calibrated by $\omega=x^{\circ2}(1/m^{\circ2}-1)$, inverts to $x(m)=m\sqrt{\omega/(1-m^2)}$, which gives breakeven and limit prices.</li>
+<li>Scale sizes to risk, account for correlation across names, and count every configuration tried.</li>
+</ul>

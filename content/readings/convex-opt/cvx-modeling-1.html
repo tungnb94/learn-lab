@@ -1,0 +1,161 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §6.1 (norm approximation: §6.1.1–6.1.3) and §6.2 (least-norm problems), section by section, in the book's notation. The matching EE364a slides are the first part of deck 6, "Approximation and fitting".</p>
+
+<h3>Basic norm approximation problem (§6.1.1)</h3>
+<p>The starting point of the whole chapter is one unconstrained problem:</p>
+$$\text{minimize}\quad \|Ax-b\|,\qquad A\in\mathbf{R}^{m\times n},\ b\in\mathbf{R}^m,$$
+<p>with variable $x\in\mathbf{R}^n$ and some norm $\|\cdot\|$ on $\mathbf{R}^m$. The book labels it (6.1). A minimizer is called an <em>approximate solution</em> of $Ax\approx b$ in that norm.</p>
+<div class="thm"><p><strong>Definition (residual).</strong> For a candidate $x$, the vector $r=Ax-b\in\mathbf{R}^m$ is the <em>residual</em>, and its entries $r_i=a_i^Tx-b_i$ are the individual residuals, where $a_i^T$ is the $i$th row of $A$.</p></div>
+<p>Three basic facts. The problem is convex, because a norm composed with an affine map is convex. It is always <em>solvable</em>: an optimal $x$ exists (the objective is continuous and, restricted to a complement of the nullspace of $A$, it grows without bound). And the optimal value is zero exactly when $b\in\mathcal R(A)$. The interesting case is $b\notin\mathcal R(A)$. Without loss of generality the columns of $A$ are independent (drop dependent columns; they do not change $\mathcal R(A)$), so $m\ge n$; if $m=n$ the answer is $A^{-1}b$, so the case of interest is $m\gt n$.</p>
+
+<h4>Four ways to read the same problem</h4>
+<ul>
+<li><strong>Approximation.</strong> Write $Ax=x_1a_1+\dots+x_na_n$ with $a_j$ the <em>columns</em> of $A$. We look for the linear combination of the columns that comes closest to $b$, closeness being measured by $\|\cdot\|$. In regression language the columns are the <em>regressors</em> and $Ax^\star$ is the regression of $b$ onto them.</li>
+<li><strong>Estimation.</strong> A measurement model $y=Ax+v$: $y$ is observed, $x$ is the unknown parameter, $v$ is an unknown error presumed small in $\|\cdot\|$. Guessing $\hat x$ amounts to guessing $v=y-A\hat x$. If small errors are more plausible than large ones, the most plausible guess is $\hat x=\operatorname{argmin}_z\|Az-y\|$. A later lesson makes this statistical (maximum likelihood).</li>
+<li><strong>Geometry.</strong> Let $\mathcal A=\mathcal R(A)$. A point of $\mathcal A$ closest to $b$ in $\|\cdot\|$ is a <em>projection</em> of $b$ onto the subspace. Parametrizing $u=Ax$ turns "minimize $\|u-b\|$ over $u\in\mathcal A$" into (6.1).</li>
+<li><strong>Design.</strong> $x$ collects design variables, $Ax$ the resulting outputs (linear in the design), $b$ the target outputs. The residual is the miss, and (6.1) picks the design that misses least.</li>
+</ul>
+
+<h4>Weighted norm approximation</h4>
+<p>With a weighting matrix $W\in\mathbf{R}^{m\times m}$ (often diagonal, to put more emphasis on some residuals), minimize $\|W(Ax-b)\|$. Nothing new is needed: it is problem (6.1) with data $\tilde A=WA$, $\tilde b=Wb$, or, when $W$ is nonsingular, problem (6.1) with the weighted norm $\|z\|_W=\|Wz\|$.</p>
+
+<h4>Least-squares approximation</h4>
+<p>With the Euclidean norm we may square the objective without changing the minimizers:</p>
+$$\text{minimize}\quad \|Ax-b\|_2^2=r_1^2+\dots+r_m^2 .$$
+<p>Expanding, $f(x)=x^TA^TAx-2b^TAx+b^Tb$, a convex quadratic. A point minimizes a differentiable convex function exactly when the gradient vanishes, and $\nabla f(x)=2A^TAx-2A^Tb$, so the minimizers are the solutions of the <strong>normal equations</strong></p>
+$$A^TAx=A^Tb .$$
+<p>These always have a solution (because $A^Tb\in\mathcal R(A^T)=\mathcal R(A^TA)$). With independent columns $A^TA$ is invertible and the solution is unique: $x=(A^TA)^{-1}A^Tb$.</p>
+
+<h4>Chebyshev (minimax) approximation</h4>
+<p>With the $\ell_\infty$-norm the objective is the largest absolute residual, $\|Ax-b\|_\infty=\max_i|r_i|$. Introducing a bound $t$ on all residuals gives the LP</p>
+$$\begin{array}{ll}\text{minimize} & t\\ \text{subject to} & -t\mathbf{1}\preceq Ax-b\preceq t\mathbf{1},\end{array}$$
+<p>in the variables $x\in\mathbf{R}^n$, $t\in\mathbf{R}$. At the optimum $t$ equals the largest $|r_i|$, since otherwise $t$ could be lowered.</p>
+
+<h4>Sum of absolute residuals ($\ell_1$) approximation</h4>
+<p>With the $\ell_1$-norm the objective is $\sum_i|r_i|$. In estimation this is called a <em>robust estimator</em>, for reasons the next subsection explains. It is again an LP, now with one bound per residual:</p>
+$$\begin{array}{ll}\text{minimize} & \mathbf{1}^Tt\\ \text{subject to} & -t\preceq Ax-b\preceq t,\end{array}$$
+<p>in the variables $x\in\mathbf{R}^n$, $t\in\mathbf{R}^m$. At the optimum $t_i=|r_i|$ for each $i$.</p>
+
+<div class="ex"><p><strong>One data set, three norms.</strong> Fit a straight line $\alpha+\beta t$ to the five points $t=(0,1,2,3,4)$, $y=(0,1,2,3,9)$. The first four lie exactly on $y=t$; the last one is an outlier. So $A$ has rows $(1,t_i)$, $b=y$, $x=(\alpha,\beta)$, and we write residuals as $r=Ax-b$.</p>
+<p><em>Least squares.</em> $A^TA=\begin{bmatrix}5&amp;10\\10&amp;30\end{bmatrix}$ and $A^Tb=(15,50)$. The normal equations $5\alpha+10\beta=15$, $10\alpha+30\beta=50$ give $\beta=2$, $\alpha=-1$. The residuals are $r=(-1,0,1,2,-2)$, sum of squares $10$. One bad point has doubled the slope.</p>
+<p><em>$\ell_1$.</em> The optimal line is $\alpha=0$, $\beta=1$: it passes through the four good points and leaves residual $r=(0,0,0,0,-5)$, objective $5$. To check optimality, use the subgradient condition for $\sum_i|r_i|$: we need numbers $g_i\in\partial|r_i|$ (so $g_5=-1$ because $r_5\lt0$, and $g_1,\dots,g_4\in[-1,1]$) with $A^Tg=0$, that is $\sum_ig_i=0$ and $\sum_it_ig_i=0$. The choice $g=(-0.5,0,0.5,1,-1)$ works: $-0.5+0+0.5+1-1=0$ and $0+0+1+3-4=0$. Here four of the five residuals are exactly zero.</p>
+<p><em>Chebyshev.</em> The optimal line is $\alpha=-1.875$, $\beta=2.25$, with residuals $(-1.875,-0.625,0.625,1.875,-1.875)$. The largest absolute residual, $1.875$, is reached at three points with alternating signs ($t=0,3,4$), which is the classical signature of a minimax fit with two parameters. The outlier pulls this fit hardest of all.</p>
+<p>All values were computed with a solver and checked by hand as shown.</p></div>
+
+<h3>Penalty function approximation (§6.1.2)</h3>
+<p>For $1\le p\lt\infty$ the $\ell_p$ objective $(|r_1|^p+\dots+|r_m|^p)^{1/p}$ can be replaced by $|r_1|^p+\dots+|r_m|^p$ without changing minimizers. That objective is <em>separable</em> (a sum of a function of each residual) and <em>symmetric</em> (it does not care which residual is which). It depends only on the <em>amplitude distribution</em> of the residuals, the residuals in sorted order. The generalization keeps this structure and frees the shape of the per-residual cost.</p>
+<div class="thm"><p><strong>Definition (penalty function approximation).</strong> Given a convex function $\phi:\mathbf{R}\to\mathbf{R}$, the <em>(residual) penalty function</em>, solve</p>
+$$\begin{array}{ll}\text{minimize} & \phi(r_1)+\dots+\phi(r_m)\\ \text{subject to} & r=Ax-b.\end{array}\qquad(6.2)$$
+<p>Convexity of $\phi$ makes (6.2) a convex problem. Typically $\phi$ is symmetric, nonnegative and $\phi(0)=0$, but none of this is needed.</p></div>
+<p><strong>Interpretation.</strong> Each residual value $u$ is charged $\phi(u)$, and we minimize the total charge. A choice of $x$ is a choice of residual vector, and (6.2) picks the residual vector with the smallest total bill.</p>
+
+<div class="ex"><p><strong>Common penalty functions (Example 6.1).</strong></p>
+<ul>
+<li>$\phi(u)=|u|^p$ with $p\ge1$ gives $\ell_p$-norm approximation. In particular $\phi(u)=u^2$ is least squares and $\phi(u)=|u|$ is $\ell_1$.</li>
+<li>The <strong>deadzone-linear</strong> penalty with width $a\gt0$:
+$$\phi(u)=\begin{cases}0 & |u|\le a\\ |u|-a & |u|\gt a.\end{cases}$$
+Residuals smaller than $a$ are free.</li>
+<li>The <strong>log barrier</strong> penalty with limit $a\gt0$:
+$$\phi(u)=\begin{cases}-a^2\log\big(1-(u/a)^2\big) & |u|\lt a\\ \infty & |u|\ge a.\end{cases}$$
+Residuals of size $a$ or more are forbidden. For small $u$, $-\log(1-s)\approx s$ gives $\phi(u)\approx u^2$, and the book notes that the two are very close when $|u/a|\le0.25$: at $|u/a|=0.25$ the ratio $\phi(u)/u^2=-\log(0.9375)/0.0625\approx1.033$.</li>
+</ul>
+<p><strong>The picture (Figure 6.1).</strong> On $[-1.5,1.5]$ the quadratic, the deadzone-linear with $a=1/4$ and the log barrier with $a=1$ are plotted together. The deadzone curve is flat on $[-1/4,1/4]$ and then rises with slope one; the log barrier hugs the parabola near zero and shoots to infinity at $\pm1$.</p></div>
+
+<p>Multiplying $\phi$ by a positive constant only rescales the objective, so it does not change the solution. The <em>shape</em> of $\phi$ is what matters. Read $\phi(u)$ as how much we dislike a residual of value $u$:</p>
+<ul>
+<li>$\phi$ small or zero near $0$: we barely care about small residuals.</li>
+<li>$\phi$ growing fast: large residuals are strongly disliked.</li>
+<li>$\phi=\infty$ outside an interval: residuals outside it are unacceptable.</li>
+</ul>
+<p>Compare $\phi_1(u)=|u|$ with $\phi_2(u)=u^2$. They agree at $|u|=1$. For $|u|\lt1$, $\phi_1(u)\gt\phi_2(u)$, and for small $u$ by a large factor: the $\ell_1$ penalty takes small residuals relatively more seriously. For $|u|\gt1$ the order reverses and $\ell_2$ takes large residuals much more seriously. The consequence for the optimal residuals is predictable: $\ell_1$ gives many residuals that are exactly zero or very small, at the price of some larger ones; $\ell_2$ gives many moderate residuals and few large ones.</p>
+
+<div class="ex"><p><strong>Residual histograms for four penalties (Figure 6.2).</strong> The book takes a random $A\in\mathbf{R}^{100\times30}$ and $b\in\mathbf{R}^{100}$ and solves four problems: $\ell_1$, $\ell_2$, deadzone-linear with $a=0.5$ and log barrier with $a=1$. Comparing the penalties first:</p>
+<ul>
+<li>$\ell_1$ weighs small residuals the most and large residuals the least of the four;</li>
+<li>$\ell_2$ weighs small residuals very little and large ones heavily;</li>
+<li>deadzone-linear ignores residuals below $0.5$ and weighs large ones mildly;</li>
+<li>log barrier behaves like $\ell_2$ for small residuals, weighs residuals above about $0.8$ very heavily, and forbids those above $1$.</li>
+</ul>
+<p><strong>The picture.</strong> Four histograms of the optimal residuals on $[-2,2]$, each with its (scaled) penalty drawn over it. The $\ell_1$ histogram has a tall spike at zero and somewhat longer tails. The $\ell_2$ histogram is a spread of moderate values with few large ones. The deadzone histogram piles up at $\pm0.5$, exactly where the penalty starts to bite: there is no reason to push a residual further inside, and a reason not to let it out. The log barrier histogram looks like the $\ell_2$ one but has nothing beyond $\pm1$.</p></div>
+
+<h4>Sensitivity to outliers or large errors</h4>
+<p>In estimation, an <em>outlier</em> is a measurement $y_i=a_i^Tx+v_i$ whose noise $v_i$ is unusually large, often a faulty record. Any estimate then leaves some large residuals. Ideally we would detect the outliers and drop them or down-weight them. One way to encode this is the penalty</p>
+$$\phi(u)=\begin{cases}u^2 & |u|\le M\\ M^2 & |u|\gt M,\end{cases}\qquad(6.3)$$
+<p>which is least squares for small residuals and a flat charge for anything above $M$, however far above. (A penalty that charged <em>nothing</em> for large residuals would not work: making every residual huge would then cost zero.) <strong>The picture (Figure 6.3)</strong>: a parabola on $[-1,1]$ that turns into a horizontal line at height $1$. The trouble is that (6.3) is not convex, and the resulting problem is a hard combinatorial one: in effect we must decide which points are outliers.</p>
+<p>How sensitive a penalty method is to outliers is governed by how $\phi$ grows for large arguments. Among <em>convex</em> penalties the least sensitive are those that grow linearly, like $|u|$; a convex function cannot grow slower than linearly without being constant (or decreasing) in that direction. Such penalties are called <strong>robust</strong>. The obvious one is $\phi(u)=|u|$. Another is the Huber penalty.</p>
+<div class="thm"><p><strong>Definition (Huber penalty).</strong> For $M\gt0$,</p>
+$$\phi_{\rm hub}(u)=\begin{cases}u^2 & |u|\le M\\ M(2|u|-M) & |u|\gt M.\end{cases}\qquad(6.4)$$
+<p>It is quadratic on $[-M,M]$ and linear with slope $2M$ outside; value and slope match at $|u|=M$ (both pieces give $M^2$, both have derivative $2M$), so it is convex and continuously differentiable.</p></div>
+<p>The Huber penalty can be seen as a convex approximation of (6.3): the two agree for $|u|\le M$, and for $|u|\gt M$ no convex function can stay nearer to the flat penalty than Huber's straight continuation does. <strong>The picture (Figure 6.4)</strong>: with $M=1$, a parabola on $[-1,1]$ continued by straight lines of slope $\pm2$.</p>
+<p>A useful identity, which explains the name "robust least squares": Huber is least squares with a free, $\ell_1$-penalized outlier term,</p>
+$$\phi_{\rm hub}(u)=\min_{v\in\mathbf{R}}\big((u-v)^2+2M|v|\big).$$
+<p><em>Proof.</em> The inner function is convex in $v$. Its minimizer is the soft threshold $v^\star=\operatorname{sign}(u)\max(|u|-M,0)$: for $v\ne0$ the stationarity condition is $-2(u-v)+2M\operatorname{sign}(v)=0$, i.e. $v=u-M\operatorname{sign}(v)$, which is consistent only when $|u|\gt M$; for $|u|\le M$ the point $v=0$ is optimal because $0\in-2u+[-2M,2M]$. If $|u|\le M$ the value is $u^2$. If $|u|\gt M$ the value is $M^2+2M(|u|-M)=M(2|u|-M)$. $\blacksquare$</p>
+<p>So minimizing $\sum_i\phi_{\rm hub}(r_i)$ is the same as fitting least squares while allowing each observation an "excuse" $v_i$ that costs $2M|v_i|$. Small residuals get no excuse; large ones are excused down to size $M$.</p>
+
+<div class="ex"><p><strong>Robust regression (Example 6.2).</strong> The book fits a line $f(t)=\alpha+\beta t$ to 42 points in the plane, two of which are clear outliers (one far up on the left, one far down on the right). <strong>The picture (Figure 6.5).</strong> The least-squares line, from minimizing $\sum_{i=1}^{42}(y_i-\alpha-\beta t_i)^2$, is visibly tilted: the two outliers pull it off the line that the bulk of the points follow. The Huber fit with $M=1$, from minimizing $\sum_{i=1}^{42}\phi_{\rm hub}(y_i-\alpha-\beta t_i)$, follows the main cloud and is hardly affected by them.</p>
+<p>The same effect on the five-point data of the previous example: the Huber fit with $M=1$ is $\alpha=-0.5$, $\beta=1.5$, with residuals $r=(-0.5,0,0.5,1,-3.5)$ and objective $0.25+0+0.25+1+(7-1)=7.5$. Check optimality: the derivative of $\phi_{\rm hub}$ is $2u$ inside $[-1,1]$ and $\pm2$ outside, giving $\phi'_{\rm hub}(r)=(-1,0,1,2,-2)$. Stationarity requires $A^T\phi'_{\rm hub}(r)=0$: the sum is $-1+0+1+2-2=0$ and the $t$-weighted sum is $0+0+2+6-8=0$. Compare least squares, whose "influence" on the outlier would be $2r_5$, growing with the outlier; for Huber it is capped at $2M$. The slope $1.5$ sits between the $\ell_1$ fit ($1$) and least squares ($2$).</p></div>
+<p>Because $\ell_1$ is among the most outlier-resistant convex penalties, $\ell_1$ approximation is often called robust estimation or robust regression. A later lesson explains this in statistical terms: $\ell_1$ is maximum likelihood under Laplacian noise, whose tails are heavier than the Gaussian's.</p>
+
+<h4>Small residuals and $\ell_1$-norm approximation</h4>
+<p>Now look at the other end. Least squares charges almost nothing for small residuals ($u^2$ is tiny when $u$ is), and the deadzone penalty charges exactly nothing. Under such penalties the marginal gain from shrinking a residual vanishes as the residual approaches zero, so the optimizer leaves residuals at modest sizes and seldom drives any of them to exactly zero. A penalty like $|u|$ charges small residuals at a constant marginal rate, all the way to zero. The result is that in $\ell_1$ approximation many residuals come out <em>exactly</em> zero: many of the equations $a_i^Tx=b_i$ hold exactly. This is the spike at zero in Figure 6.2.</p>
+<p>The LP form shows why the zeros are exact. Consider the LP in $(x,t)\in\mathbf{R}^{n+m}$ with $A$ of full column rank; its feasible set contains no line, so if it has an optimum it has an optimal vertex. At a vertex at least $n+m$ linearly independent constraints are active. At the optimum $t_i=|r_i|$, so for each $i$ exactly one of the two constraints $\pm r_i\le t_i$ is active when $r_i\ne0$, and both are active when $r_i=t_i=0$. Counting, $m+\#\{i:r_i=0\}\ge n+m$, so <strong>some optimal $\ell_1$ fit has at least $n$ zero residuals</strong>. In the five-point example $n=2$ and the fit had four.</p>
+
+<h3>Approximation with constraints (§6.1.3)</h3>
+<p>Adding convex constraints to (6.1) keeps it convex. Constraints arise for three reasons: in approximation, to rule out unacceptable approximations $Ax$; in estimation, as prior knowledge about $x$ or about the error $v$; in geometry, to project $b$ onto a set more complicated than a subspace, such as a cone or a polyhedron. Four standard cases:</p>
+<ul>
+<li><strong>Nonnegativity</strong>, $x\succeq0$. Used when the parameters are known to be nonnegative (powers, intensities, rates). Geometrically this projects $b$ onto the cone generated by the columns of $A$: we approximate $b$ by a conic (nonnegative) combination of the columns.</li>
+<li><strong>Variable bounds</strong>, $l\preceq x\preceq u$. Prior knowledge of an interval for each parameter. Geometrically: projection of $b$ onto the image of a box under $x\mapsto Ax$.</li>
+<li><strong>Probability distribution</strong>, $x\succeq0$, $\mathbf{1}^Tx=1$. Used to estimate proportions or relative frequencies; it approximates $b$ by a <em>convex</em> combination of the columns. A later lesson on nonparametric estimation develops this.</li>
+<li><strong>Norm ball</strong>, $\|x-x_0\|\le d$. Two readings. In estimation, $x_0$ is a prior guess and $d$ the largest plausible deviation from it; we take the best-fitting $z$ among the plausible ones. Or it is a <em>trust region</em>: $y=Ax$ is only a linearization of some $y=f(x)$, valid near $x_0$, and we minimize the fit only where the model is trusted. The same idea returns as regularization in the next lesson.</li>
+</ul>
+
+<h3>Least-norm problems (§6.2)</h3>
+<div class="thm"><p><strong>Definition (least-norm problem).</strong> With $A\in\mathbf{R}^{m\times n}$, $b\in\mathbf{R}^m$ and a norm on $\mathbf{R}^n$,</p>
+$$\begin{array}{ll}\text{minimize} & \|x\|\\ \text{subject to} & Ax=b.\end{array}\qquad(6.5)$$
+<p>A solution, which exists whenever $Ax=b$ is solvable, is a <em>least-norm solution</em> of $Ax=b$.</p></div>
+<p>This is the mirror image of §6.1: there the equations could not all be met and we measured the miss; here there are many exact solutions and we measure the solution itself. Without loss of generality the rows of $A$ are independent, so $m\le n$; if $m=n$ the only feasible point is $A^{-1}b$, so the interesting case is $m\lt n$, an underdetermined system.</p>
+
+<h4>Reformulation as norm approximation</h4>
+<p>Pick any particular solution $x_0$ of $Ax=b$ and a matrix $Z\in\mathbf{R}^{n\times k}$ whose columns are a basis of $\mathcal N(A)$. Every solution is $x_0+Zu$ with $u\in\mathbf{R}^k$, so (6.5) is</p>
+$$\text{minimize}\quad\|x_0+Zu\|$$
+<p>in the variable $u$: a norm approximation problem with matrix $-Z$ and vector $x_0$ in the roles of $A$ and $b$. Everything said in §6.1 therefore carries over, read correctly.</p>
+
+<h4>Interpretations</h4>
+<ul>
+<li><strong>Control or design.</strong> $x$ are inputs or design variables, $Ax$ the $m$ resulting attributes, $Ax=b$ the $m$ specifications. With $m\lt n$ (and $\operatorname{rank}A=m$) there are $n-m$ degrees of freedom left, and (6.5) chooses the smallest design that meets the specifications: the most efficient one.</li>
+<li><strong>Estimation.</strong> $Ax=b$ are $m\lt n$ <em>noise-free</em> measurements of $x$. They do not pin $x$ down, so prior information is needed. If the prior is that small $x$ (in $\|\cdot\|$) is more likely, the least-norm solution is the most plausible parameter consistent with the data. A later lesson turns this into a MAP estimate.</li>
+<li><strong>Geometry.</strong> The feasible set is an affine set, and (6.5) finds its point closest to the origin: the projection of $0$ onto $\{x\mid Ax=b\}$.</li>
+</ul>
+
+<h4>Least-squares solution of linear equations</h4>
+<p>With the Euclidean norm, square the objective: minimize $\|x\|_2^2$ subject to $Ax=b$. The optimality (KKT) conditions, with dual variable $\nu\in\mathbf{R}^m$, are the linear equations</p>
+$$2x^\star+A^T\nu^\star=0,\qquad Ax^\star=b .$$
+<p>The first gives $x^\star=-\tfrac12A^T\nu^\star$. Substituting in the second, $-\tfrac12AA^T\nu^\star=b$. Since $\operatorname{rank}A=m\lt n$, $AA^T$ is invertible, so</p>
+$$\nu^\star=-2(AA^T)^{-1}b,\qquad x^\star=A^T(AA^T)^{-1}b .$$
+<p>Note the shape of $x^\star$: it lies in $\mathcal R(A^T)$, the orthogonal complement of $\mathcal N(A)$. Adding any nullspace component would only increase the Euclidean norm.</p>
+
+<h4>Least-penalty problems</h4>
+<p>As in §6.1.2 the norm can be replaced by a separable penalty:</p>
+$$\begin{array}{ll}\text{minimize} & \phi(x_1)+\dots+\phi(x_n)\\ \text{subject to} & Ax=b,\end{array}\qquad(6.6)$$
+<p>with $\phi$ convex, nonnegative and $\phi(0)=0$. $\phi(u)$ is how much we dislike a <em>component of $x$</em> equal to $u$. Everything said about penalty shapes in §6.1.2 transfers, with the amplitude distribution of $x$ in place of that of the residual: quadratic penalties produce many moderate entries, deadzone penalties leave entries anywhere inside the free zone, and so on.</p>
+
+<h4>Sparse solutions via least $\ell_1$-norm</h4>
+<p>Since $\ell_1$ approximation produces many zero residuals, it is natural to expect that the least $\ell_1$-norm problem</p>
+$$\begin{array}{ll}\text{minimize} & \|x\|_1\\ \text{subject to} & Ax=b\end{array}$$
+<p>produces a solution with many zero <em>entries</em>, often with only $m$ nonzeros. This is indeed what is observed. The vertex argument of §6.1.2 explains the count: written as an LP in $(x,t)\in\mathbf{R}^{2n}$, a vertex has $2n$ independent active constraints among the $m$ equalities and the $2n$ inequalities $\pm x_i\le t_i$; one inequality per $i$ is active at the optimum, plus one more for each zero entry, so at least $n-m$ entries are zero.</p>
+<p>Solutions with at most $m$ nonzeros are easy to produce. Choose $m$ of the $n$ indices, keep those columns as an $m\times m$ matrix $\tilde A$, and solve $\tilde A\tilde x=b$. If $\tilde A$ is nonsingular this gives a feasible $x$ with at most $m$ nonzeros. If $\tilde A$ is singular and $b\notin\mathcal R(\tilde A)$, no solution uses that pattern; if $\tilde A$ is singular and $b\in\mathcal R(\tilde A)$, there is a solution with fewer than $m$ nonzeros. To find the smallest such $x$ one would compare all $\binom nm=n!/(m!(n-m)!)$ choices, which is hopeless for large $n$. Solving the least $\ell_1$-norm problem is a convex <em>heuristic</em> for a solution that is both sparse and small.</p>
+
+<div class="ex"><p><strong>Least $\ell_2$ versus least $\ell_1$ on a $2\times3$ system.</strong> Take</p>
+$$A=\begin{bmatrix}2&amp;1&amp;1\\1&amp;1&amp;3\end{bmatrix},\qquad b=\begin{bmatrix}1\\1\end{bmatrix}.$$
+<p><em>Least $\ell_2$.</em> $AA^T=\begin{bmatrix}6&amp;6\\6&amp;11\end{bmatrix}$. Solving $AA^Tw=b$: subtracting the equations gives $5w_2=0$, so $w_2=0$, $w_1=1/6$. Then $x^\star=A^Tw=(2,1,1)/6=(1/3,1/6,1/6)$, with $\|x^\star\|_2=\sqrt{6}/6\approx0.408$ and $\|x^\star\|_1=2/3$. Every entry is nonzero.</p>
+<p><em>Basic solutions.</em> Columns $\{1,2\}$: $2x_1+x_2=1$, $x_1+x_2=1$ give $x=(0,1,0)$, $\ell_1$-norm $1$ (here $b$ equals column 2, so this pattern degenerates to one nonzero). Columns $\{1,3\}$: $2x_1+x_3=1$, $x_1+3x_3=1$ give $x=(0.4,0,0.2)$, $\ell_1$-norm $0.6$. Columns $\{2,3\}$: again $(0,1,0)$.</p>
+<p><em>Least $\ell_1$.</em> The optimum is $x=(0.4,0,0.2)$ with $\|x\|_1=0.6$. A dual certificate confirms it: the dual of minimizing $\|x\|_1$ subject to $Ax=b$ is maximizing $b^T\nu$ subject to $\|A^T\nu\|_\infty\le1$. Take $\nu=(0.4,0.2)$: $A^T\nu=(1,0.6,1)$, which has $\infty$-norm $1$, and $b^T\nu=0.6$, equal to the primal value.</p>
+<p>Two lessons in one example. The $\ell_1$ solution has $m=2$ nonzeros where the $\ell_2$ solution has three. But the sparsest solution, $(0,1,0)$, has only one nonzero and is <em>not</em> what the $\ell_1$ heuristic returns, because its $\ell_1$-norm is larger. The heuristic targets sparse <em>and</em> small.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Norm approximation, minimize $\|Ax-b\|$, has four readings: approximation, estimation, projection, design. Least squares has the closed form $x=(A^TA)^{-1}A^Tb$; $\ell_\infty$ and $\ell_1$ are LPs.</li>
+<li>Penalty approximation, minimize $\sum_i\phi(r_i)$: the shape of $\phi$ near zero and in the tails decides the residual distribution. $\ell_1$: many exact zeros, some large residuals. $\ell_2$: many moderate residuals. Deadzone: residuals pile up at the edge of the free zone. Log barrier: nothing beyond the limit.</li>
+<li>Outlier resistance among convex penalties comes from linear growth. Huber, $\phi_{\rm hub}(u)=u^2$ inside $[-M,M]$ and $M(2|u|-M)$ outside, equals $\min_v(u-v)^2+2M|v|$ and caps the influence of any observation.</li>
+<li>Convex constraints ($x\succeq0$, bounds, simplex, norm ball) keep the problem convex and turn it into a projection onto a cone, a box image, a convex hull or a trust region.</li>
+<li>Least-norm problems, minimize $\|x\|$ subject to $Ax=b$, are norm approximation problems in disguise. The Euclidean case gives $x^\star=A^T(AA^T)^{-1}b$. Least $\ell_1$-norm is a heuristic for sparse and small solutions, typically with $m$ nonzeros.</li>
+</ul>

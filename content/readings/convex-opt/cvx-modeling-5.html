@@ -1,0 +1,251 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §7.3 (optimal detector design and hypothesis testing: §7.3.1–7.3.6) and §7.4 (Chebyshev and Chernoff bounds: §7.4.1–7.4.3), section by section, in the book's notation. The matching EE364a slides are the hypothesis-testing and probability-bound parts of deck 7.</p>
+
+<h3>Optimal detector design and hypothesis testing (§7.3)</h3>
+<p>Let $X$ be a random variable with values in $\{1,\dots,n\}$ whose distribution depends on a parameter $\theta\in\{1,\dots,m\}$. All $m$ distributions are collected in a matrix $P\in\mathbf{R}^{n\times m}$,</p>
+$$p_{kj}=\mathbf{prob}(X=k\mid\theta=j),$$
+<p>so column $j$ is the distribution of $X$ under $\theta=j$. From one observed sample of $X$ we must guess $\theta$, i.e. guess which of the $m$ distributions produced it. The values of $\theta$ are the <strong>hypotheses</strong> and the task is <strong>hypothesis testing</strong>. Often one hypothesis is "normal" and the others are abnormal events; guessing which (if any) abnormal event occurred is called <strong>detection</strong>.</p>
+<p>Usually the labels carry no order: $\hat\theta=\theta$ is a correct guess, and $\hat\theta\ne\theta$ is an error of the kind "answering $\hat\theta$ when the truth is $\theta$". Sometimes the order matters, and events such as $\hat\theta\gt\theta$ (overestimation) are meaningful. The hypotheses can also be labelled by distinct values $\theta_1,\dots,\theta_m$ (numbers or vectors, for instance means and variances), and then quantities such as the error norm $\|\hat\theta-\theta\|$ make sense.</p>
+
+<h3>Deterministic and randomized detectors (§7.3.1)</h3>
+<div class="thm"><p><strong>Definition (deterministic detector).</strong> A function $\psi:\{1,\dots,n\}\to\{1,\dots,m\}$. Observing $X=k$, we guess $\hat\theta=\psi(k)$.</p></div>
+<p>The obvious example is the <strong>maximum likelihood detector</strong></p>
+$$\hat\theta=\psi_{\rm ml}(k)=\operatorname{argmax}_jp_{kj},\qquad(7.10)$$
+<p>which picks the hypothesis under which the observed value was most probable.</p>
+<div class="thm"><p><strong>Definition (randomized detector).</strong> A random $\hat\theta\in\{1,\dots,m\}$ whose distribution depends on the observed $X$. It is described by a matrix $T\in\mathbf{R}^{m\times n}$,</p>
+$$t_{ik}=\mathbf{prob}(\hat\theta=i\mid X=k):$$
+<p>observing $X=k$, we answer $i$ with probability $t_{ik}$. Column $k$ of $T$, written $t_k$, is the distribution of the answer after observing $k$.</p></div>
+<p>A deterministic detector is the special case in which every column $t_k$ is a unit vector. Flipping a coin after seeing the data sounds pointless, yet in the binary example below no deterministic rule matches the best coin-flipping rule. The design variable is $T$, and its columns must be probability vectors:</p>
+$$t_k\succeq0,\qquad\mathbf{1}^Tt_k=1,\qquad k=1,\dots,n.\qquad(7.11)$$
+<p>These are linear constraints, and the set of feasible $T$ is convex: this is what randomization buys. The deterministic detectors are only the vertices of that set.</p>
+
+<h3>Detection probability matrix (§7.3.2)</h3>
+<div class="thm"><p><strong>Definition.</strong> The <em>detection probability matrix</em> of the detector $T$ is $D=TP\in\mathbf{R}^{m\times m}$, with</p>
+$$D_{ij}=(TP)_{ij}=\sum_kt_{ik}p_{kj}=\mathbf{prob}(\hat\theta=i\mid\theta=j).$$</div>
+<p>$D_{ij}$ is the probability of answering $i$ when the truth is $j$. The diagonal entry $D_{ii}$ is the probability of correctly detecting $\theta=i$; an off-diagonal entry $D_{ij}$ ($i\ne j$) is the probability of answering $i$ when the truth is $j$. $D=I$ means a perfect detector. The diagonal, as a vector, gives the <strong>detection probabilities</strong> and its complement the <strong>error probabilities</strong>:</p>
+$$P^d_i=D_{ii}=\mathbf{prob}(\hat\theta=i\mid\theta=i),\qquad P^e_i=1-D_{ii}=\mathbf{prob}(\hat\theta\ne i\mid\theta=i).$$
+<p>Each column of $D$ is a probability vector (a product of column-stochastic matrices is column-stochastic), so $P^e_i=\sum_{j\ne i}D_{ji}$. The important structural fact: <strong>$D$ is linear in $T$.</strong></p>
+
+<h3>Optimal detector design (§7.3.3)</h3>
+<p>Many design objectives are linear, affine or convex piecewise-linear in $D$, hence in $T$, and many constraints are linear inequalities in $D$. So a wide range of detector design problems are LPs.</p>
+
+<h4>Limits on errors and detection probabilities</h4>
+<p>A minimum probability of correctly detecting hypothesis $j$, $P^d_j=D_{jj}\ge L_j$, is a linear inequality in $T$. So is a cap on the probability of answering $i$ when the truth is $j$, $D_{ij}\le U_{ij}$. Any detection probability can be maximized, or any error probability minimized, as the objective.</p>
+
+<h4>Minimax detector design</h4>
+<p>The worst error probability over hypotheses, $\max_jP^e_j$, is a maximum of affine functions of $T$, so convex and piecewise linear. Minimizing it,</p>
+$$\begin{array}{ll}\text{minimize} & \max_jP^e_j\\ \text{subject to} & t_k\succeq0,\quad\mathbf{1}^Tt_k=1,\quad k=1,\dots,n,\end{array}$$
+<p>in $t_1,\dots,t_n\in\mathbf{R}^m$, is an LP after the usual epigraph step. The <strong>minimax detector</strong> minimizes the largest error probability over the $m$ hypotheses. More constraints can be added.</p>
+
+<h4>Bayes detector design</h4>
+<p>With a prior distribution $q\in\mathbf{R}^m$ on the hypotheses, $q_i=\mathbf{prob}(\theta=i)$, the $p_{kj}$ become conditional probabilities and the overall probability of error is $q^TP^e$, affine in $T$. The <strong>Bayes optimal detector</strong> solves the LP</p>
+$$\begin{array}{ll}\text{minimize} & q^TP^e\\ \text{subject to} & t_k\succeq0,\quad\mathbf{1}^Tt_k=1,\quad k=1,\dots,n.\end{array}$$
+<p>§7.3.4 shows it has a simple analytical solution. For $q=(1/m)\mathbf{1}$ it minimizes the unweighted average error probability, and the ML detector (7.10) turns out to be optimal.</p>
+
+<h4>Bias, mean-square error, and other quantities</h4>
+<p>When the order of the hypotheses matters ($\theta=i$ is "larger" than $\theta=j$ for $i\gt j$, e.g. $i$ events occurred), useful quantities are again linear in $D$. The probability of overestimating when $\theta=i$,</p>
+$$\mathbf{prob}(\hat\theta\gt\theta\mid\theta=i)=\sum_{j\gt i}D_{ji},$$
+<p>and the probability of being off by more than one,</p>
+$$\mathbf{prob}(|\hat\theta-\theta|\gt1\mid\theta=i)=\sum_{|j-i|\gt1}D_{ji},$$
+<p>can be bounded by linear inequalities in $T$. With real values $\theta_1,\dots,\theta_m$, writing $\mathbf{E}_i$ for expectation under $\theta=\theta_i$:</p>
+<ul>
+<li><strong>bias</strong>: $\mathbf{E}_i(\hat\theta-\theta)=\sum_{j=1}^m(\theta_j-\theta_i)D_{ji}$;</li>
+<li><strong>mean square error</strong>: $\mathbf{E}_i(\hat\theta-\theta)^2=\sum_{j=1}^m(\theta_j-\theta_i)^2D_{ji}$;</li>
+<li><strong>average absolute error</strong>: $\mathbf{E}_i|\hat\theta-\theta|=\sum_{j=1}^m|\theta_j-\theta_i|D_{ji}$.</li>
+</ul>
+<p>All are linear in $D$: the error takes the value $\theta_j-\theta_i$ with probability $D_{ji}$. Note that the mean-square error is linear here because the hypotheses are finitely many; it is a linear function of probabilities, not a quadratic of a variable.</p>
+
+<h3>Multicriterion formulation and scalarization (§7.3.4)</h3>
+<p>Detector design is naturally a multicriterion problem: the $m(m-1)$ off-diagonal entries of $D$ are the probabilities of the different kinds of error, and we want all of them small:</p>
+$$\begin{array}{ll}\text{minimize (w.r.t. }\mathbf{R}^{m(m-1)}_+) & D_{ij},\quad i,j=1,\dots,m,\ i\ne j\\ \text{subject to} & t_k\succeq0,\quad\mathbf{1}^Tt_k=1,\quad k=1,\dots,n,\end{array}\qquad(7.12)$$
+<p>a multicriterion LP in $t_1,\dots,t_n$. Scalarize with a weight (<strong>loss</strong>) matrix $W\in\mathbf{R}^{m\times m}$ with $W_{ii}=0$ and $W_{ij}\gt0$ for $i\ne j$, where $W_{ij}$ is the cost of answering $i$ when the truth is $j$:</p>
+$$\begin{array}{ll}\text{minimize} & \operatorname{tr}(W^TD)=\sum_{i,j}W_{ij}D_{ij}\\ \text{subject to} & t_k\succeq0,\quad\mathbf{1}^Tt_k=1,\quad k=1,\dots,n.\end{array}\qquad(7.13)$$
+<p>Its solutions are Pareto optimal for (7.12).</p>
+<div class="thm"><p><strong>Result (the scalarized problem is solved by a deterministic detector).</strong> Let $c_k$ be the $k$th column of $WP^T\in\mathbf{R}^{m\times n}$. Then $\operatorname{tr}(W^TD)=\sum_{k=1}^nc_k^Tt_k$, and an optimal detector is: on observing $X=k$, answer</p>
+$$\hat\theta=\operatorname{argmin}_j(WP^T)_{jk}.\qquad(7.14)$$</div>
+<p><em>Proof.</em> By the cyclic property of the trace, $\operatorname{tr}(W^TTP)=\operatorname{tr}(PW^TT)=\operatorname{tr}\big((WP^T)^TT\big)=\sum_kc_k^Tt_k$. The objective is a sum of terms each depending on one column $t_k$, and the constraints are separate for each column, so the LP splits into $n$ problems: minimize $c_k^Tt_k$ over the probability simplex. A linear function on the simplex is minimized at a vertex: put all weight on an index $q$ with $c_{kq}=\min_jc_{kj}$, i.e. $t_k^\star=e_q$. $\blacksquare$</p>
+<p>So for every loss matrix a deterministic detector is optimal. That might suggest randomized detectors are never needed. They are: the Pareto optimal surface of (7.12) is <strong>piecewise linear</strong>, the deterministic detectors (7.14) are its <em>vertices</em>, and the points on the faces between vertices, which no weighted sum singles out uniquely, need randomization.</p>
+
+<h4>MAP and ML detectors</h4>
+<p>Take Bayes design with prior $q$. The mean error probability is</p>
+$$q^TP^e=\sum_{j=1}^mq_j\sum_{i\ne j}D_{ij}=\sum_{i,j=1}^mW_{ij}D_{ij}\qquad\text{with }W_{ij}=q_j\ (i\ne j),\ W_{ii}=0 .$$
+<p>For this $W$,</p>
+$$(WP^T)_{jk}=\sum_{i\ne j}q_ip_{ki}=\sum_{i=1}^mq_ip_{ki}-q_jp_{kj}.$$
+<p>The first sum does not depend on $j$, so minimizing over $j$ means maximizing $p_{kj}q_j$:</p>
+$$\hat\theta=\operatorname{argmax}_j(p_{kj}q_j).$$
+<p>Since $p_{kj}q_j=\mathbf{prob}(\theta=j,X=k)$, this is the <strong>maximum a posteriori (MAP) detector</strong>: it picks the hypothesis with the largest posterior probability given $X=k$. With the uniform prior $q=(1/m)\mathbf{1}$ it is the ML detector $\operatorname{argmax}_jp_{kj}$. So <strong>the ML detector minimizes the unweighted average error probability</strong>.</p>
+
+<h3>Binary hypothesis testing (§7.3.5)</h3>
+<p>The case $m=2$. Write the two distributions as $p,q\in\mathbf{R}^n$ (so here $q$ is a distribution of $X$, not a prior). Typically $\theta=1$ is normal and $\theta=2$ is the event to detect. Answering $\hat\theta=1$ is a <em>negative</em> test, $\hat\theta=2$ a <em>positive</em> one. The detection probability matrix is written</p>
+$$D=\begin{bmatrix}1-P_{\rm fp}&amp;P_{\rm fn}\\P_{\rm fp}&amp;1-P_{\rm fn}\end{bmatrix},$$
+<p>where $P_{\rm fn}$ is the probability of a <strong>false negative</strong> (test negative although the event occurred) and $P_{\rm fp}$ that of a <strong>false positive</strong> or false alarm. Design is a bi-criterion problem in $(P_{\rm fn},P_{\rm fp})$, and the optimal trade-off curve is the <strong>receiver operating characteristic</strong> (ROC), determined by $p$ and $q$.</p>
+<p>Scalarizing as in §7.3.4 with weights $W_{12},W_{21}$, the optimal deterministic detector (7.14) is: on observing $X=k$,</p>
+$$\hat\theta=\begin{cases}1 & W_{21}p_k\gt W_{12}q_k\\ 2 & W_{21}p_k\le W_{12}q_k.\end{cases}$$
+<p>(The $k$th column of $WP^T$ is $(W_{12}q_k,\ W_{21}p_k)$; choose the smaller.) This is a <strong>likelihood ratio threshold test</strong>: negative when $p_k/q_k$ exceeds the threshold $W_{12}/W_{21}$, positive otherwise. Varying the threshold gives deterministic Pareto optimal detectors with different balances of false positives and false negatives; this is the <strong>Neyman–Pearson lemma</strong>. The likelihood ratio tests are only the vertices of the ROC, which is piecewise linear; the rest of the curve consists of randomized detectors.</p>
+<div class="ex"><p><strong>A four-outcome example (Example 7.4).</strong> $n=4$ and</p>
+$$P=\begin{bmatrix}0.70&amp;0.10\\0.20&amp;0.10\\0.05&amp;0.70\\0.05&amp;0.10\end{bmatrix}.\qquad(7.15)$$
+<p>The likelihood ratios $p_k/q_k$ are $7$, $2$, $1/14$ and $0.5$. Sorting outcomes by ratio, $k=1,2,4,3$, the threshold tests are "negative on the first few outcomes in this order". The three nontrivial vertices of the ROC are</p>
+$$T^{(1)}=\begin{bmatrix}1&amp;1&amp;0&amp;1\\0&amp;0&amp;1&amp;0\end{bmatrix},\quad T^{(2)}=\begin{bmatrix}1&amp;1&amp;0&amp;0\\0&amp;0&amp;1&amp;1\end{bmatrix},\quad T^{(3)}=\begin{bmatrix}1&amp;0&amp;0&amp;0\\0&amp;1&amp;1&amp;1\end{bmatrix}.$$
+<p>Compute $D=TP$: $P_{\rm fp}=D_{21}$ is the $p$-mass of the outcomes declared positive, $P_{\rm fn}=D_{12}$ the $q$-mass of those declared negative.</p>
+<ul>
+<li>$T^{(1)}$: positive only on $k=3$. $P_{\rm fp}=0.05$, $P_{\rm fn}=0.10+0.10+0.10=0.30$.</li>
+<li>$T^{(2)}$: positive on $k=3,4$. $P_{\rm fp}=0.05+0.05=0.10$, $P_{\rm fn}=0.10+0.10=0.20$.</li>
+<li>$T^{(3)}$: positive on $k=2,3,4$. $P_{\rm fp}=0.20+0.05+0.05=0.30$, $P_{\rm fn}=0.10$.</li>
+</ul>
+<p>The endpoints of the ROC are "always negative" ($P_{\rm fp}=0$, $P_{\rm fn}=1$) and "always positive" ($P_{\rm fp}=1$, $P_{\rm fn}=0$).</p>
+<p><strong>The minimax detector.</strong> The line $P_{\rm fn}=P_{\rm fp}$ crosses the ROC on the segment between $T^{(2)}$ at $(0.1,0.2)$ and $T^{(3)}$ at $(0.3,0.1)$. Mixing, $T=(1-\lambda)T^{(2)}+\lambda T^{(3)}$ has $P_{\rm fp}=0.1+0.2\lambda$ and $P_{\rm fn}=0.2-0.1\lambda$, equal at $\lambda=1/3$, where both are $1/6$. The mixed detector differs from the two only in column $2$:</p>
+$$T^{(4)}=\begin{bmatrix}1&amp;2/3&amp;0&amp;0\\0&amp;1/3&amp;1&amp;1\end{bmatrix}:$$
+<p>on observing $X=2$, answer positive with probability $1/3$. Its error probabilities are both $1/6\approx0.167$. Every deterministic detector has $\max(P_{\rm fp},P_{\rm fn})\ge0.2$ (checking all $16$, the best is $T^{(2)}$ with $0.2$), so the randomized detector strictly beats every deterministic one in the minimax sense. The minimax LP returns exactly $T^{(4)}$.</p>
+<p><strong>The picture (Figure 7.4).</strong> $P_{\rm fn}$ against $P_{\rm fp}$ on the unit square: a convex piecewise-linear curve from $(0,1)$ to $(1,0)$ with vertices labelled 1, 2, 3, the dashed diagonal $P_{\rm fn}=P_{\rm fp}$, and point 4 where they cross, on the segment from 2 to 3.</p></div>
+
+<h3>Robust detectors (§7.3.6)</h3>
+<p>Now the distributions $P$ are not known exactly; we only know $P\in\mathcal P$, a set of possible matrices. $D=TP$ then depends on the unknown $P$, and we judge a detector by its worst case.</p>
+<div class="thm"><p><strong>Definition (worst-case detection probability matrix).</strong></p>
+$$D^{\rm wc}_{ij}=\sup_{P\in\mathcal P}D_{ij}\ \ (i\ne j),\qquad D^{\rm wc}_{ii}=\inf_{P\in\mathcal P}D_{ii},$$
+<p>the largest error probabilities and the smallest detection probabilities. The worst-case error probabilities are $P^{\rm wce}_i=1-D^{\rm wc}_{ii}$.</p></div>
+<p>The columns of $D^{\rm wc}$ need not sum to one, because different entries may be attained at different $P$. Any detector design problem has a robust version built from $D^{\rm wc}$; the book concentrates on the <strong>robust minimax detector</strong>, which minimizes</p>
+$$\max_iP^{\rm wce}_i=\max_{i=1,\dots,m}\sup_{P\in\mathcal P}\big(1-(TP)_{ii}\big)=1-\min_{i=1,\dots,m}\inf_{P\in\mathcal P}(TP)_{ii},$$
+<p>the worst error probability over all hypotheses and all possible distributions.</p>
+
+<h4>Robust minimax detector for finite $\mathcal P$</h4>
+<p>With $\mathcal P=\{P_1,\dots,P_k\}$:</p>
+$$\begin{array}{ll}\text{maximize} & \min_{i=1,\dots,m}\inf_{P\in\mathcal P}(TP)_{ii}=\min_{i=1,\dots,m}\min_{j=1,\dots,k}(TP_j)_{ii}\\ \text{subject to} & t_i\succeq0,\quad\mathbf{1}^Tt_i=1,\quad i=1,\dots,n.\end{array}$$
+<p>The objective is a minimum of linear functions of $T$, concave piecewise linear, so this is an LP. Replacing $\mathcal P$ by its convex hull changes nothing: $(TP)_{ii}$ is linear in $P$, so its infimum over the hull is attained at one of the $P_j$.</p>
+
+<h4>Robust minimax detector for polyhedral $\mathcal P$</h4>
+<p>Suppose each column is only known to satisfy some linear moment conditions:</p>
+$$\mathcal P=\{P=[p_1\ \cdots\ p_m]\mid A_kp_k=b_k,\ \mathbf{1}^Tp_k=1,\ p_k\succeq0\}.\qquad(7.16)$$
+<p>($A_kp_k=b_k$ fixes some expectations under hypothesis $k$: moments, probabilities of sets. Inequalities are handled the same way.) Let $\tilde t_i^T$ be the $i$th <em>row</em> of $T$, so $(TP)_{ii}=\tilde t_i^Tp_i$. The design problem is</p>
+$$\begin{array}{ll}\text{maximize} & \gamma\\ \text{subject to} & \inf\{\tilde t_i^Tp\mid A_ip=b_i,\ \mathbf{1}^Tp=1,\ p\succeq0\}\ge\gamma,\quad i=1,\dots,m\\ & t_i\succeq0,\quad\mathbf{1}^Tt_i=1,\quad i=1,\dots,n.\end{array}$$
+<p>The constraint contains an inner LP. The trick is to replace it by its dual. By LP duality (the inner LP is feasible and bounded since $p$ ranges over a nonempty subset of the simplex),</p>
+$$\inf\{\tilde t_i^Tp\mid A_ip=b_i,\ \mathbf{1}^Tp=1,\ p\succeq0\}=\sup\{\nu^Tb_i+\mu\mid A_i^T\nu+\mu\mathbf{1}\preceq\tilde t_i\}.$$
+<p>"The infimum is at least $\gamma$" then holds iff some dual feasible $(\nu_i,\mu_i)$ has value at least $\gamma$, and the $\inf$ disappears:</p>
+$$\begin{array}{ll}\text{maximize} & \gamma\\ \text{subject to} & \nu_i^Tb_i+\mu_i\ge\gamma,\quad i=1,\dots,m\\ & A_i^T\nu_i+\mu_i\mathbf{1}\preceq\tilde t_i,\quad i=1,\dots,m\\ & t_i\succeq0,\quad\mathbf{1}^Tt_i=1,\quad i=1,\dots,n,\end{array}$$
+<p>an LP in $\nu_1,\dots,\nu_m$, $\mu_1,\dots,\mu_m$ and $T$ (with columns $t_i$ and rows $\tilde t_i^T$). There is one pair $(\nu_i,\mu_i)$ per hypothesis; the book's variable list prints $\mu_1,\dots,\mu_n$, an index slip.</p>
+<div class="ex"><p><strong>Robust binary hypothesis testing (Example 7.5).</strong> $m=2$, and both hypotheses are specified only by their first two moments: $A_1=A_2=A$ with rows $(a_1,\dots,a_n)$ and $(a_1^2,\dots,a_n^2)$, $b_1=(\alpha_1,\alpha_2)$, $b_2=(\beta_1,\beta_2)$. From one observation of $X\in\{a_1,\dots,a_n\}$, decide between</p>
+<ol><li>$\mathbf{E}X=\alpha_1$, $\mathbf{E}X^2=\alpha_2$;</li><li>$\mathbf{E}X=\beta_1$, $\mathbf{E}X^2=\beta_2$.</li></ol>
+<p>Let $\tilde t^T$ be the first row of $T$, so the second is $(\mathbf{1}-\tilde t)^T$. The worst-case detection probabilities are</p>
+$$D^{\rm wc}_{11}=\inf\Big\{\tilde t^Tp\ \Big|\ \sum_ia_ip_i=\alpha_1,\ \sum_ia_i^2p_i=\alpha_2,\ \mathbf{1}^Tp=1,\ p\succeq0\Big\},$$
+$$D^{\rm wc}_{22}=\inf\Big\{(\mathbf{1}-\tilde t)^Tp\ \Big|\ \sum_ia_ip_i=\beta_1,\ \sum_ia_i^2p_i=\beta_2,\ \mathbf{1}^Tp=1,\ p\succeq0\Big\}.$$
+<p>By LP duality, $D^{\rm wc}_{11}$ is the optimal value of maximize $z_0+z_1\alpha_1+z_2\alpha_2$ subject to $z_0+a_iz_1+a_i^2z_2\le\tilde t_i$, $i=1,\dots,n$, and $D^{\rm wc}_{22}$ that of maximize $w_0+w_1\beta_1+w_2\beta_2$ subject to $w_0+a_iw_1+a_i^2w_2\le1-\tilde t_i$. (Dual reading: a quadratic in $a$ lying below $\tilde t$ at every support point gives a lower bound on $\mathbf{E}\,\tilde t(X)$ through the known moments.) Maximizing the smaller of the two gives the LP</p>
+$$\begin{array}{ll}\text{maximize} & \gamma\\ \text{subject to} & z_0+z_1\alpha_1+z_2\alpha_2\ge\gamma\\ & w_0+w_1\beta_1+w_2\beta_2\ge\gamma\\ & z_0+z_1a_i+z_2a_i^2\le\tilde t_i,\quad i=1,\dots,n\\ & w_0+w_1a_i+w_2a_i^2\le1-\tilde t_i,\quad i=1,\dots,n\\ & 0\preceq\tilde t\preceq\mathbf{1},\end{array}$$
+<p>in $z_0,z_1,z_2,w_0,w_1,w_2$ and $\tilde t$. (The book's displayed LP has $z_1\alpha_2$ in the first constraint, a typo for $z_1\alpha_1$, as the preceding dual LP shows.)</p></div>
+
+<h3>Chebyshev and Chernoff bounds (§7.4)</h3>
+<p>Two classical families of bounds on the probability of a set. The classical versions are simple convex problems with closed-form solutions; casting them as convex optimization problems gives sharper bounds, or bounds in settings with no closed form.</p>
+
+<h3>Chebyshev bounds (§7.4.1)</h3>
+<p>Chebyshev-type bounds use known expectations of some functions (such as mean and variance). Two simplest examples:</p>
+<ul>
+<li><strong>Markov:</strong> if $X\ge0$ and $\mathbf{E}X=\mu$, then $\mathbf{prob}(X\ge1)\le\mu$, whatever the distribution.</li>
+<li><strong>Chebyshev:</strong> if $\mathbf{E}X=\mu$ and $\mathbf{E}(X-\mu)^2=\sigma^2$, then $\mathbf{prob}(|X-\mu|\ge1)\le\sigma^2$.</li>
+</ul>
+<h4>The general bound</h4>
+<p>Let $X$ be a random variable on $S\subseteq\mathbf{R}^m$ and $C\subseteq S$ the set whose probability we want to bound. Let $\mathbf 1_C$ be its 0-1 indicator. The prior knowledge is a set of expectations</p>
+$$\mathbf{E}f_i(X)=a_i,\qquad i=1,\dots,n,$$
+<p>plus the constant function $f_0=1$, with $a_0=\mathbf{E}f_0(X)=1$. For any coefficients $x_0,\dots,x_n$ the function $f(z)=\sum_{i=0}^nx_if_i(z)$ has known expectation $\mathbf{E}f(X)=a^Tx$. The key observation: if $f$ dominates the indicator,</p>
+$$f(z)\ge\mathbf 1_C(z)\quad\text{for all }z\in S,$$
+<p>then taking expectations, $a^Tx=\mathbf{E}f(X)\ge\mathbf{E}\mathbf 1_C(X)=\mathbf{prob}(X\in C)$. So $a^Tx$ bounds $\mathbf{prob}(X\in C)$ for <em>every</em> distribution on $S$ with the given expectations. The best such bound solves</p>
+$$\begin{array}{ll}\text{minimize} & x_0+a_1x_1+\dots+a_nx_n\\ \text{subject to} & f(z)=\sum_{i=0}^nx_if_i(z)\ge1\ \text{for }z\in C\\ & f(z)=\sum_{i=0}^nx_if_i(z)\ge0\ \text{for }z\in S,\ z\notin C,\end{array}\qquad(7.17)$$
+<p>in $x\in\mathbf{R}^{n+1}$. It is always convex: the constraints are $g_1(x)=1-\inf_{z\in C}f(z)\le0$ and $g_2(x)=-\inf_{z\in S\setminus C}f(z)\le0$, and an infimum of functions linear in $x$ is concave, so $g_1,g_2$ are convex. Equivalently it is a <em>semi-infinite LP</em>: linear objective, one linear inequality for each $z\in S$.</p>
+<div class="ex"><p><strong>Markov's inequality recovered.</strong> $S=\mathbf{R}_+$, $C=[1,\infty)$, $f_0=1$, $f_1(z)=z$, $\mathbf{E}X=\mu\le1$. The constraint $f(z)=x_0+x_1z\ge0$ for all $z\ge0$ is $x_0\ge0$, $x_1\ge0$ (check $z=0$ and $z\to\infty$). The constraint $x_0+x_1z\ge1$ for all $z\ge1$ reduces, given $x_1\ge0$, to $x_0+x_1\ge1$. So (7.17) is the LP</p>
+$$\begin{array}{ll}\text{minimize} & x_0+\mu x_1\\ \text{subject to} & x_0\ge0,\quad x_1\ge0,\quad x_0+x_1\ge1.\end{array}$$
+<p>With $0\le\mu\le1$ the optimum is $x_0=0$, $x_1=1$ (moving weight from $x_0$ to $x_1$ costs $\mu\le1$ per unit instead of $1$), value $\mu$: the Markov bound $\mathbf{prob}(X\ge1)\le\mu$, with dominating function $f(z)=z$.</p></div>
+
+<h4>Duality and the Chebyshev bound problem (Remark 7.1)</h4>
+<p>Problem (7.17) bounds the infinite-dimensional problem of finding the worst distribution:</p>
+$$\begin{array}{ll}\text{maximize} & \int_C\pi(dz)\\ \text{subject to} & \int_Sf_i(z)\,\pi(dz)=a_i,\quad i=1,\dots,n\\ & \int_S\pi(dz)=1,\quad\pi\ge0,\end{array}\qquad(7.18)$$
+<p>over nonnegative measures $\pi$. They are a dual pair: formally attaching a multiplier function $p(z)\ge0$ to the constraint at each $z$ in (7.17) and replacing sums by integrals produces a problem with the same form as (7.18), with $p$ playing the role of a density. Infinite-dimensional duality is outside the book's scope, so this is a formal derivation, but it explains why the bound can be tight.</p>
+
+<h4>Probability bounds with known first and second moments</h4>
+<p>Let $S=\mathbf{R}^m$ and suppose we know</p>
+$$\mathbf{E}X=a\in\mathbf{R}^m,\qquad\mathbf{E}XX^T=\Sigma\in\mathbf{S}^m,$$
+<p>that is, the expectations of the $m$ functions $z_i$ and the $m(m+1)/2$ functions $z_iz_j$. Then $f$ is a general quadratic,</p>
+$$f(z)=z^TPz+2q^Tz+r,$$
+<p>with variables $P\in\mathbf{S}^m$, $q\in\mathbf{R}^m$, $r\in\mathbf{R}$ (here $P$ is a matrix variable, not the detection data), and</p>
+$$\mathbf{E}f(X)=\mathbf{E}\operatorname{tr}(PXX^T)+2q^T\mathbf{E}X+r=\operatorname{tr}(\Sigma P)+2q^Ta+r .$$
+<p><strong>The constraint $f\ge0$ everywhere</strong> is the LMI</p>
+$$\begin{bmatrix}P&amp;q\\q^T&amp;r\end{bmatrix}\succeq0,$$
+<p>because $f(z)=(z,1)^T\begin{bmatrix}P&amp;q\\q^T&amp;r\end{bmatrix}(z,1)$, and nonnegativity of this form for all $z$ is equivalent to positive semidefiniteness (by homogeneity and continuity). In particular $P\succeq0$.</p>
+<p><strong>The constraint $f\ge1$ on $C$.</strong> Let $C$ be the complement of an open polyhedron,</p>
+$$C=\mathbf{R}^m\setminus\mathcal P,\qquad\mathcal P=\{z\mid a_i^Tz\lt b_i,\ i=1,\dots,k\}.$$
+<p>(The $a_i$ here are the polyhedron's normals, not the mean vector $a$.) A point is in $C$ iff it violates at least one inequality, so the requirement is: for each $i$, $a_i^Tz\ge b_i\Rightarrow z^TPz+2q^Tz+r\ge1$. A quadratic must be $\ge1$ on a halfspace. By the S-procedure (the book's §B.2), which is exact for one constraint, this holds iff there is $\tau_i\ge0$ with $f(z)-1-\tau_i(a_i^Tz-b_i)\ge0$ for all $z$, i.e.</p>
+$$\begin{bmatrix}P&amp;q\\q^T&amp;r-1\end{bmatrix}\succeq\tau_i\begin{bmatrix}0&amp;a_i/2\\a_i^T/2&amp;-b_i\end{bmatrix},\qquad i=1,\dots,k.$$
+<p>(The "if" direction is immediate: on the halfspace the subtracted term $\tau_i(a_i^Tz-b_i)$ is nonnegative.) Putting everything together, (7.17) becomes the SDP</p>
+$$\begin{array}{ll}\text{minimize} & \operatorname{tr}(\Sigma P)+2q^Ta+r\\ \text{subject to} & \begin{bmatrix}P&amp;q\\q^T&amp;r-1\end{bmatrix}\succeq\tau_i\begin{bmatrix}0&amp;a_i/2\\a_i^T/2&amp;-b_i\end{bmatrix},\quad i=1,\dots,k\\ & \tau_i\ge0,\quad i=1,\dots,k\\ & \begin{bmatrix}P&amp;q\\q^T&amp;r\end{bmatrix}\succeq0,\end{array}\qquad(7.19)$$
+<p>in $P,q,r,\tau_1,\dots,\tau_k$. Its optimal value $\alpha$ bounds $\mathbf{prob}(X\in C)$ over all distributions with mean $a$ and second moment $\Sigma$; turned around, $1-\alpha$ is a lower bound on $\mathbf{prob}(X\in\mathcal P)$.</p>
+<div class="ex"><p><strong>One dimension: the one-sided Chebyshev (Cantelli) bound.</strong> $m=1$, $\mathbf{E}X=0$, $\mathbf{E}X^2=\sigma^2$, and $\mathcal P=\{z\lt1\}$, so $C=[1,\infty)$. A natural candidate for the dominating quadratic touches the indicator at $z=1$ and at its own minimum:</p>
+$$f(z)=\Big(\frac{z+\sigma^2}{1+\sigma^2}\Big)^2 .$$
+<p>It is a square, so $f\ge0$; it is increasing for $z\ge-\sigma^2$ with $f(1)=1$, so $f\ge1$ on $[1,\infty)$. Its expectation is</p>
+$$\mathbf{E}f(X)=\frac{\mathbf{E}X^2+2\sigma^2\mathbf{E}X+\sigma^4}{(1+\sigma^2)^2}=\frac{\sigma^2+\sigma^4}{(1+\sigma^2)^2}=\frac{\sigma^2}{1+\sigma^2}.$$
+<p>So $\mathbf{prob}(X\ge1)\le\sigma^2/(1+\sigma^2)$. It is sharp: the two-point distribution with $X=1$ with probability $\sigma^2/(1+\sigma^2)$ and $X=-\sigma^2$ with probability $1/(1+\sigma^2)$ has mean $\frac{\sigma^2-\sigma^2}{1+\sigma^2}=0$, second moment $\frac{\sigma^2+\sigma^4}{1+\sigma^2}=\sigma^2$, and attains the bound. Both support points are where $f$ equals the indicator.</p>
+<p>With $\sigma=0.5$ the bound is $0.25/1.25=0.2$; the SDP (7.19) returns $0.2$ with $P=0.64$, $q=0.16$, $r=0.04$, i.e. $f(z)=(0.8z+0.2)^2$, the same function. For comparison, a Gaussian with the same moments has $\mathbf{prob}(X\ge1)=\mathbf{prob}(Z\ge2)\approx0.023$: the distribution-free bound is about nine times larger, the price of knowing only two moments.</p></div>
+
+<h4>Duality and the Chebyshev bound problem (Remark 7.2)</h4>
+<p>The dual SDP of (7.19) is</p>
+$$\begin{array}{ll}\text{maximize} & \sum_{i=1}^k\lambda_i\\ \text{subject to} & a_i^Tz_i\ge b_i\lambda_i,\quad i=1,\dots,k\\ & \sum_{i=1}^k\begin{bmatrix}Z_i&amp;z_i\\z_i^T&amp;\lambda_i\end{bmatrix}\preceq\begin{bmatrix}\Sigma&amp;a\\a^T&amp;1\end{bmatrix}\\ & \begin{bmatrix}Z_i&amp;z_i\\z_i^T&amp;\lambda_i\end{bmatrix}\succeq0,\quad i=1,\dots,k,\end{array}$$
+<p>in $Z_i\in\mathbf{S}^m$, $z_i\in\mathbf{R}^m$, $\lambda_i\in\mathbf{R}$. (The book prints the first constraint as $a_i^Tz_i\ge b\lambda_i$; the index on $b$ is missing.) Since (7.19) is strictly feasible, strong duality holds and the dual optimum is attained.</p>
+<p>The dual has a probabilistic meaning, which shows that <strong>the bound is sharp</strong>. Suppose the first $r$ of the $\lambda_i$ are positive and the rest zero, with $\sum_i\lambda_i\lt1$, and set $\mu=1-\sum_i\lambda_i$,</p>
+$$x_i=z_i/\lambda_i\ (i\le r),\qquad w_0=\frac1\mu\Big(a-\sum_{i=1}^r\lambda_ix_i\Big),\qquad W=\frac1\mu\Big(\Sigma-\sum_{i=1}^r\lambda_ix_ix_i^T\Big).$$
+<p>The first dual constraint becomes $a_i^Tx_i\ge b_i$: each $x_i$ lies in $C$. The moment constraint, using $Z_i\succeq z_iz_i^T/\lambda_i$ (Schur complement of the last LMI), gives $\mu\begin{bmatrix}W&amp;w_0\\w_0^T&amp;1\end{bmatrix}\succeq0$, so $W\succeq w_0w_0^T$ and one can factor $W-w_0w_0^T=\sum_{i=1}^sw_iw_i^T$. Now define a discrete $X$: $X=x_i$ with probability $\lambda_i$ ($i=1,\dots,r$), and the remaining mass $\mu$ spread over $w_0\pm\sqrt s\,w_i$, each with probability $\mu/(2s)$ (or all of it at $w_0$ if $s=0$). One checks directly that $\mathbf{E}X=a$ and $\mathbf{E}XX^T=\Sigma$, and $\mathbf{prob}(X\in C)\ge\sum_{i=1}^r\lambda_i$ because each $x_i\in C$. Applied to the dual optimum this gives a distribution attaining the bound of (7.19). The Cantelli example is the case $m=1$, $k=1$, $r=1$: $x_1=1$, $\lambda_1=\sigma^2/(1+\sigma^2)$, and $s=0$ with the rest of the mass at $w_0=-\sigma^2$.</p>
+
+<h3>Chernoff bounds (§7.4.2)</h3>
+<p>For a scalar random variable $X$, the <strong>Chernoff bound</strong> is</p>
+$$\mathbf{prob}(X\ge u)\le\inf_{\lambda\ge0}\mathbf{E}\,e^{\lambda(X-u)},$$
+<p>or in logarithms</p>
+$$\log\mathbf{prob}(X\ge u)\le\inf_{\lambda\ge0}\big\{-\lambda u+\log\mathbf{E}\,e^{\lambda X}\big\}.\qquad(7.20)$$
+<p>It is the Chebyshev idea with exponential dominating functions: for $\lambda\ge0$, $e^{\lambda(z-u)}\ge1$ when $z\ge u$ and $\ge0$ always. The function $\log\mathbf{E}\,e^{\lambda X}$ is the <strong>cumulant generating function</strong>, always convex in $\lambda$, so (7.20) is a convex minimization. It is most useful when the cumulant generating function has a closed form and the minimization can be done by hand.</p>
+<div class="ex"><p><strong>Gaussian tail.</strong> For $X\sim\mathcal N(0,1)$, $\log\mathbf{E}\,e^{\lambda X}=\lambda^2/2$. For $u\ge0$, $-\lambda u+\lambda^2/2$ is minimized at $\lambda=u$ with value $-u^2/2$, so</p>
+$$\mathbf{prob}(X\ge u)\le e^{-u^2/2}.$$
+<p>At $u=2$: the bound is $e^{-2}\approx0.135$, the exact value $\approx0.023$. The exponent is right; the constant in front is loose.</p></div>
+
+<h4>The general Chernoff bound</h4>
+<p>Now let $C\subseteq\mathbf{R}^m$. As with Chebyshev, use a dominating function, here $f(z)=e^{\lambda^Tz+\mu}$ with $\lambda\in\mathbf{R}^m$, $\mu\in\mathbf{R}$. (Monte Carlo or numerical integration could estimate $\mathbf{prob}(X\in C)$, but they can be expensive and give no guaranteed bound.) $f\ge0$ automatically, and $f\ge1$ on $C$ iff $\lambda^Tz+\mu\ge0$ on $C$, i.e. $-\lambda^Tz\le\mu$ for all $z\in C$. Under that condition</p>
+$$\mathbf{prob}(X\in C)=\mathbf{E}\mathbf 1_C(X)\le\mathbf{E}\exp(\lambda^TX+\mu),\qquad\log\mathbf{prob}(X\in C)\le\mu+\log\mathbf{E}\exp(\lambda^TX).$$
+<p>Optimizing over $\mu$ (the smallest admissible $\mu$ is $\sup_{z\in C}(-\lambda^Tz)$) and then over $\lambda$:</p>
+$$\begin{aligned}\log\mathbf{prob}(X\in C)&amp;\le\inf\{\mu+\log\mathbf{E}\exp(\lambda^TX)\mid-\lambda^Tz\le\mu\text{ for all }z\in C\}\\&amp;=\inf_\lambda\Big(\sup_{z\in C}(-\lambda^Tz)+\log\mathbf{E}\exp(\lambda^TX)\Big)\\&amp;=\inf_\lambda\big(S_C(-\lambda)+\log\mathbf{E}\exp(\lambda^TX)\big),\end{aligned}$$
+<p>where $S_C$ is the support function of $C$. Both terms are convex in $\lambda$ (a support function is a supremum of linear functions; the cumulant generating function is convex), so evaluating the bound is a convex problem.</p>
+
+<h4>Chernoff bound for a Gaussian variable on a polyhedron</h4>
+<p>Let $X\sim\mathcal N(0,I)$ on $\mathbf{R}^m$, so $\log\mathbf{E}\exp(\lambda^TX)=\lambda^T\lambda/2$, and let $C=\{x\mid Ax\preceq b\}$ be a nonempty polyhedron. The support function comes from LP duality:</p>
+$$\begin{aligned}S_C(y)&amp;=\sup\{y^Tx\mid Ax\preceq b\}=-\inf\{-y^Tx\mid Ax\preceq b\}\\&amp;=-\sup\{-b^Tu\mid A^Tu=y,\ u\succeq0\}=\inf\{b^Tu\mid A^Tu=y,\ u\succeq0\},\end{aligned}$$
+<p>using $\inf\{c^Tx\mid Ax\preceq b\}=\sup\{-b^Tu\mid A^Tu+c=0,\ u\succeq0\}$ with $c=-y$. Substituting,</p>
+$$\log\mathbf{prob}(X\in C)\le\inf_\lambda\inf_u\{b^Tu+\lambda^T\lambda/2\mid u\succeq0,\ A^Tu+\lambda=0\},$$
+<p>so the Chernoff bound is the exponential of the optimal value of the QP</p>
+$$\begin{array}{ll}\text{minimize} & b^Tu+\lambda^T\lambda/2\\ \text{subject to} & u\succeq0,\quad A^Tu+\lambda=0\end{array}\qquad(7.21)$$
+<p>in $u$ and $\lambda$.</p>
+<p><strong>Geometric meaning.</strong> Eliminating $\lambda=-A^Tu$ gives minimize $b^Tu+\tfrac12\|A^Tu\|_2^2$ over $u\succeq0$, which is the Lagrange dual of</p>
+$$\begin{array}{ll}\text{maximize} & -\tfrac12\|x\|_2^2\\ \text{subject to} & Ax\preceq b,\end{array}$$
+<p>whose optimal value is $-\tfrac12\operatorname{dist}(0,C)^2$. By strong duality (the constraints are linear and $C\ne\emptyset$),</p>
+$$\mathbf{prob}(X\in C)\le\exp\big(-\operatorname{dist}(0,C)^2/2\big),\qquad(7.22)$$
+<p>with $\operatorname{dist}(0,C)$ the Euclidean distance from the origin (the mean) to $C$.</p>
+<p><strong>A sharper route (Remark 7.3).</strong> If $\operatorname{dist}(0,C)=d$, the closest point gives a separating halfspace $H=\{z\mid a^Tz\ge d\}$ with $\|a\|_2=1$ and $C\subseteq H$. Since $a^TX\sim\mathcal N(0,1)$,</p>
+$$\mathbf{prob}(X\in C)\le\mathbf{prob}(X\in H)=\Phi(-d),$$
+<p>where $\Phi$ is the standard normal CDF. As $\Phi(-d)\le e^{-d^2/2}$ for $d\ge0$, this is at least as good as (7.22).</p>
+<div class="ex"><p><strong>The positive quadrant shifted by one.</strong> $m=2$, $C=\{x\mid x_1\ge1,\ x_2\ge1\}$, i.e. $A=-I$, $b=(-1,-1)$. The closest point of $C$ to $0$ is $(1,1)$, so $d=\sqrt2$.</p>
+<ul>
+<li>Chernoff (7.22): $e^{-d^2/2}=e^{-1}\approx0.368$. The QP (7.21) indeed has optimal value $-1$: with $\lambda=-A^Tu=u$ the objective is $-u_1-u_2+\tfrac12(u_1^2+u_2^2)$, minimized at $u=(1,1)$ with value $-1$.</li>
+<li>Halfspace bound: $\Phi(-\sqrt2)\approx0.079$.</li>
+<li>Exact: by independence of the components, $\Phi(-1)^2\approx0.159^2\approx0.025$.</li>
+</ul>
+<p>Both bounds are valid; the Chernoff bound uses only the distance, so it ignores that $C$ is a corner rather than a halfspace.</p></div>
+
+<h3>Example (§7.4.3)</h3>
+<p>A detection problem illustrates both methods. A <strong>signal constellation</strong> $\{s_1,\dots,s_m\}\subseteq\mathbf{R}^n$; one symbol is sent over a noisy channel and the receiver gets $x=s+v$, with noise satisfying $\mathbf{E}v=0$, $\mathbf{E}vv^T=\sigma^2I$ (zero-mean, uncorrelated components of variance $\sigma^2$). The <strong>minimum distance detector</strong> picks the symbol nearest to $x$ in Euclidean norm; for Gaussian noise this is the ML detector.</p>
+<p>If $s_k$ is sent, detection is correct when $\|x-s_k\|_2\lt\|x-s_j\|_2$ for all $j\ne k$. Expanding the squares, this is the set of linear inequalities in $v$</p>
+$$2(s_j-s_k)^T(s_k+v)\lt\|s_j\|_2^2-\|s_k\|_2^2,\qquad j\ne k,$$
+<p>which describe the <strong>Voronoi region</strong> $V_k$ of $s_k$: the points closer to $s_k$ than to any other symbol. The probability of correct detection is $\mathbf{prob}(s_k+v\in V_k)$, the probability of an open polyhedron. <strong>The picture (Figure 7.5)</strong>: $m=7$ symbols in $\mathbf{R}^2$, the segments bounding their Voronoi regions, and circles of radius one around each symbol for scale.</p>
+
+<h4>Chebyshev bounds</h4>
+<p>Apply (7.19) to the received signal $X=s_k+v$, whose mean is $s_k$ and second moment $\sigma^2I+s_ks_k^T$, with the open polyhedron $\mathcal P=V_k$. This gives a lower bound $1-\alpha$ on the probability of correct detection that holds for <em>every</em> noise distribution with zero mean and covariance $\sigma^2I$. <strong>The picture (Figure 7.6)</strong>: the bound for $s_1$, $s_2$, $s_3$ as a function of $\sigma\in[0,2.5]$, close to $1$ for small $\sigma$ and decreasing as $\sigma$ grows. The bounds are tight: some noise distribution with these moments attains them, as Remark 7.2 guarantees. <strong>The picture (Figure 7.7)</strong>: for $s_1$ and $\sigma=1$ the bound is $0.2048$, attained by a discrete distribution of the received signal with mass $0.2048$ at one point inside $V_1$ (the center of the ellipse $x^TPx+2q^Tx+r=1$ built from the optimal $P,q,r$) and total mass $0.7952$ on five points on the boundary. By the dual construction of Remark 7.2 these five points lie in $C$, outside the open region $V_1$, so they count as detection errors.</p>
+
+<h4>Chernoff bounds</h4>
+<p>Now assume Gaussian noise, $v\sim\mathcal N(0,\sigma^2I)$. To bound the probability of correct detection of $s_k$ from below, bound from above, with the QP (7.21), the probability that the received signal lands in each other Voronoi region $V_i$, $i\ne k$ (each bound depends on the distance from $s_k$ to $V_i$, in units of $\sigma$). The sum of these bounds bounds the error probability (union bound), so one minus the sum bounds the probability of correct detection. <strong>The picture (Figure 7.8)</strong>: for $s_1$ and $\sigma$ from $0.2$ to $0.5$, the Chernoff lower bound (solid) and a Monte Carlo estimate (dashed) of the probability of correct detection, both between $0.9$ and $1$, with the bound below the estimate.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A randomized detector is a column-stochastic $T$; the detection probability matrix $D=TP$ is linear in $T$. Error limits, minimax error, Bayes error, bias, mean-square and absolute error are all linear or piecewise linear in $D$, so detector design problems are LPs.</li>
+<li>Weighted-sum scalarization separates by observation and is solved by a deterministic detector $\hat\theta=\operatorname{argmin}_j(WP^T)_{jk}$; with Bayes weights this is MAP ($\operatorname{argmax}_jp_{kj}q_j$), with a uniform prior ML. For two hypotheses these are likelihood ratio tests (Neyman–Pearson), the vertices of a piecewise-linear ROC; points between vertices, such as the minimax detector of Example 7.4 (both errors $1/6$ against at least $0.2$ for any deterministic detector), require randomization.</li>
+<li>Robust detectors use worst-case $D$ over a set of distributions; finite or polyhedral (moment-constrained) sets give LPs, the latter via LP duality on the inner infimum.</li>
+<li>Chebyshev bounds: minimize $\mathbf{E}f(X)$ over functions $f\ge\mathbf 1_C$ built from functions with known expectations. Markov is the linear case; with known mean and second moment and $C$ the complement of an open polyhedron, it is the SDP (7.19), and its dual constructs a distribution attaining the bound (one-dimensional case: Cantelli, $\sigma^2/(1+\sigma^2)$).</li>
+<li>Chernoff bounds: $\log\mathbf{prob}(X\in C)\le\inf_\lambda(S_C(-\lambda)+\log\mathbf{E}\,e^{\lambda^TX})$, convex in $\lambda$. For $X\sim\mathcal N(0,I)$ and a polyhedron it is the QP (7.21) and equals $\exp(-\operatorname{dist}(0,C)^2/2)$; the halfspace bound $\Phi(-d)$ is sharper.</li>
+</ul>

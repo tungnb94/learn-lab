@@ -1,0 +1,99 @@
+<p>This lesson covers AFML ch. 8 (feature importance: the case for importance over backtesting, and the MDI, MDA and SFI estimators), with Strobl, Boulesteix, Kneib, Augustin &amp; Zeileis (2008), <em>Conditional variable importance for random forests</em>, and the earlier work it summarises, for the known biases of impurity and permutation importance.</p>
+
+<h3>Why feature importance, not the backtest, is the research tool</h3>
+<p>A backtest answers one question: how would this exact configuration have performed on this exact history? Used once, as a final check, that is a useful question. Used iteratively (tweak, rerun, keep what improves the Sharpe ratio), the backtest becomes the objective of a search over configurations, all scored on the same data. The number reported at the end is then the maximum of many noisy draws, and its expected value is far above what the chosen configuration will earn. The earlier lessons on cross-validation quantified that bias.</p>
+<p>López de Prado's maxim, "backtesting is not a research tool; feature importance is", changes the order of work. First use a model to learn <em>which variables carry information about the label, and how</em>. Then check that against economic reasoning. Only then design a strategy and run one backtest, as a final, logged trial. Feature importance has two advantages here.</p>
+<ul>
+<li><strong>It does not look at P&amp;L.</strong> Importance is measured on the label (a classification or a forecast), not on the path of returns of a trading rule. It is therefore much harder to overfit to the particular sequence of historical gains and losses.</li>
+<li><strong>It generalises across strategies.</strong> Knowing that, say, short-horizon order-flow imbalance and the realised-volatility regime matter is knowledge that can be reused to build several different strategies. A backtest of one strategy teaches little about the next one.</li>
+</ul>
+<p>Importance analysis is not immune to overfitting: running it repeatedly with different feature sets is also a search. But the object being searched is an explanation that must make economic sense, which is a stronger filter than a P&amp;L number.</p>
+<p>This lesson covers the three classical estimators of AFML ch. 8: mean decrease impurity (MDI), mean decrease accuracy (MDA) and single feature importance (SFI). The next lessons take up the substitution problem that undermines the first two, handle it by construction (orthogonal features, clustering) and discuss SHAP.</p>
+<p>Notation: $F$ features $X_1,\dots,X_F$, label $y$, a fitted model $\hat f$, a score $S$ (higher is better, for example accuracy or negative log-loss).</p>
+
+<h3>Mean Decrease Impurity (MDI)</h3>
+<h4>Impurity and its decrease</h4>
+<p>A classification tree splits a node $t$ containing $N_t$ training observations into a left child $t_L$ and a right child $t_R$. The quality of a node is measured by an impurity $i(t)$, a function of the class proportions $p_{t,c}$ in the node that is zero when the node is pure and largest when the classes are evenly mixed. The two common choices are</p>
+$$i_{\text{Gini}}(t)=1-\sum_cp_{t,c}^2,\qquad i_{\text{ent}}(t)=-\sum_cp_{t,c}\log p_{t,c}.$$
+<p>For two classes with proportion $p$ of class 1, the Gini impurity is $1-p^2-(1-p)^2=2p(1-p)$. The tree chooses the split that maximises the impurity decrease</p>
+$$\Delta i(t)=i(t)-\frac{N_{t_L}}{N_t}\,i(t_L)-\frac{N_{t_R}}{N_t}\,i(t_R).$$
+<div class="thm"><p><strong>Result.</strong> For Gini or entropy impurity, $\Delta i(t)\ge0$ for every split.</p></div>
+<p><em>Proof.</em> Write $i(t)=\phi(p_t)$ where $p_t$ is the vector of class proportions and $\phi$ is concave (both $1-\sum_cp_c^2$ and $-\sum_cp_c\log p_c$ are concave in $p$). The parent proportions are the size-weighted average of the children's: $p_t=\frac{N_{t_L}}{N_t}p_{t_L}+\frac{N_{t_R}}{N_t}p_{t_R}$. By concavity, $\phi(p_t)\ge\frac{N_{t_L}}{N_t}\phi(p_{t_L})+\frac{N_{t_R}}{N_t}\phi(p_{t_R})$. $\blacksquare$</p>
+<p>This small fact explains much of MDI's behaviour: on the training data, <em>any</em> split reduces impurity, including a split on pure noise.</p>
+<div class="ex"><p><strong>One split by hand.</strong></p>
+<p>A node holds 8 observations, 4 of each class, so $p=\tfrac12$ and $i(t)=2\cdot\tfrac12\cdot\tfrac12=0.5$. A split sends 4 observations left, 3 of them class 1, and 4 right, 1 of them class 1. Then $i(t_L)=2\cdot0.75\cdot0.25=0.375$, $i(t_R)=2\cdot0.25\cdot0.75=0.375$, and</p>
+$$\Delta i(t)=0.5-\tfrac48\cdot0.375-\tfrac48\cdot0.375=0.125.$$
+<p>A split that sends 3 observations left, all class 1, and 5 right with one class 1 does better: $i(t_L)=0$, $i(t_R)=2\cdot0.2\cdot0.8=0.32$, and $\Delta i=0.5-\tfrac58\cdot0.32=0.30$.</p></div>
+<h4>The estimator</h4>
+<div class="thm"><p><strong>Definition (MDI).</strong> Let $v(t)$ be the feature used at node $t$ and $N$ the number of training observations of the tree. The MDI of feature $j$ in a forest of $B$ trees is the node-probability-weighted sum of the impurity decreases at the nodes that split on $j$, averaged over trees:</p>
+$$\operatorname{MDI}_j=\frac1B\sum_{b=1}^B\ \sum_{t\in b:\ v(t)=j}\frac{N_t}{N}\,\Delta i(t),$$
+<p>usually normalised so that $\sum_j\operatorname{MDI}_j=1$.</p></div>
+<p>The weight $N_t/N$ is the share of training observations reaching node $t$, so a split near the root, which affects many observations, counts more than one deep in the tree. In the example above, if the node is the root of a tree grown on those 8 observations, the first split contributes $1\cdot0.125$ to the importance of its feature. scikit-learn's <code>feature_importances_</code> computes this per tree, normalises each tree's vector to sum to one, averages over trees and normalises again.</p>
+<h4>Properties that matter in practice</h4>
+<ul>
+<li><strong>In-sample.</strong> MDI is computed on the training data the trees were grown on. By the result above every split reduces training impurity, so every feature that is ever used receives positive importance, even pure noise. With $F$ features and no signal, the expected share is about $1/F$ when all features are of the same type. That is the natural null line to draw on the bar chart.</li>
+<li><strong>Cardinality bias.</strong> A continuous feature offers up to $N_t-1$ candidate split points at a node, a binary flag offers one. The best of many chance splits reduces impurity more than the best of one, so high-cardinality features win splits more often and accumulate spurious impurity decreases. Strobl et al. (2008) summarise the evidence that Gini importance is biased when features differ in their number of categories or scale of measurement, and attribute it to the way the split search itself works: the impurity gain of the best split is an upward-biased estimate, and the more split points a feature offers, the larger the bias. In finance most features are continuous, so the bias matters most against discrete flags, sector dummies and regime indicators.</li>
+<li><strong>Masking.</strong> With <code>max_features</code> greater than 1, each split chooses the best among several candidate features. A strong feature then wins most splits, and correlated or weaker features are rarely used, so their importance is understated. Setting <code>max_features=1</code> makes each split consider a single randomly chosen feature, so every feature gets a chance to show what it can do. The forest predicts worse, which is acceptable because the goal here is explanation.</li>
+<li><strong>Dispersion.</strong> Report the mean and the standard error across trees, $\operatorname{sd}_b/\sqrt B$. A ranking whose top entries overlap within two standard errors is not a ranking. With <code>max_features=1</code>, a feature that was never used in a tree should not count as a zero in that tree (it was never tried); the code in the next lesson treats such zeros as missing.</li>
+<li><strong>Tree-specific and fast.</strong> No refitting is needed, so MDI is the cheapest first look. It applies only to tree-based models.</li>
+</ul>
+<div class="ex"><p><strong>The null line fails across feature types.</strong></p>
+<p>Simulate 2000 observations with a label drawn by a fair coin and five features independent of it: four standard normals and one binary flag. Fit a forest of 500 trees with <code>max_features=1</code> and leaves of at least 5 observations. In one run the normalised MDI shares are $0.242,\ 0.245,\ 0.259,\ 0.244$ for the continuous features and $0.010$ for the flag. Nothing is informative, but the flag looks 25 times less important than the other noise features. The $1/F=0.2$ null line is only meaningful among features of the same type; with mixed types, compare each feature with a permuted copy of itself, or use an out-of-sample measure.</p></div>
+
+<h3>Mean Decrease Accuracy (MDA, permutation importance)</h3>
+<p>MDA measures how much the out-of-sample score drops when the information in one feature is destroyed. For each fold $k$ of a cross-validation: fit the model on the training folds, score it on the test fold to get $S^{(k)}$, then randomly permute column $j$ within the test fold, leave everything else unchanged, and rescore to get $S^{(k)}_{(j)}$.</p>
+<div class="thm"><p><strong>Definition (MDA).</strong></p>
+$$\operatorname{MDA}_j=\frac1K\sum_{k=1}^K\Big(S^{(k)}-S^{(k)}_{(j)}\Big),$$
+<p>possibly also averaged over several independent permutations per fold. A normalised variant is</p>
+$$\frac{S-S_{(j)}}{S^{\max}-S_{(j)}},$$
+<p>where $S^{\max}$ is the best attainable score (1 for accuracy, 0 for negative log-loss). It measures the score lost by permuting $j$ as a share of the gap between the permuted score and perfection.</p></div>
+<p>Why permute rather than delete? Deleting a column requires refitting the model, which costs a fit per feature and, worse, lets the refitted model reorganise itself around the missing feature. Permuting keeps the fitted model fixed and the marginal distribution of $X_j$ unchanged, and breaks only the link between $X_j$ and $y$ (and, as a side effect, between $X_j$ and the other features).</p>
+<div class="ex"><p><strong>Normalised MDA by hand.</strong></p>
+<p>With negative log-loss, suppose the test-fold score is $S=-0.68$ and the score with feature $j$ permuted is $S_{(j)}=-0.70$. The raw MDA is $0.02$. The normalised value is $(-0.68+0.70)/(0+0.70)=0.02/0.70=0.029$: permuting $j$ costs about 3% of the distance from the permuted score to a perfect forecast. For reference, a constant forecast of $\tfrac12$ in a balanced problem scores $-\log2=-0.693$, so both numbers are close to no skill, which is typical of financial labels.</p></div>
+<h4>Properties</h4>
+<ul>
+<li><strong>Out-of-sample.</strong> Importance is a loss of predictive performance on data the model did not see, so it is tied directly to generalisation. In finance the folds must be <em>purged and embargoed</em> (the cross-validation module). With leaky folds, MDA rewards the features the model used to memorise near-duplicate rows; in the memorisation example of that module, the persistent "clock" features would come out as highly important.</li>
+<li><strong>Model- and score-agnostic.</strong> It works for any classifier or regressor. Use negative log-loss with sample weights, for the reasons given in the CV module; accuracy-based MDA is coarse and noisy, and with imbalanced labels it can be exactly zero for every feature when the model predicts the majority class regardless.</li>
+<li><strong>Can be negative.</strong> A negative MDA means the model scored better with the feature scrambled: the feature hurts out of sample, typically because the model fitted noise in it. MDI can never say this.</li>
+<li><strong>Extrapolation.</strong> Permuting $X_j$ independently of the other columns creates feature vectors that may never occur in the data: a stock with very high momentum and an implausibly low volatility, say. The model is then evaluated off the data manifold, and the score drop partly measures how badly it extrapolates (Hooker, Mentch and Zhou, 2021). Separately, Strobl et al. (2008) show for random forests that, with unconditional permutation, features correlated with an informative feature receive inflated importance, even when their own coefficient in the data-generating process is zero, and that the effect is strongest for small values of the number of features tried per split. Their explanation has two parts: correlated features are preferred when the trees are grown (they win splits as surrogates), and the unconditional permutation tests a null hypothesis under which the feature is independent of the other predictors as well as of the label, so the score drop also counts the broken link with the other predictors. Their remedy is conditional permutation: permute $X_j$ only within cells of a grid defined by the split points of the correlated features in each tree, so that the permuted values stay compatible with the other features.</li>
+<li><strong>Cost.</strong> One fit per fold, plus $F$ rescorings per fold and per permutation repeat. That is cheap compared with SFI.</li>
+</ul>
+
+<h3>Single Feature Importance (SFI)</h3>
+<p>SFI fits and scores the model on <em>one feature at a time</em>:</p>
+$$\operatorname{SFI}_j=\operatorname{CV\text{-}score}\big(\mathcal A,\ \{X_j\},\ y\big),$$
+<p>using the same purged, embargoed splitter and score as MDA.</p>
+<pre><code class="language-python">from sklearn.model_selection import cross_val_score
+import pandas as pd
+
+def sfi(model, X, y, w, cv):
+    out = {}
+    for c in X.columns:
+        s = cross_val_score(model, X[[c]], y, cv=cv, scoring="neg_log_loss",
+                            params={"sample_weight": w.values})
+        out[c] = (s.mean(), s.std(ddof=1) / len(s) ** 0.5)
+    return pd.DataFrame(out, index=["mean", "se"]).T
+</code></pre>
+<p>(The <code>params</code> argument of <code>cross_val_score</code> passes the weights to the fit; the scorer must be made weight-aware separately, or the loop written by hand as in the CV module. <code>cv</code> should be a list of purged splits.)</p>
+<p>Because no other feature is present, nothing can substitute for $X_j$, so SFI is immune to the substitution effects of the next lesson. It pays for this in three ways.</p>
+<ul>
+<li><strong>No joint effects.</strong> A feature that matters only in combination with another one (a value signal that works only when cross-sectional dispersion is low, an interaction that only a tree can exploit) can look useless alone.</li>
+<li><strong>Cost.</strong> $F$ full cross-validations.</li>
+<li><strong>An honest null is needed.</strong> A flexible model fitted on one noise feature can score <em>below</em> the constant forecast, because it fits noise in the training folds. In the simulation of the next lesson, forests fitted on single noise features score $-0.72$ in negative log-loss against $-0.693$ for the constant forecast. The right reference is the SFI of a feature that is known to be uninformative (a permuted copy, or a model fitted with a shuffled label), not $-\log2$.</li>
+</ul>
+<p>SFI is best read <em>next to</em> MDA. A feature with high SFI but near-zero MDA almost certainly has a substitute in the set: alone it is informative, but in the full model another feature carries the same information. A feature with low SFI but material MDA takes part in an interaction: it is useful only in the presence of the others.</p>
+<h4>Failure modes on real equity data</h4>
+<ul>
+<li><strong>Non-stationary importance.</strong> Importance averaged over folds hides regime dependence. Momentum features can be important in most folds and strongly negative in a crash-and-rebound fold. Look at the per-fold values, not just the mean.</li>
+<li><strong>Cross-sectional normalisation.</strong> If features are ranked within each date, their permutation must also stay within dates. Permuting a cross-sectional rank across dates mixes distributions from different periods and exaggerates the score drop.</li>
+<li><strong>Low signal, high variance.</strong> With financial labels, MDA values are often of the same size as their standard errors. A ranking without error bars and a null reference should not drive a research decision.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Importance analysis tells you what the model learned without scoring P&amp;L paths; one logged backtest comes at the end.</li>
+<li>MDI sums size-weighted impurity decreases on the training data. Every split decreases training impurity, so noise gets positive credit; the $1/F$ null holds only among features of the same type, and high-cardinality features are favoured. Use <code>max_features=1</code> and report standard errors.</li>
+<li>MDA is the out-of-sample score drop when one column is permuted. It needs purged folds and log-loss, can be negative, and evaluates the model off the data manifold when features are correlated; conditional permutation reduces that.</li>
+<li>SFI scores each feature alone: no substitution, no interactions, needs an empirical null.</li>
+<li>High SFI with low MDA signals a substitute; low SFI with high MDA signals an interaction.</li>
+</ul>

@@ -1,0 +1,118 @@
+<p>This lesson covers Hierarchical Risk Parity as introduced in López de Prado (2016), <em>Building Diversified Portfolios that Outperform Out-of-Sample</em>, and AFML ch. 16 (at chapter level): the motivation, the three stages of the algorithm (tree clustering, quasi-diagonalisation, recursive bisection) and their properties, with a complete four-asset calculation.</p>
+
+<h3>Hierarchical Risk Parity: the idea</h3>
+<p>The previous lessons repaired the covariance matrix and then inverted it. HRP takes a different route. It accepts that the matrix is noisy and that the inverse amplifies the noise, and it builds the portfolio without inverting anything.</p>
+<p>A common way to describe the problem uses a graph picture. A quadratic optimiser treats the $N$ assets as a complete graph: every asset is a potential substitute for every other, and a small change in any covariance can shift weight between any pair. That is $N(N-1)/2$ channels through which estimation error moves the portfolio. A hierarchy (a tree) is a much sparser structure: assets compete for capital only with their neighbours in the tree, and between branches only as groups. If two banks' correlation is mis-estimated, the error cannot be turned into a long bank, short something-else hedge; it only changes how much capital the banking branch receives relative to its siblings.</p>
+<p>HRP (López de Prado 2016; AFML ch. 16) replaces the inversion of $\Sigma$ by a top-down allocation along a hierarchy learned from the correlation matrix. It never inverts a full matrix, so it works even when $\Sigma$ is singular, and it limits what noise can do: an estimation error in $\rho_{ij}$ enters only through the scalar variances of the lists that contain both assets, so it shifts the splits above the point where the two assets separate, by a bounded amount (every $\alpha$ stays in $(0,1)$), and it can never create offsetting long-short positions. The algorithm has three stages.</p>
+
+<h4>The building block: the inverse-variance portfolio</h4>
+<div class="thm"><p><strong>Result (IVP is minimum variance for uncorrelated assets).</strong> If $\Sigma=\operatorname{diag}(\sigma_1^2,\dots,\sigma_N^2)$, the minimum-variance portfolio is</p>
+$$w_i=\frac{1/\sigma_i^2}{\sum_j1/\sigma_j^2},\qquad\text{with variance}\qquad w'\Sigma w=\frac{1}{\sum_j1/\sigma_j^2}.$$</div>
+<p><em>Proof.</em> $\Sigma^{-1}\mathbf 1$ has entries $1/\sigma_i^2$; normalise by their sum. The variance is $\sum_iw_i^2\sigma_i^2=\sum_i\sigma_i^{-2}/(\sum_j\sigma_j^{-2})^2=1/\sum_j\sigma_j^{-2}$. $\blacksquare$</p>
+<p>The inverse-variance portfolio (IVP) uses only the diagonal of $\Sigma$, so it cannot be destabilised by off-diagonal noise. Its weakness is the mirror image: it ignores correlation entirely. HRP uses IVP inside groups and brings correlation in through the grouping and through the variances of the groups.</p>
+
+<h4>Stage 1 — tree clustering</h4>
+<p>Convert correlations to the metric $d_{ij}=\sqrt{\tfrac12(1-\rho_{ij})}$. The original paper then computes a second-order distance between columns, $\tilde d_{ij}=\lVert d_{\cdot i}-d_{\cdot j}\rVert_2$, so that two assets are close if they relate similarly to <em>all</em> other assets, and applies single-linkage agglomerative clustering to obtain a dendrogram (linkage matrix).</p>
+<p><strong>Agglomerative clustering</strong> starts with each asset as its own cluster and repeatedly merges the two closest clusters until one remains. "Closest" needs a distance between clusters; <strong>single linkage</strong> uses the smallest distance between any member of one and any member of the other. Each merge is recorded as a row of the linkage matrix: the two clusters merged, the distance at which they merged, and the size of the new cluster. New clusters receive labels $N, N+1,\dots$ in order of creation. The merge heights define the dendrogram.</p>
+<p>The column distance $\tilde d$ is a distance between whole rows of $d$. Two assets with $\rho_{ij}=0.6$ may be "close" in $d$, but if one is correlated with all the banks and the other with all the insurers, their columns differ and $\tilde d$ separates them. Because $\tilde d$ is a Euclidean distance between vectors, it is itself a metric.</p>
+
+<h4>Stage 2 — quasi-diagonalisation</h4>
+<p>Reorder the rows and columns of $\Sigma$ by the leaf order of the dendrogram. Similar assets become adjacent and the large covariances concentrate along the diagonal. No information is lost; this is a permutation.</p>
+<p>The leaf order is read from the linkage matrix top-down: start from the last merge, replace it by the two clusters it joined, and keep replacing any label $\ge N$ by its two children until only original assets remain. This is what <code>scipy.cluster.hierarchy.leaves_list</code> returns. The ordering matters for Stage 3, which cuts the ordered list in halves. Within a merge, which child comes first is arbitrary, so the order is defined only up to flipping branches.</p>
+
+<h4>Stage 3 — recursive bisection</h4>
+<p>Start with all assets in one list with weight 1. Repeatedly split each list into two halves $L_1,L_2$ (by the quasi-diagonal order). For each half compute an inverse-variance portfolio $\tilde w_j\propto 1/\operatorname{diag}(\Sigma_{L_j})$ and its variance $V_j=\tilde w_j'\Sigma_{L_j}\tilde w_j$. Allocate between the halves by</p>
+$$\alpha=1-\frac{V_1}{V_1+V_2},\qquad w_{L_1}\leftarrow\alpha\,w_{L_1},\qquad w_{L_2}\leftarrow(1-\alpha)\,w_{L_2},$$
+<p>and recurse until every list has a single asset. Weights are positive and sum to one by construction.</p>
+<p>The split $\alpha=V_2/(V_1+V_2)$ gives each half a share inversely proportional to its variance: it is the inverse-variance rule applied to the two halves as if they were two uncorrelated assets. Note that $V_j$ uses the full sub-block $\Sigma_{L_j}$, so correlations <em>within</em> each half matter; the covariance <em>between</em> the halves is never used.</p>
+<div class="thm"><p><strong>Properties.</strong> (i) All weights are positive and sum to one. (ii) At a split into two single assets, HRP allocates exactly as IVP does. (iii) If all correlations are zero, HRP equals IVP for any $N$ and any tree.</p></div>
+<p><em>Proof.</em> (i) By induction on the recursion: a list carrying total weight $s\gt0$ passes $\alpha s$ and $(1-\alpha)s$ to its halves, with $\alpha\in(0,1)$ because both variances are positive; the total is conserved. (ii) With single assets, $V_1=\sigma_1^2$, $V_2=\sigma_2^2$, and $\alpha=\sigma_2^2/(\sigma_1^2+\sigma_2^2)$, so $w_1/w_2=\sigma_2^2/\sigma_1^2$, the IVP ratio. (iii) With zero correlations, the IVP variance of a set $L$ is $1/\sum_{i\in L}\sigma_i^{-2}$ by the result above. Then $\alpha=V_2/(V_1+V_2)=V_1^{-1}/(V_1^{-1}+V_2^{-1})=\sum_{L_1}\sigma_i^{-2}/\sum_{L_1\cup L_2}\sigma_i^{-2}$, which is the total IVP weight of $L_1$ within $L_1\cup L_2$. Applying this at every split reproduces the IVP weights. $\blacksquare$</p>
+<p>Property (ii) has a consequence worth knowing: two assets that end up as a final pair are weighted by their variances alone, however correlated they are. With $\sigma=(10\%,20\%)$ and $\rho=0.9$, HRP and IVP both give $(0.8,0.2)$ and a portfolio volatility of about $11.7\%$, while the true minimum-variance portfolio $(1.57,-0.57)$ has about $7.4\%$. HRP gives up that variance reduction on purpose, because a long-short hedge built on an estimated $0.9$ correlation is exactly the kind of position that fails out of sample. Whether that is a good trade depends on how well the correlation is known.</p>
+
+<div class="ex"><p><strong>Worked example (four assets).</strong> Use the correlation matrix of the previous lesson,</p>
+$$C=\begin{pmatrix}1&0.7&0.2&0.1\\0.7&1&0.1&0.2\\0.2&0.1&1&0.6\\0.1&0.2&0.6&1\end{pmatrix},\qquad \sigma=(20\%,25\%,15\%,30\%).$$
+<p><strong>Stage 1.</strong> The distances $d_{ij}=\sqrt{(1-\rho_{ij})/2}$ are $d_{12}=\sqrt{0.15}\approx0.387$, $d_{34}=\sqrt{0.2}\approx0.447$, $d_{13}=d_{24}=\sqrt{0.4}\approx0.632$, $d_{14}=d_{23}=\sqrt{0.45}\approx0.671$. Single linkage merges $\{1,2\}$ at $0.387$ (label 4), then $\{3,4\}$ at $0.447$ (label 5), then joins the two pairs at the smallest cross distance, $0.632$. With the column distance $\tilde d$ the merge heights are $0.550$, $0.635$ and $0.965$ and the tree is the same.</p>
+<p><strong>Stage 2.</strong> The leaf order is $(1,2,3,4)$. Had the assets been listed as $(1,3,2,4)$, this step would have restored the pairs to adjacent positions.</p>
+<p><strong>Stage 3, first split</strong> $\{1,2\}$ against $\{3,4\}$.</p>
+<ul>
+<li>Left IVP: $1/0.04=25$ and $1/0.0625=16$, so $\tilde w_1=(25,16)/41=(0.610,0.390)$. Variance $V_1=0.610^2(0.04)+0.390^2(0.0625)+2(0.610)(0.390)(0.7)(0.2)(0.25)\approx0.01487+0.00952+0.01666=0.04105$.</li>
+<li>Right IVP: $1/0.0225\approx44.4$ and $1/0.09\approx11.1$, so $\tilde w_2=(0.8,0.2)$. Variance $V_2=0.64(0.0225)+0.04(0.09)+2(0.8)(0.2)(0.6)(0.15)(0.30)=0.0144+0.0036+0.00864=0.02664$.</li>
+<li>$\alpha=1-0.04105/(0.04105+0.02664)\approx0.394$. The low-volatility pair $\{3,4\}$ gets about $61\%$ of the capital.</li>
+</ul>
+<p><strong>Second level.</strong> Splitting $\{1\}$ from $\{2\}$ gives $\alpha=1-0.04/0.1025\approx0.610$; splitting $\{3\}$ from $\{4\}$ gives $\alpha=0.8$ (property (ii)).</p>
+<p><strong>Weights.</strong> $w=(0.394\times0.610,\ 0.394\times0.390,\ 0.606\times0.8,\ 0.606\times0.2)\approx(0.240,0.154,0.485,0.121)$.</p>
+<p><strong>Comparison.</strong> IVP gives $(0.259,0.166,0.460,0.115)$ and minimum variance $(0.204,0.123,0.749,-0.075)$. Portfolio volatilities: equal weight $15.8\%$, IVP $13.8\%$, HRP $13.8\%$, minimum variance $12.8\%$. HRP sits between IVP and the optimiser: it tilts toward the less risky cluster as a whole, keeps every weight positive and makes no bet on within-pair correlations.</p></div>
+
+<h4>How an estimation error propagates</h4>
+<p>A correlation $\rho_{ij}$ appears in the IVP variance $V$ of every list that contains both $i$ and $j$. It therefore changes the split $\alpha$ at every level above the point where $i$ and $j$ are separated, and it changes nothing below it. At the split that separates them, each sits in a different half, so $\rho_{ij}$ is not used; their relative weight is set by the splits below, which do not involve it.</p>
+<div class="ex"><p><strong>Worked example (an error in $\rho_{12}$).</strong> In the four-asset example, raise $\rho_{12}$ from $0.7$ to $0.9$. The left half's variance rises, so the first split moves capital to the right half: the weights go from $(0.240,0.154,0.485,0.121)$ to $(0.224,0.144,0.506,0.127)$. The ratio $w_1/w_2$ stays $1.5625=0.0625/0.04$ (the IVP ratio of the final pair), and assets 3 and 4, which do not involve $\rho_{12}$ at all, gain weight. The error moved weight between branches, but only by a bounded shift in one scalar split; it could not create a short position or a leveraged spread, as the same error does in the two-asset optimiser of an earlier lesson.</p></div>
+
+<h4>What the split ignores, and what it costs</h4>
+<p>At each split HRP treats the two halves as uncorrelated. The exact minimum-variance split between two fixed sub-portfolios with variances $V_1,V_2$ and covariance $c$ is</p>
+$$\alpha^*=\frac{V_2-c}{V_1+V_2-2c},$$
+<p>which reduces to HRP's $\alpha=V_2/(V_1+V_2)$ when $c=0$. In the example, the covariance between the two IVP halves is $c=\tilde w_1'\Sigma_{12}\tilde w_2\approx0.0060$, a correlation of about $0.18$. Then $\alpha^*\approx(0.02664-0.0060)/(0.04105+0.02664-0.0120)\approx0.371$ instead of $0.394$, and the portfolio volatility would fall from $13.79\%$ to $13.78\%$. When the clusters are genuinely separated, ignoring the between-cluster covariance costs almost nothing, and it removes the one estimate (a cross-cluster covariance) that could turn the split into a long-short bet. When the halves are strongly correlated, for example because the midpoint cut a cluster in two, the cost is larger.</p>
+
+<h4>Linkage choices</h4>
+<p>The distance between two clusters $A$ and $B$ can be defined in several ways, and the tree depends on the choice:</p>
+<ul>
+<li><strong>Single linkage:</strong> $\min_{i\in A,j\in B}d_{ij}$, the closest pair. In the example the two pairs join at $0.632$.</li>
+<li><strong>Complete linkage:</strong> $\max_{i\in A,j\in B}d_{ij}$, the farthest pair; the pairs join at $0.671$.</li>
+<li><strong>Average linkage:</strong> the mean of the $|A||B|$ cross distances; the pairs join at $(0.632+0.671+0.671+0.632)/4\approx0.652$.</li>
+<li><strong>Ward:</strong> merge the two clusters whose union least increases the within-cluster sum of squared distances to the centroid (it needs Euclidean distances, so it is applied to the rows of $d$ or to $\tilde d$).</li>
+</ul>
+<p>Here all four give the same tree, because the structure is clean. With real equity data they often do not. Single linkage, the original choice, has a known tendency to chain: a cluster absorbs another as soon as <em>one</em> member of each is close, so a sequence of moderately related stocks can link sectors that have little to do with each other. Average and Ward linkage produce more compact clusters.</p>
+
+<h4>Implementation</h4>
+<pre><code class="language-python">import numpy as np
+import scipy.cluster.hierarchy as sch
+from scipy.spatial.distance import squareform
+
+def ivp(cov):
+    w = 1.0 / np.diag(cov)
+    return w / w.sum()
+
+def cluster_var(cov, items):
+    c = cov[np.ix_(items, items)]
+    w = ivp(c)
+    return w @ c @ w
+
+def hrp(cov):
+    sd = np.sqrt(np.diag(cov))
+    corr = cov / np.outer(sd, sd)
+    dist = np.sqrt(np.clip(0.5 * (1 - corr), 0, None))
+    np.fill_diagonal(dist, 0.0)
+    link = sch.linkage(squareform(dist, checks=False), method="single")
+    order = list(sch.leaves_list(link))            # quasi-diagonal order
+    w = np.ones(len(order))
+    stack = [order]
+    while stack:
+        items = stack.pop()
+        if len(items) &lt; 2:
+            continue
+        half = len(items) // 2
+        left, right = items[:half], items[half:]
+        v1, v2 = cluster_var(cov, left), cluster_var(cov, right)
+        a = 1 - v1 / (v1 + v2)
+        w[left] *= a
+        w[right] *= 1 - a
+        stack += [left, right]
+    return w
+</code></pre>
+<p>(This sketch clusters on $d$ directly, a common simplification; the original uses $\tilde d$. Compare both in the project.) To use the column distance, replace <code>dist</code> by the matrix of Euclidean distances between its columns before calling <code>linkage</code>. Applied to the four-asset example, the function returns the weights computed by hand.</p>
+
+<h4>What can go wrong</h4>
+<p>The algorithm is simple and robust, but several of its choices are arbitrary, and a later lesson examines when HRP loses to simpler or better-estimated alternatives. Three points to keep in mind from the mechanics alone:</p>
+<ul>
+<li><strong>Halves, not branches.</strong> Stage 3 cuts the ordered list at its midpoint, not at the dendrogram's nodes. With five assets in clusters of three and two, the first cut is two against three and can split the large cluster. The tree only enters through the ordering.</li>
+<li><strong>Ties and flips.</strong> Single linkage with equal distances, or a flip of two branches, changes the order and therefore where the midpoint falls. Small perturbations of the correlation matrix can change the tree, and with it the weights. Check stability across estimation windows.</li>
+<li><strong>Risk only.</strong> HRP has no input for expected returns. It is a risk-based allocation, competing with IVP, equal risk contribution and minimum variance, not with a mean-variance portfolio that has a real return forecast.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>HRP replaces matrix inversion by a top-down allocation along a tree: an error in $\rho_{ij}$ acts only through scalar cluster variances, shifting the splits above the point where $i$ and $j$ separate by a bounded amount; it leaves their relative weight unchanged and cannot create offsetting long-short positions.</li>
+<li>Stage 1 builds a dendrogram by single-linkage clustering on $d_{ij}=\sqrt{\frac12(1-\rho_{ij})}$ (or on the column distance $\tilde d$); Stage 2 reorders the matrix by the leaf order; Stage 3 splits the ordered list in halves and allocates $\alpha=1-V_1/(V_1+V_2)$ with inverse-variance sub-portfolios.</li>
+<li>Weights are positive and sum to one; a final pair is weighted by IVP regardless of correlation; with zero correlations HRP is exactly IVP.</li>
+<li>Correlations enter only within the halves, through the sub-portfolio variances; the covariance between halves is never used.</li>
+<li>In the four-asset example HRP's volatility is close to IVP's and above minimum variance, the price paid for never taking a correlation-based hedge.</li>
+</ul>

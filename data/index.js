@@ -67,5 +67,15 @@ window.LAB_FILES = [
   "macro-flows/live.js",
   "macro-flows/cases/mf-case-vn-2011-tightening.js",
   "macro-flows/cases/mf-case-vn-2018-supply.js",
-  "macro-flows/cases/mf-case-vn-2022-bonds.js"
+  "macro-flows/cases/mf-case-vn-2022-bonds.js",
+  "convex-opt/r/cvx-modeling.js",
+  "convex-opt/r/cvx-portfolio.js",
+  "finance-ml/r/fml-backtest-overfitting.js",
+  "finance-ml/r/fml-cross-validation.js",
+  "finance-ml/r/fml-data-structures.js",
+  "finance-ml/r/fml-feature-importance.js",
+  "finance-ml/r/fml-fracdiff.js",
+  "finance-ml/r/fml-labeling.js",
+  "finance-ml/r/fml-portfolio-ml.js",
+  "finance-ml/r/fml-sample-weights.js"
 ];

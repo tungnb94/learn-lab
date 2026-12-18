@@ -1,0 +1,113 @@
+<p>This lesson covers the first half of López de Prado, <em>Advances in Financial Machine Learning</em> (AFML), ch. 4 (Sample Weights): why overlapping labels are a problem, and the concurrency and average-uniqueness measures built to handle it. The econometric background on overlapping observations follows Hansen–Hodrick, Newey–West and Britten-Jones, Neuberger &amp; Nolte (2011).</p>
+
+<h3>The problem: labels that share bars are not independent draws</h3>
+<h4>Labels that live on intervals</h4>
+<p>In the labelling methods of the previous module, a label is not attached to a single date. A triple-barrier event $i$ is opened at a bar $t_{i,0}$ and closed at the first bar $t_{i,1}$ where the price touches an upper barrier, a lower barrier or the vertical (time) barrier. The label $y_i$ is a function of the price path on the whole interval $[t_{i,0},t_{i,1}]$. A fixed-horizon label (the sign of the next $h$ bars' return) is the special case where $t_{i,1}=t_{i,0}+h$ always.</p>
+<p>The features $X_i$ are measured at $t_{i,0}$, so every observation is a pair $(X_i,y_i)$ indexed by the start of its interval. Nothing forces the intervals of different events to be disjoint. If events are sampled every day and the vertical barrier is 20 days, a label opened on Monday and one opened on Tuesday share up to 19 bars of returns. Their outcomes are driven largely by the same price moves.</p>
+
+<h4>How much information overlap removes</h4>
+<p>The cleanest case shows the size of the effect. Let bar log returns $r_t$ be IID with mean zero and variance $\sigma^2$. Let label $t$ be built from the $h$-bar forward return</p>
+$$R_t=r_{t+1}+r_{t+2}+\dots+r_{t+h},$$
+<p>and sample one label per bar. Two labels $k$ bars apart, with $0\le k\lt h$, have $h-k$ returns in common.</p>
+<div class="thm"><p><strong>Result (overlap correlation).</strong> For IID bar returns, $\operatorname{Cov}(R_t,R_{t+k})=(h-k)\sigma^2$ for $0\le k\lt h$ and $0$ for $k\ge h$, so</p>
+$$\operatorname{corr}(R_t,R_{t+k})=\max\Big(0,\,1-\frac{k}{h}\Big).$$</div>
+<p><em>Proof.</em> Write both sums out. $R_t$ uses $r_{t+1},\dots,r_{t+h}$ and $R_{t+k}$ uses $r_{t+k+1},\dots,r_{t+k+h}$. By bilinearity, the covariance is the sum of $\operatorname{Cov}(r_a,r_b)$ over all pairs, and independence kills every pair with $a\ne b$. The pairs with $a=b$ are the shared bars $t+k+1,\dots,t+h$, of which there are $h-k$ when $k\lt h$ and none otherwise. Each contributes $\sigma^2$. Both variances equal $h\sigma^2$, so the correlation is $(h-k)/h$. $\blacksquare$</p>
+<p>Now ask how much the sample mean of $N$ such overlapping returns can tell us. For a long stationary sample,</p>
+$$\operatorname{Var}\Big(\frac1N\sum_{t=1}^N R_t\Big)\approx\frac{h\sigma^2}{N}\Big(1+2\sum_{k=1}^{h-1}\Big(1-\frac kh\Big)\Big).$$
+<p>The bracket is $1+2(h-1)-\frac{2}{h}\cdot\frac{(h-1)h}{2}=1+(h-1)=h$. So the variance is $h\cdot h\sigma^2/N$, which is what we would get from $N/h$ <em>independent</em> $h$-bar returns. The sample behaves as if it held $N/h$ observations.</p>
+<div class="ex"><p><strong>Ten years of 20-day labels.</strong> With about 2,500 daily bars and $h=20$, the $N=2{,}500$ overlapping labels carry roughly the information of $2{,}500/20=125$ independent labels. The bracket above is exactly $20$ for $h=20$: $1+2\sum_{k=1}^{19}(1-k/20)=1+19=20$.</p></div>
+
+<h4>Why ML suffers more than regression inference</h4>
+<p>Econometrics met this problem in long-horizon return regressions. There the point estimate (OLS) is still consistent; what breaks is the standard error, which would treat $N$ correlated residuals as independent. The fixes act on inference: Hansen–Hodrick and Newey–West covariance estimators that add the autocovariances of the scores up to lag $h-1$, or rewriting the regression so that it runs on non-overlapping one-period returns. Britten-Jones, Neuberger &amp; Nolte (2011) develop the second route: a regression on overlapping long-horizon returns can be re-expressed in terms of one-period returns and a transformed regressor, which gives more reliable inference than adjusting the standard errors.</p>
+<p>Most ML estimators have no standard error to fix, and overlap changes the <em>fitted model</em>, not only its reported precision.</p>
+<ul>
+<li><strong>Greedy split search.</strong> A tree chooses the split that most reduces impurity in the current node. If one market episode appears as 20 nearly identical rows with the same label, a split that isolates those rows looks like 20 confirmations of a pattern when it is one. The impurity decrease itself is an average over rows and is not inflated, but the split's apparent support is: count-based constraints such as a minimum number of rows per leaf are satisfied by a single episode, and the split looks far more statistically significant than one observation could justify. Splits on noise survive, and leaves end up fitting single episodes.</li>
+<li><strong>Bagging.</strong> The variance reduction of bagging comes from averaging learners whose errors are not too correlated. Bootstrap samples of highly redundant rows contain nearly the same information, so the learners are nearly the same. A later lesson makes this precise.</li>
+<li><strong>Out-of-bag and K-fold scores.</strong> A held-out row whose label interval overlaps a training row's interval is not really held out: its label is partly a function of returns the model was trained on. Out-of-bag accuracy and unpurged K-fold accuracy are inflated. This is the reason for purging and embargo in AFML ch. 7, covered in a later module.</li>
+</ul>
+<p>AFML ch. 4 does not try to remove the dependence. It measures it, label by label, and turns that measurement into sample weights and sampling probabilities. The goal is that each observation's influence on the fit is roughly proportional to the information it actually carries.</p>
+
+<h3>Concurrency and uniqueness</h3>
+<h4>Definitions</h4>
+<p>Fix the bar grid $t=1,\dots,T$ on which labels were built (time, volume or dollar bars: whatever was used for labelling). Each label $i=1,\dots,N$ has a lifespan $[t_{i,0},t_{i,1}]$ in bar positions, both ends included.</p>
+<div class="thm"><p><strong>Definition (indicator, concurrency, uniqueness).</strong> The indicator $\mathbb{1}_{t,i}$ equals $1$ if $t_{i,0}\le t\le t_{i,1}$ and $0$ otherwise. The <em>concurrency</em> of bar $t$ is the number of labels alive on it,</p>
+$$c_t=\sum_{i=1}^N\mathbb{1}_{t,i}.$$
+<p>The <em>uniqueness</em> of label $i$ on bar $t$ is $u_{t,i}=\mathbb{1}_{t,i}/c_t$ (defined where $c_t\gt0$), and its <em>average uniqueness</em> is the mean of $u_{t,i}$ over its own lifespan,</p>
+$$\bar u_i=\frac{\sum_{t=1}^Tu_{t,i}}{\sum_{t=1}^T\mathbb{1}_{t,i}}.$$</div>
+<p>Read $u_{t,i}$ as the share of bar $t$'s information that label $i$ can claim: if three labels use bar $t$, each gets a third of it. Average uniqueness lies in $(0,1]$. It equals $1$ exactly when no other label touches any bar of label $i$, and it is small when label $i$ shares all its bars with many others.</p>
+<p>Two properties follow directly from the definition.</p>
+<div class="thm"><p><strong>Result (each bar is shared out once).</strong> For every bar with $c_t\gt0$, $\sum_iu_{t,i}=1$. Consequently $\sum_i\sum_tu_{t,i}$ equals the number of bars covered by at least one label.</p></div>
+<p><em>Proof.</em> $\sum_iu_{t,i}=\sum_i\mathbb{1}_{t,i}/c_t=c_t/c_t=1$. Summing over covered bars gives the count of covered bars. $\blacksquare$</p>
+<div class="thm"><p><strong>Result (fixed horizon).</strong> If labels have lifespan $h$ bars and one label starts on every bar, every bar away from the two ends of the sample has $c_t=h$. A label all of whose bars are interior has $\bar u_i=1/h$, and $\sum_i\bar u_i\approx N/h$.</p></div>
+<p><em>Proof.</em> An interior bar $t$ is covered by the labels that started on bars $t-h+1,\dots,t$, which are $h$ labels. Then $u_{t,i}=1/h$ on each of label $i$'s $h$ bars, so $\bar u_i=1/h$. Only the first and last $h-1$ labels touch edge bars, so for $N\gg h$ the sum is $N/h$ plus a correction of order one. $\blacksquare$</p>
+<p>The second result is the reason $\sum_i\bar u_i$ is used as an <strong>effective number of labels</strong>. In the one case where we can compute the effective sample size from the correlation structure ($N/h$, derived above), $\sum_i\bar u_i$ returns the same number. It does so without a model of returns: it only uses the label intervals.</p>
+
+<div class="ex"><p><strong>Three labels on six bars.</strong> Take bars $1,\dots,6$ and three labels with lifespans $A=[1,3]$, $B=[2,5]$, $C=[4,6]$.</p>
+<p><em>Concurrency.</em> Bar 1 is covered only by $A$; bars 2 and 3 by $A$ and $B$; bars 4 and 5 by $B$ and $C$; bar 6 only by $C$. So</p>
+$$c=(1,2,2,2,2,1).$$
+<p><em>Uniqueness per bar.</em> $A$ gets $1,\tfrac12,\tfrac12$ on bars 1–3. $B$ gets $\tfrac12$ on each of bars 2–5. $C$ gets $\tfrac12,\tfrac12,1$ on bars 4–6. On every bar the shares add to $1$.</p>
+<p><em>Average uniqueness.</em></p>
+$$\bar u_A=\frac{1+\frac12+\frac12}{3}=\frac23,\qquad \bar u_B=\frac{4\cdot\frac12}{4}=\frac12,\qquad \bar u_C=\frac{\frac12+\frac12+1}{3}=\frac23.$$
+<p>$B$ is the least unique: every one of its bars is shared. The effective number of labels is $\sum_i\bar u_i=\tfrac{11}{6}\approx1.83$ out of three. The sum of the per-bar shares is $2+2+2=6$, the number of covered bars, as the first result says.</p></div>
+
+<div class="ex"><p><strong>Edge effects in the fixed-horizon case.</strong> Ten labels of horizon $h=3$, starting on bars $1,\dots,10$ (so the sample covers bars $1,\dots,12$). Interior labels have $\bar u_i=\tfrac13$. The first label sees concurrencies $1,2,3$ and gets $\bar u_1=\tfrac13(1+\tfrac12+\tfrac13)=\tfrac{11}{18}\approx0.611$; the second sees $2,3,3$ and gets $\tfrac{7}{18}\approx0.389$; the last two mirror these. The total is $\sum_i\bar u_i=4.0$ against $N/h=3.33$. With $N=2{,}500$ and $h=20$ the same computation gives $125.95$ against $125$: the edge correction is of order one and does not grow with $N$.</p></div>
+
+<h4>What uniqueness ignores</h4>
+<p>Uniqueness is a bookkeeping measure, not a statistical model of dependence. Three of its blind spots matter in practice.</p>
+<ul>
+<li><strong>All bars count the same.</strong> Two labels that share one bar get the same discount whether that bar was a quiet 5 bp drift or a 6% gap. The information that overlap destroys is really proportional to how much of each label's outcome variance comes from the shared bars. The return-attribution weights of a later lesson partly address this.</li>
+<li><strong>Dependence that is not overlap.</strong> Two labels with disjoint intervals can still be dependent: volatility clustering, autocorrelated returns, and slow-moving features make neighbouring non-overlapping labels similar. Uniqueness counts them as fully independent.</li>
+<li><strong>The cross-section.</strong> In a panel of stocks, concurrency is usually computed name by name. A label on AAPL and a label on MSFT over the same 20 days have disjoint "bars" in that bookkeeping and are both counted as unique, yet their outcomes share the market and sector factor. For a cross-sectional or market-neutral model, the dependence between same-date labels across names is often larger than the time-series overlap within a name. Options are to compute concurrency on the pooled book (every label alive on date $t$, across names), or to residualise labels on common factors before worrying about time overlap. Neither is a standard; the choice should be validated.</li>
+</ul>
+
+<h4>Computing it fast</h4>
+<p>The direct method builds the $T\times N$ indicator matrix, which costs $O(NT)$ memory and time. Two observations reduce this to $O(N+T)$.</p>
+<ol>
+<li><strong>Concurrency by a difference array.</strong> Add $+1$ at position $t_{i,0}$ and $-1$ at position $t_{i,1}+1$ for every label, then take a running sum. The running sum at $t$ counts labels that have started and not yet ended, which is $c_t$.</li>
+<li><strong>Average uniqueness by prefix sums.</strong> $\bar u_i$ is the mean of $1/c_t$ over $t\in[t_{i,0},t_{i,1}]$. With the prefix sum $P_t=\sum_{s\le t}1/c_s$, the sum over the interval is $P_{t_{i,1}}-P_{t_{i,0}-1}$, one subtraction per label.</li>
+</ol>
+<pre><code class="language-python">import numpy as np
+
+def concurrency_and_uniqueness(t0, t1, n_bars):
+    """t0, t1: integer bar positions (inclusive) of each label's lifespan."""
+    diff = np.zeros(n_bars + 1)
+    np.add.at(diff, t0, 1.0)
+    np.add.at(diff, t1 + 1, -1.0)
+    c = np.cumsum(diff)[:-1]                       # labels alive on each bar
+    inv_c = np.where(c &gt; 0, 1.0 / np.maximum(c, 1), 0.0)
+    P = np.concatenate([[0.0], np.cumsum(inv_c)])  # P[t+1] = sum of 1/c up to bar t
+    avg_u = (P[t1 + 1] - P[t0]) / (t1 - t0 + 1)
+    return c, avg_u
+
+# the three-label example, bars renumbered 0..5
+c, u = concurrency_and_uniqueness(np.array([0, 1, 3]), np.array([2, 4, 5]), 6)
+# c = [1, 2, 2, 2, 2, 1], u = [0.667, 0.5, 0.667]</code></pre>
+<p><code>np.add.at</code> is used instead of <code>diff[t0] += 1</code> because several labels can start on the same bar, and plain fancy-index assignment would count such a bar only once. That is a common silent bug in hand-written versions.</p>
+
+<h4>A second diagnostic: the Kish effective sample size of the weights</h4>
+<p>Uniqueness measures redundancy among the <em>labels</em>. Once weights $w_i$ are attached to observations (later lessons build several), a second question arises: how concentrated is the weighting itself?</p>
+<div class="thm"><p><strong>Definition (Kish effective sample size).</strong> For nonnegative weights $w_1,\dots,w_N$,</p>
+$$N_{\text{eff}}=\frac{\big(\sum_iw_i\big)^2}{\sum_iw_i^2}.$$</div>
+<p><em>Where it comes from.</em> Let $z_1,\dots,z_N$ be independent with variance $s^2$ and form the weighted mean $\bar z_w=\sum_iw_iz_i/\sum_iw_i$. Then</p>
+$$\operatorname{Var}(\bar z_w)=\frac{\sum_iw_i^2s^2}{\big(\sum_iw_i\big)^2}=\frac{s^2}{N_{\text{eff}}}.$$
+<p>So $N_{\text{eff}}$ is the size of an equally weighted sample with the same precision. It equals $N$ for equal weights and falls as weight concentrates; it is invariant to rescaling all weights. With weights $(1,1,1,1)$ it is $4$. With $(4,1,1,1)$ it is $49/19\approx2.58$: one heavy observation has removed almost half of the sample.</p>
+<p>The two numbers answer different questions. $\sum_i\bar u_i$ says how many independent outcomes the label design contains. $N_{\text{eff}}$ of the final weights says how much of the sample the weighting scheme lets the model listen to. Kish's formula assumes independent observations, so on overlapping labels it ignores the redundancy and overstates the effective sample; report both numbers.</p>
+
+<div class="callout warn"><strong>Pitfall &mdash; concurrency leaks across the train/test boundary.</strong> If $c_t$ is computed once on the full sample, a training label near the split gets a uniqueness that depends on test-period labels (they raise $c_t$ on the bars they share with it), and on end times $t_{i,1}$ that were not yet known at the split. Recompute concurrency inside each training fold from training labels only, and drop or truncate labels whose $t_{i,1}$ falls after the cutoff. Also map $t_{i,0}$, $t_{i,1}$ and the concurrency grid to the <em>same</em> bar index: mixing timestamps with bar positions, or inclusive with exclusive ends, silently shifts coverage by one bar.</div>
+
+<h4>Failure modes on real equity data</h4>
+<ul>
+<li><strong>Unresolved labels at the end of the sample.</strong> The last events may not have hit any barrier by the final bar. Setting $t_{i,1}=T$ for them understates their lifespan and overstates their uniqueness. Drop them, or keep them only as features for live prediction.</li>
+<li><strong>Calendar gaps.</strong> If labels are built on trading-day bars but end times are stored as calendar dates, holidays and halts make intervals look longer or shorter than they are. Convert both ends to positions on the labelling bar grid before computing anything.</li>
+<li><strong>Corporate events.</strong> A stock that is suspended or delisted mid-label has an interval that ends abnormally. Its label is often unreliable for other reasons, and its uniqueness is computed on a shortened span.</li>
+<li><strong>Event bursts.</strong> CUSUM-filtered events cluster in volatile periods. Concurrency then rises exactly where returns are largest, so the effective sample in crises is much smaller than the raw event count suggests. Plot $c_t$ over time before fitting anything.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Labels defined on intervals overlap when events are sampled faster than they resolve. With IID bars and horizon $h$, labels $k$ apart have correlation $\max(0,1-k/h)$ and the sample is worth about $N/h$ independent labels.</li>
+<li>Overlap biases ML fitting itself: split search, bagging diversity, and out-of-bag or unpurged validation scores. Inference fixes from econometrics (HAC errors, non-overlapping rewrites) do not cover this.</li>
+<li>$c_t=\sum_i\mathbb{1}_{t,i}$, $u_{t,i}=\mathbb{1}_{t,i}/c_t$, $\bar u_i=$ mean of $1/c_t$ over label $i$'s span. Each covered bar's shares add to one.</li>
+<li>$\sum_i\bar u_i$ is a model-free effective label count; it reproduces $N/h$ in the fixed-horizon case. Kish's $N_{\text{eff}}=(\sum w)^2/\sum w^2$ measures concentration of the weights.</li>
+<li>Uniqueness ignores bar size, non-overlap dependence and cross-sectional dependence. Compute it in $O(N+T)$, inside each training fold, on one consistent bar index.</li>
+</ul>

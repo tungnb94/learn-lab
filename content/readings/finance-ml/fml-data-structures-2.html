@@ -1,0 +1,79 @@
+<p>This lesson covers the multi-instrument series and the ETF trick of López de Prado, <em>Advances in Financial Machine Learning</em> (AFML), ch. 2, the data-curation framing of ch. 1, and the point-in-time hazards of equity panels, including the delisting bias documented by Shumway (1997).</p>
+
+<h3>Multi-instrument series, rolls and corporate actions</h3>
+<p>Bars are built one instrument at a time. Research series often are not: a "crude oil" series is a chain of futures contracts, a "pairs" series is a spread of two stocks, a "sector" series is a basket that is rebalanced, and even a single stock's history is a chain of corporate events (splits, dividends, spin-offs) that change what one share means. The task is to turn such a chain into one series whose returns are the returns an investor would actually have earned, and whose values at any date use only information available at that date.</p>
+
+<h4>The value of one dollar invested</h4>
+<p>The cleanest object is not a price but the <strong>value of a self-financing position</strong>. Start with $K_0$ dollars, hold a set of instruments, and track the account value as prices move, cash flows arrive, the position is rebalanced or rolled, and costs are paid. Its log-differences are the investable returns, it never needs back-adjustment, and it cannot go negative for a long-only position. This is the idea behind AFML's <strong>ETF trick</strong>: model the basket or the rolled position as if it were a fund, and work with the fund's value per share. What follows is one way to write that recursion; AFML's version also handles multiplier and currency conversion with the same logic.</p>
+<div class="thm"><p><strong>Definition (value recursion).</strong> For instruments $i=1,\dots,I$ with prices $p_{i,t}$, cash distributions $d_{i,t}$ paid at $t$ (dividends, coupons), point multipliers $\varphi_{i,t}$ (contract multiplier times FX rate into the account currency) and holdings $h_{i,t}$ (units held from $t$ to $t+1$),</p>
+$$K_t=K_{t-1}+\sum_{i}h_{i,t-1}\,\varphi_{i,t}\,\big(p_{i,t}-p_{i,t-1}+d_{i,t}\big)-c_t.$$
+<p>At a rebalance date with target weights $\omega_{i,t}$ the holdings are reset to</p>
+$$h_{i,t}=\frac{\omega_{i,t}\,K_t}{\varphi_{i,t}\,p_{i,t}\sum_j|\omega_{j,t}|},$$
+<p>and the cost is $c_t=\sum_i\tau_i\,\varphi_{i,t}\,p_{i,t}\,|h_{i,t}-h_{i,t-1}|$ for a proportional cost rate $\tau_i$. Between rebalances $h_{i,t}=h_{i,t-1}$.</p></div>
+<p>The normalisation by $\sum_j|\omega_{j,t}|$ makes the gross exposure equal to $K_t$ whatever the signs of the weights, so a long-short spread is "one dollar of gross exposure" rather than zero net investment. Two details matter. The holdings are set with prices known at $t$; in a backtest the rebalance trade would be executed at the next open or at a VWAP, and the recursion should use that execution price in the cost and in the next increment. And the cost is paid on the change in holdings, so a basket that is rebalanced every day pays every day.</p>
+<div class="ex"><p><strong>A two-asset basket.</strong> Target weights $\omega=(0.6,0.4)$, $K_0=100$. Asset A trades at 50, 52, 51 on days 0–2; asset B at 20, 19, 19.5 and pays a dividend of 0.1 on day 2. Multipliers are 1 and the cost rate is 10 bp.</p>
+<ul>
+<li>Day 0: $h_A=0.6\cdot100/50=1.2$, $h_B=0.4\cdot100/20=2$.</li>
+<li>Day 1, before rebalancing: $K_1=100+1.2\,(52-50)+2\,(19-20)=100.4$.</li>
+<li>Rebalance on day 1 to $h_A=0.6\cdot100.4/52=1.15846$ and $h_B=0.4\cdot100.4/19=2.11368$. Traded notional is $|1.15846-1.2|\cdot52+|2.11368-2|\cdot19=2.16+2.16=4.32$, so the cost is $0.001\cdot4.32=0.00432$ and $K_1=100.39568$. Recomputing the holdings on the after-cost value gives $h_A=1.15841$, $h_B=2.11359$ (the difference is a second-order correction that a production system handles by solving for the post-cost value, or ignores).</li>
+<li>Day 2: $K_2=100.39568+1.15841\,(51-52)+2.11359\,(19.5-19+0.1)=100.39568-1.15841+1.26816=100.50542.$</li>
+</ul>
+<p>The series $K_0,K_1,K_2$ is the basket's investable value. Its returns include the dividend and the cost, and no historical value ever has to be revised.</p></div>
+
+<h4>Futures rolls</h4>
+<p>A futures contract expires, so a continuous position must <strong>roll</strong>: sell the front contract and buy the next one. The roll date is a rule, chosen in advance: a fixed number of days before expiry, or the day the next contract's open interest or volume overtakes the front's. On the roll date the two contracts trade at different prices, and the difference (the <strong>roll gap</strong>) is not a return: nobody earned it.</p>
+<p>The most common fix is <strong>back-adjustment</strong>: at each roll, add the gap $g=p^{\text{new}}-p^{\text{old}}$ to all earlier prices, so that the spliced series has no jump at the roll. Price <em>differences</em> are then correct, but levels and percentage returns are not.</p>
+<div class="ex"><p><strong>A gap-adjusted roll.</strong> Contract A trades at 100, 101, 102 on days 1–3. On day 3 the position rolls into contract B, which trades at 105 that day, then 104 and 106 on days 4–5. The gap is $g=105-102=3$, so the back-adjusted series is $103,104,105,104,106$.</p>
+<ul>
+<li>True daily returns of the position: $101/100-1=1.000\%$, $102/101-1=0.990\%$, $104/105-1=-0.952\%$, $106/104-1=1.923\%$.</li>
+<li>Returns computed from the adjusted series: $104/103-1=0.971\%$, $105/104-1=0.962\%$, then $-0.952\%$ and $1.923\%$.</li>
+</ul>
+<p>The adjusted series understates the returns before the roll because their denominators were shifted up by 3. With many rolls the error compounds, and in a market where the next contract usually trades below the front (backwardation, gaps negative) a long history of subtractions can push early adjusted prices below zero.</p></div>
+<p>The rule that follows: compute each day's return from the prices of the <em>contract actually held</em> that day (day-over-day on the same contract), then chain the returns. That is exactly the value recursion with one instrument at a time and a rebalance at each roll. Back-adjusted prices remain useful for price-difference features (a moving-average crossover in points, for example), but never for percentage returns or for any feature that depends on the level.</p>
+
+<h4>Equities: splits and share-based quantities</h4>
+<p>A $k$-for-1 split multiplies the share count by $k$ and divides the price by $k$. Any quantity measured in shares (volume, the volume-bar threshold $V$, the tick-bar threshold if odd-lot rules depend on share counts) jumps by a factor $k$ with no economic change. Volume bars must therefore be built on split-adjusted volume, with the adjustment applied using only splits that had happened by the bar date. Dollar bars avoid the issue: price times volume is unchanged by a split.</p>
+
+<h4>Dividends and the "adjusted close"</h4>
+<p>Free data APIs typically offer an "adjusted close". On an ex-dividend day with dividend $D$ and previous close $P_{t-1}$, every earlier price is multiplied by the factor $f=1-D/P_{t-1}$, so that the ratio of consecutive adjusted closes approximates the total return.</p>
+<div class="ex"><p><strong>One dividend.</strong> Closes are 50, 51, 50.5, and a dividend of 1.00 goes ex on the third day. Then $f=1-1/51=0.98039$, and the adjusted series is $49.0196,\ 50.0000,\ 50.5$.</p>
+<ul>
+<li>Adjusted return on the ex-day: $50.5/50-1=1.000\%$. Exact total return: $(50.5+1)/51-1=0.980\%$. The multiplicative factor is an approximation; the two agree to first order in $D/P$.</li>
+<li>Adjusted return on the previous day: $50/49.0196-1=2.000\%$, identical to the raw $51/50-1$. Returns before the event are unchanged.</li>
+<li>The <em>level</em> of every earlier close has changed. A series downloaded before this dividend showed 50 on day 1; one downloaded after it shows 49.02.</li>
+</ul></div>
+<p>So the adjusted close is fine for computing total returns, but every new dividend rescales the whole history. Any feature that depends on the price level breaks: round-number effects, minimum-price filters ("exclude stocks below 5 dollars"), dollar-bar thresholds, the notional of historical trades. Worse, the adjusted history embeds information about dividends paid after the date being studied, which is look-ahead. The point-in-time approach keeps raw prices and a separate table of corporate actions with their ex-dates, and computes total returns explicitly.</p>
+
+<div class="callout warn"><strong>Pitfall: point-in-time is a property of every column, not of the dataset.</strong> A dataset is point-in-time only if, for every column and every row, the value shown is the value that could have been known at the row's timestamp. Each of the following breaks that for one column while the rest of the dataset looks fine.</div>
+
+<h4>Survivorship</h4>
+<p>A universe defined today and projected into the past keeps only the firms that survived. "The S&amp;P 500 over 2005–2024" built from today's constituent list excludes every firm that was dropped for falling in value or that went bankrupt, and includes firms that were added because they rose. The backtest is conditioned on survival, which is correlated with past returns. Free sources such as yfinance return only currently listed symbols, so a free-data equity backtest is survivorship-biased unless the universe is reconstructed from historical membership lists.</p>
+
+<h4>Delisting returns</h4>
+<p>When a stock is delisted, its last return (from the last trading price to whatever holders eventually receive) is often missing from the price file. Shumway (1997) showed that in CRSP these missing delisting returns are concentrated among firms delisted for poor performance, so that ignoring them biases returns upward. The mechanism is easy to see.</p>
+<div class="ex"><p><strong>The effect of one missing return.</strong> An equal-weighted portfolio of 100 stocks earns 1% in a month on the 99 stocks that keep trading. The hundredth is delisted for performance reasons, and holders eventually recover 70% of the last price, a return of $-30\%$. Including it, the portfolio return is $(99\cdot1\%-30\%)/100=0.69\%$. Dropping the delisted stock gives 1%. One missing observation in a hundred moves the monthly return by 31 bp. (The figures are illustrative, not estimates from any study.)</p></div>
+<p>Strategies that tilt towards small, distressed or illiquid firms are most exposed, because that is where delistings cluster. A labeling routine also needs to know about delistings: a triple-barrier label computed on a series that simply stops ends with a vertical-barrier touch at the last available price, which is a different event from a stop-loss at the delisting price.</p>
+
+<h4>Fundamentals: period end versus filing date</h4>
+<p>Accounting data refer to a fiscal period but become public weeks or months later, when the filing appears. A table keyed on fiscal period end makes earnings for the quarter ending 31 March available on 31 March, although the 10-Q may have been filed in May. Restatements add a second layer: the value in today's database for the March quarter may be the restated value published a year later. A point-in-time fundamentals table stores, for each value, the date it was first known (and keeps the original value as well as any revisions). The usual crude fix, lagging all fundamentals by a fixed number of months, is better than nothing but either wastes information or still leaks for late filers.</p>
+
+<h4>Identifiers</h4>
+<p>Tickers are reused: a symbol retired by one company can be reassigned years later to another. Joining two datasets on ticker alone can splice two unrelated firms. Join on a permanent identifier (a CRSP PERMNO, a FIGI, or a vendor's security id) and keep a dated mapping from tickers to identifiers.</p>
+
+<h4>What is safe for course projects</h4>
+<p>Without a point-in-time equity database, choose instruments that exist throughout the sample and do not suffer from the hazards above: major crypto pairs on one venue (no corporate actions, though venue-specific issues such as outages and wash trading remain), broad ETFs (which have dividends but rarely disappear), or front-month futures handled with the value recursion. State any remaining survivorship caveat explicitly in the write-up.</p>
+
+<h3>Where this sits in the program</h3>
+<p>AFML ch. 1 describes financial ML research as a production line in which each station is a specialty: data curation, feature analysis, strategy design, backtesting, deployment and portfolio oversight. Data curation is a station with its own expertise and its own failure modes, not a preprocessing step to be done once and forgotten. The two halves of this module are that station's work: the earlier lesson chose the clock that turns trades into rows, and this one made sure each row's values are what an investor could have known and earned.</p>
+<p>Everything downstream relies on one structural property established here: each observation has a well-defined <strong>start time</strong> and, once labels are attached, a well-defined <strong>end time</strong>. The event sampling of a later lesson in this module chooses the start times $t_{i,0}$. The labels of the next module attach end times $t_{i,1}$ (the first barrier touch). The sample weights of a later module measure how much the intervals $[t_{i,0},t_{i,1}]$ overlap, and purged cross-validation removes training observations whose intervals overlap the test set. A data error at this station, such as a return that silently includes a roll gap or a feature that uses a restated value, propagates through all of these and is very hard to detect at the end of the line.</p>
+<p>A practical consequence is to store, for every series, the provenance needed to rebuild it: raw trades or raw prices, the corporate-action and roll tables, the rules (roll rule, bar threshold, cost rate), and the date of download. When a result looks too good, the first question is whether a rebuild from raw data reproduces it.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>For baskets, spreads and rolled futures, track the value of a self-financing position, $K_t=K_{t-1}+\sum_ih_{i,t-1}\varphi_{i,t}(\Delta p_{i,t}+d_{i,t})-c_t$, with holdings reset at rebalances; this is the idea of the ETF trick.</li>
+<li>Back-adjusted futures prices preserve differences but distort percentage returns and levels, and can go negative; compute returns on the contract held and chain them.</li>
+<li>Splits change every share-based quantity; dollar bars are immune.</li>
+<li>Dividend-adjusted closes give approximately correct total returns but rewrite historical levels at every new dividend, which is look-ahead for any level-based feature.</li>
+<li>Point-in-time hazards: survivorship, missing delisting returns (Shumway, 1997), fundamentals stamped at period end or restated, ticker reuse.</li>
+<li>Every row needs a start time and, after labeling, an end time; weights and purged cross-validation are built on them.</li>
+</ul>

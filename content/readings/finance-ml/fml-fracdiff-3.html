@@ -1,0 +1,134 @@
+<p>This lesson covers the search for the minimum differencing order in AFML ch. 5 (Fractionally Differentiated Features) and places it in the long-memory literature where fractional differencing was born: Granger &amp; Joyeux (1980) and Hosking (1981) for ARFIMA models, with Geweke &amp; Porter-Hudak (1983), Shimotsu &amp; Phillips (2005) and Lo (1991) for estimation and testing. Notation is that of the earlier lessons of this module.</p>
+
+<h3>Finding the minimum $d$</h3>
+<h4>The procedure</h4>
+<p>AFML's procedure is a scan. For each $d$ on a grid, say $\{0,0.05,\dots,1\}$:</p>
+<ol>
+<li>compute the FFD series $\tilde X^{(d)}$ with a fixed threshold $\tau$;</li>
+<li>run an augmented Dickey–Fuller (ADF) test on it;</li>
+<li>record the ADF statistic, its 5% critical value, the correlation of $\tilde X^{(d)}$ with the original series, and the number of observations left after the warm-up.</li>
+</ol>
+<p>The minimum $d^*$ is the smallest grid value whose ADF statistic is below the critical value:</p>
+$$d^*=\min\big\{d:\ \text{ADF}\big(\tilde X^{(d)}\big)\lt\text{cv}_{5\%}\big\}.$$
+<h4>The ADF regression</h4>
+<p>Let $y_t=\tilde X^{(d)}_t$. Start from an autoregression of order $p+1$ with a constant,</p>
+$$y_t=\alpha+a_1y_{t-1}+\dots+a_{p+1}y_{t-p-1}+e_t.$$
+<p>Subtract $y_{t-1}$ from both sides and regroup the lags into differences. Writing $\gamma=a_1+\dots+a_{p+1}-1$ and $\phi_j=-(a_{j+1}+\dots+a_{p+1})$ gives the same model in the form</p>
+$$\Delta y_t=\alpha+\gamma\,y_{t-1}+\sum_{j=1}^p\phi_j\Delta y_{t-j}+e_t.$$
+<p>(To check the regrouping, expand the right side: the coefficient on $y_{t-1}$ is $1+\gamma+\phi_1=a_1$, and on $y_{t-j}$ for $j\ge2$ it is $\phi_j-\phi_{j-1}=a_j$.) The AR polynomial has a unit root exactly when $a_1+\dots+a_{p+1}=1$, that is, when $\gamma=0$. Stationarity requires $\gamma\lt0$.</p>
+<div class="thm"><p><strong>The ADF test.</strong> $H_0:\gamma=0$ (unit root) against $H_1:\gamma\lt0$. The statistic is the usual $t$-ratio $\hat\gamma/\operatorname{se}(\hat\gamma)$. Under $H_0$ its distribution is not Student's $t$ but the Dickey–Fuller distribution, which is shifted to the left and depends on the deterministic terms included. Critical values come from MacKinnon's response surfaces. With a constant and no trend, the asymptotic 5% value is $-2.86$ ($-2.87$ with 500 observations); with a constant and a linear trend it is $-3.41$; with neither it is $-1.94$.</p></div>
+<p>The lagged differences absorb short-run autocorrelation so that $e_t$ is close to white noise. Two choices matter.</p>
+<ul>
+<li><strong>Deterministic terms.</strong> A constant and no trend is the natural choice for an FFD series: it has a nonzero mean ($S_L$ times the typical level) and no reason to trend. Adding a trend changes the critical values and the meaning of rejection ("stationary around a trend").</li>
+<li><strong>Lag order $p$.</strong> AFML uses a single lag. Choosing $p$ by an information criterion is common and more robust to short-run dynamics, but then the statistic depends on the data through $p$ as well, and the scan across $d$ can switch lag orders between neighbouring grid points.</li>
+</ul>
+<h4>Code</h4>
+<pre><code class="language-python">import numpy as np
+import pandas as pd
+from statsmodels.tsa.stattools import adfuller
+
+def scan_d(logp, grid=np.round(np.arange(0.0, 1.01, 0.05), 2), tau=1e-4, crit="5%"):
+    rows = []
+    for d in grid:
+        fd = frac_diff_ffd(logp, d, tau)               # from the previous lesson
+        res = adfuller(fd, maxlag=1, regression="c", autolag=None)
+        stat, pval, usedlag, nobs, cv = res[:5]        # 5 outputs when autolag=None
+        corr = np.corrcoef(logp.loc[fd.index], fd)[0, 1]
+        rows.append((d, stat, cv[crit], pval, corr, nobs, len(ffd_weights(d, tau)) - 1))
+    out = pd.DataFrame(rows, columns=["d", "adf", "crit", "pval", "corr", "nobs", "L"])
+    out = out.set_index("d")
+    passing = out["adf"] &lt; out["crit"]
+    # smallest d from which the test keeps passing for every larger grid value
+    keeps = passing[::-1].cummin()[::-1]
+    return out, (keeps.index[keeps.to_numpy()].min() if keeps.any() else np.nan)
+
+# choose d on the TRAINING window only, then freeze it:
+# table, d_star = scan_d(np.log(close.loc[:train_end]))</code></pre>
+<p>With <code>autolag=None</code>, statsmodels' <code>adfuller</code> returns five values (statistic, p-value, lag used, observations, critical values); the information-criterion value is only returned when lags are selected automatically. Unpacking a fixed number of outputs is a common source of errors across versions, so the code takes the first five explicitly.</p>
+
+<h4>What the scan looks like, and a warning</h4>
+<p>On real liquid assets the ADF statistic typically falls as $d$ rises and crosses the critical value somewhere in the low-to-middle part of the grid, while correlation with the log price stays high until $d$ gets close to 1 and then collapses. The value of FFD lies in the window where the test passes and much level information remains.</p>
+<p>The previous lesson showed that the FFD of a pure random walk is still I(1), with a small loading. It is instructive to run the scan on exactly such a series.</p>
+<div class="ex"><p><strong>The scan on a simulated random walk.</strong> One simulated Gaussian random walk of 3,000 bars (log-price scale, daily volatility 1%), $\tau=10^{-4}$, ADF with a constant and one lag, 5% critical value $-2.863$:</p>
+<table>
+<thead><tr><th>$d$</th><th>ADF</th><th>corr. with $X$</th><th>$L$</th><th>KPSS</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>$-1.78$</td><td>1.000</td><td>0</td><td>1.93</td></tr>
+<tr><td>0.05</td><td>$-1.52$</td><td>0.997</td><td>361</td><td>3.35</td></tr>
+<tr><td>0.10</td><td>$-2.16$</td><td>0.986</td><td>502</td><td>3.88</td></tr>
+<tr><td>0.15</td><td>$-2.92$</td><td>0.965</td><td>526</td><td>3.99</td></tr>
+<tr><td>0.20</td><td>$-3.76$</td><td>0.937</td><td>496</td><td>3.60</td></tr>
+<tr><td>0.30</td><td>$-6.18$</td><td>0.853</td><td>387</td><td>2.71</td></tr>
+<tr><td>0.50</td><td>$-14.07$</td><td>0.567</td><td>199</td><td>2.06</td></tr>
+<tr><td>1.00</td><td>$-39.00$</td><td>0.023</td><td>1</td><td>0.45</td></tr>
+</tbody></table>
+<p>The scan returns $d^*=0.15$, with a correlation of $0.965$ to the original series, for a series that is by construction a pure random walk. Across 300 independent walks of the same length, the ADF test rejects the unit root of the FFD series in 11% of cases at $d=0.05$, 30% at $d=0.10$, 85% at $d=0.20$, 99% at $d=0.30$ and in every case from $d=0.40$ up. Note also that the statistic is not monotone in $d$: it rises from $-1.78$ to $-1.52$ between $d=0$ and $d=0.05$.</p>
+<p>The last column is the KPSS statistic, a test with the opposite null (stationarity), whose 5% critical value for level stationarity is $0.463$; the long-run variance uses statsmodels' <code>nlags=&quot;auto&quot;</code> rule, the data-dependent bandwidth of Hobijn, Franses &amp; Ooms (1998). KPSS rejects stationarity at every $d\lt1$ in this example, and across the 300 walks it rejects (at 5%) in 95% of cases at $d=0.3$, 93% at $0.4$, 89% at $0.5$ and 86% at $0.6$. The residual unit root that ADF misses is visible to a test designed to look for it.</p></div>
+<p>Two practical rules follow. Because the statistic is not monotone, take $d^*$ as the smallest grid value <em>from which the test keeps passing</em>, not the first isolated crossing; the code above does that. And a pass of the ADF test on an FFD series is weak evidence of stationarity; a confirmatory test with the opposite null, discussed in the next lesson, is a cheap check.</p>
+
+<h3>Long memory, ARFIMA and the Hurst exponent</h3>
+<h4>The ARFIMA model</h4>
+<p>Granger &amp; Joyeux (1980) and Hosking (1981) introduced fractional differencing to model <strong>long memory</strong>: dependence that dies out so slowly that autocorrelations are not summable.</p>
+<div class="thm"><p><strong>Definition (ARFIMA).</strong> $X_t$ follows an ARFIMA$(p,d,q)$ model if</p>
+$$\phi(B)\,(1-B)^d\,X_t=\theta(B)\,\varepsilon_t,$$
+<p>where $\varepsilon_t$ is white noise with variance $\sigma^2$, $\phi$ is an AR polynomial with roots outside the unit circle and $\theta$ an MA polynomial with roots outside the unit circle. The simplest case, ARFIMA$(0,d,0)$, is <em>fractionally integrated noise</em>: $(1-B)^dX_t=\varepsilon_t$.</p></div>
+<p>All the long-memory behaviour is already in ARFIMA$(0,d,0)$; the $\phi$ and $\theta$ polynomials only change the short-run dynamics. So it is enough to study that case.</p>
+<h4>When is it stationary?</h4>
+<p>Invert the operator: $X_t=(1-B)^{-d}\varepsilon_t=\sum_{k\ge0}\psi_k\varepsilon_{t-k}$, where $\psi_k$ are the weights of $(1-B)^{-d}$. Replacing $d$ by $-d$ in the formulas of the first lesson of this module,</p>
+$$\psi_k=\frac{\Gamma(k+d)}{\Gamma(d)\,\Gamma(k+1)}\sim\frac{k^{d-1}}{\Gamma(d)}.$$
+<div class="thm"><p><strong>Result (stationarity range).</strong> For $d\lt\tfrac12$ (and $d\ne0$), ARFIMA$(0,d,0)$ has a stationary solution $X_t=\sum_k\psi_k\varepsilon_{t-k}$; for $d\ge\tfrac12$ it does not. It is invertible (the AR($\infty$) representation $\sum_k\omega_kX_{t-k}=\varepsilon_t$ converges) for $d\gt-\tfrac12$.</p></div>
+<p><em>Proof of the stationarity part.</em> An infinite moving average of white noise is a well-defined stationary process with variance $\sigma^2\sum_k\psi_k^2$ exactly when $\sum_k\psi_k^2\lt\infty$. Since $\psi_k^2\sim k^{2d-2}/\Gamma(d)^2$, the sum converges if and only if $2d-2\lt-1$, that is $d\lt\tfrac12$. For invertibility we give only a sketch: the same square-summability argument applied to $\omega_k\sim k^{-d-1}/\Gamma(-d)$: $\sum_k\omega_k^2\lt\infty$ iff $-2d-2\lt-1$, that is $d\gt-\tfrac12$. $\blacksquare$</p>
+<p>For $\tfrac12\le d\lt1$ the variance is infinite, so the process is not stationary, but the impulse response $\psi_k$ still goes to zero: a shock's effect dies out, very slowly. Such a series is called non-stationary but <em>mean-reverting</em>. At $d=1$, $\psi_k=1$ for all $k$, the random walk: shocks are permanent.</p>
+<h4>Autocorrelations and spectrum</h4>
+<p>For $0\lt d\lt\tfrac12$, Hosking (1981) gives the autocovariances of fractionally integrated noise in closed form:</p>
+$$\gamma_0=\sigma^2\frac{\Gamma(1-2d)}{\Gamma(1-d)^2},\qquad\rho_k=\frac{\Gamma(k+d)\,\Gamma(1-d)}{\Gamma(k-d+1)\,\Gamma(d)}\sim\frac{\Gamma(1-d)}{\Gamma(d)}\,k^{2d-1}.$$
+<p>The ratio of consecutive autocorrelations is $\rho_k/\rho_{k-1}=(k-1+d)/(k-d)$, so $\rho_1=d/(1-d)$. Since $2d-1\in(-1,0)$, the autocorrelations decay like a power of $k$ and $\sum_k\rho_k=\infty$: that is the formal meaning of long memory.</p>
+<div class="ex"><p><strong>Long memory versus AR(1).</strong> Take $d=0.3$. Then $\rho_1=0.3/0.7=0.4286$, $\rho_2=\rho_1\cdot\frac{1.3}{1.7}=0.3277$, $\rho_{10}=0.1727$ and $\rho_{100}=0.0688$. The asymptotic formula with $\Gamma(0.7)/\Gamma(0.3)=0.4339$ gives $0.4339\cdot100^{-0.4}=0.0688$ at $k=100$, the same to three digits. The variance is $\gamma_0=1.316\,\sigma^2$.</p>
+<p>An AR(1) with the same first autocorrelation $0.4286$ has $\rho_{10}=0.4286^{10}=2.1\times10^{-4}$ and $\rho_{100}\approx1.6\times10^{-37}$. At lag 100 the long-memory process still has a correlation of almost 7%.</p></div>
+<p>In the frequency domain, the transfer function of $(1-B)^{-d}$ at frequency $\lambda$ has squared modulus $|1-e^{-i\lambda}|^{-2d}$, and $|1-e^{-i\lambda}|^2=2-2\cos\lambda=4\sin^2(\lambda/2)$. Hence the spectral density of fractionally integrated noise is</p>
+$$f(\lambda)=\frac{\sigma^2}{2\pi}\Big(2\sin\frac\lambda2\Big)^{-2d}\sim\frac{\sigma^2}{2\pi}\,|\lambda|^{-2d}\quad(\lambda\to0).$$
+<p>For $d\gt0$ the spectrum diverges at frequency zero: there is "infinite power" at the lowest frequencies. With $\phi$ and $\theta$ added, the spectrum is multiplied by $|\theta(e^{-i\lambda})|^2/|\phi(e^{-i\lambda})|^2$, which is finite and positive at $\lambda=0$, so the low-frequency behaviour $|\lambda|^{-2d}$ is unchanged.</p>
+<h4>The Hurst exponent</h4>
+<p>The Hurst exponent $H$ describes how the variance of partial sums grows: $\operatorname{Var}\big(\sum_{t=1}^nX_t\big)\propto n^{2H}$. For white noise $H=\tfrac12$.</p>
+<div class="thm"><p><strong>Result.</strong> For a stationary long-memory process with $\rho_k\sim Ck^{2d-1}$, $0\lt d\lt\tfrac12$, the variance of partial sums grows like $n^{2d+1}$, so $H=d+\tfrac12$.</p></div>
+<p><em>Proof sketch.</em> $\operatorname{Var}(\sum_{t=1}^nX_t)=\gamma_0\big(n+2\sum_{k=1}^{n-1}(n-k)\rho_k\big)$. With $\rho_k\approx Ck^{2d-1}$, the sum behaves like $\int_0^n(n-x)Cx^{2d-1}\,dx=Cn^{2d+1}\big(\tfrac1{2d}-\tfrac1{2d+1}\big)$, which dominates the linear term $n$. $\blacksquare$</p>
+<p>So $H\gt\tfrac12$ means persistence ($d\gt0$) and $H\lt\tfrac12$ anti-persistence ($d\lt0$). Rescaled-range (R/S) analysis estimates $H$ from how the range of partial sums grows with the window length.</p>
+
+<h4>Estimating $d$ as a parameter</h4>
+<p>In the ARFIMA view, $d$ is a structural parameter of the data-generating process: if $X_t$ is I($d_0$), then $(1-B)^{d_0}X_t$ is a short-memory series. Semiparametric estimators target $d_0$ from the low-frequency behaviour of the periodogram $I(\lambda_j)$ at Fourier frequencies $\lambda_j=2\pi j/n$, without specifying $\phi$ and $\theta$.</p>
+<ul>
+<li><strong>GPH log-periodogram regression</strong> (Geweke &amp; Porter-Hudak 1983). Since $\log f(\lambda)\approx c-2d\log\big(2\sin\tfrac\lambda2\big)$ near zero, regress $\log I(\lambda_j)$ on $\log\big(2\sin\tfrac{\lambda_j}2\big)$ for $j=1,\dots,m$, with $m$ small relative to $n$ (a common choice is $m\approx\sqrt n$). The slope estimates $-2d$.</li>
+<li><strong>Local Whittle</strong> maximises a Gaussian frequency-domain likelihood over the same low frequencies. The <em>exact</em> local Whittle estimator of Shimotsu &amp; Phillips (2005) remains consistent and asymptotically normal across stationary and non-stationary values of $d$, which matters for prices and volumes where $d$ may be near or above $\tfrac12$.</li>
+</ul>
+<p>Both involve a bandwidth choice $m$: too small and the estimate is noisy, too large and short-run dynamics bias it.</p>
+<pre><code class="language-python">import numpy as np
+
+def gph(y, m=None):
+    """Geweke-Porter-Hudak estimate of d from the m lowest Fourier frequencies."""
+    n = len(y)
+    m = m or int(np.sqrt(n))
+    I = np.abs(np.fft.fft(y - y.mean())) ** 2 / (2 * np.pi * n)   # periodogram
+    lam = 2 * np.pi * np.arange(1, m + 1) / n
+    slope = np.polyfit(np.log(2 * np.sin(lam / 2)), np.log(I[1:m + 1]), 1)[0]
+    return -slope / 2</code></pre>
+<div class="ex"><p><strong>GPH on simulated series.</strong> With $n=4{,}096$ and $m=\sqrt n=64$, over 200 simulations each:</p>
+<ul>
+<li>fractionally integrated noise with $d=0.3$: mean estimate $0.308$, standard deviation $0.094$;</li>
+<li>white noise ($d=0$): mean $-0.002$, standard deviation $0.081$;</li>
+<li>a random walk in levels ($d=1$): mean $1.004$, standard deviation $0.079$.</li>
+</ul>
+<p>The estimator is close to unbiased in these clean cases, and its finite-sample spread is about $0.09$ (the exact OLS standard deviation for $m=64$, $n=4{,}096$ is $0.089$), roughly 10% above the asymptotic value $\pi/\sqrt{24m}=0.080$. Two lessons: even with 16 years of daily data, $d$ is estimated only to about $\pm0.18$ (two standard deviations), so differences in estimated $d$ across assets of $0.1$ are mostly noise; and unlike the ADF scan, GPH applied to a random walk returns $d\approx1$, the true integration order.</p></div>
+
+<h4>What AFML's $d^*$ is, and is not</h4>
+<p>AFML's $d^*$ is an engineering quantity: the least differencing that passes a particular test, at a particular size, with a particular truncation $\tau$, on a particular sample. It is not an estimate of $d_0$. If log prices are I(1), their true integration order is 1, and $d^*\lt1$ is obtained only through the truncation and the finite-sample behaviour of the ADF test, as the random-walk scan above showed ($d^*=0.15$ on a series with $d_0=1$). That does not make the feature useless, but $d^*$ should not be read as "the memory parameter of the asset", compared across assets as if it were one, or fed into an ARFIMA-based argument.</p>
+<p>Where long-memory estimation <em>is</em> informative for an equity researcher is on series that are plausibly fractionally integrated with $d_0$ well inside $(0,1)$: realised volatility (classic studies report estimates around $0.4$, an interpretation now debated in the light of rough-volatility evidence), trading volume, bid–ask spreads, order-flow imbalance and some valuation spreads. For such series, an FFD transform at an estimated $d_0$ produces a short-memory series by construction, which is a cleaner justification than a test pass. For stock returns themselves, Lo's (1991) modified R/S test, which corrects the classical statistic for short-range dependence, found little evidence of long memory, and that conclusion has largely held up.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The scan computes FFD on a grid of $d$, runs ADF (constant, small fixed lag), and takes the smallest $d$ from which the test keeps passing. Choose it on training data only.</li>
+<li>ADF: $\Delta y_t=\alpha+\gamma y_{t-1}+\sum\phi_j\Delta y_{t-j}+e_t$, $H_0:\gamma=0$, Dickey–Fuller critical values ($-2.86$ at 5% with a constant).</li>
+<li>On a simulated pure random walk the scan gives $d^*=0.15$ and correlation $0.965$; KPSS rejects stationarity at every $d\lt1$. ADF passes on FFD series are weak evidence.</li>
+<li>ARFIMA$(0,d,0)$: stationary for $d\lt\tfrac12$, invertible for $d\gt-\tfrac12$, mean-reverting but non-stationary for $\tfrac12\le d\lt1$; $\rho_k\sim Ck^{2d-1}$, $f(\lambda)\sim c|\lambda|^{-2d}$, $H=d+\tfrac12$.</li>
+<li>GPH regresses the log periodogram on $\log(2\sin\frac{\lambda_j}2)$ over the lowest $m$ frequencies; its standard deviation is about $\pi/\sqrt{24m}$ asymptotically and somewhat larger in finite samples, so $d$ is imprecise even in long samples.</li>
+<li>GPH and (exact) local Whittle estimate a structural $d_0$; AFML's $d^*$ is a test-driven preprocessing choice, not a memory parameter.</li>
+</ul>

@@ -1,0 +1,172 @@
+<p>This lesson covers the standard bars of López de Prado, <em>Advances in Financial Machine Learning</em> (AFML), ch. 2, with the motivation of ch. 1, and the business-time view of returns behind them: Clark (1973), Ané &amp; Geman (2000) and Easley, López de Prado &amp; O'Hara (2012), <em>The Volume Clock</em>.</p>
+
+<h3>Why the sampling clock is a modelling decision</h3>
+<p>A supervised model eats a matrix whose rows are observations. Before any feature or label is defined, someone has decided what one row is: one minute, one day, one month of a given stock. That decision is usually made by the storage format rather than by the research question, and it fixes a <em>clock</em>: the rule that says when the next observation is taken. AFML's argument in its first two chapters is that this clock is one of the highest-leverage choices in the pipeline, because every statistical property of the rows (their variance, their dependence, their tails) is inherited from it.</p>
+<p>A wall-clock grid is a poor match for how markets process information. News does not arrive uniformly: opens and closes, macro releases, earnings, index rebalances and forced liquidations come in bursts, and trading activity follows. A fixed calendar grid therefore oversamples quiet periods (many rows that contain almost nothing) and undersamples busy ones (a single row that hides a large and fast repricing).</p>
+
+<h4>Subordination and business time</h4>
+<p>The classical way to make this precise is <strong>subordination</strong>, introduced for asset prices by Clark (1973) and developed by Ané and Geman (2000). The idea is that the log-price is a well-behaved process run on a random clock.</p>
+<div class="thm"><p><strong>Definition (subordinated price process).</strong> Let $W$ be a Brownian motion with variance $\sigma^2$ per unit of business time, and let $\tau(t)$ be a nondecreasing process, independent of $W$, that measures cumulative trading activity up to calendar time $t$ (number of trades, shares traded, or notional traded). The log-price is</p>
+$$\log P_t = W\big(\tau(t)\big).$$
+<p>The process $\tau$ is the <em>directing process</em> or <em>business clock</em>.</p></div>
+<p>Over a calendar interval of length $\Delta t$ the return is $r_t=W(\tau(t))-W(\tau(t-\Delta t))$. Conditional on the amount of business time that elapsed, $\Delta\tau_t=\tau(t)-\tau(t-\Delta t)$, this is a Brownian increment:</p>
+$$r_t \mid \Delta\tau_t \sim \mathcal{N}\big(0,\ \sigma^2\Delta\tau_t\big).$$
+<p>Over equal <em>business-time</em> intervals, on the other hand, the increments of $W$ are i.i.d. Gaussian by definition. If we could sample exactly when $\tau$ advances by a fixed amount, the returns would be i.i.d. normal. Activity-based bars are an attempt to do exactly that, with $\tau$ approximated by the count of trades, of shares or of dollars.</p>
+
+<h4>Why calendar returns look fat-tailed</h4>
+<div class="thm"><p><strong>Result (variance mixture).</strong> If $r\mid\Delta\tau\sim\mathcal N(0,\sigma^2\Delta\tau)$ and $\Delta\tau$ is random with finite second moment, then</p>
+$$\operatorname{Var}(r)=\sigma^2\,\mathbb{E}[\Delta\tau],\qquad \kappa(r)=\frac{\mathbb{E}[r^4]}{\operatorname{Var}(r)^2}=3\,\frac{\mathbb{E}[\Delta\tau^2]}{\mathbb{E}[\Delta\tau]^2}=3\big(1+\mathrm{CV}^2(\Delta\tau)\big)\ \ge\ 3,$$
+<p>with equality only if $\Delta\tau$ is constant. Here $\kappa$ is the kurtosis and $\mathrm{CV}$ the coefficient of variation.</p></div>
+<p><em>Proof.</em> Conditional on $\Delta\tau$, $r$ is a centred normal, so $\mathbb{E}[r^2\mid\Delta\tau]=\sigma^2\Delta\tau$ and $\mathbb{E}[r^4\mid\Delta\tau]=3\sigma^4\Delta\tau^2$. Taking expectations gives $\mathbb{E}[r^2]=\sigma^2\mathbb{E}[\Delta\tau]$ and $\mathbb{E}[r^4]=3\sigma^4\mathbb{E}[\Delta\tau^2]$. Divide the second by the square of the first and use $\mathbb{E}[\Delta\tau^2]=\mathbb{E}[\Delta\tau]^2(1+\mathrm{CV}^2)$. Since $\mathrm{CV}^2\ge0$, the kurtosis is at least 3. $\blacksquare$</p>
+<div class="ex"><p><strong>Two-state activity.</strong> Suppose half the minutes are quiet, with $\Delta\tau=0.5$ units of business time, and half are busy, with $\Delta\tau=2$. Then $\mathbb{E}[\Delta\tau]=1.25$ and $\mathbb{E}[\Delta\tau^2]=(0.25+4)/2=2.125$, so</p>
+$$\kappa=3\cdot\frac{2.125}{1.25^2}=3\cdot\frac{2.125}{1.5625}=4.08.$$
+<p>Every individual minute is Gaussian, yet the pooled minute returns have kurtosis 4.08, an excess kurtosis of 1.08. Nothing about the price process is fat-tailed; the tails come from mixing two variances.</p></div>
+<p>The same argument explains volatility clustering. Since $r_t$ and $r_{t-1}$ are conditionally independent given the clock, $\operatorname{Cov}(r_t^2,r_{t-1}^2)=\sigma^4\operatorname{Cov}(\Delta\tau_t,\Delta\tau_{t-1})$. Activity is persistent (a busy minute is usually followed by a busy minute), so squared calendar returns are positively autocorrelated even though the returns themselves are not. In short: a large part of the fat tails and the ARCH effects in calendar-time returns can be an artefact of the clock.</p>
+<div class="ex"><p><strong>A simulation.</strong> Let the expected number of trades per minute follow $\lambda_t=5\,e^{x_t}$ with $x_t=0.98\,x_{t-1}+0.2\,\varepsilon_t$ (persistent activity), draw the number of trades per minute as Poisson($\lambda_t$), and give each trade an independent $\mathcal N(0,10^{-8})$ log-return. Over 200,000 minutes (seed 7) this produced about 1.70 million trades, 8.5 per minute on average. Compare one-minute time bars with tick bars of 8 trades:</p>
+<table><thead><tr><th>Bar</th><th>Number of bars</th><th>Excess kurtosis</th><th>$\hat\rho_1$ of $r$</th><th>$\hat\rho_1$ of $r^2$</th><th>JB</th></tr></thead>
+<tbody><tr><td>1-minute time bars</td><td>200,000</td><td>5.56</td><td>−0.003</td><td>0.223</td><td>257,120</td></tr>
+<tr><td>8-trade tick bars</td><td>212,063</td><td>0.006</td><td>0.000</td><td>0.000</td><td>2</td></tr></tbody></table>
+<p>In this world the tick clock is the true business clock, so tick-bar returns are exactly i.i.d. Gaussian, while time bars show strong excess kurtosis and strongly autocorrelated squared returns. The simulation states the mechanism, not a fact about real markets: in real data the true clock is unknown and returns also contain jumps that no clock removes.</p></div>
+<pre><code>import numpy as np
+from scipy import stats
+rng = np.random.default_rng(7)
+M = 200_000
+x = np.zeros(M); e = rng.standard_normal(M)
+for t in range(1, M):
+    x[t] = 0.98 * x[t-1] + 0.2 * e[t]
+N = rng.poisson(5 * np.exp(x))                 # trades per minute
+cs = np.r_[0, np.cumsum(rng.standard_normal(N.sum()) * 1e-4)]
+ends = np.cumsum(N); r_time = cs[ends] - cs[ends - N]
+k = 8; nb = N.sum() // k
+r_tick = cs[np.arange(1, nb + 1) * k] - cs[np.arange(nb) * k]
+for r in (r_time, r_tick):
+    print(len(r), stats.kurtosis(r), stats.jarque_bera(r)[0])
+</code></pre>
+
+<h4>Which clock?</h4>
+<p>Clark (1973) used trading volume as the directing process. Ané and Geman (2000) studied the number of trades as the clock and recovered close-to-normal returns from it. Easley, López de Prado and O'Hara (2012) argue in <em>The Volume Clock</em> that high-frequency participants already organise their decisions in volume time rather than in chronological time, which makes the volume clock the natural one for modelling their impact. In practice the clock is chosen empirically: build each candidate bar type and test which produces returns closest to i.i.d. (the battery is in the last section of this lesson).</p>
+
+<h3>Standard bars</h3>
+<p>All bars start from the same raw object, a trade stream $\{(t_i,p_i,v_i)\}_{i\ge1}$ of timestamps, prices and sizes, and aggregate consecutive trades into one record. A bar is a contiguous block of trades $\{i: i_k\le i\lt i_{k+1}\}$. For each block one stores open, high, low, close, volume, notional $\sum p_iv_i$, number of trades, and the timestamps of the first and last trade. The types differ only in the <strong>closing rule</strong> that sets $i_{k+1}$.</p>
+<div class="thm"><p><strong>Definition (closing rules).</strong> With the current bar starting at trade $i_k$, the bar closes at the first trade $j$ such that</p>
+<ul>
+<li><strong>time bar:</strong> $t_{j+1}\ge t_{i_k}^{\text{grid}}+\Delta t$ (the grid of wall-clock boundaries is crossed);</li>
+<li><strong>tick bar:</strong> $j-i_k+1=N$;</li>
+<li><strong>volume bar:</strong> $\sum_{i=i_k}^{j}v_i\ge V$;</li>
+<li><strong>dollar bar:</strong> $\sum_{i=i_k}^{j}p_iv_i\ge D$.</li>
+</ul>
+<p>Then $i_{k+1}=j+1$ and the accumulator restarts at zero.</p></div>
+
+<h4>Time bars</h4>
+<p>Time bars are what vendors deliver. Their three defects follow from the subordination view. First, the business time inside a bar is random, so returns are heteroskedastic by construction and, pooled, leptokurtic. Second, equity activity has a strong intraday U-shape (heavy at the open and the close, light at lunch), so a five-minute bar at 09:35 and one at 12:30 are different objects. Third, a time bar has two timestamps, start and end, and joining on the wrong one is a classic look-ahead error: a bar stamped 10:00 that covers 10:00–10:05 contains information from 10:04.</p>
+
+<h4>Tick bars</h4>
+<p>Tick bars close every $N$ trades, which approximates the Ané–Geman clock directly. Their weakness is that a "trade" is not a stable unit. One parent order of 50,000 shares can print as hundreds of child executions, and the number of prints per order depends on the execution algorithm, the venue's matching and reporting rules and the tick-size regime. A change in market structure (a tick-size pilot, a new venue, odd-lot reporting) changes the meaning of $N$ overnight. Opening and closing auctions print as one very large trade, which would make a single "tick" carry a sizeable share of the day's volume; handle auctions separately (drop them, or treat each as its own bar).</p>
+
+<h4>Volume bars</h4>
+<p>Volume bars close every $V$ shares, which removes the dependence on how orders are sliced: 50,000 shares count as 50,000 whether they print once or five hundred times. They also connect directly to microstructure models in which price impact is a function of volume. Their defect is that a share is not a stable unit over long histories. A 2-for-1 split doubles the share count for the same economic activity, and a stock that rises from 10 to 100 over a decade trades far fewer shares for the same capital. A constant $V$ therefore samples a very different amount of activity in different years.</p>
+
+<h4>Dollar bars</h4>
+<p>Dollar bars close every $D$ units of notional. A split leaves notional unchanged (twice the shares at half the price), and a secular price increase is absorbed automatically. This is why dollar bars usually give the most stable count of bars per day over multi-year samples. They are not perfectly stable: dollar volume still grows with market capitalisation and with the general level of trading, so $D$ itself should move slowly over time.</p>
+<p>For a cross-section the threshold must also differ across names: a constant $D$ gives hundreds of bars a day for a mega-cap and one bar a week for a small-cap. A natural choice is to target $k$ bars on a typical day,</p>
+$$D_{j,t}=\frac{\overline{\mathrm{ADV}}^{\mathrm{USD}}_{j,t-1}}{k},$$
+<p>where $\overline{\mathrm{ADV}}^{\mathrm{USD}}_{j,t-1}$ is the average daily dollar volume of name $j$ over a trailing window that ends <em>before</em> day $t$. With $k=50$ each name produces about 50 bars on an average day. Using full-sample ADV instead would make the number of bars in 2015 depend on trading volume in 2024, a small but genuine look-ahead.</p>
+
+<h4>The threshold as a hyperparameter: bid-ask bounce</h4>
+<p>Any bar threshold sets a bias-variance trade-off. Small thresholds give many observations, but their returns are dominated by microstructure noise. The cleanest model of that noise is Roll's (1984) bid-ask bounce.</p>
+<div class="thm"><p><strong>Result (Roll's bounce, per bar).</strong> Let the efficient log-price $m$ be a random walk with variance $\sigma^2$ per trade, and let each trade print at $m+\tfrac{s}{2}q$, where $s$ is the spread (in log terms) and $q=\pm1$ is an i.i.d. fair sign independent of $m$. For bars of $n$ trades, consecutive close-to-close returns satisfy</p>
+$$\operatorname{Var}(r_k)=n\sigma^2+\frac{s^2}{2},\qquad \operatorname{Cov}(r_k,r_{k-1})=-\frac{s^2}{4},\qquad \rho_1=-\frac{s^2/4}{n\sigma^2+s^2/2}.$$</div>
+<p><em>Proof.</em> The bar return is $r_k=\Delta m_k+\tfrac s2(q_k-q_{k-1})$, where $\Delta m_k$ is the efficient move over the $n$ trades of bar $k$ and $q_k$ the sign at the close of bar $k$. The efficient moves are independent of each other and of the signs, with variance $n\sigma^2$. The bounce term has variance $\tfrac{s^2}{4}\cdot2=\tfrac{s^2}{2}$. Consecutive bars share only $q_{k-1}$, which enters $r_k$ with coefficient $-\tfrac s2$ and $r_{k-1}$ with $+\tfrac s2$, so $\operatorname{Cov}(r_k,r_{k-1})=-\tfrac{s^2}{4}\operatorname{Var}(q)=-\tfrac{s^2}{4}$. $\blacksquare$</p>
+<div class="ex"><p><strong>Bounce at three thresholds.</strong> Take a spread of $s=2$ bp and an efficient volatility of $\sigma=1$ bp per trade. Then $s^2/4=1$ and $s^2/2=2$ (in bp²), and</p>
+<ul>
+<li>$n=1$: $\rho_1=-1/(1+2)=-0.333$;</li>
+<li>$n=10$: $\rho_1=-1/(10+2)=-0.083$;</li>
+<li>$n=100$: $\rho_1=-1/(100+2)=-0.0098$.</li>
+</ul>
+<p>The covariance is the same at every threshold; only the signal variance grows with $n$. Large bars dilute the bounce, at the cost of fewer observations.</p></div>
+
+<h4>Implementation</h4>
+<p>The short lesson's vectorised dollar-bar builder assigns trade $i$ to bar $\lfloor C_i/D\rfloor$, where $C_i=\sum_{l\le i}p_lv_l$ is cumulative notional. That is fast, but it is a different rule from the definition above: the boundaries sit on a fixed grid $0,D,2D,\dots$ of cumulative notional rather than restarting at each close, and the trade that crosses a boundary goes to the <em>next</em> bar. Bars can therefore hold less than $D$.</p>
+<div class="ex"><p><strong>Grid rule versus exact rule.</strong> Eight trades with prices $10,10.1,10,9.9,10,10.2,10.1,10.3$ and sizes $30,40,20,50,10,90,20,30$ have notionals $300,404,200,495,100,918,202,309$ and cumulative notional $300,704,904,1399,1499,2417,2619,2928$. Take $D=1000$.</p>
+<ul>
+<li><strong>Grid rule:</strong> $\lfloor C_i/1000\rfloor=0,0,0,1,1,2,2,2$. Bar 0 holds trades 1–3 with notional 904, bar 1 holds trades 4–5 with 595, and bar 2 holds trades 6–8 with 1429 but is incomplete (cumulative notional 2928 has not reached 3000).</li>
+<li><strong>Exact rule:</strong> accumulate and close when the running sum reaches 1000. The first bar closes at trade 4 with 1399, the second at trade 6 with 1018, and trades 7–8 (511) are an open bar.</li>
+</ul>
+<p>Under the exact rule every closed bar holds at least $D$, and the excess over $D$ is the size of the crossing trade at most. Under the grid rule bar sizes scatter on both sides of $D$. Either way the last bar of a sample is usually incomplete and must be dropped or flagged.</p></div>
+<pre><code>import numpy as np, pandas as pd
+
+def dollar_bars_exact(t, p, v, D):
+    # t, p, v: arrays of trade times, prices, sizes; returns closed bars only
+    rows, acc, i0 = [], 0.0, 0
+    for j in range(len(p)):
+        acc += p[j] * v[j]
+        if acc &gt;= D:                      # close on the trade that crosses D
+            seg = slice(i0, j + 1)
+            rows.append((t[i0], t[j], p[i0], p[seg].max(), p[seg].min(), p[j],
+                         v[seg].sum(), acc, j + 1 - i0))
+            acc, i0 = 0.0, j + 1
+    cols = ["t_start", "t_end", "open", "high", "low", "close", "volume", "dollar", "n_ticks"]
+    return pd.DataFrame(rows, columns=cols).set_index("t_end")
+</code></pre>
+<p>The loop is slow in pure Python for hundreds of millions of trades; compile it with Numba or write it in Polars. Two tests catch almost every bug: the sum of bar notionals plus the open remainder equals total notional, and every bar's end timestamp is the time of its last trade.</p>
+
+<h3>Stylized facts by bar type and how to test them</h3>
+<p>AFML ch. 2 claims that activity bars, and dollar bars in particular, give returns with better statistical properties than time bars. The claims are empirical, they depend on the market and period, and they should be re-run on one's own data. The fair comparison fixes everything except the clock: same instrument, same sample, and thresholds chosen so that each bar type produces about the same total number of bars (otherwise statistics that scale with $n$ are not comparable).</p>
+
+<h4>Stability of bar counts</h4>
+<p>Count the bars in each week and compute the coefficient of variation of the weekly counts over the sample. In a market that trades around the clock, time bars have zero variation by construction (in equities the weekly count varies only with holidays and half days); that constancy is the defect, not a virtue, since a constant number of rows in a week with no news and a week with a crash means the information per row varies enormously. Among activity bars, a low CV over years indicates a clock whose unit means the same thing throughout the sample. Dollar bars typically do best on this measure; tick bars drift with market-structure changes and volume bars with price levels.</p>
+
+<h4>Serial correlation</h4>
+<p>For the return series $r_1,\dots,r_n$ the sample autocorrelation at lag $k$ is $\hat\rho_k=\sum_{t=k+1}^n(r_t-\bar r)(r_{t-k}-\bar r)/\sum_{t=1}^n(r_t-\bar r)^2$. The Ljung–Box statistic pools the first $m$ lags,</p>
+$$Q=n(n+2)\sum_{k=1}^m\frac{\hat\rho_k^2}{n-k},$$
+<p>and is approximately $\chi^2_m$ under the null of no autocorrelation. The weights $(n+2)/(n-k)$ standardise each $\hat\rho_k^2$ by its small-sample variance under the null, $\operatorname{Var}(\hat\rho_k)\approx(n-k)/\big(n(n+2)\big)$, instead of the asymptotic $1/n$.</p>
+<div class="ex"><p><strong>Ljung–Box by hand.</strong> With $n=100$, $\hat\rho_1=0.1$, $\hat\rho_2=-0.05$ and $m=2$,</p>
+$$Q=100\cdot102\left(\frac{0.01}{99}+\frac{0.0025}{98}\right)=10200\,(0.00010101+0.00002551)=1.29.$$
+<p>The 5% critical value of $\chi^2_2$ is 5.99, so this sample shows no significant autocorrelation, even though $\hat\rho_1=0.1$ would matter economically if it were real. With 100 observations the test simply has little power.</p></div>
+<p>Activity bars usually show smaller $|\hat\rho_1|$ than time bars at a comparable number of observations. The bounce result above says why very small thresholds bring negative $\hat\rho_1$ back in any clock.</p>
+
+<h4>Heteroskedasticity</h4>
+<p>Apply the same autocorrelation tools to $r_t^2$ (or $|r_t|$): a significant Ljung–Box $Q$ on squared returns means ARCH-type volatility clustering. The subordination argument predicts that a good clock flattens this, since part of the clustering is persistent activity. A second, simpler check: split the sample into sub-periods (months, or hours of the day for intraday data) and compare return variances across them. A good clock gives a flat variance profile across the trading day; time bars show the U-shape.</p>
+
+<h4>Normality</h4>
+<p>With sample skewness $S$ and sample kurtosis $K$, the Jarque–Bera statistic is</p>
+$$\mathrm{JB}=\frac{n}{6}\left(S^2+\frac{(K-3)^2}{4}\right),$$
+<p>asymptotically $\chi^2_2$ under normality. It comes from the fact that, for i.i.d. normal data, $\sqrt n\,S$ and $\sqrt n\,(K-3)$ are asymptotically independent normals with variances 6 and 24, so $nS^2/6+n(K-3)^2/24$ is a sum of two squared standard normals.</p>
+<div class="ex"><p><strong>JB grows with $n$.</strong> With $n=1000$, $S=0.2$ and $K=6$,</p>
+$$\mathrm{JB}=\frac{1000}{6}\left(0.04+\frac{9}{4}\right)=\frac{1000}{6}\cdot2.29=381.7.$$
+<p>The same skewness and kurtosis with $n=10{,}000$ give a statistic ten times larger. A bar type that simply produces more bars looks "less normal". Compare at matched counts, or compare $S$ and $K-3$ directly.</p></div>
+<pre><code>import numpy as np
+from scipy import stats
+from statsmodels.stats.diagnostic import acorr_ljungbox
+
+def battery(close, freq="W"):
+    r = np.log(close).diff().dropna()
+    counts = close.resample(freq).size()
+    return {
+        "n": len(r),
+        "count_cv": counts.std() / counts.mean(),
+        "rho1": r.autocorr(1),
+        "LB_r": acorr_ljungbox(r, lags=[10])["lb_stat"].iloc[0],
+        "LB_r2": acorr_ljungbox(r**2, lags=[10])["lb_stat"].iloc[0],
+        "skew": stats.skew(r), "exkurt": stats.kurtosis(r),
+        "JB": stats.jarque_bera(r)[0],
+    }
+</code></pre>
+
+<h4>What goes wrong on real equity data</h4>
+<ul>
+<li><strong>Auctions and off-exchange prints.</strong> Opening and closing auctions, late-reported trades, block trades printed on a trade-reporting facility and corrections arrive with timestamps and sizes that do not reflect continuous trading. Filter by sale condition codes before building bars, or the "activity" clock is driven by reporting artefacts.</li>
+<li><strong>Overnight gaps.</strong> No bar type can sample the overnight period, which carries a material share of daily variance for US equities. The first bar of each day contains the overnight return; either drop it from the statistics or treat it separately, otherwise it dominates the kurtosis of every bar type.</li>
+<li><strong>Jumps.</strong> An earnings announcement or a halt produces a genuine price discontinuity. Business time cannot make a jump Gaussian. Expect activity bars to <em>reduce</em> excess kurtosis, not to remove it.</li>
+<li><strong>Threshold choice by result.</strong> Picking the threshold that makes the diagnostics look best, on the whole sample, is a form of selection. Fix the rule (for example $k=50$ bars per average day) before looking.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Under subordination, $\log P_t=W(\tau(t))$, calendar returns are a variance mixture of normals: kurtosis $3(1+\mathrm{CV}^2(\Delta\tau))$, and persistent activity creates ARCH effects.</li>
+<li>Bars differ only in their closing rule: time, $N$ trades, $V$ shares or $D$ dollars since the bar opened.</li>
+<li>Tick bars suffer from order fragmentation, volume bars from splits and price levels; dollar bars are the usual default, with a point-in-time threshold $D_{j,t}=\overline{\mathrm{ADV}}^{\mathrm{USD}}_{j,t-1}/k$ in a cross-section.</li>
+<li>Small thresholds bring back bid-ask bounce: $\rho_1=-\tfrac{s^2/4}{n\sigma^2+s^2/2}$ for $n$-trade bars.</li>
+<li>The fast grid rule $\lfloor C_i/D\rfloor$ is not the exact close rule; bars can hold less than $D$, and the last bar is incomplete.</li>
+<li>Test the clock with weekly count CV, Ljung–Box on returns and squared returns, skewness, excess kurtosis and JB, always at matched sample sizes.</li>
+</ul>

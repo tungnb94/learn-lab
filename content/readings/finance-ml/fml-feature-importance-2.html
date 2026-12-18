@@ -1,0 +1,131 @@
+<p>This lesson covers AFML ch. 8 (substitution effects, the MDI/MDA/SFI implementations, orthogonal features and the weighted Kendall tau check), with Strobl, Boulesteix, Kneib, Augustin &amp; Zeileis (2008) for conditional permutation and Hooker, Mentch &amp; Zhou (2021) for the extrapolation problem of permutation importance.</p>
+
+<h3>Substitution effects</h3>
+<p>Two features are <strong>substitutes</strong> when either one can supply the information the model needs: once one is known, the other adds little. Substitution is the importance analogue of multicollinearity in regression. With collinear regressors the individual coefficients are poorly determined while their joint effect is well determined; with substitute features the individual importances are poorly determined while the joint importance of the group is well determined. Each estimator of the previous lesson reacts differently.</p>
+<p>Take the extreme case of an exact copy, $X_2=X_1$.</p>
+<ul>
+<li><strong>MDI</strong> splits the credit. With <code>max_features=1</code> each split draws one of the two copies at random, and both give the same impurity decrease, so each receives about half of what $X_1$ alone would have received. Two copies of a strong feature each look half as strong, and a block of ten near-duplicates dilutes one strong signal into ten mediocre bars.</li>
+<li><strong>MDA</strong> under-credits each copy. Permuting $X_1$ destroys only the splits of the fitted model that use $X_1$; those that use $X_2$ still work. Each copy's MDA therefore measures only the part of the model routed through it, and the sum of the two individual MDAs is smaller than the score lost by permuting both together, because when only one is permuted the model's other half still carries the signal. For a model that relies almost entirely on one copy (a sparse linear model, a booster that happened to pick $X_2$), the other copy can show no importance at all. For refit-based importance (drop $X_1$, refit, rescore), the refitted model routes everything through $X_2$ and the score barely moves, so both copies look unimportant.</li>
+<li><strong>SFI</strong> gives each copy the full credit, which is correct for each alone but double-counts the information the pair contributes jointly.</li>
+</ul>
+<div class="ex"><p><strong>A simulation with a near-copy.</strong></p>
+<p>Draw $n=4000$ IID observations of independent standard normals $I_1,I_2,N_1,N_2$, set $R_1=I_1+0.1\,\varepsilon$ with $\varepsilon$ standard normal (so $\operatorname{corr}(I_1,R_1)=0.995$), and label $y=\mathbb 1\{I_1+0.7\,I_2+u\gt0\}$ with $u$ standard normal noise. So $I_1$ is the strongest true driver, $R_1$ is its near-copy, $I_2$ is a weaker driver and $N_1,N_2$ are noise. A random forest with <code>max_features=1</code> and leaves of at least 20 observations is scored with five contiguous folds (the rows are IID, so no purging is needed here) and negative log-loss. In one run:</p>
+<table>
+<thead><tr><th>feature</th><th>MDI</th><th>MDA</th><th>SFI</th><th>MDI, $R_1$ removed</th><th>MDA, $R_1$ removed</th></tr></thead>
+<tbody>
+<tr><td>$I_1$</td><td>0.335</td><td>0.093</td><td>−0.564</td><td>0.579</td><td>0.284</td></tr>
+<tr><td>$R_1$</td><td>0.321</td><td>0.091</td><td>−0.561</td><td>–</td><td>–</td></tr>
+<tr><td>$I_2$</td><td>0.262</td><td>0.130</td><td>−0.642</td><td>0.312</td><td>0.142</td></tr>
+<tr><td>$N_1$</td><td>0.040</td><td>0.001</td><td>−0.722</td><td>0.055</td><td>0.001</td></tr>
+<tr><td>$N_2$</td><td>0.041</td><td>0.001</td><td>−0.718</td><td>0.054</td><td>0.000</td></tr>
+</tbody>
+</table>
+<p>The MDA standard errors across folds are between $0.001$ and $0.004$. Read the table column by column. MDI splits $I_1$'s credit about evenly with its copy ($0.335+0.321=0.656$ against $0.579$ when $I_1$ is alone). MDA gives $I_1$ only $0.093$ in the presence of the copy against $0.284$ without it, and it now ranks the weaker driver $I_2$ <em>above</em> $I_1$: the ranking is wrong. Permuting $I_1$ and $R_1$ jointly costs $0.363$, almost four times the individual value. SFI ranks $I_1$ and $R_1$ equally and above $I_2$, as it should for features taken alone; the noise features score $-0.72$, worse than the $-0.693$ of a constant forecast, which is the empirical null to compare with.</p></div>
+<p>Unconditional permutation also has the opposite failure. Strobl et al. (2008) show that a feature with <em>no</em> effect of its own, but correlated with an informative one, can receive inflated permutation importance in a random forest: in their analysis this comes from the trees preferring correlated features as split candidates, and from the unconditional permutation breaking the feature's link with the other predictors as well as with the label. Hooker, Mentch and Zhou (2021) give a complementary explanation: permuting one of two correlated features creates feature vectors off the data manifold, where the model's extrapolation, not the feature's information, determines the score. Under correlation, permutation importance can thus both understate a true driver (dilution among substitutes) and overstate a passenger.</p>
+<p>Financial feature sets are full of near-substitutes: momentum at 6, 9 and 12 months; three estimators of volatility; several value ratios; the same signal computed on different bar types. Remedies, in roughly increasing sophistication:</p>
+<ol>
+<li>drop duplicates by hand, using economic judgement and the correlation matrix;</li>
+<li>orthogonalise with PCA (below);</li>
+<li>cluster the features and compute importance per cluster, permuting each cluster jointly (<em>Machine Learning for Asset Managers</em>, ch. 6; the next lesson);</li>
+<li>permute conditionally, within cells defined by the correlated features (Strobl et al., 2008);</li>
+<li>use refit-based importance: drop a feature or a group, refit, and measure the loss of predictive power. This is "leave-one-covariate-out" (LOCO) importance, named by Lei, G'Sell, Rinaldo, Tibshirani and Wasserman (2018); Williamson et al. (2021) develop refit-based importance measures with formal inference.</li>
+</ol>
+
+<h4>Implementation</h4>
+<p>MDI and MDA as used in the simulation, with sample weights and a purged splitter.</p>
+<pre><code class="language-python">import numpy as np, pandas as pd
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import log_loss
+
+def mdi(X, y, w, n_trees=500, min_samples_leaf=20, seed=0):
+    rf = RandomForestClassifier(n_estimators=n_trees, max_features=1,
+                                min_samples_leaf=min_samples_leaf,
+                                random_state=seed, n_jobs=-1)
+    rf.fit(X, y, sample_weight=w)
+    imp = np.array([t.feature_importances_ for t in rf.estimators_])
+    imp = pd.DataFrame(imp, columns=X.columns).replace(0, np.nan)   # unused in a tree
+    return pd.DataFrame({"mean": imp.mean(), "se": imp.std() / np.sqrt(len(imp))})
+
+def mda(model, X, y, w, cv, n_rep=5, seed=None):
+    rng = np.random.default_rng(seed)           # fresh generator per call
+    drops = []
+    for tr, te in cv.split(X):                  # cv = PurgedKFold(t1, ...)
+        m = model.fit(X.iloc[tr], y.iloc[tr], sample_weight=w.iloc[tr])
+        base = -log_loss(y.iloc[te], m.predict_proba(X.iloc[te]),
+                         sample_weight=w.iloc[te], labels=m.classes_)
+        row = {}
+        for c in X.columns:
+            s = []
+            for _ in range(n_rep):
+                Xp = X.iloc[te].copy(); Xp[c] = rng.permutation(Xp[c].values)
+                s.append(base + log_loss(y.iloc[te], m.predict_proba(Xp),
+                                         sample_weight=w.iloc[te], labels=m.classes_))
+            row[c] = np.mean(s)
+        drops.append(row)
+    d = pd.DataFrame(drops)
+    return pd.DataFrame({"mean": d.mean(), "se": d.std() / np.sqrt(len(d))})
+</code></pre>
+<p>Notes on the code. The leaf size of 20 is the one used in the simulation; larger leaves reduce the in-sample credit given to noise. In <code>mdi</code>, <code>replace(0, np.nan)</code> matters with <code>max_features=1</code>: a feature that was never selected in a tree should not pull the average down as if it had been tried and failed. The per-tree importances are normalised by scikit-learn, so the means need not sum exactly to one after the replacement; renormalise for display. In <code>mda</code>, <code>base</code> is the negative log-loss and the permuted log-loss is added back, so each entry is $S-S_{(j)}$, positive when permuting hurts. Each fold uses the model fitted on that fold's purged training set, and the permutation is done only within the test fold.</p>
+
+<div class="callout warn"><strong>Pitfall: "out-of-sample" importance that is not.</strong> Calling <code>sklearn.inspection.permutation_importance</code> on the training set, or on a test set produced by shuffled <code>KFold</code>, gives an in-sample or leaky MDA that rewards memorisation, especially with deep trees on overlapping labels. Also beware of comparing MDA values across models with different baseline scores: normalise, or compare ranks. And with imbalanced labels, an accuracy-based MDA can be identically zero for every feature because the model predicts the majority class regardless.</div>
+
+<h3>Reading the three together</h3>
+<p>A robust single-pass diagnostic is a three-column table, each column with standard errors and a null reference:</p>
+<table>
+<thead><tr><th>estimator</th><th>settings</th><th>null reference</th></tr></thead>
+<tbody>
+<tr><td>MDI</td><td><code>max_features=1</code>, unused-in-tree as missing</td><td>$1/F$ among features of the same type</td></tr>
+<tr><td>MDA</td><td>purged folds, weighted log-loss</td><td>0</td></tr>
+<tr><td>SFI</td><td>purged folds, weighted log-loss</td><td>score of a model fitted with a shuffled label, or of a known-noise feature</td></tr>
+</tbody>
+</table>
+<p>Features that clear the null in all three are the core set. Disagreements say where substitution or interaction lives:</p>
+<ul>
+<li>high MDI, high SFI, low MDA: a substitute exists in the set (as for $I_1$ and $R_1$ above);</li>
+<li>low SFI, material MDA: the feature takes part in an interaction;</li>
+<li>positive MDI, MDA near zero or negative, SFI at the null: noise that the trees used in sample.</li>
+</ul>
+<p>The standard synthetic test for these behaviours mixes three kinds of features: informative ones, redundant ones (linear combinations of the informative ones plus noise) and pure noise. One should expect MDI to rank informative and redundant above noise, MDA to penalise redundant and informative features alike through substitution, and SFI to credit redundant features fully. The simulation above is a minimal version with one redundant feature.</p>
+
+<h3>Orthogonal features via PCA</h3>
+<p>Linear substitution disappears if the features are uncorrelated. Standardise the $T\times F$ feature matrix to $Z$ (zero mean and unit variance per column). Its correlation matrix has the eigendecomposition</p>
+$$\frac1TZ^\top Z=W\Lambda W^\top,\qquad \Lambda=\operatorname{diag}(\lambda_1,\dots,\lambda_F),\quad \lambda_1\ge\dots\ge\lambda_F\ge0,\quad W^\top W=I.$$
+<p>Keep the first $m$ eigenvectors $W_m$ (the first $m$ columns of $W$), chosen so that $\sum_{i\le m}\lambda_i/\sum_i\lambda_i$ reaches a set share of the variance such as 95%, and define the orthogonal features</p>
+$$P=ZW_m.$$
+<div class="thm"><p><strong>Result.</strong> The columns of $P$ are uncorrelated, with variances $\lambda_1,\dots,\lambda_m$:</p>
+$$\frac1TP^\top P=\Lambda_m.$$</div>
+<p><em>Proof.</em> $\frac1TP^\top P=W_m^\top\big(\tfrac1TZ^\top Z\big)W_m=W_m^\top W\Lambda W^\top W_m$. Since the columns of $W$ are orthonormal, $W^\top W_m$ is the $F\times m$ matrix made of the first $m$ columns of the identity, so the product is the upper-left $m\times m$ block of $\Lambda$. $\blacksquare$</p>
+<div class="ex"><p><strong>Two correlated features.</strong></p>
+<p>Let two standardised features have correlation $\rho=0.9$. The correlation matrix $\begin{pmatrix}1&amp;0.9\\0.9&amp;1\end{pmatrix}$ has eigenvalues $1+\rho=1.9$ and $1-\rho=0.1$, with eigenvectors $(1,1)/\sqrt2$ and $(1,-1)/\sqrt2$ (check: $\begin{pmatrix}1&amp;\rho\\\rho&amp;1\end{pmatrix}\begin{pmatrix}1\\\pm1\end{pmatrix}=(1\pm\rho)\begin{pmatrix}1\\\pm1\end{pmatrix}$). The components are the <em>level</em> $P_1=(Z_1+Z_2)/\sqrt2$ with variance $1.9$ and the <em>spread</em> $P_2=(Z_1-Z_2)/\sqrt2$ with variance $0.1$. The first explains $1.9/2=95\%$ of the variance, so a 95% rule would keep only the level and discard the spread.</p></div>
+<p>Running MDI, MDA and SFI on $P$ removes linear substitution among the components and reduces the dimension, since the low-variance directions are often noise. Two caveats.</p>
+<ul>
+<li><strong>Interpretation.</strong> Components have no direct economic meaning, so the gain is diagnostic. Importance can be mapped back to the original features through the loadings in $W_m$, but a component that loads on five momentum variants gives no way to say which variant matters, which brings back the attribution ambiguity.</li>
+<li><strong>Linear only.</strong> PCA removes linear dependence. A forest can still exploit nonlinear redundancy: $X_1$ and $X_1^2$ are uncorrelated when $X_1$ is symmetric about zero, yet they are substitutes for a tree that only needs $|X_1|$.</li>
+</ul>
+<p>Should PCA be fitted inside each fold? It never sees labels, so it does not leak label information, which is why AFML fits it on the full feature set for the diagnostic. For a production pipeline, fit it on the training folds only: the covariance structure of the test period is still information about the future, and a component defined with it can look stable when it is not.</p>
+
+<h3>The weighted Kendall tau consistency check</h3>
+<p>PCA ranks directions by variance <em>without looking at labels</em>. A supervised importance estimator applied to the same components ranks them by predictive value <em>using labels</em>. If the two rankings broadly agree, the structure the model found is also the dominant structure of the features, which makes it less likely to be an artefact of fitting label noise.</p>
+<div class="thm"><p><strong>Definition (Kendall's tau).</strong> For two scores $a,b$ on the same $n$ items, a pair $(i,j)$ is concordant if $\operatorname{sgn}(a_i-a_j)\operatorname{sgn}(b_i-b_j)=1$ and discordant if it is $-1$. Without ties, $\tau=(\#\text{concordant}-\#\text{discordant})/\binom n2$.</p></div>
+<p>Plain Kendall tau treats a disagreement between the 9th and 10th items like one between the 1st and 2nd. For importance, disagreements at the top matter most. The weighted version of Vigna (2015), implemented as <code>scipy.stats.weightedtau</code>, weights each pair by the ranks of its items:</p>
+$$\tau_w=\frac{\sum_{i\lt j}w_{ij}\,\operatorname{sgn}(a_i-a_j)\operatorname{sgn}(b_i-b_j)}{\sqrt{\sum_{i\lt j}w_{ij}\,[a_i\ne a_j]}\sqrt{\sum_{i\lt j}w_{ij}\,[b_i\ne b_j]}},\qquad w_{ij}=\frac{1}{r_i+1}+\frac{1}{r_j+1},$$
+<p>where $r_i\in\{0,1,\dots,n-1\}$ is the rank of item $i$ under a chosen ordering (0 for the top). Without ties the denominator is $\sum_{i\lt j}w_{ij}$. By default scipy computes $\tau_w$ twice, once ranking by $a$ and once by $b$, and averages.</p>
+<div class="ex"><p><strong>Four components by hand.</strong></p>
+<p>Suppose the MDA importances of PC1 to PC4 are $a=(0.40,0.10,0.30,0.20)$, compared with the inverse PCA rank $b=(1,\tfrac12,\tfrac13,\tfrac14)$. The pair signs are: (1,2) $+$, (1,3) $+$, (1,4) $+$, (2,3) $-$, (2,4) $-$, (3,4) $+$. Plain Kendall tau is $(4-2)/6=1/3$.</p>
+<p>Ranking by $a$, the order is PC1, PC3, PC4, PC2, so $r=(0,3,1,2)$ and the hyperbolic weights $1/(r+1)$ are $(1,\tfrac14,\tfrac12,\tfrac13)$. The pair weights are $1.25,\ 1.5,\ 1.333,\ 0.75,\ 0.583,\ 0.833$, summing to $6.25$. The signed sum is $1.25+1.5+1.333-0.75-0.583+0.833=3.583$, so $\tau_w=3.583/6.25=0.573$. Ranking by $b$, $r=(0,1,2,3)$, the pair weights are $1.5,\ 1.333,\ 1.25,\ 0.833,\ 0.75,\ 0.583$ (again summing to $6.25$), the signed sum is $3.083$ and $\tau_w=0.493$. The average, $0.533$, is what <code>scipy.stats.weightedtau(a, b)</code> returns. It is higher than the plain $1/3$ because the two discordant pairs both involve PC2, which the importance ranks last.</p></div>
+<p>In practice compare the importance of each component with its eigenvalue or with its inverse PCA rank $1/\text{rank}$. A value close to 1 is reassuring. A value near zero or negative is a flag, not a verdict. A predictive signal can perfectly well live in a low-variance direction: a spread between two highly correlated characteristics is precisely a small-eigenvalue component, as in the two-feature example, and many equity alphas are of that type (the difference between two related valuation ratios, a stock's return minus its industry's). Use the check to prompt scrutiny, not to discard components.</p>
+<h4>Failure modes on real equity data</h4>
+<ul>
+<li><strong>Unstable components.</strong> Eigenvectors with close eigenvalues rotate from one sample to the next, so "PC4" in one fold is not "PC4" in another. Importance averaged across folds then mixes different directions.</li>
+<li><strong>Market-wide components.</strong> In a panel, the first component of the characteristics is often a size or liquidity factor that dominates variance; agreement with it says little about alpha.</li>
+<li><strong>Thresholds that delete alpha.</strong> A fixed 95% variance rule deletes exactly the spread-type directions where cross-sectional signals tend to live. Check the importance of the discarded components before discarding them.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Substitutes share information; MDI splits credit among them, MDA under-credits each (and can reorder the ranking), SFI credits each fully; permuting a substitute group jointly recovers its importance.</li>
+<li>Unconditional permutation can also inflate a correlated passenger; conditional permutation and clustering are remedies.</li>
+<li>Read MDI, MDA and SFI together, each with standard errors and an empirical null.</li>
+<li>PCA gives uncorrelated features $P=ZW_m$ with $\tfrac1TP^\top P=\Lambda_m$; it removes linear substitution at the price of interpretability, and may discard small-variance directions that carry the signal.</li>
+<li>The weighted Kendall tau between importance and PCA rank checks that the model's structure matches the features' structure; it is a flag, not a filter.</li>
+</ul>

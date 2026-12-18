@@ -1,0 +1,90 @@
+<p>This lesson covers the fixed-time-horizon labeling method and the dynamic (volatility-scaled) thresholds of López de Prado, <em>Advances in Financial Machine Learning</em> (AFML), ch. 3.</p>
+
+<h3>The fixed-horizon label and why it misleads</h3>
+<p>Once events have been sampled (an earlier module), each event $i$ has a start time $t_{i,0}$ and a feature vector $X_i$ built from data up to $t_{i,0}$. A supervised model also needs a target $y_i$ that says what happened afterwards. The default in most equity research is the <strong>fixed-horizon label</strong>.</p>
+<div class="thm"><p><strong>Definition (fixed-horizon label).</strong> For a horizon of $h$ bars and a threshold $\tau\ge0$, let $r_{t_{i,0},t_{i,0}+h}=P_{t_{i,0}+h}/P_{t_{i,0}}-1$ be the return over the horizon. Then</p>
+$$y_i=\begin{cases}-1 & r_{t_{i,0},\,t_{i,0}+h}\lt-\tau\\ \;\;0 & |r_{t_{i,0},\,t_{i,0}+h}|\le\tau\\ +1 & r_{t_{i,0},\,t_{i,0}+h}\gt\tau.\end{cases}$$
+<p>With $\tau=0$ it is the sign of the forward return (a binary label, up to ties).</p></div>
+<p>The label is simple, it is what a cross-sectional return-forecasting model implicitly targets, and it has a natural end time $t_{i,0}+h$. AFML ch. 3 identifies three defects.</p>
+
+<h4>Defect 1: a constant threshold makes the class balance a volatility proxy</h4>
+<p>Over a horizon of $h$ days, the standard deviation of the return is roughly $\sigma\sqrt h$, where $\sigma$ is the daily volatility. With a constant $\tau$, the fraction of observations labelled 0 depends on $\tau/(\sigma\sqrt h)$, which varies enormously across regimes and across stocks.</p>
+<div class="ex"><p><strong>One threshold, two regimes.</strong> Take $h=5$ days and $\tau=2\%$, and model the 5-day return as normal with mean zero.</p>
+<ul>
+<li>Calm regime, $\sigma=1\%$ a day: $\sigma\sqrt5=2.236\%$, so $\tau/(\sigma\sqrt5)=0.894$ and $\mathbb{P}[y=0]=2\Phi(0.894)-1=0.629$. Each of $\pm1$ has probability $0.186$.</li>
+<li>Turbulent regime, $\sigma=3\%$: $\sigma\sqrt5=6.708\%$, ratio $0.298$, $\mathbb{P}[y=0]=0.234$, and each of $\pm1$ has probability $0.383$.</li>
+</ul>
+<p>The same rule labels 63% of calm-period events as "nothing happened" and 23% of turbulent-period events.</p></div>
+<p>A classifier trained on such labels learns, first of all, to predict the class balance, and the cheapest predictor of the class balance is recent volatility. Features that proxy for volatility (range, volume, recent absolute returns, size and sector in a cross-section) then look important, but they predict "a big move", not its direction. Activity bars reduce the problem, because returns per bar are more homoskedastic, but a constant $\tau$ is still not adaptive.</p>
+
+<h4>Defect 2: the label ignores the path</h4>
+<p>The label looks only at the endpoint $P_{t_{i,0}+h}$. A long position that falls 8% within the horizon and then recovers to finish 2% up gets the label $+1$ (if $\tau\lt2\%$). No risk-managed book would have collected that 2%: a stop-loss, a drawdown limit or a margin call would have closed it near the bottom. The label rewards a trade that could not have been held.</p>
+
+<h4>Defect 3: the label does not match how positions are traded</h4>
+<p>Real positions have profit targets, stop-losses (explicit, or implied by risk limits) and maximum holding periods, and they are closed when the first of these is reached. A target defined by a fixed calendar horizon answers a different question from the one the strategy faces. The triple-barrier method of the next lesson repairs defects 2 and 3. Defect 1 is repaired by making the threshold dynamic, which this lesson develops and which the triple-barrier method also uses.</p>
+
+<h4>Ties, horizons and end times</h4>
+<p>Three practical details. The horizon $h$ should be measured in the same clock as the bars or, for calendar horizons on activity bars, mapped to the first bar at or after $t_{i,0}+h$. The end time $t_{i,1}=t_{i,0}+h$ must be stored with the label, because overlapping horizons make consecutive labels dependent (the 5-day returns from Monday and from Tuesday share four days), and the sample-weighting and purged cross-validation of later modules need $t_{i,1}$. And with $\tau=0$ on tick data, exact zero returns are common; decide whether they are dropped, assigned to a class, or broken by the next price change.</p>
+
+<h3>Dynamic thresholds</h3>
+<p>The remedy for defect 1 is to express the threshold in units of a <em>causal</em> volatility estimate, evaluated at the start of each event:</p>
+$$\tau_i=k\,\hat\sigma_{t_{i,0}},$$
+<p>so that a label of $+1$ means "the price rose by more than $k$ typical moves". That quantity is comparable across regimes and across assets.</p>
+<div class="thm"><p><strong>Result (constant class balance).</strong> If, conditional on information at $t_{i,0}$, the horizon return is $r=\sigma_{t_{i,0}}\sqrt h\,z$ with $z$ drawn from a fixed distribution $F$ symmetric about zero, and the threshold is $\tau_i=k\,\sigma_{t_{i,0}}\sqrt h$, then $\mathbb{P}[y_i=0]=F(k)-F(-k)$, the same for every event.</p></div>
+<p><em>Proof.</em> $|r|\le\tau_i$ if and only if $|z|\le k$, and the distribution of $z$ does not depend on $i$. $\blacksquare$</p>
+<p>For example, with Gaussian $z$ and $k=1$, $\mathbb{P}[y=0]=2\Phi(1)-1=0.683$ in both regimes of the earlier example. In practice $\hat\sigma$ is an estimate and the standardised return is not exactly identically distributed, so the class balance varies somewhat; but the large regime effect is gone.</p>
+
+<h4>The EWMA volatility estimate</h4>
+<p>The usual estimate is an exponentially weighted moving average of squared returns. With smoothing weight $\alpha\in(0,1)$,</p>
+$$\hat\sigma_t^2=(1-\alpha)\,\hat\sigma_{t-1}^2+\alpha\,r_t^2=\alpha\sum_{j\ge0}(1-\alpha)^j\,r_{t-j}^2,$$
+<p>so the weight on a return $j$ steps back decays geometrically. The "span" convention used by pandas sets $\alpha=2/(\text{span}+1)$; a span of 100 gives $\alpha\approx0.0198$ and a centre of mass of $(1-\alpha)/\alpha=49.5$ observations back. The pandas method <code>ewm(span=...).std()</code> also subtracts an exponentially weighted mean and applies a bias correction, so its values differ slightly from the zero-mean recursion; for daily returns the difference is small.</p>
+<div class="ex"><p><strong>EWMA by hand.</strong> Daily returns $1\%,\ -2\%,\ 1.5\%,\ 3\%$, span 3, so $\alpha=2/4=0.5$. Start the recursion at the first squared return.</p>
+<ul>
+<li>$\hat\sigma_1^2=0.01^2=1.0\times10^{-4}$.</li>
+<li>$\hat\sigma_2^2=0.5\cdot1.0\times10^{-4}+0.5\cdot4.0\times10^{-4}=2.5\times10^{-4}$.</li>
+<li>$\hat\sigma_3^2=0.5\cdot2.5\times10^{-4}+0.5\cdot2.25\times10^{-4}=2.375\times10^{-4}$.</li>
+<li>$\hat\sigma_4^2=0.5\cdot2.375\times10^{-4}+0.5\cdot9.0\times10^{-4}=5.6875\times10^{-4}$, so $\hat\sigma_4=2.385\%$.</li>
+</ul>
+<p>The single 3% day moved the estimate from 1.54% to 2.39%: a short span reacts fast and is noisy.</p></div>
+
+<h4>Daily returns on bar data</h4>
+<p>On activity bars there is no "previous day's close" for each bar. AFML's approach is to compute, for each bar, a return over roughly one day: match the bar at time $t$ with the last bar strictly before $t-1\,\text{day}$, and take</p>
+$$r^{(d)}_t=\frac{P_t}{P_{s(t)}}-1,\qquad s(t)=\max\{s\in\text{bar times}: s\lt t-1\,\text{day}\}.$$
+<p>The EWMA standard deviation of these overlapping one-day returns, evaluated at $t_{i,0}$, is $\hat\sigma_{t_{i,0}}$.</p>
+<pre><code>import pandas as pd
+
+def daily_vol(close, span=100):
+    # close: pd.Series on bars (DatetimeIndex); returns EWM std of ~1-day returns
+    idx = close.index.searchsorted(close.index - pd.Timedelta(days=1))
+    idx = idx[idx &gt; 0]
+    prev = pd.Series(close.index[idx - 1], index=close.index[close.shape[0] - idx.shape[0]:])
+    r = close.loc[prev.index] / close.loc[prev.values].values - 1
+    return r.ewm(span=span).std()
+</code></pre>
+<p><code>searchsorted</code> returns, for each $t-1\,\text{day}$, the position of the first bar at or after it; subtracting one gives the last bar strictly before it. Bars in the first day of the sample have no match and are dropped. The estimate at $t$ uses only prices up to $t$, so it is causal. Because consecutive one-day returns overlap heavily on intraday bars, the effective sample size of the EWMA is much smaller than its span in bars suggests.</p>
+
+<h4>Other horizons: the square-root rule</h4>
+<p>If the event horizon is $h$ days rather than one, the threshold should scale with the standard deviation of an $h$-day return. If daily returns are uncorrelated with common variance $\sigma^2$,</p>
+$$\operatorname{Var}\Big(\sum_{j=1}^hr_j\Big)=\sum_{j=1}^h\operatorname{Var}(r_j)=h\sigma^2,$$
+<p>so the $h$-day standard deviation is $\sigma\sqrt h$ and $\tau_i=k\,\hat\sigma_{t_{i,0}}\sqrt h$. (For simple returns the sum is an approximation to the compounded return; for log returns it is exact.) With autocorrelation $\rho_j$ at lag $j$, the variance becomes $h\sigma^2\big(1+2\sum_{j=1}^{h-1}(1-j/h)\rho_j\big)$. Positive autocorrelation (momentum at short horizons in some futures) makes the square-root rule understate the $h$-day spread, negative autocorrelation (reversal in single stocks at daily frequency, or bid-ask bounce in thinly traded names) makes it overstate it. The alternative is to estimate volatility at the matching horizon directly, from overlapping $h$-day returns.</p>
+
+<h4>Cross-sectional use</h4>
+<p>In a cross-section the same construction normalises labels across names. A threshold of 2% labels most moves of a utility as 0 and most moves of a small biotech as $\pm1$; a threshold of one own-volatility unit treats them alike. This limits the tendency of a classifier to learn "is this a volatile stock" instead of "will this stock go up". It is the labeling analogue of the volatility scaling that equity researchers already apply to returns before ranking.</p>
+
+<h4>What goes wrong on real equity data</h4>
+<ul>
+<li><strong>Look-ahead in the volatility.</strong> A centred rolling window, or a full-sample standard deviation, makes the threshold, and hence the label, depend on the future. The estimate at $t_{i,0}$ must use data up to $t_{i,0}$ only.</li>
+<li><strong>Lag after a shock.</strong> On the day of a crash, $\hat\sigma$ still reflects the calm before it; thresholds are too tight and many labels become $\pm1$. A few days later, $\hat\sigma$ is inflated and thresholds are too wide. The class balance still moves around turning points.</li>
+<li><strong>Earnings and scheduled events.</strong> A volatility estimate from ordinary days understates the move on an earnings day. Events that straddle announcements get mostly $\pm1$ labels; consider an event-specific volatility or flag them.</li>
+<li><strong>Overnight returns.</strong> One-day returns that include the overnight gap and intraday returns that do not have different variances; mixing them in one EWMA gives a threshold that is right for neither.</li>
+<li><strong>Span as a hyperparameter.</strong> The span and $k$ change the labels and must be chosen on training data only, with the number of configurations tried recorded.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Fixed-horizon label: sign of the $h$-bar forward return, with a dead zone $|r|\le\tau$; its end time is $t_{i,0}+h$.</li>
+<li>Defects: a constant $\tau$ makes the class balance track volatility (63% zeros at 1% daily vol versus 23% at 3%, for $\tau=2\%$, $h=5$); the label ignores the path; it does not match how positions are exited.</li>
+<li>Dynamic threshold $\tau_i=k\,\hat\sigma_{t_{i,0}}\sqrt h$ makes the class balance constant when standardised returns are identically distributed.</li>
+<li>$\hat\sigma$: EWMA of squared (approximately one-day) returns, $\alpha=2/(\text{span}+1)$, using data up to $t_{i,0}$ only.</li>
+<li>The square-root rule assumes uncorrelated returns; autocorrelation changes the horizon variance.</li>
+</ul>

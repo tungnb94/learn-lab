@@ -1,0 +1,101 @@
+<p>This lesson covers the trend-scanning labeling method of López de Prado, <em>Machine Learning for Asset Managers</em> (MLAM), ch. 5, with the least-squares results it relies on and the reasons its t-values cannot be read as test statistics.</p>
+
+<h3>Trend-scanning labels</h3>
+<p>Triple-barrier labels (an earlier lesson) need barrier widths and a maximum holding period. Both are hyperparameters, and the holding period in particular imposes one horizon on every event, although trends in real prices last for very different lengths of time. <strong>Trend scanning</strong> avoids fixing the horizon. At each time $t$ it asks: over which forward window, among a set of candidate lengths, is the linear trend in the price most clearly established? The label is the direction of that trend, and its strength is kept as a weight.</p>
+
+<h4>The regression</h4>
+<p>Let $x_t$ be the series to label, usually the log price. For a candidate window length $L$ (at least 3), regress the next $L$ observations on a time index:</p>
+$$x_{t+l}=\beta_0+\beta_1\,l+\varepsilon_{t+l},\qquad l=0,1,\dots,L-1.$$
+<p>The slope $\beta_1$ is the trend per bar over the window. Its estimated significance is the t-value $\hat t_{\beta_1}(L)=\hat\beta_1/\widehat{\mathrm{se}}(\hat\beta_1)$.</p>
+<div class="thm"><p><strong>Result (OLS on a time trend).</strong> With $\bar l=(L-1)/2$ and $\bar x$ the mean of the window,</p>
+$$S_{ll}=\sum_{l=0}^{L-1}(l-\bar l)^2=\frac{L(L^2-1)}{12},\qquad \hat\beta_1=\frac{\sum_l(l-\bar l)(x_{t+l}-\bar x)}{S_{ll}},\qquad \hat\beta_0=\bar x-\hat\beta_1\bar l,$$
+$$\hat s^2=\frac{1}{L-2}\sum_l\big(x_{t+l}-\hat\beta_0-\hat\beta_1l\big)^2,\qquad \widehat{\mathrm{se}}(\hat\beta_1)=\frac{\hat s}{\sqrt{S_{ll}}},\qquad \hat t_{\beta_1}(L)=\frac{\hat\beta_1\sqrt{S_{ll}}}{\hat s}.$$</div>
+<p><em>Proof.</em> The slope and intercept are the usual simple-regression formulas, obtained by setting the derivatives of the sum of squared residuals with respect to $\beta_0$ and $\beta_1$ to zero. For the standard error: $\hat\beta_1=\sum_l c_l\,x_{t+l}$ with $c_l=(l-\bar l)/S_{ll}$ (the $\bar x$ term drops out because $\sum_lc_l=0$). If the errors are uncorrelated with common variance $s^2$, then $\operatorname{Var}(\hat\beta_1)=s^2\sum_lc_l^2=s^2/S_{ll}$; replacing $s^2$ by its unbiased estimate (two parameters fitted, hence $L-2$) gives the formula. Finally $S_{ll}$ for $l=0,\dots,L-1$ is $L$ times the variance of a discrete uniform distribution on $L$ points, which is $(L^2-1)/12$. $\blacksquare$</p>
+<p>The t-value combines the size of the slope with how well a straight line fits: a steep but jagged path can have a smaller t-value than a gentle but clean one. That is the sense in which it measures how clearly a trend is established.</p>
+
+<h4>The label</h4>
+<p>Fix a grid of candidate lengths $\mathcal L$ (for example $\{5,10,\dots,40\}$ bars). Compute $\hat t_{\beta_1}(L)$ for every $L\in\mathcal L$ whose window fits in the data, and choose the length with the largest absolute t-value:</p>
+$$L^*=\arg\max_{L\in\mathcal L}\big|\hat t_{\beta_1}(L)\big|,\qquad y_t=\operatorname{sign}\big(\hat t_{\beta_1}(L^*)\big),\qquad w_t=\big|\hat t_{\beta_1}(L^*)\big|,\qquad t_{\text{trend}}=t+L^*-1,\qquad t_1=t+L_{\max}-1,$$
+<p>where $L_{\max}=\max\mathcal L$.</p>
+<p>Three outputs, each with a use:</p>
+<ul>
+<li>$y_t\in\{-1,+1\}$ is the classification target: the direction of the most significant forward trend.</li>
+<li>$w_t$ is a natural <strong>sample weight</strong> (strong, clean trends count more and the ambiguous points near trend reversals count less) or a <strong>regression target</strong> if the signed t-value itself is to be predicted.</li>
+<li>Two end times. $t_{\text{trend}}=t+L^*-1$ is the end of the identified trend. But the label depends on more than the prices up to $t_{\text{trend}}$: $L^*$ was chosen by comparing the t-values of <em>all</em> windows, including the longest, so $y_t$ and $w_t$ are functions of prices up to $t+L_{\max}-1$. That later time is the information end time $t_1$, and it is the one to store for the sample-weighting and purging of later modules. Purging on $t_{\text{trend}}$ would leave in the training set observations whose labels used prices inside the test period.</li>
+</ul>
+<div class="ex"><p><strong>Trend scanning by hand.</strong> Log prices (in percent) from time $t$ onwards: $0,\ 0.8,\ 1.1,\ 2.0,\ 2.2,\ 2.1,\ 1.5,\ 1.0$. Candidate lengths $\mathcal L=\{3,4,5,6,7,8\}$.</p>
+<p>For $L=4$ the window is $0,0.8,1.1,2.0$ at $l=0,1,2,3$. Then $\bar l=1.5$, $S_{ll}=4\cdot15/12=5$, $\bar x=0.975$, and</p>
+$$\sum_l(l-\bar l)(x_l-\bar x)=(-1.5)(-0.975)+(-0.5)(-0.175)+(0.5)(0.125)+(1.5)(1.025)=1.4625+0.0875+0.0625+1.5375=3.15,$$
+<p>so $\hat\beta_1=3.15/5=0.63$ and $\hat\beta_0=0.975-0.63\cdot1.5=0.03$. The fitted values are $0.03,0.66,1.29,1.92$, the residuals $-0.03,\ 0.14,\ -0.19,\ 0.08$, and the residual sum of squares $0.0009+0.0196+0.0361+0.0064=0.063$. Hence $\hat s^2=0.063/2=0.0315$, $\widehat{\mathrm{se}}=\sqrt{0.0315/5}=0.0794$, and $\hat t=0.63/0.0794=7.94$.</p>
+<p>The same computation for every length gives</p>
+<table><thead><tr><th>$L$</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th></tr></thead>
+<tbody><tr><td>$\hat\beta_1$</td><td>0.550</td><td>0.630</td><td>0.560</td><td>0.446</td><td>0.293</td><td>0.163</td></tr>
+<tr><td>$\hat t_{\beta_1}$</td><td>3.81</td><td>7.94</td><td>9.17</td><td>5.78</td><td>2.82</td><td>1.51</td></tr></tbody></table>
+<p>The largest $|\hat t|$ is at $L^*=5$: the rise from 0 to 2.2 over five bars is the most clearly established trend. The label is $y_t=+1$ with weight $w_t=9.17$ and trend end $t_{\text{trend}}=t+4$; since the comparison used all eight prices, the information end time is $t_1=t+7$. Longer windows include the subsequent decline, which flattens the slope and inflates the residuals; a window of length 3 has only one degree of freedom, which keeps its t-value modest.</p></div>
+
+<h4>Implementation</h4>
+<pre><code>import numpy as np, pandas as pd
+
+def tval_slope(y):
+    x = np.arange(len(y)); X = np.c_[np.ones_like(x), x]
+    beta, res, *_ = np.linalg.lstsq(X, y, rcond=None)
+    s2 = res[0] / (len(y) - 2) if res.size else 0.0
+    if s2 &lt;= 1e-18 * max(np.var(y), 1e-300):   # exact line or constant window: degenerate
+        return 0.0
+    se = np.sqrt(s2 / ((x - x.mean()) ** 2).sum())
+    return beta[1] / se
+
+def trend_scan_labels(log_p, spans=range(5, 41, 5)):
+    spans = list(spans); L_max = max(spans)
+    rows, v, idx = [], log_p.to_numpy(), log_p.index
+    for i in range(len(v) - L_max + 1):           # only points where the full grid fits
+        L, tv = max(((L, tval_slope(v[i:i + L])) for L in spans), key=lambda c: abs(c[1]))
+        rows.append((idx[i], idx[i + L - 1], idx[i + L_max - 1], tv, np.sign(tv)))
+    cols = ["t0", "t_trend", "t1", "tval", "y"]   # t1: information end, for purging
+    return pd.DataFrame(rows, columns=cols).set_index("t0")
+</code></pre>
+<p>Remarks on the code. A window that lies exactly on a line has a theoretical t-value of infinity, but in floating point <code>lstsq</code> returns a residual of order $10^{-30}$, which would give a t-value near $10^{16}$ that wins every arg max. The guard treats a residual variance below $10^{-18}$ times the window's variance as degenerate and returns 0; real prices essentially never trigger it, synthetic data can. The loop stops where the full grid no longer fits, so all labels come from the same procedure and every $t_1$ is inside the sample. The output keeps both end times: <code>t_trend</code> for interpretation, <code>t1</code> for purging and uniqueness. Each label costs $|\mathcal L|$ small regressions; a vectorised version uses running sums of $x$, $lx$ and $x^2$, from which all the quantities in the result above follow in $O(1)$ per window.</p>
+
+<h4>Scanning backwards: a feature</h4>
+<p>The same scan run <em>backwards</em>, over windows that end at $t$ ($l=-(L-1),\dots,0$), produces a causal quantity: the strength and direction of the trend that has just been established. This is a legitimate feature for a model (it uses only past data), and it is a smoother, scale-free relative of momentum signals. The forward scan is a label, the backward scan is a feature, and mixing them up is a direct look-ahead.</p>
+
+<h4>The t-values are a ranking device, not tests</h4>
+<p>The textbook t-distribution of $\hat t_{\beta_1}$ requires errors that are uncorrelated with constant variance around a true linear trend. Prices violate this in two ways.</p>
+<ul>
+<li><strong>Autocorrelated errors.</strong> If a log price is a random walk plus a trend, the deviations from the trend line are themselves a random walk: strongly positively autocorrelated. OLS standard errors ignore that, and are far too small.</li>
+<li><strong>Spurious trends.</strong> Regressing a pure random walk (no trend at all) on time gives t-values that grow with the window length, roughly like $\sqrt L$. This is a classical spurious-regression phenomenon: the residual variance and the slope estimate scale in a way that makes "significance" an artefact of sample size.</li>
+</ul>
+<div class="ex"><p><strong>t-values without a trend.</strong> For 4,000 simulated windows of each length (seed 5), the median $|\hat t_{\beta_1}|$ was:</p>
+<table><thead><tr><th>window $L$</th><th>10</th><th>20</th><th>40</th><th>80</th></tr></thead>
+<tbody><tr><td>random walk</td><td>2.74</td><td>3.62</td><td>5.53</td><td>7.96</td></tr>
+<tr><td>i.i.d. noise</td><td>0.69</td><td>0.69</td><td>0.69</td><td>0.67</td></tr></tbody></table>
+<p>For i.i.d. noise the t-value behaves as the textbook says (the median of $|t|$ for many degrees of freedom is about 0.67). For a trendless random walk, the median "t-value" at $L=80$ is about 8.</p></div>
+<p>Two consequences. First, $|\hat t|$ is useful for ranking windows and weighting observations, not for deciding whether a trend is real. Second, the arg max over the grid is biased towards long windows. Scanning 5,000 simulated random-walk paths with $\mathcal L=\{5,10,\dots,40\}$ (seed 11), the longest window won 33.7% of the time against 12.5% if every length were equally likely, and the shortest 7.2%. On a trendless market the method prefers long windows, so the identified trends look longer than they are. The overlap between observations is set by $t_1=t+L_{\max}-1$ whatever window wins, which is one more reason to keep $L_{\max}$ modest.</p>
+
+<h4>Choosing the grid</h4>
+<p>The grid $\mathcal L$ is a hyperparameter, and it shapes the labels as much as the barriers shape triple-barrier labels.</p>
+<ul>
+<li><strong>Minimum length.</strong> Very short windows have one or two degrees of freedom; their t-values are erratic. A minimum of 5 or more bars is common.</li>
+<li><strong>Maximum length.</strong> It sets the information end time $t_1$ and therefore the overlap. Given the bias towards long windows, the maximum is often the length chosen in quiet periods.</li>
+<li><strong>Spacing.</strong> A coarse grid is cheap but quantises $t_{\text{trend}}$; a fine grid is closer to a continuous search and has more chance of finding a spuriously high t-value.</li>
+</ul>
+<p>As with every labeling hyperparameter, fix the grid on training data, and record every grid tried.</p>
+
+<h4>Comparison with the triple barrier</h4>
+<p>The triple barrier labels each event by what a position with fixed exits would have earned; trend scanning labels each point by the shape of the subsequent path. Triple-barrier labels are tied to a trading rule and to volatility units; trend-scanning labels are free of volatility scaling (the t-value is scale-free) and of a fixed horizon, but they are not tied to any exit rule, so a $+1$ label does not mean a long position would have been profitable under a given stop. Trend scanning can label every bar, not only events, which gives many more (and more overlapping) observations.</p>
+
+<h4>What goes wrong on real equity data</h4>
+<ul>
+<li><strong>Jumps.</strong> An earnings gap inside a window produces a step, which a straight line fits badly; the t-value drops even when the post-gap drift is strong. Windows that straddle scheduled announcements deserve a flag.</li>
+<li><strong>Market trends.</strong> In a cross-section, scanning raw prices labels mostly the market's direction. Scan residual (market- or factor-adjusted) cumulative returns to label stock-specific trends.</li>
+<li><strong>Overlap.</strong> Consecutive points usually share most of their window and often the same label. Without uniqueness weights, a long trend contributes dozens of nearly identical observations.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>At each $t$, regress the next $L$ values on time for each $L$ in a grid; choose $L^*=\arg\max|\hat t_{\beta_1}(L)|$; label $y_t=\operatorname{sign}\hat t$, weight $w_t=|\hat t|$, trend end $t+L^*-1$, information end time $t_1=t+L_{\max}-1$.</li>
+<li>$\hat t_{\beta_1}=\hat\beta_1\sqrt{S_{ll}}/\hat s$ with $S_{ll}=L(L^2-1)/12$.</li>
+<li>The backward scan is a causal feature; the forward scan is a label.</li>
+<li>t-values are a ranking device: residuals are autocorrelated, and a trendless random walk gives $|\hat t|$ growing like $\sqrt L$ (median about 8 at $L=80$), which biases $L^*$ towards long windows.</li>
+<li>The grid is a hyperparameter; purge and weight on $t_1=t+L_{\max}-1$, not on the end of the winning window, since the arg max looked at every window.</li>
+</ul>

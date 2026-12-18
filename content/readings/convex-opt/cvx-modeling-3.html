@@ -1,0 +1,236 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §6.4 (robust approximation: §6.4.1–6.4.2) and §6.5 (function fitting and interpolation: §6.5.1–6.5.5), section by section, in the book's notation. §6.5.4 (basis pursuit) was treated in full in an earlier lesson and is only recalled here. The matching EE364a slides are the "robust approximation" part of deck 6.</p>
+
+<h3>Stochastic robust approximation (§6.4.1)</h3>
+<p>So far the data matrix $A$ was known exactly. Now the objective is still $\|Ax-b\|$, but $A$ is uncertain. (Uncertainty in $b$ as well can be handled the same way.) This subsection models the variation statistically: $A$ is a random matrix with mean $\bar A$,</p>
+$$A=\bar A+U,$$
+<p>where $U$ is a random matrix with zero mean that describes the variation. The natural objective is the expected residual norm:</p>
+$$\text{minimize}\quad\mathbf{E}\,\|Ax-b\|.\qquad(6.13)$$
+<div class="thm"><p><strong>Definition.</strong> Problem (6.13) is the <em>stochastic robust approximation problem</em>.</p></div>
+<p>It is always convex: for each realization of $A$, $x\mapsto\|Ax-b\|$ is convex, and an expectation (a nonnegative weighted average) of convex functions is convex. But it is usually <em>intractable</em>, because the expectation and its derivatives are hard to evaluate.</p>
+
+<h4>Finitely many values of $A$</h4>
+<p>One tractable case: $A$ takes finitely many values, $\mathbf{prob}(A=A_i)=p_i$, $i=1,\dots,k$, with $p\succeq0$, $\mathbf{1}^Tp=1$. Then (6.13) is the <em>sum-of-norms problem</em></p>
+$$\text{minimize}\quad p_1\|A_1x-b\|+\dots+p_k\|A_kx-b\|,$$
+<p>which in epigraph form reads</p>
+$$\begin{array}{ll}\text{minimize} & p^Tt\\ \text{subject to} & \|A_ix-b\|\le t_i,\quad i=1,\dots,k,\end{array}$$
+<p>with variables $x\in\mathbf{R}^n$, $t\in\mathbf{R}^k$. With the Euclidean norm it is an SOCP; with the $\ell_1$- or $\ell_\infty$-norm each constraint becomes linear inequalities, so it is an LP.</p>
+
+<h4>Stochastic robust least squares</h4>
+<p>Another tractable variant: take the expected <em>squared</em> Euclidean norm,</p>
+$$\text{minimize}\quad\mathbf{E}\,\|Ax-b\|_2^2 .$$
+<p>Expand with $A=\bar A+U$:</p>
+$$\begin{aligned}\mathbf{E}\,\|Ax-b\|_2^2&amp;=\mathbf{E}\,(\bar Ax-b+Ux)^T(\bar Ax-b+Ux)\\&amp;=(\bar Ax-b)^T(\bar Ax-b)+2(\bar Ax-b)^T(\mathbf{E}\,U)x+\mathbf{E}\,x^TU^TUx\\&amp;=\|\bar Ax-b\|_2^2+x^TPx,\qquad P=\mathbf{E}\,U^TU.\end{aligned}$$
+<p>The cross term vanishes because $\mathbf{E}\,U=0$. So the problem is a regularized least-squares problem,</p>
+$$\text{minimize}\quad\|\bar Ax-b\|_2^2+\|P^{1/2}x\|_2^2,\qquad x=(\bar A^T\bar A+P)^{-1}\bar A^Tb .$$
+<p><strong>Why this makes sense.</strong> When $A$ varies, $Ax$ varies more the larger $x$ is, and by Jensen's inequality more variation in $Ax$ raises the average of $\|Ax-b\|^2$. So we must balance a small nominal residual $\bar Ax-b$ against a small $x$, which is regularization.</p>
+<p>Read backwards, this gives a new meaning to <strong>Tikhonov regularization</strong>, minimize $\|Ax-b\|_2^2+\delta\|x\|_2^2$. Its solution minimizes $\mathbf{E}\,\|(A+U)x-b\|_2^2$ when the entries $U_{ij}$ are zero-mean, uncorrelated, with variance $\delta/m$ (and $A$ deterministic). Indeed $(U^TU)_{jl}=\sum_{i=1}^mU_{ij}U_{il}$, whose expectation is $m\cdot\delta/m=\delta$ if $j=l$ and $0$ otherwise, so $P=\delta I$.</p>
+
+<h3>Worst-case robust approximation (§6.4.2)</h3>
+<p>The alternative is a set-based model: all we know is that</p>
+$$A\in\mathcal A\subseteq\mathbf{R}^{m\times n},$$
+<p>with $\mathcal A$ nonempty and bounded.</p>
+<div class="thm"><p><strong>Definition (worst-case error, robust approximation).</strong> The <em>worst-case error</em> of a candidate $x$ is</p>
+$$e_{\rm wc}(x)=\sup\{\|Ax-b\|\mid A\in\mathcal A\},$$
+<p>and the (worst-case) <em>robust approximation problem</em> is</p>
+$$\text{minimize}\quad e_{\rm wc}(x)=\sup\{\|Ax-b\|\mid A\in\mathcal A\}.\qquad(6.14)$$</div>
+<p>$e_{\rm wc}$ is always convex, as a pointwise supremum of convex functions of $x$, so (6.14) is always a convex problem. When $\mathcal A=\{A\}$ it is the basic norm approximation problem. Whether it is <em>tractable</em> depends on the norm and on how $\mathcal A$ is described; the rest of the subsection goes through cases where it is.</p>
+
+<div class="ex"><p><strong>Stochastic versus worst-case (Example 6.5).</strong> The book takes $A(u)=A_0+uA_1\in\mathbf{R}^{20\times10}$ with $\|A_0\|=10$, $\|A_1\|=1$ and $u\in[-1,1]$, so $A$ varies by roughly $\pm10\%$, and compares three solutions of the least-squares problem:</p>
+<ul>
+<li><em>nominal</em> $x_{\rm nom}$, computed as if $u=0$;</li>
+<li><em>stochastic</em> $x_{\rm stoch}$, minimizing $\mathbf{E}\,\|A(u)x-b\|_2^2$ with $u$ uniform on $[-1,1]$;</li>
+<li><em>worst-case</em> $x_{\rm wc}$, minimizing $\sup_{-1\le u\le1}\|A(u)x-b\|_2=\max\{\|(A_0-A_1)x-b\|_2,\ \|(A_0+A_1)x-b\|_2\}$.</li>
+</ul>
+<p>The equality holds because $u\mapsto\|A(u)x-b\|_2$ is convex in $u$, so its maximum over an interval is at an endpoint.</p>
+<p><strong>The picture (Figure 6.15).</strong> The residual $r(u)=\|A(u)x-b\|_2$ is plotted against $u\in[-2,2]$ for the three solutions. The nominal curve is lowest at $u=0$ and climbs steeply as $|u|$ grows. The worst-case curve is higher at $u=0$ but almost flat over $[-1,1]$. The stochastic curve lies between the two.</p>
+<p><strong>The same comparison by hand.</strong> Take one variable, $A_0=(1,1)$, $A_1=(1,-1)$ (as columns in $\mathbf{R}^2$), $b=(1,1)$. Then $A(u)x-b=((1+u)x-1,\ (1-u)x-1)$ and</p>
+$$r(u)^2=2(x-1)^2+2u^2x^2 .$$
+<ul>
+<li>Nominal: $x_{\rm nom}=1$, so $r(u)=\sqrt2\,|u|$: $0$ at $u=0$, $1.414$ at $u=\pm1$.</li>
+<li>Stochastic: $\mathbf{E}\,u^2=1/3$, so minimize $2(x-1)^2+\tfrac23x^2$; this is the formula above with $P=\mathbf{E}\,u^2A_1^TA_1=\tfrac13\cdot2$. Setting the derivative $4(x-1)+\tfrac43x$ to zero, $x_{\rm stoch}=0.75$, with $r(0)\approx0.354$ and $r(\pm1)\approx1.118$.</li>
+<li>Worst case: the maximum over $u\in[-1,1]$ is at $u=\pm1$, so minimize $2(x-1)^2+2x^2$, giving $x_{\rm wc}=0.5$, with $r(0)\approx0.707$ and $r(\pm1)=1$.</li>
+</ul>
+<p>The same ordering as in the book: the nominal solution is best at $u=0$ and worst at the ends, the worst-case solution the reverse, and the stochastic one in between. Robustness here shrinks $x$, exactly as regularization does.</p></div>
+
+<p>Two vocabularies. In estimation, $\mathcal A$ expresses uncertainty in the linear relation between the parameter and the measurement. The noise $v$ in $y=Ax+v$ is <em>additive</em> error; variation in $A$ is <em>multiplicative</em> error, because it multiplies $x$. In design, $\mathcal A$ expresses, say, manufacturing variation in the relation between the design and its outputs, and (6.14) is the <em>robust design</em> problem: the design whose worst mismatch over all possible $A$ is smallest.</p>
+
+<h4>Finite set</h4>
+<p>With $\mathcal A=\{A_1,\dots,A_k\}$ the problem is</p>
+$$\text{minimize}\quad\max_{i=1,\dots,k}\|A_ix-b\|.$$
+<p>This is the same as using the polyhedral set $\operatorname{conv}\{A_1,\dots,A_k\}$, because $A\mapsto\|Ax-b\|$ is convex and its supremum over a convex hull is attained at one of the generating points. In epigraph form,</p>
+$$\begin{array}{ll}\text{minimize} & t\\ \text{subject to} & \|A_ix-b\|\le t,\quad i=1,\dots,k,\end{array}$$
+<p>an SOCP for the Euclidean norm, an LP for $\ell_1$ or $\ell_\infty$.</p>
+
+<h4>Norm bound error</h4>
+<p>Let $\mathcal A=\{\bar A+U\mid\|U\|\le a\}$, a ball around $\bar A$ in some norm on $\mathbf{R}^{m\times n}$. Then</p>
+$$e_{\rm wc}(x)=\sup\{\|\bar Ax-b+Ux\|\mid\|U\|\le a\},$$
+<p>where the outer norm is on $\mathbf{R}^m$ and the one defining the ball is on matrices. Take the Euclidean norm on vectors and the induced (spectral) norm $\|U\|_2=\sigma_{\max}(U)$ on matrices.</p>
+<div class="thm"><p><strong>Result.</strong> With these norms,</p>
+$$e_{\rm wc}(x)=\|\bar Ax-b\|_2+a\|x\|_2 .$$</div>
+<p><em>Proof.</em> Upper bound: for $\|U\|_2\le a$, the triangle inequality and the definition of the induced norm give $\|\bar Ax-b+Ux\|_2\le\|\bar Ax-b\|_2+\|U\|_2\|x\|_2\le\|\bar Ax-b\|_2+a\|x\|_2$. Attainment: if $\bar Ax-b\ne0$ and $x\ne0$, take $U=auv^T$ with $u=(\bar Ax-b)/\|\bar Ax-b\|_2$ and $v=x/\|x\|_2$. Then $\|U\|_2=a$ and $Ux=a\|x\|_2u$ points in the same direction as $\bar Ax-b$, so the norms add. If $x=0$ both sides equal $\|b\|_2$. If $\bar Ax-b=0$ and $x\ne0$, take $u$ any unit vector, giving $\|Ux\|_2=a\|x\|_2$. $\blacksquare$</p>
+<p>So the robust problem is the regularized norm problem</p>
+$$\text{minimize}\quad\|\bar Ax-b\|_2+a\|x\|_2,$$
+<p>which is the SOCP</p>
+$$\begin{array}{ll}\text{minimize} & t_1+at_2\\ \text{subject to} & \|\bar Ax-b\|_2\le t_1,\quad\|x\|_2\le t_2.\end{array}$$
+<p>Both terms are scalarizations of the same bi-criterion problem as Tikhonov regularization, so its solution coincides with that of $\|\bar Ax-b\|_2^2+\delta\|x\|_2^2$ for <em>some</em> $\delta$. Regularized least squares is therefore also a worst-case robust least-squares problem. Note the norms are not squared here: the mapping between $a$ and $\delta$ depends on the solution.</p>
+
+<h4>Uncertainty ellipsoids</h4>
+<p>Now let each row vary in its own ellipsoid:</p>
+$$\mathcal A=\{[a_1\ \cdots\ a_m]^T\mid a_i\in\mathcal E_i,\ i=1,\dots,m\},\qquad\mathcal E_i=\{\bar a_i+P_iu\mid\|u\|_2\le1\},$$
+<p>with $P_i\in\mathbf{R}^{n\times n}$. A singular $P_i$ restricts the variation of row $i$ to a subspace; $P_i=0$ means row $i$ is known exactly.</p>
+<div class="thm"><p><strong>Worst-case residual of one row.</strong></p>
+$$\sup_{a_i\in\mathcal E_i}|a_i^Tx-b_i|=\sup_{\|u\|_2\le1}|\bar a_i^Tx-b_i+(P_iu)^Tx|=|\bar a_i^Tx-b_i|+\|P_i^Tx\|_2 .$$</div>
+<p><em>Proof.</em> $(P_iu)^Tx=u^T(P_i^Tx)$. Over the unit ball, by Cauchy–Schwarz this ranges exactly over $[-\|P_i^Tx\|_2,\|P_i^Tx\|_2]$. Adding it to the fixed number $\bar a_i^Tx-b_i$, the largest absolute value is obtained by pushing in the direction of that number's sign. $\blacksquare$</p>
+<p>The rows vary independently, so the worst case of the Euclidean residual is obtained row by row:</p>
+$$e_{\rm wc}(x)=\Big(\sum_{i=1}^m\big(\sup_{a_i\in\mathcal E_i}|a_i^Tx-b_i|\big)^2\Big)^{1/2}=\Big(\sum_{i=1}^m\big(|\bar a_i^Tx-b_i|+\|P_i^Tx\|_2\big)^2\Big)^{1/2}.$$
+<p>To minimize it, bound each term by a new variable $t_i$ and minimize $\|t\|_2$:</p>
+$$\begin{array}{ll}\text{minimize} & \|t\|_2\\ \text{subject to} & \bar a_i^Tx-b_i+\|P_i^Tx\|_2\le t_i,\quad i=1,\dots,m\\ & -\bar a_i^Tx+b_i+\|P_i^Tx\|_2\le t_i,\quad i=1,\dots,m,\end{array}$$
+<p>where the absolute value has been split into two inequalities. In epigraph form this is an SOCP.</p>
+
+<h4>Norm bounded error with linear structure</h4>
+<p>A generalization of the norm ball: the image of a unit ball under an affine map into matrices,</p>
+$$\mathcal A=\{\bar A+u_1A_1+u_2A_2+\dots+u_pA_p\mid\|u\|\le1\},$$
+<p>with a norm on $\mathbf{R}^p$ and given matrices $\bar A,A_1,\dots,A_p\in\mathbf{R}^{m\times n}$. The perturbation now has a structure: only certain directions in matrix space are uncertain. The worst-case error is</p>
+$$e_{\rm wc}(x)=\sup_{\|u\|\le1}\|(\bar A+u_1A_1+\dots+u_pA_p)x-b\|=\sup_{\|u\|\le1}\|P(x)u+q(x)\|,$$
+<p>with</p>
+$$P(x)=\begin{bmatrix}A_1x&amp;A_2x&amp;\cdots&amp;A_px\end{bmatrix}\in\mathbf{R}^{m\times p},\qquad q(x)=\bar Ax-b\in\mathbf{R}^m,$$
+<p>both affine in $x$.</p>
+<p><strong>Robust Chebyshev approximation.</strong> Use $\ell_\infty$ for both the residual and $u$. Let $p_i(x)^T$ be the $i$th row of $P(x)$. Then</p>
+$$e_{\rm wc}(x)=\sup_{\|u\|_\infty\le1}\|P(x)u+q(x)\|_\infty=\max_{i=1,\dots,m}\sup_{\|u\|_\infty\le1}|p_i(x)^Tu+q_i(x)|=\max_{i=1,\dots,m}\big(\|p_i(x)\|_1+|q_i(x)|\big).$$
+<p>The middle step swaps two suprema; the last takes $u_j=\operatorname{sign}(q_i(x))\operatorname{sign}(p_{ij}(x))$, which makes every term push the same way (the $\ell_1$-norm is the dual of $\ell_\infty$). The entries of $p_i(x)$ are $(A_1x)_i,\dots,(A_px)_i$, so bounding $|q(x)|$ by $y_0$ and $|A_kx|$ by $y_k$ (componentwise) gives the LP</p>
+$$\begin{array}{ll}\text{minimize} & t\\ \text{subject to} & -y_0\preceq\bar Ax-b\preceq y_0\\ & -y_k\preceq A_kx\preceq y_k,\quad k=1,\dots,p\\ & y_0+\sum_{k=1}^py_k\preceq t\mathbf{1},\end{array}$$
+<p>with variables $x\in\mathbf{R}^n$, $y_k\in\mathbf{R}^m$, $t\in\mathbf{R}$.</p>
+<p><strong>Robust least squares.</strong> Use Euclidean norms for both:</p>
+$$\text{minimize}\quad e_{\rm wc}(x)=\sup_{\|u\|_2\le1}\|(\bar A+u_1A_1+\dots+u_pA_p)x-b\|_2 .$$
+<p>For fixed $x$, $e_{\rm wc}(x)^2$ is the optimal value of</p>
+$$\begin{array}{ll}\text{maximize} & \|P(x)u+q(x)\|_2^2\\ \text{subject to} & u^Tu\le1,\end{array}$$
+<p>a <em>nonconvex</em> problem (maximizing a convex quadratic). Its Lagrange dual is the SDP</p>
+$$\begin{array}{ll}\text{minimize} & t+\lambda\\ \text{subject to} & \begin{bmatrix}I&amp;P(x)&amp;q(x)\\P(x)^T&amp;\lambda I&amp;0\\q(x)^T&amp;0&amp;t\end{bmatrix}\succeq0\end{array}\qquad(6.15)$$
+<p>in $t,\lambda\in\mathbf{R}$. <em>Derivation.</em> Write $P,q$ for $P(x),q(x)$. With multiplier $\lambda\ge0$ for $u^Tu\le1$, the dual function of the maximization is</p>
+$$g(\lambda)=\sup_u\big(\|Pu+q\|_2^2-\lambda(u^Tu-1)\big)=\lambda+\sup_u\big(q^Tq+2q^TPu-u^T(\lambda I-P^TP)u\big).$$
+<p>The condition $g(\lambda)\le t+\lambda$ says that the quadratic function $u^T(\lambda I-P^TP)u-2q^TPu+t-q^Tq$ is nonnegative for every $u$, which (homogenizing with a last coordinate equal to $1$) is the matrix inequality</p>
+$$\begin{bmatrix}\lambda I&amp;0\\0&amp;t\end{bmatrix}-\begin{bmatrix}P^T\\q^T\end{bmatrix}\begin{bmatrix}P&amp;q\end{bmatrix}\succeq0 .$$
+<p>By a Schur complement on the identity block, this is the LMI of (6.15). Minimizing $t+\lambda$ is then minimizing $g$. Because the primal has a single quadratic constraint, strong duality holds (the S-procedure, which the book proves in its appendix B), so the optimal value of (6.15) is exactly $e_{\rm wc}(x)^2$.</p>
+<p>Since $P(x)$ and $q(x)$ are affine in $x$, the LMI is affine jointly in $(x,t,\lambda)$. Minimizing over all three at once is the same as minimizing $e_{\rm wc}(x)^2$, so <strong>robust least squares with structured uncertainty is the SDP (6.15) in $x,\lambda,t$</strong>.</p>
+
+<div class="ex"><p><strong>Robust, Tikhonov and nominal least squares (Example 6.6).</strong> An instance of</p>
+$$\text{minimize}\quad\sup_{\|u\|_2\le1}\|(\bar A+u_1A_1+u_2A_2)x-b\|_2\qquad(6.16)$$
+<p>with $m=50$, $n=20$, $\|\bar A\|=10$, $\|A_1\|=\|A_2\|=1$ (about $10\%$ variation), $u$ in the unit disk. The book computes the robust solution $x_{\rm rls}$, the nominal least-squares solution $x_{\rm ls}$ ($u=0$) and the Tikhonov solution $x_{\rm tik}$ with $\delta=1$, then draws $10^5$ points $u$ uniformly in the disk and records the residual of each solution.</p>
+<p><strong>The picture (Figure 6.16).</strong> Three histograms of the residual (bins of width $0.1$). The nominal solution's residuals are spread from about $0.52$ to about $4.9$: very sensitive to $u$. The Tikhonov and robust solutions both have much tighter distributions; the robust solution's residual stays between $2.0$ and $2.6$ for every $u$ in the disk.</p></div>
+
+<h3>Function fitting and interpolation (§6.5)</h3>
+<p>In function fitting we choose, from a finite-dimensional subspace of functions, the member that best fits data or requirements. The functions here are real-valued; vector-valued functions work the same way.</p>
+
+<h3>Function families (§6.5.1)</h3>
+<p>Take functions $f_1,\dots,f_n:\mathbf{R}^k\to\mathbf{R}$ with common domain $\mathcal D$. Each coefficient vector $x\in\mathbf{R}^n$ defines</p>
+$$f(u)=x_1f_1(u)+\dots+x_nf_n(u),\qquad\operatorname{dom}f=\mathcal D.\qquad(6.17)$$
+<p>The $f_i$ are called <em>basis functions</em> even if they are not independent, $x$ is the <em>coefficient vector</em> and the optimization variable, and the functions (6.17) form a subspace $\mathcal F$. The key fact used throughout: <strong>everything below is linear in $x$</strong>. The basis is either chosen from prior knowledge of the functions of interest or taken from a generic family such as the following.</p>
+<ul>
+<li><strong>Polynomials</strong> on $\mathbf{R}$ of degree less than $n$. The power basis $f_i(t)=t^{i-1}$; or polynomials orthonormal with respect to a positive weight $\phi$, $\int f_i(t)f_j(t)\phi(t)\,dt=1$ if $i=j$ and $0$ otherwise; or the <em>Lagrange basis</em> for distinct points $t_1,\dots,t_n$, defined by $f_i(t_j)=1$ if $i=j$ and $0$ otherwise. Same subspace, different coordinates. Polynomials on $\mathbf{R}^k$ can be limited by total degree or by degree in each variable. Trigonometric polynomials of degree less than $n$ use the basis $\sin kt$, $k=1,\dots,n-1$, and $\cos kt$, $k=0,\dots,n-1$.</li>
+<li><strong>Piecewise-linear functions.</strong> Start from a <em>triangularization</em> of $\mathcal D$: grid points $g_1,\dots,g_n\in\mathbf{R}^k$ and simplexes with $\mathcal D=S_1\cup\dots\cup S_m$ and $\operatorname{int}(S_i\cap S_j)=\emptyset$ for $i\ne j$; each simplex is the convex hull of $k+1$ grid points, and every grid point is a vertex of every simplex it lies in. Assign values $f(g_i)=x_i$ and extend affinely on each simplex. In the form (6.17), $f_i$ is affine on each simplex with $f_i(g_j)=1$ if $i=j$ and $0$ otherwise (a "hat" function). The result is continuous by construction. <strong>The picture (Figure 6.17)</strong>: such a function on the unit square, built on a uniform grid of 64 points and 98 triangles, looks like a faceted surface.</li>
+<li><strong>Piecewise polynomials and splines.</strong> Polynomials of bounded degree on each simplex, required to agree on shared boundaries (continuity). Requiring continuous derivatives up to some order as well gives spline classes. A <strong>cubic spline</strong> on $\mathbf{R}$ is piecewise cubic with continuous first and second derivatives. <strong>The picture (Figure 6.18)</strong>: three cubics $p_1,p_2,p_3$ on $[u_0,u_1]$, $[u_1,u_2]$, $[u_2,u_3]$ joined smoothly at $u_1$ and $u_2$. The dimension of this family is $6$: three cubics have $12$ coefficients, and matching value, first and second derivative at each of the two interior knots imposes $3\times2=6$ linear equality constraints, leaving $12-6=6$ free parameters.</li>
+</ul>
+
+<h3>Constraints (§6.5.2)</h3>
+<p>Constraints on $f$ are constraints on $x$. Many useful ones are convex, and often linear.</p>
+
+<h4>Function value interpolation and inequalities</h4>
+<p>At a point $v\in\mathcal D$, $f(v)=\sum_{i=1}^nx_if_i(v)$ is linear in $x$. So interpolation conditions $f(v_j)=z_j$, $j=1,\dots,m$, are linear equalities in $x$, and bounds $l\le f(v)\le u$ are linear inequalities. Other convex constraints involving finitely many values also work, for example the <strong>Lipschitz constraint</strong></p>
+$$|f(v_j)-f(v_k)|\le L\|v_j-v_k\|,\qquad j,k=1,\dots,m,$$
+<p>a set of linear inequalities in $x$.</p>
+<p>Constraints at infinitely many points are convex too, but not always tractable. Nonnegativity, $f(u)\ge0$ for all $u\in\mathcal D$, is an intersection of infinitely many halfspaces in $x$, hence convex. It becomes tractable with special structure:</p>
+<ul>
+<li>For piecewise-linear $f$, nonnegativity at the grid points implies it everywhere (each simplex value is a convex combination of vertex values), so finitely many linear inequalities suffice.</li>
+<li>For polynomials on $\mathbf{R}$ of even degree $2k$ ($n=2k+1$) with $\mathcal D=\mathbf{R}$, the constraint $p(u)=x_1+x_2u+\dots+x_{2k+1}u^{2k}\ge0$ for all $u$ is equivalent to the existence of $Y\in\mathbf{S}^{k+1}$ with
+$$x_i=\sum_{m+n=i+1}Y_{mn},\quad i=1,\dots,2k+1,\qquad Y\succeq0,$$
+an LMI (the book's exercise 2.37). The idea: $p(u)=z^TYz$ with $z=(1,u,\dots,u^k)$, and $Y\succeq0$ makes it a sum of squares. For example with $k=1$, $p(u)=1-2u+u^2$ corresponds to $Y=\begin{bmatrix}1&amp;-1\\-1&amp;1\end{bmatrix}$: $Y_{11}=1=x_1$, $Y_{12}+Y_{21}=-2=x_2$, $Y_{22}=1=x_3$, and $Y\succeq0$ (eigenvalues $0$ and $2$), certifying $p(u)=(1-u)^2\ge0$.</li>
+</ul>
+
+<h4>Derivative constraints</h4>
+<p>If the $f_i$ are differentiable at $v$, then $\nabla f(v)=\sum_ix_i\nabla f_i(v)$ is linear in $x$. Interpolating a derivative is a linear equality; a bound $\|\nabla f(v)\|\le M$ is a convex constraint (a norm of an affine function). Second derivatives too: if $f$ is twice differentiable at $v$, then $lI\preceq\nabla^2f(v)\preceq uI$ is an LMI in $x$.</p>
+<p>Derivative-type constraints at infinitely many points:</p>
+<ul>
+<li><strong>Monotonicity</strong>, $f(u)\ge f(v)$ whenever $u\succeq v$: convex in $x$, but not tractable in general. For piecewise-affine $f$ it is equivalent to $\nabla f\succeq0$ on each simplex, and the gradient on a simplex is linear in the grid values, so it is a finite set of linear inequalities.</li>
+<li><strong>Convexity</strong>, $f((u+v)/2)\le(f(u)+f(v))/2$ for all $u,v\in\mathcal D$ (enough for continuous $f$): a convex constraint, tractable in some cases. For quadratic $f$ it says the quadratic part is positive semidefinite, an LMI. §6.5.5 gives another case.</li>
+</ul>
+
+<h4>Integral constraints</h4>
+<p>Any linear functional $\mathcal L$ on $\mathcal F$ is a linear function of $x$, $\mathcal L(f)=c^Tx$; point evaluation is one example. Another is a weighted integral,</p>
+$$\mathcal L(f)=\int_{\mathcal D}\phi(u)f(u)\,du,\qquad c_i=\int_{\mathcal D}\phi(u)f_i(u)\,du .$$
+<p>So $\mathcal L(f)=a$ is a linear equality in $x$, for example the moment constraint $\int_{\mathcal D}t^mf(t)\,dt=a$ for $f:\mathbf{R}\to\mathbf{R}$.</p>
+
+<h3>Fitting and interpolation problems (§6.5.3)</h3>
+
+<h4>Minimum norm function fitting</h4>
+<p>Given data $(u_1,y_1),\dots,(u_m,y_m)$ with $u_i\in\mathcal D$, find $f\in\mathcal F$ that matches them as well as possible, for instance by least squares,</p>
+$$\text{minimize}\quad\sum_{i=1}^m(f(u_i)-y_i)^2,$$
+<p>a least-squares problem in $x$ with matrix entries $f_j(u_i)$. Any of the convex constraints of §6.5.2 can be added: bounds at points, derivative limits, monotonicity, moments.</p>
+<div class="ex"><p><strong>Polynomial fitting (Example 6.7).</strong> Fit $p(u)=x_1+x_2u+\dots+x_nu^{n-1}$ to data $(u_i,v_i)$. The error vector is $e=(p(u_1)-v_1,\dots,p(u_m)-v_m)=Ax-v$ with the Vandermonde matrix $A_{ij}=u_i^{j-1}$, and we minimize $\|Ax-v\|$, a norm approximation problem. <strong>The picture (Figure 6.19)</strong>: $m=40$ points on $[-1,1]$ and $n=6$ (degree at most 5); the data are shown as circles together with the $\ell_2$-optimal and the $\ell_\infty$-optimal polynomial.</p></div>
+<div class="ex"><p><strong>Spline fitting (Example 6.8).</strong> Same data, now with cubic splines on $[-1,1]$ split into three equal intervals, with continuous first and second derivatives. The dimension is again $6$ (by the count above), the same as degree-5 polynomials. <strong>The picture (Figure 6.20)</strong>: the same data with the $\ell_2$-optimal and $\ell_\infty$-optimal splines; both families have six parameters, so the comparison with Figure 6.19 is between two subspaces of equal dimension.</p></div>
+<p>In the simplest fitting problems $m\gg n$: many more data than basis functions. Smoothing is then automatic, because every member of $\mathcal F$ is smooth.</p>
+
+<h4>Least-norm interpolation</h4>
+<p>The opposite case: fewer data than basis functions. Require the interpolation conditions $f(u_i)=y_i$, $i=1,\dots,m$ (linear equalities in $x$), and among the many interpolants pick the smallest or smoothest one. These are the least-norm problems of an earlier lesson. In general, one optimizes any convex measure of the error subject to whatever convex constraints encode prior knowledge of the function.</p>
+
+<h4>Interpolation, extrapolation, and bounding</h4>
+<p>Evaluating the fitted $\hat f$ at a new point $v$ gives a guess of the underlying function there: <em>interpolation</em> if $v$ is among or near the data (e.g. $v\in\operatorname{conv}\{v_1,\dots,v_m\}$), <em>extrapolation</em> otherwise. Better, one can compute the <em>range</em> of values $f(v)$ consistent with the constraints by minimizing and maximizing the linear function $f(v)$ over the feasible set. Fits also help find faulty data: fit in $\ell_1$, for instance, and look at the points with large errors.</p>
+
+<h3>Sparse descriptions and basis pursuit (§6.5.4)</h3>
+<p>Covered in full in an earlier lesson. In short: with a very large over-complete dictionary $f_1,\dots,f_n$, find a fit $f(u_i)\approx y_i$ with few nonzero coefficients by solving the $\ell_1$-regularized least-squares problem $\sum_i(f(u_i)-y_i)^2+\gamma\|x\|_1$ and refitting by least squares on the selected elements. With a Gabor dictionary this yields a sparse time-frequency description of a signal.</p>
+
+<h3>Interpolation with convex functions (§6.5.5)</h3>
+<p>Sometimes an interpolation problem over an <em>infinite-dimensional</em> set of functions reduces to a finite convex problem. The basic question: given points $u_i\in\mathbf{R}^k$ and values $y_i$, when is there a convex $f:\mathbf{R}^k\to\mathbf{R}$ with $\operatorname{dom}f=\mathbf{R}^k$ and $f(u_i)=y_i$, $i=1,\dots,m$? No finite-dimensional subspace is imposed.</p>
+<div class="thm"><p><strong>Convex interpolation.</strong> Such an $f$ exists if and only if there are $g_1,\dots,g_m\in\mathbf{R}^k$ with</p>
+$$y_j\ge y_i+g_i^T(u_j-u_i),\qquad i,j=1,\dots,m.\qquad(6.19)$$</div>
+<p><em>Proof.</em> Necessity: if $f$ is convex with full domain, at each $u_i$ there is a vector $g_i$ with</p>
+$$f(z)\ge f(u_i)+g_i^T(z-u_i)\quad\text{for all }z\qquad(6.20)$$
+<p>(the gradient if $f$ is differentiable; in general a supporting hyperplane of $\operatorname{epi}f$ at $(u_i,y_i)$ provides it, and $g_i$ is called a <em>subgradient</em>). Taking $z=u_j$ gives (6.19). Sufficiency: given $g_i$ satisfying (6.19), define</p>
+$$f(z)=\max_{i=1,\dots,m}\big(y_i+g_i^T(z-u_i)\big).$$
+<p>It is convex and piecewise linear (a maximum of affine functions). At $z=u_j$ the $j$th term equals $y_j$, and by (6.19) no other term exceeds $y_j$, so $f(u_j)=y_j$. $\blacksquare$</p>
+<p>Note that the interpolant built in the proof is piecewise linear: whenever convex interpolation is possible, a piecewise-linear convex interpolant exists.</p>
+<div class="ex"><p><strong>Three points, by hand.</strong> In one dimension take $u=(0,1,2)$. With $y=(0,1,0)$ (a peak) there is no convex interpolant: (6.19) with $i=2$ (the point $u=1$) and $j=1$ gives $0\ge1-g_2$, so $g_2\ge1$, while $j=3$ gives $0\ge1+g_2$, so $g_2\le-1$. Contradiction.</p></div>
+
+<h4>Fitting a convex function to given data</h4>
+<p>The least-squares fit of a convex function to $(u_i,y_i)$,</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^m(y_i-f(u_i))^2\\ \text{subject to} & f:\mathbf{R}^k\to\mathbf{R}\text{ is convex},\ \operatorname{dom}f=\mathbf{R}^k,\end{array}$$
+<p>is infinite-dimensional (the variable is a function). By the result above it is equivalent to the QP</p>
+$$\begin{array}{ll}\text{minimize} & \sum_{i=1}^m(y_i-\hat y_i)^2\\ \text{subject to} & \hat y_j\ge\hat y_i+g_i^T(u_j-u_i),\quad i,j=1,\dots,m,\end{array}$$
+<p>in $\hat y\in\mathbf{R}^m$ and $g_1,\dots,g_m\in\mathbf{R}^k$: only the fitted values at the data points and one subgradient per point matter. The optimal value is zero exactly when the data can be interpolated by a convex function. <strong>The picture (Figure 6.24)</strong>: data circles and the optimal fit, a convex piecewise-linear curve running through or near them.</p>
+
+<h4>Bounding values of an interpolating convex function</h4>
+<p>Suppose the data can be interpolated by a convex function. What values can $f(u_0)$ take at a new point $u_0$, over all convex interpolants? Add $u_0$ as point number $0$ with unknown value $y_0$ and solve the LP</p>
+$$\begin{array}{ll}\text{minimize} & y_0\\ \text{subject to} & y_j\ge y_i+g_i^T(u_j-u_i),\quad i,j=0,\dots,m,\end{array}$$
+<p>in $y_0\in\mathbf{R}$ and $g_0,\dots,g_m\in\mathbf{R}^k$ for the smallest value, and maximize $y_0$ (another LP) for the largest.</p>
+<div class="ex"><p><strong>Bounding by hand.</strong> Data $u=(0,1,2)$, $y=(1,0,1)$, which a convex function can interpolate (e.g. $|u-1|$).</p>
+<p><em>At $u_0=0.5$.</em> Upper bound: a convex function lies below its chords, so $f(0.5)\le\tfrac12f(0)+\tfrac12f(1)=0.5$. Lower bound: the subgradient $g$ at $u=1$ must satisfy $1\ge0+g(2-1)$ and $1\ge0+g(0-1)$, so $g\in[-1,1]$; then $f(0.5)\ge f(1)+g(0.5-1)\ge-0.5$, with equality for $g=1$. Both bounds are attained, so $f(0.5)\in[-0.5,\,0.5]$; the LPs return exactly these values.</p>
+<p><em>At $u_0=3$.</em> The subgradient at $u=2$ must be at least the slope from $1$ to $2$, which is $1$, so $f(3)\ge f(2)+1\cdot1=2$. There is no upper bound: the maximization LP is unbounded. Convexity limits extrapolation only from below.</p></div>
+
+<h4>Interpolation with monotone convex functions</h4>
+<p>One can also ask for a convex <em>and</em> monotone nondecreasing interpolant ($f(u)\ge f(v)$ whenever $u\succeq v$). Such an $f$ with full domain exists if and only if there are $g_1,\dots,g_m\in\mathbf{R}^k$ with</p>
+$$g_i\succeq0,\quad i=1,\dots,m,\qquad y_j\ge y_i+g_i^T(u_j-u_i),\quad i,j=1,\dots,m.\qquad(6.21)$$
+<p>That is, add to (6.19) the requirement that all subgradients be nonnegative. (The sufficiency direction is the same construction: a maximum of affine functions with nonnegative slopes is nondecreasing. The book leaves the details to its exercise 6.12.)</p>
+
+<h4>Bounding consumer preference</h4>
+<p>An application to preferences. A basket of $n$ goods is $x\in[0,1]^n$, with $x_i$ the normalized amount of good $i$ ($0$ the minimum, $1$ the maximum). A single consumer, whose choices are repeatable, compares baskets: prefers one, prefers the other, or is indifferent.</p>
+<p>The model: an unknown <em>utility function</em> $u:\mathbf{R}^n\to\mathbf{R}$ on $[0,1]^n$, and the consumer picks the basket of larger utility (indifferent if equal). Two reasonable assumptions: $u$ is <em>nondecreasing</em> (more of any good, all else equal, is never worse), and $u$ is <em>concave</em> (satiation: decreasing marginal utility).</p>
+<p>Data: baskets $a_1,\dots,a_m\in[0,1]^n$ and observed preferences</p>
+$$u(a_i)\gt u(a_j)\ \text{for }(i,j)\in\mathcal P,\qquad u(a_i)\ge u(a_j)\ \text{for }(i,j)\in\mathcal P_{\rm weak},\qquad(6.22)$$
+<p>where $\mathcal P$ lists strict preferences and $\mathcal P_{\rm weak}$ weak ones (preferred or indifferent).</p>
+<p><strong>Consistency.</strong> Is there a concave nondecreasing $u$ satisfying (6.22)? That is the feasibility problem (6.23): find such a $u$ with the strict and weak inequalities. The constraints are homogeneous (scaling $u$ by a positive number preserves them), and the strict ones can be replaced by a margin of $1$: if $u$ satisfies (6.23), a positive multiple of it satisfies</p>
+$$u(a_i)\ge u(a_j)+1\ \ ((i,j)\in\mathcal P),\qquad u(a_i)\ge u(a_j)\ \ ((i,j)\in\mathcal P_{\rm weak}),\qquad(6.24)$$
+<p>and conversely (6.24) implies (6.23). Now use the concave counterpart of (6.21): a concave nondecreasing interpolant exists iff there are $g_i\succeq0$ with $y_j\le y_i+g_i^T(u_j-u_i)$ (same proof, with a minimum of affine functions with nonnegative slopes, which is concave and nondecreasing). The infinite-dimensional problem becomes the LP feasibility problem</p>
+$$\begin{array}{ll}\text{find} & u_1,\dots,u_m,\ g_1,\dots,g_m\\ \text{subject to} & g_i\succeq0,\quad i=1,\dots,m\\ & u_j\le u_i+g_i^T(a_j-a_i),\quad i,j=1,\dots,m\\ & u_i\ge u_j+1,\quad(i,j)\in\mathcal P\\ & u_i\ge u_j,\quad(i,j)\in\mathcal P_{\rm weak}.\end{array}\qquad(6.25)$$
+<p>Here $u_i$ stands for $u(a_i)$ and $g_i$ for a supergradient at $a_i$. If (6.25) is feasible, a concave nondecreasing (piecewise-linear) utility consistent with the data exists and can be built from the solution; if not, none exists.</p>
+<p><strong>Inferring an unobserved preference.</strong> Suppose the data are consistent and the pair $(k,l)$ has not been compared. Add the weak preference $u(a_k)\le u(a_l)$ and solve (6.25) again. If the augmented problem is <em>infeasible</em>, every concave nondecreasing utility consistent with the data has $u(a_k)\gt u(a_l)$: basket $k$ is preferred to basket $l$, without knowing $u$.</p>
+<div class="ex"><p><strong>Example 6.9.</strong> Two goods. The book draws 40 random baskets in $[0,1]^2$ and generates the preference data with the (hidden) utility</p>
+$$u(x_1,x_2)=\big(1.1x_1^{1/2}+0.8x_2^{1/2}\big)/1.9 .$$
+<p>Using only the preference data, each basket $a_i$ is compared with $a_0=(0.5,0.5)$ by two LP feasibility tests: can we conclude $a_0$ is preferred, can we conclude $a_i$ is preferred? Results: $21$ baskets are definitely worse than $(0.5,0.5)$, $14$ are definitely better, and for $5$ no conclusion is possible. Of the $40$ baskets, $17$ lie in the lower-left or upper-right quadrant around $(0.5,0.5)$, where monotonicity alone decides; the other $23$, in the two off-diagonal quadrants, need concavity and the LP.</p>
+<p><strong>The picture (Figures 6.25–6.26).</strong> The 40 baskets with level curves $0.1,\dots,0.9$ of the true utility; then the same baskets marked as rejected, preferred or undecided, with the true level curve through $(0.5,0.5)$ dashed. The undecided baskets are necessarily in the off-diagonal quadrants, since monotonicity settles the other two.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Stochastic robust approximation minimizes $\mathbf{E}\|Ax-b\|$. Finite scenarios give a sum-of-norms SOCP/LP. In the squared Euclidean case, $\mathbf{E}\|(\bar A+U)x-b\|_2^2=\|\bar Ax-b\|_2^2+x^TPx$ with $P=\mathbf{E}\,U^TU$: Tikhonov is robust least squares when the entries of $U$ are zero-mean and uncorrelated with variance $\delta/m$.</li>
+<li>Worst-case robust approximation minimizes $\sup_{A\in\mathcal A}\|Ax-b\|$, always convex. Finite set: epigraph SOCP/LP. Spectral-norm ball: $\|\bar Ax-b\|_2+a\|x\|_2$. Row ellipsoids: $|\bar a_i^Tx-b_i|+\|P_i^Tx\|_2$ per row, an SOCP. Structured perturbations: an LP in the $\ell_\infty$ case and the SDP (6.15) in the Euclidean case, via Lagrange duality and the S-procedure.</li>
+<li>Function fitting: $f=\sum_ix_if_i$ is linear in $x$, so values, derivatives and integrals of $f$ are linear in $x$. Many shape constraints (bounds, Lipschitz, nonnegativity, monotonicity, convexity) are convex, and finite (linear or LMI) for piecewise-linear functions, quadratics and univariate polynomials.</li>
+<li>Convex interpolation: data are interpolable by a convex function iff there are $g_i$ with $y_j\ge y_i+g_i^T(u_j-u_i)$; then $\max_i(y_i+g_i^T(z-u_i))$ works. This turns convex regression into a QP, bounds on $f(u_0)$ into LPs, and adding $g_i\succeq0$ handles monotonicity, as in the consumer-preference LP.</li>
+</ul>

@@ -1,0 +1,99 @@
+<p>This lesson covers event-based sampling with the symmetric CUSUM filter of López de Prado, <em>Advances in Financial Machine Learning</em> (AFML), ch. 2, its origin in Page's (1954) cumulative-sum control chart, and a closing comparison of the bar types of this module.</p>
+
+<h3>Event sampling: the symmetric CUSUM filter</h3>
+<p>Bars define the clock. <strong>Events</strong> define which bars become training rows. Even on a good clock, most bars contain nothing worth predicting: the price drifts a little, and the features of one bar are almost identical to those of the next. Feeding every bar to a classifier produces many near-duplicate, low-information rows whose labels overlap heavily, which inflates the apparent sample size and makes the overlap corrections of later modules work harder. A cleaner design takes an observation only when something has happened, for example when the price has moved by a meaningful amount since the last observation.</p>
+<p>The question "has the series moved away from where it was?" is a change-detection problem, and the standard tool for it in statistical quality control is the cumulative sum, or CUSUM, chart.</p>
+
+<h4>Page's CUSUM</h4>
+<p>Page (1954) proposed the following rule for detecting an upward shift in the mean of a sequence $x_1,x_2,\dots$ that is in control at mean zero:</p>
+$$S_t=\max\big(0,\ S_{t-1}+x_t-k\big),\qquad S_0=0,\qquad \text{alarm when } S_t\gt h.$$
+<p>The constant $k\ge0$ is a drift allowance and $h$ the alarm threshold. The statistic accumulates evidence of an upward shift, and the $\max(0,\cdot)$ throws away accumulated evidence against it: after a run of negative values, the chart does not need to "climb out of a hole" before it can signal.</p>
+<p><strong>Where the rule comes from.</strong> Suppose $x_t\sim\mathcal N(0,\sigma^2)$ before a change and $\mathcal N(\delta,\sigma^2)$ after, with $\delta\gt0$. The log-likelihood ratio of one observation is</p>
+$$\ell(x_t)=\log\frac{\varphi\big((x_t-\delta)/\sigma\big)}{\varphi\big(x_t/\sigma\big)}=\frac{x_t^2-(x_t-\delta)^2}{2\sigma^2}=\frac{\delta}{\sigma^2}\Big(x_t-\frac{\delta}{2}\Big).$$
+<p>The evidence that a change happened at some time $j\le t$ is $\max_{j\le t}\sum_{s=j}^t\ell(x_s)$, the log-likelihood ratio maximised over the unknown change point. That maximum satisfies the recursion $L_t=\max(0,L_{t-1})+\ell(x_t)$, and $\max(0,L_t)$ is exactly a CUSUM. Dividing by the positive constant $\delta/\sigma^2$ gives Page's statistic with drift allowance $k=\delta/2$. So the CUSUM is the generalised likelihood-ratio test for a mean shift of known size at an unknown time. It also has an optimality property: among detection rules with the same rate of false alarms, it minimises the worst-case expected delay to detect the change (Lorden's criterion; the exact optimality was proved by Moustakides, 1986).</p>
+
+<h4>The symmetric filter</h4>
+<p>For event sampling we want to detect moves in either direction, and we have no particular shift size in mind.</p>
+<div class="thm"><p><strong>Definition (symmetric CUSUM filter).</strong> For a series $y_t$ (typically the log price on bars), with $S_0^+=S_0^-=0$,</p>
+$$S^{+}_t=\max\big(0,\ S^{+}_{t-1}+y_t-\mathbb{E}_{t-1}[y_t]\big),\qquad S^{-}_t=\min\big(0,\ S^{-}_{t-1}+y_t-\mathbb{E}_{t-1}[y_t]\big).$$
+<p>An event is recorded at $t$ if $S^-_t\lt-h$ (then $S^-_t$ is reset to 0) or if $S^+_t\gt h$ (then $S^+_t$ is reset to 0).</p></div>
+<p>If the log price is treated as a martingale, $\mathbb{E}_{t-1}[y_t]=y_{t-1}$ and the increment $y_t-\mathbb{E}_{t-1}[y_t]$ is simply the bar's log return $r_t$. The filter then has drift allowance zero: $S^+$ is the cumulative return since the last time the running sum was at a minimum (or since the last upward event), $S^-$ the mirror image. An event fires when the price has risen by more than $h$ from a recent low, or fallen by more than $h$ from a recent high, measured from the last reset.</p>
+<div class="ex"><p><strong>The filter by hand.</strong> Bar returns, in percent: $0.4,\ 0.3,\ -0.2,\ 0.6,\ -0.5,\ -0.4,\ -0.6,\ 0.1,\ -0.3,\ 0.5$, with $h=1\%$.</p>
+<table><thead><tr><th>$t$</th><th>$r_t$</th><th>$S^+_t$</th><th>$S^-_t$</th><th>event</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>0.4</td><td>0.4</td><td>0</td><td></td></tr>
+<tr><td>2</td><td>0.3</td><td>0.7</td><td>0</td><td></td></tr>
+<tr><td>3</td><td>−0.2</td><td>0.5</td><td>−0.2</td><td></td></tr>
+<tr><td>4</td><td>0.6</td><td>1.1 → 0</td><td>0</td><td>up</td></tr>
+<tr><td>5</td><td>−0.5</td><td>0</td><td>−0.5</td><td></td></tr>
+<tr><td>6</td><td>−0.4</td><td>0</td><td>−0.9</td><td></td></tr>
+<tr><td>7</td><td>−0.6</td><td>0</td><td>−1.5 → 0</td><td>down</td></tr>
+<tr><td>8</td><td>0.1</td><td>0.1</td><td>0</td><td></td></tr>
+<tr><td>9</td><td>−0.3</td><td>0</td><td>−0.3</td><td></td></tr>
+<tr><td>10</td><td>0.5</td><td>0.5</td><td>0</td><td></td></tr>
+</tbody></table>
+<p>At $t=3$, $S^-$ is $\min(0,0-0.2)=-0.2$, and at $t=4$ it returns to $\min(0,-0.2+0.6)=0$. At $t=4$, $S^+=0.5+0.6=1.1\gt1$: an upward event, and $S^+$ resets. At $t=7$, $S^-=-0.9-0.6=-1.5\lt-1$: a downward event. The events are bars 4 and 7.</p></div>
+<pre><code>import pandas as pd
+
+def cusum_events(log_p, h):
+    # log_p: pd.Series of log prices on bars; h: scalar or pd.Series aligned to log_p
+    h = h if hasattr(h, "reindex") else pd.Series(h, index=log_p.index)
+    events, s_pos, s_neg = [], 0.0, 0.0
+    diff = log_p.diff().dropna()
+    for t, x in diff.items():
+        s_pos, s_neg = max(0.0, s_pos + x), min(0.0, s_neg + x)
+        if s_neg &lt; -h[t]:
+            s_neg = 0.0; events.append(t)
+        elif s_pos &gt; h[t]:
+            s_pos = 0.0; events.append(t)
+    return pd.DatetimeIndex(events)
+</code></pre>
+<p>The code checks the downward side first, as AFML's does. With a <strong>constant</strong> $h$ the order does not matter, because one bar can never trigger both sides: a positive return can only raise $S^-$, so it cannot push $S^-$ below $-h$ unless it was already there, in which case it would have fired and been reset on an earlier bar; symmetrically, a negative return cannot trigger $S^+$. With a time-varying threshold $h_t$ this argument fails. If $h_t$ falls from one bar to the next, a sum that was inside the old threshold can be outside the new one, and both $S^+_t\gt h_t$ and $S^-_t\lt-h_t$ can hold on the same bar. The <code>elif</code> then records a single event (the downward one) and resets only $S^-$; $S^+$ stays above its threshold and, unless the next return or a rise in $h$ brings it back inside, fires on the next bar. So with a volatility-scaled threshold, two events on consecutive bars can come from what was one bar's state.</p>
+
+<h4>Why not a band crossing?</h4>
+<p>A simpler trigger would fire whenever the price crosses a band, say a level one standard deviation above a moving average. When the price hovers around that level, it crosses again and again, and each crossing produces an event, although nothing new has happened. The CUSUM filter requires a fresh cumulative move of size $h$ after each event.</p>
+<div class="ex"><p><strong>Hovering around a level.</strong> Log prices $0,\ 0.9,\ 1.1,\ 0.95,\ 1.05,\ 0.9,\ 1.1,\ 1.0,\ 1.2,\ 0.9,\ 1.05$. A rule that fires on every upward crossing of the level 1.0 fires 5 times (at the moves $0.9\to1.1$, $0.95\to1.05$, $0.9\to1.1$, $1.0\to1.2$ and $0.9\to1.05$). The CUSUM filter with $h=1$ fires once, at the move from 0.9 to 1.1 when $S^+=0.9+0.2=1.1$; after the reset, the path never again accumulates a move of size 1 in either direction.</p></div>
+<p>A consequence that is useful for labeling holds for a constant $h$: if no single bar return exceeds $r_{\max}$ in absolute value, consecutive events are at least $h/r_{\max}$ bars apart. The side that fired is reset to zero, so it needs a cumulative move of more than $h$; the step that needs care is that the <em>opposite</em> side is also zero at an event.</p>
+<p><em>Proof that the opposite side is zero (constant $h$).</em> Take an upward event at $t$, and let $\tau\lt t$ be the last time $S^+$ was zero (at a reset or because the max hit zero). While $S^+$ stays positive it equals $y_s-y_\tau$, so $0\lt y_s-y_\tau\le h$ for $\tau\lt s\lt t$ and $y_t-y_\tau\gt h$; in particular $y_t$ is above every $y_s$ with $\tau\le s\lt t$. Suppose $S^-_t\lt0$ and let $\sigma\lt t$ be the last time $S^-$ was zero; then $S^-_s=y_s-y_\sigma\lt0$ for $\sigma\lt s\le t$, so $y_t\lt y_\sigma$. If $\sigma\ge\tau$ this contradicts $y_t\gt y_\sigma$. If $\sigma\lt\tau$, then $S^-_\tau=y_\tau-y_\sigma\ge-h$ (no downward event at $\tau$), so $y_t-y_\tau\lt y_\sigma-(y_\sigma-h)=h$, contradicting $y_t-y_\tau\gt h$. Hence $S^-_t=0$; downward events are symmetric. $\blacksquare$</p>
+<p>After any event both sums are therefore zero, and the next event needs a cumulative move of more than $h$, which takes more than $h/r_{\max}$ bars. Events are spread out rather than bunched at one level. With a time-varying $h_t$ the bound holds only approximately, and the previous paragraph shows how it can fail.</p>
+
+<h4>Choosing the threshold</h4>
+<p>A constant $h$ fires constantly in volatile periods and almost never in calm ones. Setting the threshold as a multiple of a trailing volatility estimate,</p>
+$$h_t=c\,\hat\sigma_{t-1},$$
+<p>where $\hat\sigma_{t-1}$ is, for example, an exponentially weighted standard deviation of bar returns using data up to the previous bar, makes the event rate approximately regime-invariant.</p>
+<div class="thm"><p><strong>Result (scale invariance).</strong> If bar returns are $r_t=\sigma z_t$ with $(z_t)$ a fixed sequence, and $h=c\sigma$, the event times do not depend on $\sigma$.</p></div>
+<p><em>Proof.</em> Divide the recursions for $S^\pm_t$ and the threshold by $\sigma\gt0$. The scaled sums $S^\pm_t/\sigma$ follow the same recursion driven by $z_t$ with threshold $c$, and $\max$, $\min$ and the comparisons are unchanged by a positive scaling. $\blacksquare$</p>
+<p>With a perfect volatility estimate the event rate is therefore a function of $c$ alone. Simulating one million i.i.d. standard normal returns (seed 3) gives the following average spacing between events:</p>
+<table><thead><tr><th>$c$</th><th>1</th><th>2</th><th>4</th><th>8</th></tr></thead>
+<tbody><tr><td>bars per event</td><td>2.37</td><td>5.01</td><td>13.34</td><td>41.99</td></tr></tbody></table>
+<p>For large $c$ the spacing grows roughly like $c^2/2$ ($8^2/2=32$; the excess comes from the overshoot of the threshold by the last return). The square law has a simple source: a random walk needs on the order of $(h/\sigma)^2$ steps to move a distance $h$, and two sides race, which roughly halves the waiting time. In practice $c$ is a hyperparameter chosen on a training window to target an event rate; with a trailing $\hat\sigma$ the realised rate in the test window should be close to the target, and a large drift in the rate signals that the volatility estimate is lagging.</p>
+
+<h4>Outputs and connections</h4>
+<p>The event timestamps $t_{i,0}$ are the starting points of the labels of the next module: each event becomes one observation, whose label is determined by what the price does after $t_{i,0}$. The features of observation $i$ must be computed with data up to $t_{i,0}$ only. The CUSUM idea also reappears in AFML ch. 17 on structural breaks, which includes CUSUM-type tests for departures from a random walk.</p>
+
+<h4>What goes wrong on real equity data</h4>
+<ul>
+<li><strong>Overnight gaps.</strong> On intraday bars, the first bar of the day carries the overnight return, which can exceed $h$ by itself and fire an event at the open on most days. Decide explicitly whether opening gaps should produce events.</li>
+<li><strong>Stale volatility after a shock.</strong> After a jump, $\hat\sigma$ stays high for a while, $h_t$ is large and events dry up exactly when the market is reacting. Short spans react faster but make $h_t$ noisy.</li>
+<li><strong>Drift.</strong> With $\mathbb{E}_{t-1}[y_t]=y_{t-1}$, a steady trend makes one side fire periodically. That may be wanted (a trend is "something happening") or not; a drift allowance $k\gt0$, as in Page's original chart, removes slow drift from the trigger.</li>
+<li><strong>Cross-sectional synchronisation.</strong> Market-wide moves fire events in hundreds of stocks on the same bar. These observations share most of their information, which the uniqueness weights of a later module must account for.</li>
+</ul>
+
+<h3>What to expect empirically</h3>
+<p>This module has built a hierarchy of sampling schemes: time bars, activity bars (tick, volume, dollar), information-driven bars (imbalance and run bars), and finally events on top of any of them. Each step adds adaptivity and also adds hyperparameters.</p>
+<ul>
+<li>Dollar bars have one parameter, the threshold, which can be fixed by a simple rule (a target number of bars per day from trailing ADV). Their gains over time bars in the statistical battery of the first lesson of this module are usually clear on liquid instruments.</li>
+<li>Information-driven bars depend on the EWMA spans, the initial length, the guards and the sign classifier, and, as shown in the previous lesson, their threshold has no stable equilibrium. Published evidence that they improve downstream forecasts is mixed and specific to venues and periods.</li>
+<li>Event filters reduce the number of observations, often by an order of magnitude, which helps when the discarded rows were near duplicates and hurts when they carried signal.</li>
+</ul>
+<p>The disciplined position is to treat information-driven bars and event filters as hypotheses, to be tested against dollar bars with the same diagnostic battery and, more importantly, with the same downstream model and evaluation. Every bar type and threshold tried is one more trial, and the number of trials must be counted when the final result is assessed, as later modules on backtest overfitting explain.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Events select which bars become observations; sampling only when something happened reduces near-duplicate rows.</li>
+<li>Page's CUSUM $S_t=\max(0,S_{t-1}+x_t-k)$ is the likelihood-ratio detector of a mean shift of size $2k$ at an unknown time.</li>
+<li>Symmetric filter: $S^\pm_t=\max/\min(0,S^\pm_{t-1}+r_t)$, event when $S^+\gt h$ or $S^-\lt-h$, reset the side that fired.</li>
+<li>Unlike a band crossing, CUSUM needs a fresh move of size $h$ after each event.</li>
+<li>With $h_t=c\,\hat\sigma_{t-1}$ the event rate depends only on $c$ (scale invariance); spacing grows roughly like $c^2/2$ for large $c$.</li>
+<li>Event times $t_{i,0}$ start the labels of the next module; information-driven sampling is a hypothesis to test, not a guaranteed improvement.</li>
+</ul>

@@ -1,0 +1,137 @@
+<p>This lesson covers the information-driven bars of López de Prado, <em>Advances in Financial Machine Learning</em> (AFML), ch. 2: tick, volume and dollar imbalance bars and run bars, with the trade-signing rules they require and the stability problem of their adaptive threshold.</p>
+
+<h3>From activity clocks to information clocks</h3>
+<p>Tick, volume and dollar bars sample faster when <em>more</em> trading happens. Information-driven bars sample faster when trading is <em>unusually one-sided</em>. The motivation comes from sequential-trade models of market microstructure. In those models, informed traders who know the asset is mispriced trade in one direction, and they split their orders over time to hide. Uninformed flow is roughly balanced between buys and sells. A stretch of trading in which buyer-initiated trades outnumber seller-initiated ones by more than the usual margin is therefore evidence that informed traders are active, and that the price is about to move.</p>
+<p>The design goal is to close a bar when the realised order-flow imbalance exceeds what was expected for a bar of typical length. Two ingredients are needed: a sign for every trade, and an expectation of the imbalance that uses only the past.</p>
+
+<h3>Signing trades</h3>
+<p>Each trade gets a sign $b_t\in\{-1,+1\}$: $+1$ if the aggressor (the side that crossed the spread and took liquidity) was the buyer, $-1$ if it was the seller.</p>
+<h4>Aggressor flags</h4>
+<p>Some venues publish the aggressor directly. In Binance trade files the field <code>is_buyer_maker</code> is true when the buyer's order was resting in the book, which means the seller was the aggressor: $b_t=-1$ if <code>is_buyer_maker</code> is true, $+1$ otherwise. Many futures feeds carry an equivalent flag. When the flag exists, use it.</p>
+<h4>The tick rule</h4>
+<p>For US equities from consolidated trade data there is usually no flag, and the sign must be inferred from prices.</p>
+<div class="thm"><p><strong>Definition (tick rule).</strong> With $\Delta p_t=p_t-p_{t-1}$,</p>
+$$b_t=\begin{cases}\operatorname{sign}(\Delta p_t) & \Delta p_t\ne0\\ b_{t-1} & \Delta p_t=0,\end{cases}$$
+<p>with $b_0$ set arbitrarily (or the first trades discarded until a price change occurs).</p></div>
+<p>The logic: a buyer who crosses the spread pays the ask, which is above the previous trade price if that trade was at the bid; a trade at an unchanged price inherits the last sign because it is most likely on the same side of the book.</p>
+<div class="ex"><p><strong>Tick rule by hand.</strong> Prices $10.00,\ 10.01,\ 10.01,\ 10.00,\ 10.00,\ 10.02,\ 10.03,\ 10.03$.</p>
+<ul>
+<li>Trade 2: up-tick, $b=+1$. Trade 3: zero tick, inherits $+1$.</li>
+<li>Trade 4: down-tick, $b=-1$. Trade 5: zero tick, inherits $-1$.</li>
+<li>Trades 6 and 7: up-ticks, $+1$. Trade 8: zero tick, $+1$.</li>
+</ul>
+<p>Signs: $(\cdot,+1,+1,-1,-1,+1,+1,+1)$.</p></div>
+<p>The tick rule misclassifies a nontrivial share of trades in fragmented equity markets, and its errors are not random noise. Midpoint executions in dark pools, hidden orders inside the spread, and trades reported with a delay relative to the quote all break the link between price change and aggressor side. Because these mechanisms depend on market conditions and on how a trade was executed, the errors can be expected to vary by regime and by trade size rather than to average out; how much they matter on a given venue is an empirical question. Alternatives are the Lee–Ready algorithm (compare the trade price with the prevailing quote midpoint, and fall back on the tick rule at the midpoint) and bulk-volume classification (split the volume of a time or volume bar into buys and sells using the standardised price change of the bar). Where a true aggressor flag exists, as on Binance, one can measure the tick rule's agreement with the truth directly, by regime and by trade size; the project of this module does that.</p>
+
+<h3>Tick imbalance bars (TIB)</h3>
+<p>Fix the start of the current bar and index the trades in it by $t=1,2,\dots$.</p>
+<div class="thm"><p><strong>Definition (tick imbalance).</strong> The running imbalance after $T$ trades is</p>
+$$\theta_T=\sum_{t=1}^T b_t.$$</div>
+<p>To decide when $\theta_T$ is "unusually large", we need its expected value at the moment the bar opens. Let $T$ be the (random) length of the bar and suppose the signs are i.i.d. with $\mathbb{P}[b_t=1]=P$.</p>
+<div class="thm"><p><strong>Result (expected imbalance).</strong> If $T$ is a stopping time with $\mathbb{E}[T]\lt\infty$ and the $b_t$ are i.i.d., then</p>
+$$\mathbb{E}_0[\theta_T]=\mathbb{E}_0[T]\,\big(\mathbb{P}[b_t=1]-\mathbb{P}[b_t=-1]\big)=\mathbb{E}_0[T]\,\big(2\,\mathbb{P}[b_t=1]-1\big).$$</div>
+<p><em>Proof.</em> For a fixed $T$ this is linearity of expectation, since $\mathbb{E}[b_t]=P-(1-P)=2P-1$. For a random $T$ that may depend on the signs, write $\theta_T=\sum_{t\ge1}b_t\,\mathbb{1}\{T\ge t\}$. The event $\{T\ge t\}=\{T\le t-1\}^c$ is determined by $b_1,\dots,b_{t-1}$, so it is independent of $b_t$, and $\mathbb{E}[b_t\mathbb{1}\{T\ge t\}]=(2P-1)\,\mathbb{P}[T\ge t]$. Summing over $t$ (exchanging sum and expectation is justified by $\sum_t\mathbb{E}|b_t\mathbb{1}\{T\ge t\}|=\mathbb{E}[T]\lt\infty$) gives $(2P-1)\sum_t\mathbb{P}[T\ge t]=(2P-1)\mathbb{E}[T]$. $\blacksquare$</p>
+<p>This is Wald's identity, and the stopping-time version matters because the bar length is chosen by looking at the signs. The bar closes at the first $T$ for which the realised imbalance is at least as large, in absolute value, as its expectation:</p>
+$$T^*=\arg\min_T\Big\{|\theta_T|\ge\mathbb{E}_0[T]\,\big|2\,\mathbb{P}[b_t=1]-1\big|\Big\}.$$
+<p>Both factors of the threshold are estimated from the past. $\mathbb{E}_0[T]$ is an exponentially weighted moving average (EWMA) of the lengths, in trades, of previous bars. $2\mathbb{P}[b_t=1]-1$ is an EWMA of past signs, which is the same thing as the mean imbalance per trade. An EWMA with span $S$ updates as $\hat\mu\leftarrow(1-\alpha)\hat\mu+\alpha x$ with $\alpha=2/(S+1)$.</p>
+<p><strong>Reading the rule.</strong> If the recent base rate is a slight buy excess, say $2P-1=0.2$, and bars have recently lasted 100 trades, the threshold is 20: a bar closes once buys exceed sells by 20 (or sells exceed buys by 20). A burst of one-sided flow reaches that much sooner than 100 trades, so the bar closes early and the next bar samples the new information. Balanced flow takes much longer. Note that the expected imbalance can be close to zero when buys and sells balance on average; the threshold then becomes tiny, which is the root of the stability problem below.</p>
+<div class="ex"><p><strong>A tick imbalance bar by hand.</strong> Previous bars lasted $\mathbb{E}_0[T]=9$ trades and the sign EWMA is $2\hat P-1=1/3$, so the threshold is $9\cdot1/3=3$. The trades of the new bar have signs</p>
+$$b=(+1,-1,+1,+1,-1,-1,+1,+1,+1,+1,-1,+1).$$
+<p>The running imbalance is $\theta=1,0,1,2,1,0,1,2,3,\dots$ It first reaches $|\theta|\ge3$ at $T=9$, so the bar holds trades 1–9 and the next bar starts at trade 10. With $\alpha=0.1$, say, the length EWMA becomes $0.9\cdot9+0.1\cdot9=9$: this bar was exactly as long as expected.</p></div>
+
+<h3>Volume and dollar imbalance bars (VIB, DIB)</h3>
+<p>Counting trades gives a 100-share trade the same weight as a 100,000-share trade. Imbalance bars weighted by size fix that.</p>
+<div class="thm"><p><strong>Definition (volume and dollar imbalance).</strong></p>
+$$\theta_T=\sum_{t=1}^Tb_tv_t\quad\text{(volume)},\qquad \theta_T=\sum_{t=1}^Tb_tp_tv_t\quad\text{(dollars)}.$$</div>
+<p>Define the expected signed size contributions of buys and sells,</p>
+$$v^+=\mathbb{P}[b_t=1]\,\mathbb{E}[v_t\mid b_t=1],\qquad v^-=\mathbb{P}[b_t=-1]\,\mathbb{E}[v_t\mid b_t=-1].$$
+<p>Then $\mathbb{E}[b_tv_t]=v^+-v^-$ and $\mathbb{E}[v_t]=v^++v^-$, so $v^+-v^-=2v^+-\mathbb{E}[v_t]$. If the pairs $(b_t,v_t)$ are i.i.d., Wald's identity applies again and</p>
+$$\mathbb{E}_0[\theta_T]=\mathbb{E}_0[T]\,(v^+-v^-)=\mathbb{E}_0[T]\,\big(2v^+-\mathbb{E}_0[v_t]\big).$$
+<p>The bar closes at the first $T$ with $|\theta_T|\ge\mathbb{E}_0[T]\,|2v^+-\mathbb{E}_0[v_t]|$. In practice $v^+$ is an EWMA of $v_t\mathbb{1}\{b_t=1\}$ and $\mathbb{E}_0[v_t]$ an EWMA of $v_t$. The dollar version measures everything in notional, which keeps the threshold meaningful across price levels and splits, for the reasons given for dollar bars in an earlier lesson.</p>
+<div class="ex"><p><strong>A volume imbalance bar by hand.</strong> Keep $\mathbb{E}_0[T]=9$ and $\hat P=2/3$, and suppose recent buys averaged 6 shares and recent sells 3 shares. Then $v^+=\tfrac23\cdot6=4$, $v^-=\tfrac13\cdot3=1$, $\mathbb{E}_0[v_t]=5$, and $2v^+-\mathbb{E}_0[v_t]=3$, so the threshold is $9\cdot3=27$. With the same signs as before and sizes</p>
+$$v=(4,2,6,8,3,5,7,6,5,9,2,4),$$
+<p>the signed cumulative volume is $4,2,8,16,13,8,15,21,26,35,\dots$ It first reaches 27 at $T=10$ (26 at $T=9$ is just short), so the volume bar closes one trade later than the tick bar: the tenth trade is a large buy.</p></div>
+
+<h3>Run bars (TRB, VRB, DRB)</h3>
+<p>Imbalance nets buys against sells. An informed trader who slices a large buy order into many child orders, interleaved with ordinary two-sided flow, may produce a large total of buys without a large net imbalance if sells happen to be active as well. Run bars monitor the larger one-sided total instead of the net.</p>
+<div class="thm"><p><strong>Definition (tick run statistic).</strong></p>
+$$\theta_T=\max\Big\{\sum_{t\le T,\ b_t=1}1,\ \sum_{t\le T,\ b_t=-1}1\Big\},\qquad \mathbb{E}_0[\theta_T]\approx\mathbb{E}_0[T]\,\max\big\{\mathbb{P}[b_t=1],\ 1-\mathbb{P}[b_t=1]\big\}.$$
+<p>The volume and dollar versions sum $v_t$ or $p_tv_t$ over buys and over sells separately, with expectation $\mathbb{E}_0[T]\max\{v^+,v^-\}$. The bar closes at the first $T$ with $\theta_T\ge\mathbb{E}_0[\theta_T]$.</p></div>
+<p>The expectation is written with "$\approx$" for a reason. By Wald's identity each one-sided sum has expectation $\mathbb{E}_0[T]P$ or $\mathbb{E}_0[T](1-P)$, and the threshold uses the larger of these. The expectation of a maximum is at least the maximum of the expectations, so the true $\mathbb{E}[\theta_T]$ is somewhat larger; the formula is a convenient threshold, not an exact moment. Despite the name, the statistic does not count consecutive same-sign trades; it counts all buys and all sells in the bar.</p>
+<p>A structural difference from imbalance bars: each one-sided sum is nondecreasing in $T$, so the run statistic is too, and it grows at least like $T/2$. Run bars therefore always close in finite time. An imbalance path with balanced flow behaves like a driftless random walk and can wander near zero for a long time.</p>
+<div class="ex"><p><strong>Run bars by hand.</strong> Same signs and sizes, $\mathbb{E}_0[T]=9$, $\hat P=2/3$.</p>
+<ul>
+<li>Tick runs: threshold $9\cdot\max(2/3,1/3)=6$. The buy count after each trade is $1,1,2,3,3,3,4,5,6$, reaching 6 at $T=9$.</li>
+<li>Volume runs: threshold $9\cdot\max(v^+,v^-)=9\cdot4=36$. Cumulative buy volume is $4,4,10,18,18,18,25,31,36$, reaching 36 at $T=9$; cumulative sell volume is only 10 by then.</li>
+</ul></div>
+
+<h3>Implementation</h3>
+<p>The short lesson's implementation of tick imbalance bars is reproduced here with its design choices made explicit.</p>
+<pre><code>import numpy as np
+
+def tick_imbalance_bars(b, E_T0=1000, span=20, T_min=50, T_max=50_000):
+    # b: array of trade signs (+1/-1). Returns indices (exclusive end) where bars close.
+    a_T, a_b = 2 / (span + 1), 2 / (span * 100 + 1)
+    E_T, E_b = float(E_T0), float(np.mean(b[:E_T0]))   # warm-up from a prefix only
+    closes, theta, start = [], 0.0, 0
+    for i, bi in enumerate(b):
+        theta += bi
+        E_b = (1 - a_b) * E_b + a_b * bi                 # EWMA of 2P[b=1]-1, tick level
+        T = i - start + 1
+        thr = E_T * max(abs(E_b), 1e-3)                  # floor avoids a zero threshold
+        if (T &gt;= T_min and abs(theta) &gt;= thr) or T &gt;= T_max:
+            closes.append(i + 1)
+            E_T = (1 - a_T) * E_T + a_T * T              # EWMA of bar length
+            E_T = min(max(E_T, T_min), T_max)            # clip: stops collapse/explosion
+            theta, start = 0.0, i + 1
+    return np.array(closes)
+</code></pre>
+<ul>
+<li><strong>Two speeds.</strong> The bar-length EWMA is updated once per bar, with span 20 bars. The sign EWMA is updated every trade, with a span of $100\times\text{span}=2{,}000$ trades. That is only two bars of the initial length $E_{T0}=1000$ (20 such bars hold 20,000 trades); to make the sign estimate average over the same window as the length EWMA, tie its span to the bar length, for example $\text{span}\times E_{T0}$. Updating the sign estimate trade by trade means the threshold moves within a bar.</li>
+<li><strong>Warm-up.</strong> The initial sign estimate is the mean of the first $E_{T0}$ signs and the initial length is a guess. During the first $E_{T0}$ trades the threshold therefore uses signs that have not happened yet, so the rule is not causal there; after the prefix it uses only $b_1,\dots,b_i$. That is why bars formed during the warm-up must be discarded from the research sample.</li>
+<li><strong>Guards.</strong> A minimum and maximum bar length, a floor on $|2\hat P-1|$, and clipping of the length EWMA. The next callout explains why they are needed.</li>
+</ul>
+
+<h4>Why the threshold is unstable</h4>
+<p>The rule feeds on its own output: bar lengths set $\mathbb{E}_0[T]$, which sets the threshold, which sets the next bar lengths. Is there a natural bar length that the process returns to? Treat the signs as i.i.d. with drift $\mu=2P-1$ known exactly, and ask what bar length results when the length estimate is $E$. The threshold is $k=\lceil E\mu\rceil$ (the imbalance moves in unit steps), and the bar length is the exit time of a random walk from $(-k,k)$.</p>
+<ul>
+<li><strong>No drift, $P=1/2$.</strong> The exit time of a simple symmetric walk from $(-k,k)$ has mean $k^2$. But with $\mu=0$ the threshold is $E\cdot|\hat\mu|$, where $\hat\mu$ is pure estimation noise; as the estimate gets close to zero the threshold drops below 1 and every trade closes a bar. The length EWMA then falls towards 1 and stays there.</li>
+<li><strong>With drift, $P=0.6$, $\mu=0.2$.</strong> Solving the linear equations for the expected exit time gives, for $E=10$: $k=2$ and $\mathbb{E}[T]=3.85$; for $E=30$: $k=6$, $\mathbb{E}[T]=25.16$; for $E=50$: $k=10$, $\mathbb{E}[T]=48.30$; for $E=103$: $k=21$, $\mathbb{E}[T]=104.96$. For large $E$ the walk almost always exits at the top after about $k/\mu\approx E$ trades: the expected new length equals the current estimate, plus a small upward push from rounding the threshold up. For small $E$ the lower barrier is hit often and bars are shorter than expected.</li>
+</ul>
+<p>So there is no restoring force towards a typical length. For large $E$ the length estimate behaves almost like a random walk with a slight upward drift, and for small $E$ it drifts down. Running the code above with the guards removed on 400,000 simulated i.i.d. signs (seed 1, initial length 100) shows both failures. With $P=0.6$ the mean bar length grew steadily, from 96 trades in the first fifth of the bars to 550 in the last fifth: the bars explode. With $P=0.5$ almost every trade closed its own bar (399,882 bars from 400,000 trades): the bars collapse. A guarded run (the guarded function with $E_{T0}=100$, $T_{\min}=50$, $T_{\max}=5{,}000$ rather than the default 50,000, and the floor $10^{-3}$) behaved as follows: the $P=0.5$ case settled at bars of about 50 trades, the floor, and the $P=0.6$ case still grew, to several hundred trades per bar by the end of the sample, because its lengths had not yet reached the cap. Guards bound the damage; they do not create a stable equilibrium.</p>
+<pre><code># the experiment: same function without guards
+def tib_raw(b, E_T0=100, span=20):
+    a_T, a_b = 2 / (span + 1), 2 / (span * 100 + 1)
+    E_T, E_b = float(E_T0), float(b[:E_T0].mean())
+    theta, start, lens = 0, 0, []
+    for i, bi in enumerate(b):
+        theta += bi; E_b = (1 - a_b) * E_b + a_b * bi
+        if abs(theta) &gt;= E_T * abs(E_b):
+            T = i - start + 1; lens.append(T)
+            E_T = (1 - a_T) * E_T + a_T * T; theta, start = 0, i + 1
+    return np.array(lens)
+
+rng = np.random.default_rng(1)
+for p in (0.6, 0.5):
+    L = tib_raw(np.where(rng.random(400_000) &lt; p, 1, -1))
+    print(p, len(L), [L[j*len(L)//5:(j+1)*len(L)//5].mean() for j in range(5)])
+</code></pre>
+
+<div class="callout warn"><strong>Pitfall: the threshold feedback loop.</strong> The expected-imbalance threshold is estimated from previous bars, so the rule is self-referential, and as shown above it has no stable bar length. Always floor and cap $\mathbb{E}_0[T]$ and the imbalance estimate, use a warm-up period that is excluded from the sample, monitor bars per day over time, and treat the EWMA spans as hyperparameters chosen on a training window only. Reporting the distribution of bar lengths over time is part of a credible result.</div>
+
+<h4>What goes wrong on real equity data</h4>
+<ul>
+<li><strong>Sign errors.</strong> With tick-rule signs, part of the "imbalance" is classification noise. Noise pulls $|2\hat P-1|$ towards zero, which lowers the threshold and pushes towards the collapse regime.</li>
+<li><strong>Auctions and blocks.</strong> One auction print can exceed the dollar threshold of several bars by itself and carries no aggressor side. Exclude auctions and treat off-exchange block prints separately.</li>
+<li><strong>Intraday seasonality.</strong> Bar length estimates formed during the busy open are applied at lunchtime, and vice versa. Short spans track seasonality but are noisy; long spans are stable but stale.</li>
+<li><strong>Persistence of order flow.</strong> Real signs are positively autocorrelated (order splitting is exactly what the bars are meant to detect), so the i.i.d. assumption behind Wald's identity fails. The threshold is then a heuristic scale, not an expectation, and the bars close more often than the formula suggests.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Information-driven bars close when order flow is more one-sided than expected; they need trade signs (aggressor flag if available, else the tick rule, Lee–Ready or bulk classification).</li>
+<li>Tick imbalance $\theta_T=\sum b_t$; by Wald's identity $\mathbb{E}_0[\theta_T]=\mathbb{E}_0[T](2P-1)$; close at the first $T$ with $|\theta_T|\ge\mathbb{E}_0[T]|2\hat P-1|$.</li>
+<li>Volume and dollar versions weight by size: threshold $\mathbb{E}_0[T]|2v^+-\mathbb{E}_0[v_t]|$.</li>
+<li>Run bars use the larger one-sided total, threshold $\mathbb{E}_0[T]\max\{P,1-P\}$ (or $\max\{v^+,v^-\}$); the statistic is nondecreasing, so bars always close.</li>
+<li>The adaptive threshold has no stable bar length: without guards, bars collapse when flow is balanced and drift towards longer bars when it is not. Floors, caps, warm-up and monitoring are part of the method.</li>
+</ul>

@@ -1,0 +1,124 @@
+<p>This lesson covers the bagging part of AFML ch. 4 (Sample Weights: the sequential bootstrap) and the related recommendations of AFML ch. 6 (Ensemble Methods), with Breiman (1996) on bagging as background. Notation ($\mathbb{1}_{t,i}$, $c_t$, $\bar u_i$) is that of the earlier lesson on concurrency and uniqueness.</p>
+
+<h3>Bagging when uniqueness is low</h3>
+<h4>Why bagging works, and when it stops working</h4>
+<p>Bagging (bootstrap aggregating, Breiman 1996) fits $B$ copies of an unstable learner, such as a deep decision tree, each on a bootstrap resample of the training set, and averages their predictions. It reduces variance and leaves bias roughly unchanged. How much variance it removes depends on how different the copies are.</p>
+<div class="thm"><p><strong>Result (variance of an average of correlated learners).</strong> Let $\hat f_1,\dots,\hat f_B$ be predictions at a fixed point $x$, each with variance $\sigma^2$ and with pairwise correlation $\bar\rho$. Then</p>
+$$\operatorname{Var}\Big(\frac1B\sum_{b=1}^B\hat f_b\Big)=\bar\rho\,\sigma^2+\frac{1-\bar\rho}{B}\,\sigma^2.$$</div>
+<p><em>Proof.</em> The variance of a sum is the sum of all entries of the covariance matrix: $B$ diagonal entries $\sigma^2$ and $B(B-1)$ off-diagonal entries $\bar\rho\sigma^2$. Dividing by $B^2$,</p>
+$$\frac{B\sigma^2+B(B-1)\bar\rho\sigma^2}{B^2}=\frac{\sigma^2}{B}+\bar\rho\sigma^2-\frac{\bar\rho\sigma^2}{B},$$
+<p>which rearranges to the formula. If the correlations differ, the same computation holds with $\bar\rho$ their average. $\blacksquare$</p>
+<p>As $B\to\infty$ the second term disappears and the first remains. Adding trees can never push the variance below $\bar\rho\sigma^2$. With $\sigma^2=1$ and $B=100$, the ensemble variance is $0.604$ when $\bar\rho=0.6$ and $0.208$ when $\bar\rho=0.2$. On redundant data, the work is in lowering $\bar\rho$, not in raising $B$.</p>
+
+<h4>What a bootstrap bag contains</h4>
+<p>A standard bootstrap draws $n$ rows with replacement from $N$. A given row is missed by one draw with probability $1-1/N$, so</p>
+$$\Pr(\text{row } i\text{ is in the bag})=1-\Big(1-\frac1N\Big)^n\approx1-e^{-n/N}.$$
+<p>For $n=N$ this is about $1-e^{-1}\approx0.632$: each bag holds about 63% of the distinct rows, and two independent bags share about 63% of their rows. That level of overlap is what makes Breiman's bagging diverse enough on IID data.</p>
+<p>Now suppose the rows come in redundant groups: each market episode appears as about $h$ heavily overlapping labels. What matters for diversity is not whether a bag contains a given <em>row</em> but whether it contains the given <em>episode</em>, that is, at least one of its $h$ rows. Treating each episode as a group of $h$ rows,</p>
+$$\Pr(\text{episode in the bag})\approx1-\Big(1-\frac hN\Big)^n\approx1-e^{-nh/N}.$$
+<div class="ex"><p><strong>Ten years of 20-day labels again.</strong> $N=2{,}500$, $h=20$. With the default bag size $n=N$, an episode is in the bag with probability $1-(1-20/2500)^{2500}\approx1-e^{-20}$, which is $1$ to eight decimal places. Every bag contains every episode; the trees see the same information and $\bar\rho$ stays high. With $n=125$, the same probability is $1-(1-0.008)^{125}\approx0.634$: the episode-level overlap is back to the familiar 63%. In row terms, each row is now in the bag with probability $1-(1-1/2500)^{125}\approx0.049$.</p></div>
+<p>The example uses the fixed-horizon case, where $\bar u_i\approx1/h$ for every label and $n=N/h=N\bar u$. This gives the two remedies of AFML ch. 4 and ch. 6.</p>
+<ol>
+<li><strong>Shrink the bag.</strong> Set the bag size to about the effective number of labels, $n\approx\sum_i\bar u_i$, that is, a fraction $\bar u=\frac1N\sum_i\bar u_i$ of the sample. In scikit-learn this is the <code>max_samples</code> argument, given as a fraction: <code>BaggingClassifier(..., max_samples=avg_u)</code> or <code>RandomForestClassifier(max_samples=avg_u)</code>.</li>
+<li><strong>Change how rows are drawn.</strong> Draw rows so that a bag is unlikely to contain many near-copies of the same episode. This is the sequential bootstrap.</li>
+</ol>
+
+<h4>The price of small bags</h4>
+<p>Shrinking the bag is not free. In the variance formula, both $\bar\rho$ and $\sigma^2$ depend on the bag size $n$: a tree fitted on 125 rows is noisier than one fitted on 2,500, so $\sigma^2$ rises as $n$ falls. Small bags win when the fall in $\bar\rho\sigma^2$ outweighs the rise in $\sigma^2/B$. Two practical consequences:</p>
+<ul>
+<li><strong>Use more trees.</strong> The term $(1-\bar\rho)\sigma^2/B$ is larger with small bags, and it is the only one that $B$ controls. With bags at the effective sample size, several hundred to a few thousand trees is normal, and fitting each is cheap because each bag is small.</li>
+<li><strong>Shallower trees may suffice.</strong> A tree with many more leaves than the bag has effective observations fits noise within each bag. Limiting depth or leaf size per tree reduces $\sigma^2$ directly.</li>
+</ul>
+<p>The right bag size is therefore an empirical question around the starting point $n\approx\sum_i\bar u_i$, best settled by measuring tree correlation and out-of-sample loss on purged folds for a few multiples of it.</p>
+
+<h4>The sequential bootstrap</h4>
+<p>The bag is built one draw at a time. After $s-1$ draws, the bag is a multiset $\phi^{(s-1)}$ of labels (repeats allowed). Its concurrency on bar $t$ counts the labels in the bag alive on that bar, with repeats:</p>
+$$c^{(s-1)}_t=\sum_{i\in\phi^{(s-1)}}\mathbb{1}_{t,i}.$$
+<p>For each candidate $j$, compute the uniqueness it <em>would</em> have if it were added now:</p>
+$$u^{(s)}_{t,j}=\frac{\mathbb{1}_{t,j}}{1+c^{(s-1)}_t},\qquad \bar u^{(s)}_j=\frac{\sum_tu^{(s)}_{t,j}}{\sum_t\mathbb{1}_{t,j}},$$
+<p>where the $1$ in the denominator is candidate $j$ itself. Draw the next label with probability</p>
+$$\delta^{(s)}_j=\frac{\bar u^{(s)}_j}{\sum_{k=1}^N\bar u^{(s)}_k}.$$
+<p>At the first draw the bag is empty, every candidate has $\bar u^{(1)}_j=1$, and the draw is uniform. Afterwards, a candidate that overlaps labels already in the bag has a smaller $\bar u^{(s)}_j$ and is less likely to be drawn; a candidate on bars nobody in the bag uses keeps $\bar u^{(s)}_j=1$. Draws are still with replacement (a label already drawn can be drawn again, at reduced probability), so the bag is a randomised resample, but its composition is tilted towards labels that add new bars.</p>
+<p>A quality measure for a bag is its <strong>average uniqueness</strong>: compute concurrency from the bag's own labels (repeats included), then average $\bar u_i$ over the labels in the bag. AFML compares this quantity under the standard and the sequential bootstrap by Monte Carlo on random intervals and finds the distribution shifted upwards under the sequential scheme. The small example below shows the same effect exactly.</p>
+
+<div class="ex"><p><strong>Sequential bootstrap on three labels.</strong> Use the labels of the earlier lesson on bars $1,\dots,6$: $A=[1,3]$, $B=[2,5]$, $C=[4,6]$. We draw a bag of size 3.</p>
+<p><em>Draw 1.</em> Empty bag, so $\bar u^{(1)}=(1,1,1)$ and $\delta^{(1)}=(\tfrac13,\tfrac13,\tfrac13)$. Suppose $B$ is drawn.</p>
+<p><em>Draw 2.</em> The bag's concurrency is $c^{(1)}=(0,1,1,1,1,0)$. Candidate $A$ would see denominators $1,2,2$ on bars 1–3, so $\bar u^{(2)}_A=\tfrac13(1+\tfrac12+\tfrac12)=\tfrac23$. Candidate $B$ (a repeat) would see $2,2,2,2$, so $\bar u^{(2)}_B=\tfrac12$. Candidate $C$ would see $2,2,1$ on bars 4–6, so $\bar u^{(2)}_C=\tfrac23$. The sum is $\tfrac{11}{6}$ and</p>
+$$\delta^{(2)}=\Big(\tfrac{4}{11},\tfrac{3}{11},\tfrac{4}{11}\Big)\approx(0.364,\,0.273,\,0.364).$$
+<p>Under the standard bootstrap the repeat $B$ would have probability $\tfrac13$; here it has $\tfrac{3}{11}$. Suppose $A$ is drawn.</p>
+<p><em>Draw 3.</em> Now $c^{(2)}=(1,2,2,1,1,0)$. Candidate $A$: denominators $2,3,3$, so $\bar u^{(3)}_A=\tfrac13(\tfrac12+\tfrac13+\tfrac13)=\tfrac{7}{18}\approx0.389$. Candidate $B$: bars 2–5 give $3,3,2,2$, so $\bar u^{(3)}_B=\tfrac14(\tfrac13+\tfrac13+\tfrac12+\tfrac12)=\tfrac{5}{12}\approx0.417$. Candidate $C$: bars 4–6 give $2,2,1$, so $\bar u^{(3)}_C=\tfrac23$. The sum is $\tfrac{53}{36}$ and</p>
+$$\delta^{(3)}=\Big(\tfrac{14}{53},\tfrac{15}{53},\tfrac{24}{53}\Big)\approx(0.264,\,0.283,\,0.453).$$
+<p>$C$, the only label that adds an unused bar (bar 6), is now the most likely draw.</p>
+<p><em>The effect on the whole bag.</em> Enumerating all $27$ ordered sequences of three draws, with their probabilities under each scheme:</p>
+<ul>
+<li>The probability that the bag contains all three distinct labels is $6/27\approx0.222$ under the standard bootstrap and $0.309$ under the sequential bootstrap.</li>
+<li>The expected average uniqueness of the bag is $0.531$ under the standard bootstrap and $0.561$ under the sequential one. For reference, the bag $\{B,A,C\}$ has average uniqueness $\tfrac{11}{18}\approx0.611$ (the same as the full sample), while the bag $\{A,A,A\}$ has $\tfrac13$.</li>
+</ul></div>
+
+<h4>Implementation and cost</h4>
+<p>The direct implementation keeps the $T\times N$ indicator matrix and, at each draw, recomputes every candidate's uniqueness: $O(NT)$ per draw and $O(nNT)$ per bag. This is slow for tens of thousands of events. A simple observation removes the matrix. On its own bars, candidate $j$'s denominator is $1+c_t$, so</p>
+$$\bar u^{(s)}_j=\frac{1}{t_{j,1}-t_{j,0}+1}\sum_{t=t_{j,0}}^{t_{j,1}}\frac{1}{1+c^{(s-1)}_t},$$
+<p>a mean of one fixed vector over an interval. With a prefix sum of $1/(1+c_t)$, all $N$ candidate uniquenesses cost $O(T+N)$ per draw.</p>
+<pre><code class="language-python">import numpy as np
+
+def seq_bootstrap(t0, t1, n_bars, n_draws, rng):
+    """Sequential bootstrap. t0, t1: inclusive bar positions of each label."""
+    span = t1 - t0 + 1
+    c = np.zeros(n_bars)                          # concurrency of the bag so far
+    drawn = np.empty(n_draws, dtype=int)
+    for s in range(n_draws):
+        Q = np.concatenate([[0.0], np.cumsum(1.0 / (c + 1.0))])
+        avg_u = (Q[t1 + 1] - Q[t0]) / span        # uniqueness of each candidate if added
+        j = rng.choice(len(t0), p=avg_u / avg_u.sum())
+        drawn[s] = j
+        c[t0[j]:t1[j] + 1] += 1.0                 # update only the drawn label's bars
+    return drawn</code></pre>
+<p>On the three-label example with $B$ already drawn (bars renumbered from 0), the prefix-sum step returns $(0.667,0.5,0.667)$, the numbers computed by hand above. The cost per bag is now $O(n(T+N))$. For very large samples, further savings come from updating the prefix sum only from the first bar the last draw touched, or from drawing blocks of events rather than single events.</p>
+
+<h4>Two honest caveats</h4>
+<ul>
+<li><strong>Bag size versus bag composition.</strong> The two remedies attack the same correlation term. There is no systematic published comparison of how the gain splits between them. Informal replications tend to suggest that most of the decorrelation comes from setting <code>max_samples</code> to the average uniqueness and that the sequential bootstrap adds a smaller improvement on top, but this is data-dependent; benchmark both on your labels, measuring the average pairwise correlation of tree predictions on held-out data, not only the final score.</li>
+<li><strong>Out-of-bag scores remain contaminated.</strong> Under either scheme, the rows left out of a bag still overlap in time with rows in it, so their labels share returns with training labels. Out-of-bag accuracy is biased upwards. Use purged and embargoed cross-validation for model selection and treat the out-of-bag score as a sanity check only.</li>
+</ul>
+<p>Two failure modes are specific to equity data. In a panel, the sequential bootstrap built on per-name concurrency does nothing about many names sharing the same dates: a bag can still be dominated by one market episode seen through fifty stocks. And when events cluster in volatile periods, the sequential scheme lowers the draw probability of crisis labels (they overlap heavily), which is the intended effect, but it also means crisis behaviour is learned from fewer rows; check that the model has not simply stopped seeing those regimes.</p>
+
+<h3>Ensemble recipe (AFML ch. 6 context)</h3>
+<p>AFML ch. 6 discusses why random forests overfit on financial data and lists ways to limit it. They fall into three groups, all aimed at the correlation term $\bar\rho\sigma^2$ or at leaves that memorise single episodes.</p>
+<h4>(a) Bagged trees with small bags and balanced classes</h4>
+<p>A <code>BaggingClassifier</code> wrapped around a <code>DecisionTreeClassifier</code>, with <code>max_samples</code> set to the average uniqueness and class weights recomputed in each bag. The small bag makes trees see different episodes. Balancing classes per bag matters because small bags have noisy class proportions; a later lesson covers class weights.</p>
+<h4>(b) A random forest constrained for diversity and leaf size</h4>
+<ul>
+<li><strong>Low <code>max_features</code>.</strong> Each split considers only a random subset of features. With one dominant feature (often a volatility or momentum measure), unrestricted trees all split on it first and become alike; restricting the candidates forces different trees to use different features, lowering $\bar\rho$ at some cost in bias.</li>
+<li><strong>Non-trivial <code>min_weight_fraction_leaf</code>.</strong> A leaf must hold at least a given fraction of the total sample weight (for example 5%). This stops trees from carving out a leaf for one cluster of 20 overlapping labels that all describe the same episode. Because it is expressed in weight units, it interacts with the sample weights of a later lesson.</li>
+<li><strong>Small bags here too.</strong> <code>RandomForestClassifier(max_samples=avg_u)</code> combines the forest's feature subsampling with small bags.</li>
+</ul>
+<h4>(c) Replace the bootstrap with the sequential bootstrap</h4>
+<p>scikit-learn does not expose a hook for a custom row sampler, so this requires either fitting the trees yourself on indices from <code>seq_bootstrap</code> and averaging their predicted probabilities, or subclassing the bagging estimator. Fitting trees yourself is straightforward and makes it easy to record, for each tree, which rows it saw, which you need anyway to compute tree-correlation diagnostics.</p>
+<pre><code class="language-python">from sklearn.tree import DecisionTreeClassifier
+
+def fit_seq_bagged_trees(X, y, w, t0, t1, n_bars, n_trees, bag_size, rng, **tree_kw):
+    trees = []
+    for b in range(n_trees):
+        idx = seq_bootstrap(t0, t1, n_bars, bag_size, rng)
+        tree = DecisionTreeClassifier(max_features="sqrt", **tree_kw)
+        tree.fit(X[idx], y[idx], sample_weight=w[idx])
+        trees.append(tree)
+    return trees
+
+def predict_proba(trees, X, classes):
+    """Average class probabilities; a small bag may lack a class, so align
+    each tree's columns on the full class list (classes = np.unique(y))."""
+    out = np.zeros((len(X), len(classes)))
+    for t in trees:
+        out[:, np.searchsorted(classes, t.classes_)] += t.predict_proba(X)
+    return out / len(trees)</code></pre>
+<p>All three options should be compared with the same purged, weighted scoring that will be used downstream. A useful diagnostic, cheap to compute once the trees are stored, is the average pairwise correlation of the trees' predicted probabilities on a purged test fold: it estimates the $\bar\rho$ in the variance formula directly, so you can see which option actually decorrelated the ensemble.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The variance of an average of $B$ learners is $\bar\rho\sigma^2+(1-\bar\rho)\sigma^2/B$; more trees cannot remove the $\bar\rho\sigma^2$ floor.</li>
+<li>With redundant labels, full-size bootstrap bags contain every episode, so trees are near-identical. Bags of size about $\sum_i\bar u_i$ restore episode-level diversity.</li>
+<li>The sequential bootstrap draws label $j$ with probability proportional to $\bar u_j^{(s)}$, its average of $1/(1+c_t)$ over its bars given the bag so far. It raises the expected uniqueness of the bag (in the three-label example from $0.531$ to $0.561$).</li>
+<li>A prefix sum of $1/(1+c_t)$ makes each draw $O(T+N)$ instead of $O(NT)$.</li>
+<li>AFML ch. 6 options: small bags with balanced classes, forests with low <code>max_features</code> and a minimum leaf weight, or the sequential bootstrap. Out-of-bag scores stay biased under all of them; validate with purged CV.</li>
+</ul>

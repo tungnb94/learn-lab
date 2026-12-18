@@ -1,0 +1,83 @@
+<p>This lesson covers the practical pitfalls of the fractional differentiation method of AFML ch. 5 (Fractionally Differentiated Features) and two extensions beyond it: fractional cointegration (Johansen &amp; Nielsen 2012) and learning the order $d$ inside a model (Zhao et al. 2020). Notation and the simulated random-walk scan are those of the earlier lessons of this module.</p>
+
+<h3>Pitfalls</h3>
+<h4>Look-ahead in the choice of $d$ and the window</h4>
+<p>The scan for $d^*$ uses every observation it is given. Run on the full sample, the ADF statistic at each $d$ depends on test-period prices, and so does $d^*$. A model trained on the first part of the sample with a $d^*$ chosen on all of it has used future information to define its features. The same applies to $\tau$: it decides the warm-up length and therefore the training period.</p>
+<p>The rule is simple: choose $d$ and $\tau$ on the training window only, then freeze them and apply the same filter to the test window. In walk-forward or combinatorial purged cross-validation, re-estimate $d^*$ inside each training split and look at how much it moves. A $d^*$ that jumps between $0.2$ and $0.7$ across folds says that the feature's definition is unstable; the model is then learning on a different feature in each fold.</p>
+<p>A subtler leak comes from the warm-up. The first test-window output of an FFD filter of width $L$ uses the last $L$ training observations. That is legitimate (those prices were known), but it means that test-window features are not independent of training-window prices. With purged CV, the purge has to account for labels; the features are fine as long as the filter only looks backwards.</p>
+<p>In K-fold CV the problem also runs the other way. Training rows just after a test fold have FFD features built from up to $L$ bars of test-period prices, so information from the test fold enters the training set through the features. This is one reason an embargo after each test fold is needed, and with FFD features the embargo should cover the filter width $L$ as well as the label horizon.</p>
+
+<h4>Multiple testing</h4>
+<p>The scan runs about 20 correlated tests on each series. On a universe of 500 stocks that is 10,000 tests. Taking the first $d$ that passes is a sequential procedure whose size is not 5%, and across names some series will "pass" at implausibly low $d$ by chance alone.</p>
+<div class="ex"><p><strong>The distribution of $d^*$ for pure random walks.</strong> Repeat the scan of the previous lesson (grid step $0.05$, $\tau=10^{-4}$, ADF with a constant and one lag, $d^*$ = smallest $d$ from which the test keeps passing) on 200 independent simulated random walks of 3,000 bars. Every one of them has true integration order 1. The estimated $d^*$ has median $0.15$, a 5–95% range from $0$ to $0.25$, and equals $0$ in 13 of the 200 walks (the unit-root test rejects on the raw level in those). A cross-section of 500 random walks would produce a spread of $d^*$ values that looks like genuine heterogeneity in "memory" and is pure noise.</p>
+<p>Adding a KPSS confirmation, and requiring both tests to agree at some $d\lt1$, still produces an agreeing $d$ in 111 of the 200 walks (55%). A single KPSS test on an FFD random walk rejects most of the time, but scanning 20 values of $d$ gives it 20 chances to fail.</p></div>
+<p>Remedies, in increasing order of ambition:</p>
+<ul>
+<li><strong>One $d$ per asset class.</strong> Pick a common $d$ from the training-period cross-section (for example the value at which most names pass both tests) and use it for every name. This is robust and removes per-name selection noise. The table of $d^*$ values then becomes a diagnostic, not an input.</li>
+<li><strong>A confirmatory test with the opposite null.</strong> The KPSS test takes stationarity as the null. Regress $y_t$ on a constant, form the partial sums $S_t=\sum_{s\le t}\hat e_s$ of the residuals, and compute $\eta=T^{-2}\sum_tS_t^2/\hat\sigma^2_{\text{LR}}$, where $\hat\sigma^2_{\text{LR}}$ is a long-run (HAC) variance estimate. Large $\eta$ means the partial sums wander, which is evidence against stationarity; the 5% critical value for level stationarity is $0.463$. Requiring ADF to reject and KPSS not to reject is a stricter criterion than ADF alone, though, as the example shows, not a cure for the search.</li>
+<li><strong>Treat $d$ as a hyperparameter.</strong> Choose $d$ by out-of-sample predictive performance under purged CV, not by test significance. Then count those trials: if $d$ (and $\tau$, and the lag order) were searched as part of strategy development, the number of configurations belongs in the deflated Sharpe ratio of the result.</li>
+</ul>
+
+<h4>Deterministic components and breaks</h4>
+<p>Unit-root tests confuse level shifts and trend breaks with persistence, and long-memory estimators confuse them with a large $d$. This is <em>spurious long memory</em>, and it is easy to see why.</p>
+<div class="thm"><p><strong>Result (a level shift looks like long memory).</strong> Let $Y_t=\varepsilon_t+\mu\,\mathbb{1}\{t\gt T/2\}$ with white noise $\varepsilon_t$ of variance $1$. For lags $k$ small relative to $T$, the sample autocorrelation is approximately</p>
+$$\hat\rho_k\approx\frac{\tfrac{\mu^2}4\big(1-\tfrac{3k}T\big)}{1+\tfrac{\mu^2}4}.$$</div>
+<p><em>Derivation.</em> Around its sample mean, the step takes the values $\pm\mu/2$, so its sample variance is $\mu^2/4$, and the noise adds $1$. The standard lag-$k$ sample autocovariance sums over the $T-k$ pairs $(t,t+k)$ and divides by $T$. Of these pairs, $k$ straddle the break and contribute $-\mu^2/4$ through the step; the other $T-2k$ lie on the same side and contribute $+\mu^2/4$. The step part is therefore $\tfrac{\mu^2}4\cdot\tfrac{T-3k}{T}$. (Dividing by the number of pairs $T-k$ instead would give $\tfrac{\mu^2}4\big(1-\tfrac{2k}{T-k}\big)$.) The noise contributes nothing in expectation at lags $k\ge1$. $\blacksquare$</p>
+<div class="ex"><p><strong>Numbers.</strong> With $\mu=1$ (a shift of one noise standard deviation) the formula gives $\hat\rho_k\approx0.2$ at short lags. Averaging over 200 simulations with $T=2{,}000$, the sample autocorrelations are $0.201$ at lag 1, $0.200$ at lag 10, $0.186$ at lag 50 and $0.171$ at lag 100; the formula gives $0.200$, $0.197$, $0.185$ and $0.170$. White noise with a single break produces an autocorrelation function that barely decays, which is exactly what long memory looks like.</p></div>
+<p>In equity data the breaks are everywhere: index reconstitutions, changes of share class, a merger that changes the company, a shift in the interest-rate regime, a crash. Each can move $d^*$. Inspect the FFD series around known events and compare $d^*$ estimated before and after them. A $d^*$ that changes a lot across a known break is measuring the break.</p>
+
+<h4>Microstructure and sampling</h4>
+<p>On tick bars or small volume bars, trade prices bounce between the bid and the ask. Roll's model makes the effect precise. Let the observed price be $p_t=m_t+\tfrac s2q_t$, where $m_t$ is an efficient price following a random walk with increment variance $\sigma^2$, $s$ is the spread and $q_t=\pm1$ is the trade direction, independent over time and of $m$. Then</p>
+$$\operatorname{Var}(\Delta p_t)=\sigma^2+\frac{s^2}2,\qquad\operatorname{Cov}(\Delta p_t,\Delta p_{t-1})=-\frac{s^2}4,$$
+<p>because $\Delta p_t$ and $\Delta p_{t-1}$ share the term $\tfrac s2q_{t-1}$ with opposite signs. The first-order autocorrelation of price changes is $-\tfrac{s^2/4}{\sigma^2+s^2/2}$.</p>
+<div class="ex"><p><strong>Numbers.</strong> With a spread of 10 cents and an efficient-price volatility of 5 cents per bar, the autocorrelation is $-\tfrac{0.0025}{0.0025+0.005}=-\tfrac13$. A unit-root test reads this as strong mean reversion and rejects more easily, so $d^*$ comes out lower than on the efficient price. The effect is purely mechanical.</p></div>
+<p>Two fixes: sample on bars large enough that the bounce is small relative to the price change per bar (the ratio $s^2/\sigma^2$ falls as bars get bigger), or run the analysis on mid-quote prices, which do not bounce.</p>
+
+<h4>Correlation is not the objective</h4>
+<p>High correlation between the FFD series and the original log price is a diagnostic, not a goal. The previous lessons showed that for a pure random walk this correlation is about $0.8$ on ten years of daily data (for $d=0.35$) and rises towards one as the sample grows, because of the leftover unit-root component. It says nothing about predictive content.</p>
+<p>The relevant question is whether the FFD feature improves out-of-sample prediction relative to returns and to other level-type features, under purged CV. In cross-sectional equity models, much of the level information that FFD keeps is already in standard characteristics: long-horizon reversal, distance from the 52-week high, gaps between price and moving averages. All of these are, like FFD, linear filters of past log prices with different weight shapes. Test the incremental contribution, ideally with feature importance computed on clusters of related features, so that substitution between FFD and these characteristics is visible instead of splitting importance between near-duplicates.</p>
+<div class="ex"><p><strong>FFD versus a moving-average gap.</strong> The gap between the log price and its trailing $n$-bar mean, $g_t=X_t-\frac1n\sum_{k=1}^nX_{t-k}$, is also "the level minus a weighted average of past levels", with flat weights $(1,-\tfrac1n,\dots,-\tfrac1n)$. Those weights sum to exactly zero. Repeating the random-walk decomposition of an earlier lesson with any filter $\sum_{k=0}^na_kX_{t-k}$ gives a level term $\big(\sum_ka_k\big)X_{t-n}$ plus a finite moving average of returns. For the moving-average gap the level term vanishes, so $g_t$ is exactly stationary for a random-walk input. For a truncated FFD filter the level term is $S_LX_{t-L}$ with $S_L\gt0$. In this precise sense, the familiar moving-average gap is <em>more</em> stationary than FFD, and FFD's distinctive contribution is the shape of its weights (a heavy, hyperbolically decaying tail rather than a flat block), not its stationarity. A simple variant, not part of AFML, is to rescale the lagged FFD weights $\omega_1,\dots,\omega_L$ so that they sum to $-1$; the filter then keeps its shape and becomes exactly zero-sum.</p></div>
+
+
+<div class="callout"><strong>Practical recipe.</strong> (1) Build clean, adjusted log prices on the chosen bars. (2) Fix $\tau$ from the data frequency. (3) On the training window, scan $d$ with ADF (constant, small fixed lag) and KPSS; choose a common $d$ per asset class at the smallest grid value where both tests agree for most names. (4) Freeze $d$ and compute out-of-sample FFD features with the same filter. (5) Evaluate incremental predictive value under purged CV, and monitor the feature's distribution over time, because the FFD of an I(1) series keeps a small unit-root component.</div>
+
+<h3>Beyond univariate FFD</h3>
+<h4>Fractional cointegration</h4>
+<p>Classical cointegration says that two I(1) series can have a linear combination that is I(0): a pair of stocks whose prices wander but whose spread mean-reverts. Fractional cointegration generalises the orders.</p>
+<div class="thm"><p><strong>Definition (fractional cointegration).</strong> A vector of series $X_t$, each I($d$), is <em>fractionally cointegrated</em> if some linear combination $\beta'X_t$ is I($d-b$) with $b\gt0$. The cointegration gap $b$ measures how much memory the combination loses relative to its components.</p></div>
+<p>The case $d=1$, $b=1$ is ordinary cointegration. With $b\lt1$ the spread is still persistent, and may even be non-stationary, but less so than the prices. Johansen &amp; Nielsen (2012) develop likelihood inference for the fractionally cointegrated VAR,</p>
+$$\Delta^dX_t=\alpha\beta'\Delta^{d-b}L_bX_t+\sum_{i=1}^k\Gamma_i\Delta^dL_b^iX_t+\varepsilon_t,\qquad L_b=1-\Delta^b,\quad\Delta=1-B,$$
+<p>where $L_b$ is a fractional lag operator (it involves only past values) and $\alpha\beta'$ is the reduced-rank adjustment term, as in the integer-order error-correction model. With $d=b=1$ this reduces to the usual vector error-correction model. For pairs and basket trading, estimating $d$ and $b$ jointly gives a principled alternative to the integer-order Engle–Granger approach, and the spread can then be fractionally differenced at the estimated order $d-b$ instead of a test-driven $d^*$.</p>
+<h4>Learning $d$ end to end</h4>
+<p>The FFD filter is a fixed linear convolution whose weights depend on one scalar. The weights are a cumulative product, $\omega_k=\prod_{j=1}^k\frac{j-1-d}{j}$, which is differentiable in $d$:</p>
+$$\frac{\partial\omega_k}{\partial d}=\omega_k\sum_{j=1}^k\frac{1}{d-j+1},$$
+<p>from differentiating $\log|\omega_k|=\sum_j\log|j-1-d|-\log j$ (at integer $d$ some terms vanish and the formula is read as a limit; automatic differentiation of the product handles this). For $d=0.4$ the derivatives of $\omega_1,\dots,\omega_5$ are $-1$, $-0.1$, $-0.0133$, $0.0073$ and $0.0136$.</p>
+<p>So the filter can be placed as the first layer of a neural network and $d$ learned by gradient descent together with the other parameters. Zhao et al. (2020) build recurrent networks with memory filters of this kind, with learnable fractional orders, in order to give the networks long memory in the statistical sense. This moves $d$ from a preprocessing choice made by a stationarity test to a parameter chosen for prediction, which is arguably the right framing for ML.</p>
+<pre><code class="language-python">import torch
+
+class FracDiff(torch.nn.Module):
+    """Fixed-width fractional difference with a learnable order d."""
+    def __init__(self, d_init=0.4, width=100):
+        super().__init__()
+        self.d = torch.nn.Parameter(torch.tensor(float(d_init)))
+        self.width = width
+
+    def weights(self):
+        k = torch.arange(1, self.width + 1, dtype=self.d.dtype)
+        ratios = (k - 1 - self.d) / k                   # omega_k / omega_{k-1}
+        return torch.cat([torch.ones(1, dtype=self.d.dtype), torch.cumprod(ratios, 0)])
+
+    def forward(self, x):                               # x: (batch, time) log prices
+        w = self.weights().flip(0).view(1, 1, -1)       # conv1d does not flip: oldest lag first
+        return torch.nn.functional.conv1d(x.unsqueeze(1), w).squeeze(1)</code></pre>
+<p>With <code>d_init=0.5</code> and <code>width=2</code>, this layer reproduces the three-weight example of the first lesson of this module ($1.7250$, $1.7675$, $1.73875$). Three cautions apply. The width must be fixed in advance (it plays the role of $\tau$), and should be large enough for the smallest $d$ the optimiser might reach, since small $d$ needs long windows. Nothing keeps $d$ inside $(0,1)$ unless it is parameterised that way (for example through a sigmoid). And a learned $d$ is selected on the training loss: it must be validated out of sample like any other fitted parameter, and its stability across folds reported.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Choose $d$ and $\tau$ on training data only; re-estimate per fold and treat an unstable $d^*$ as a warning about the feature.</li>
+<li>The scan is a multiple-testing procedure: on simulated pure random walks $d^*$ has median $0.15$ and ranges from $0$ to $0.25$. Prefer a common $d$ per asset class, confirm with KPSS, or select $d$ for prediction and count the trials.</li>
+<li>Level shifts create spurious persistence (a one-sigma shift gives autocorrelations near $0.2$ that barely decay). Bid–ask bounce creates spurious mean reversion ($\rho_1=-\tfrac{s^2/4}{\sigma^2+s^2/2}$) and lowers $d^*$.</li>
+<li>Any filter whose weights sum to zero (such as a moving-average gap) is exactly stationary on a random walk; truncated FFD is not, because its weights sum to $S_L\gt0$.</li>
+<li>Correlation with the level is not the objective; test incremental predictive value against standard level-type characteristics under purged CV.</li>
+<li>Extensions: fractional cointegration (a combination of I($d$) series that is I($d-b$)) and a learnable $d$ through the differentiable weights $\omega_k(d)$.</li>
+</ul>

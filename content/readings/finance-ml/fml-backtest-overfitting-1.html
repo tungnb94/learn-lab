@@ -1,0 +1,137 @@
+<p>This lesson covers the sampling theory of the Sharpe ratio and the Probabilistic Sharpe Ratio: Bailey &amp; López de Prado (2012), <em>The Sharpe Ratio Efficient Frontier</em>, sections 2–5 (PSR, MinTRL and their numerical examples), with the background results of Lo (2002) and Mertens (2002) that the paper builds on, and the reporting view of AFML ch. 14.</p>
+
+<h3>Why the best backtest is a biased estimator</h3>
+<p>A research project produces many candidate strategies before it produces one. You change the lookback of a signal, the universe, the neutralisation, the rebalancing day, the weighting scheme, the model's hyper-parameters. Each candidate run on the data is a <strong>trial</strong>. At the end, one trial is reported or traded, usually the one with the highest backtested Sharpe ratio.</p>
+<div class="thm"><p><strong>Definition (selection bias under multiple testing).</strong> Let $\widehat{SR}_1,\dots,\widehat{SR}_N$ be the estimated Sharpe ratios of $N$ trials and let $n^*=\arg\max_n\widehat{SR}_n$. The reported number $\widehat{SR}_{n^*}=\max_n\widehat{SR}_n$ is an estimator of the true Sharpe ratio $SR_{n^*}$ of the selected trial. Its bias $\mathbb{E}[\max_n\widehat{SR}_n]-SR_{n^*}$ is called selection bias.</p></div>
+<p>Each $\widehat{SR}_n$ alone may be unbiased (to first order) for its own $SR_n$. The maximum is not. Suppose every trial has true Sharpe ratio exactly zero. The maximum of $N$ noisy estimates centred at zero is still positive in expectation, and it keeps growing as $N$ grows. A later lesson computes this expectation exactly. For now a quick number: with $N=10$ independent zero-skill trials, each estimated on $T=120$ monthly returns, the standard deviation of each estimate is about $1/\sqrt{120}\approx0.091$ per month, and the expected maximum is about $1.57\times0.091\approx0.144$ per month, which is about $0.50$ annualised. Ten honest attempts at nothing produce, on average, a strategy that looks like a respectable long/short book.</p>
+<p>Finance makes this worse than most empirical fields for three reasons.</p>
+<ul>
+<li><strong>Low signal-to-noise.</strong> A monthly Sharpe ratio of $0.15$ is a good strategy. The standard error of a Sharpe estimate on ten years of monthly data is about $0.09$. The noise is of the same order as the effect.</li>
+<li><strong>One history.</strong> There is no way to re-run 2008. Every trial uses the same sample, so trials are not independent experiments, and there is no fresh data to check a winner on except the future.</li>
+<li><strong>Non-normal, dependent returns.</strong> Positive autocorrelation makes the usual standard error too small, and for a strategy with a positive Sharpe ratio negative skew and fat tails do too (the formula below shows how), so the naive $t$-statistic overstates the evidence even for a single trial.</li>
+</ul>
+<p>A useful way to think about it: the research process is a machine that takes a dataset and outputs a number (the reported Sharpe ratio). Under the hypothesis of no skill, that number still has a distribution, centred well above zero when the search is large. Judging a result means placing it in that null distribution, not comparing it with zero. This lesson builds the first piece, the distribution of a single Sharpe estimate. The next lesson adds the search.</p>
+
+<h3>Sampling distribution of the Sharpe ratio</h3>
+<h4>Set-up</h4>
+<p>Let $r_1,\dots,r_T$ be excess returns of one strategy at its native frequency (daily, weekly, monthly). Write $\mu=\mathbb{E}[r_t]$, $\sigma^2=\mathbb{V}[r_t]$, and define the standardised third and fourth moments</p>
+$$\gamma_3=\frac{\mathbb{E}[(r_t-\mu)^3]}{\sigma^3},\qquad \gamma_4=\frac{\mathbb{E}[(r_t-\mu)^4]}{\sigma^4}.$$
+<p>$\gamma_3$ is the skewness and $\gamma_4$ the <em>non-excess</em> kurtosis, equal to $3$ for a Gaussian. (Many libraries report excess kurtosis $\gamma_4-3$ by default. In SciPy, use <code>kurtosis(r, fisher=False)</code>.) The true per-period Sharpe ratio is $SR=\mu/\sigma$ and the estimator is $\widehat{SR}=\hat\mu/\hat\sigma$ with the sample mean and sample standard deviation. Nothing is annualised yet.</p>
+
+<h4>The asymptotic variance</h4>
+<div class="thm"><p><strong>Result (Mertens 2002).</strong> If the returns are IID with finite fourth moment, then $\sqrt{T}\,(\widehat{SR}-SR)$ converges in distribution to $\mathcal{N}(0,V)$ with</p>
+$$V = 1-\gamma_3\,SR+\frac{\gamma_4-1}{4}\,SR^2,\qquad\text{so}\qquad \mathbb{V}\left[\widehat{SR}\right]\approx\frac{1}{T}\left(1-\gamma_3\,SR+\frac{\gamma_4-1}{4}\,SR^2\right).$$</div>
+<p><em>Proof.</em> Work with the pair $\theta=(\mu,\sigma^2)$ and its estimator $\hat\theta=(\hat\mu,\hat\sigma^2)$. By the multivariate central limit theorem, $\sqrt T(\hat\theta-\theta)$ is asymptotically normal with covariance matrix</p>
+$$\Omega=\begin{pmatrix}\mathbb{V}[r_t] & \mathrm{Cov}\big(r_t,(r_t-\mu)^2\big)\\ \mathrm{Cov}\big(r_t,(r_t-\mu)^2\big) & \mathbb{V}\big[(r_t-\mu)^2\big]\end{pmatrix}=\begin{pmatrix}\sigma^2 & \gamma_3\sigma^3\\ \gamma_3\sigma^3 & (\gamma_4-1)\sigma^4\end{pmatrix}.$$
+<p>The off-diagonal entry is $\mathbb{E}[(r_t-\mu)^3]=\gamma_3\sigma^3$. The bottom-right entry is $\mathbb{E}[(r_t-\mu)^4]-\sigma^4=\gamma_4\sigma^4-\sigma^4$. (Replacing $\mu$ by $\hat\mu$ inside $\hat\sigma^2$ changes nothing asymptotically.) The Sharpe ratio is the smooth function $g(\mu,\sigma^2)=\mu/\sqrt{\sigma^2}$ with gradient</p>
+$$\nabla g=\left(\frac{1}{\sigma},\;-\frac{\mu}{2\sigma^3}\right).$$
+<p>The delta method gives the asymptotic variance $V=\nabla g\,\Omega\,\nabla g'$:</p>
+$$V=\frac{\sigma^2}{\sigma^2}-2\cdot\frac{1}{\sigma}\cdot\frac{\mu}{2\sigma^3}\cdot\gamma_3\sigma^3+\frac{\mu^2}{4\sigma^6}(\gamma_4-1)\sigma^4=1-\gamma_3\frac{\mu}{\sigma}+\frac{\gamma_4-1}{4}\frac{\mu^2}{\sigma^2},$$
+<p>which is the formula with $SR=\mu/\sigma$. $\blacksquare$</p>
+<p>Read the three terms. The leading $1$ is the noise from estimating the mean; it does not depend on the strategy. The term $-\gamma_3 SR$ comes from the correlation between the sample mean and the sample variance: with negative skew and positive $SR$, a sample that happens to miss the crashes has both a high mean and a low variance, so the two errors reinforce each other in the ratio. The term $\frac{\gamma_4-1}{4}SR^2$ is the noise from estimating the volatility, larger when tails are fat. Both corrections scale with $SR$, so they matter most for exactly the strategies you would want to allocate to.</p>
+
+<h4>The Gaussian case and annualisation</h4>
+<p>For Gaussian returns, $\gamma_3=0$ and $\gamma_4=3$, so $V=1+SR^2/2$. This is the result of Lo (2002), derived the same way. Two consequences used all the time:</p>
+<ul>
+<li>At realistic per-period Sharpe ratios the correction is tiny ($SR=0.1$ per day gives $1.005$), so the standard error is essentially $1/\sqrt T$ in per-period units.</li>
+<li>If there are $q$ periods per year, the annualised estimate is $\sqrt q\,\widehat{SR}$ and, with $y=T/q$ years of data, its variance is $(1+SR^2/2)/y$ in the Gaussian case. For a zero true Sharpe ratio this is exactly $1/y$: the standard error of an annualised Sharpe ratio is $1/\sqrt{\text{years}}$, whatever the sampling frequency. Ten years of data give a standard error of about $0.32$ on an annualised Sharpe ratio.</li>
+</ul>
+<p>The second point is the key piece of intuition for the rest of the module. Moving from monthly to daily data does not shorten the time you need to wait; only calendar time does.</p>
+
+<div class="ex"><p><strong>Worked example (eight monthly returns).</strong> Take the returns, in percent, $2,-1,3,0,1,-2,4,1$.</p>
+<ul>
+<li>Mean: the sum is $8$, so $\hat\mu=1\%$.</li>
+<li>Deviations from the mean: $1,-2,2,-1,0,-3,3,0$. Their squares sum to $1+4+4+1+0+9+9+0=28$, so the sample variance (divisor $T-1=7$) is $4$ and $\hat\sigma=2\%$.</li>
+<li>Sharpe ratio: $\widehat{SR}=1/2=0.5$ per month.</li>
+<li>Skewness: the cubed deviations sum to $1-8+8-1+0-27+27+0=0$, so $\hat\gamma_3=0$.</li>
+<li>Kurtosis (population moments, divisor $T=8$): $m_2=28/8=3.5$, the fourth powers sum to $1+16+16+1+0+81+81+0=196$, so $m_4=24.5$ and $\hat\gamma_4=24.5/3.5^2=2.0$. The sample is thin-tailed.</li>
+<li>Asymptotic variance factor: $1-0+\frac{2-1}{4}(0.5)^2=1.0625$, against $1.125$ for the Gaussian value $\gamma_4=3$.</li>
+<li>Standard error using $T-1$ (as PSR does below): $\sqrt{1.0625/7}\approx0.390$, against $\sqrt{1.125/7}\approx0.401$ under normality.</li>
+</ul>
+<p>The point estimate $0.5$ is only about $1.3$ standard errors from zero. Eight observations say very little, whatever the moments. (The asymptotic formula is also not to be trusted at $T=8$; the example only shows the arithmetic.)</p></div>
+
+<h4>Serial correlation</h4>
+<p>The proof used independence twice: in $\mathbb{V}[\hat\mu]=\sigma^2/T$ and in the covariance matrix $\Omega$. With autocorrelated returns, the variance of the sample mean becomes the long-run variance divided by $T$, which for positive autocorrelation is larger than $\sigma^2/T$. Bailey and López de Prado (2012) note that later work (Christie 2005; Opdyke 2007) obtains the same limiting expression under weaker conditions (stationary, ergodic returns), but in practice you should not assume the IID formula is a ceiling on uncertainty. Equity sources of autocorrelation are easy to find: overlapping holding periods, slow signals rebalanced monthly but measured daily, stale prices in small caps, smoothed marks in private or illiquid books.</p>
+<p>Lo (2002) also shows that annualising by $\sqrt q$ is wrong under autocorrelation. If the per-period returns have autocorrelations $\rho_k$, the correct factor is</p>
+$$\eta(q)=\frac{q}{\sqrt{q+2\sum_{k=1}^{q-1}(q-k)\rho_k}},\qquad SR_{\text{annual}}=\eta(q)\,SR.$$
+<p>With monthly returns following an AR(1) with $\rho_k=0.2^k$, $\eta(12)\approx2.88$ instead of $\sqrt{12}\approx3.46$: the naive annualised Sharpe ratio is about $20\%$ too high. Negative autocorrelation (for example a mean-reverting short-horizon strategy) works the other way. A safe practice is to estimate on non-overlapping returns at the frequency the strategy actually trades, and to compute the variance terms with a HAC (Newey–West type) estimator when autocorrelation is visible.</p>
+
+<h3>The Probabilistic Sharpe Ratio</h3>
+<h4>Definition</h4>
+<p>The asymptotic result says that $\widehat{SR}$ is approximately normal around $SR$ with standard deviation $\sqrt{V/T}$. Bailey and López de Prado (2012) turn this into a probability statement against a user-chosen benchmark $SR^*$ in the same per-period units (often $SR^*=0$, "no skill").</p>
+<div class="thm"><p><strong>Definition (Probabilistic Sharpe Ratio).</strong></p>
+$$\widehat{\mathrm{PSR}}(SR^*)=\Phi\left(\frac{(\widehat{SR}-SR^*)\sqrt{T-1}}{\sqrt{1-\hat\gamma_3\widehat{SR}+\frac{\hat\gamma_4-1}{4}\widehat{SR}^2}}\right),$$
+<p>where $\Phi$ is the standard normal CDF and the moments are estimated on the strategy's own returns.</p></div>
+<p><strong>Where it comes from.</strong> Plug the estimates into the asymptotic standard deviation: $\hat\sigma_{\widehat{SR}}=\sqrt{\hat V/(T-1)}$, with $T-1$ in place of $T$ as a small-sample (Bessel-type) adjustment. The ratio $(\widehat{SR}-SR^*)/\hat\sigma_{\widehat{SR}}$ is the $z$-statistic for the one-sided test of $H_0:SR\le SR^*$. PSR is its normal CDF, that is, one minus the one-sided $p$-value. It is called a probability that the true Sharpe ratio exceeds $SR^*$; strictly it is a frequentist confidence level, and reading it as a posterior probability assumes a flat prior. The decision rule "PSR $\ge0.95$" is exactly the one-sided 5% test.</p>
+<p>Properties that follow directly from the formula, for $\widehat{SR}\gt SR^*$:</p>
+<ul>
+<li>PSR increases with $\widehat{SR}$ and with $T$.</li>
+<li>PSR decreases as skewness becomes more negative (when $\widehat{SR}\gt0$) and as kurtosis rises.</li>
+<li>PSR is a pure number. Annualising both $\widehat{SR}$ and $SR^*$ while keeping $T$ in periods would be an error; computing everything at the native frequency makes the result independent of calendar conventions. This also handles strategies that trade irregularly.</li>
+</ul>
+
+<div class="ex"><p><strong>Worked example (Bailey and López de Prado 2012, section 3).</strong> A fund reports two years of monthly returns, $T=24$, with an annualised Sharpe ratio of $1.59$, that is $\widehat{SR}=0.458$ per month ($0.458\times\sqrt{12}\approx1.59$). Its monthly returns have $\hat\gamma_3=-2.448$ and $\hat\gamma_4=10.164$. Benchmark $SR^*=0$.</p>
+<ul>
+<li>Assuming normality: denominator $\sqrt{1+\frac{2}{4}(0.458)^2}=\sqrt{1.1049}\approx1.051$; numerator $0.458\sqrt{23}\approx2.196$; $z\approx2.089$; PSR $\approx0.982$.</li>
+<li>Using the measured moments: the variance factor is $1+2.448\times0.458+\frac{9.164}{4}(0.458)^2=1+1.121+0.481=2.602$, so the denominator is about $1.613$, $z\approx1.362$ and PSR $\approx0.913$.</li>
+<li>With three years ($T=36$) and the same moments: numerator $0.458\sqrt{35}\approx2.710$, $z\approx1.680$, PSR $\approx0.953$.</li>
+</ul>
+<p>The same point estimate passes a 95% test under normality and fails it once the left tail is taken into account, and a third year of data is enough to restore it. The source explains the negative skew by a mixture: most months come from a mildly positive regime, and with probability about 15% a month comes from a loss regime. The annualised Sharpe ratio sees none of this.</p></div>
+
+<h4>Minimum Track Record Length</h4>
+<p>Ask the question the other way round: how many observations are needed for the test to pass?</p>
+<div class="thm"><p><strong>Result (Minimum Track Record Length).</strong> For $\widehat{SR}\gt SR^*$ and confidence $1-\alpha$, $\widehat{\mathrm{PSR}}(SR^*)\ge1-\alpha$ if and only if $T\ge\mathrm{MinTRL}$, where</p>
+$$\mathrm{MinTRL}=1+\left(1-\hat\gamma_3\widehat{SR}+\frac{\hat\gamma_4-1}{4}\widehat{SR}^2\right)\left(\frac{z_{1-\alpha}}{\widehat{SR}-SR^*}\right)^2,$$
+<p>with $z_{1-\alpha}=\Phi^{-1}(1-\alpha)$.</p></div>
+<p><em>Proof.</em> $\Phi$ is increasing, so $\widehat{\mathrm{PSR}}\ge1-\alpha$ is equivalent to $(\widehat{SR}-SR^*)\sqrt{T-1}/\sqrt{\hat V}\ge z_{1-\alpha}$. Both sides are positive when $\widehat{SR}\gt SR^*$ and $\alpha\lt1/2$; square and solve for $T$: $T-1\ge\hat V\,z_{1-\alpha}^2/(\widehat{SR}-SR^*)^2$. $\blacksquare$</p>
+<p>MinTRL is a number of observations at the native frequency, not a number of years. It treats the estimated moments as if they were known; in reality they are estimated on the same short record, so it is a lower bound in spirit.</p>
+<div class="ex"><p><strong>Worked example (an annualised Sharpe of 1 on monthly data).</strong> $\widehat{SR}=1/\sqrt{12}\approx0.289$ per month, $SR^*=0$, $\alpha=5\%$ so $z=1.645$.</p>
+<ul>
+<li>Gaussian: variance factor $1+0.289^2/2\approx1.042$; $(1.645/0.289)^2\approx32.5$; MinTRL $\approx1+1.042\times32.5\approx34.8$, so about $35$ months, close to three years.</li>
+<li>With $\gamma_3=-1$ and $\gamma_4=6$: variance factor $1+0.289+\frac54(0.0833)\approx1.393$; MinTRL $\approx1+1.393\times32.5\approx46.2$ months. The requirement rises by about a third.</li>
+</ul>
+<p>For the fund of the previous example ($0.458$ per month, $\hat\gamma_3=-2.448$, $\hat\gamma_4=10.164$), MinTRL is about $15.3$ months under normality and $34.6$ months with the measured moments, which is why two years failed and three years passed.</p></div>
+<p><strong>Effect of the sampling frequency.</strong> Bailey and López de Prado (2012, section 5) tabulate MinTRL in years for Gaussian returns. To show that an annualised Sharpe ratio of $2$ exceeds a benchmark of $1$ at 95%, about $2.73$ years of daily data are needed, $2.83$ years of weekly data and $3.24$ years of monthly data. (Reproducing the daily figure: $\widehat{SR}=2/\sqrt{252}$, $SR^*=1/\sqrt{252}$, MinTRL $\approx688$ days $\approx2.73$ years.) Higher frequency helps a little, through the $SR^2/2$ term and the extra observations in the "$1+$" offset, but nowhere near what a naive count of observations would suggest: daily data have about 21 times as many observations as monthly, yet they cut the required calendar time by about 16%, not by a factor of 21. The paper also warns that the formula is asymptotic: even when MinTRL is a few months, the skewness and kurtosis that enter it need a much longer history to be estimated reliably.</p>
+
+<h4>Implementation</h4>
+<pre><code class="language-python">import numpy as np
+from scipy.stats import norm, skew, kurtosis
+
+def sr_moments(r):
+    r = np.asarray(r, dtype=float)
+    sr = r.mean() / r.std(ddof=1)
+    return sr, skew(r), kurtosis(r, fisher=False), r.size   # non-excess kurtosis
+
+def psr(r, sr_star=0.0):
+    sr, g3, g4, T = sr_moments(r)
+    v = 1 - g3 * sr + (g4 - 1) / 4 * sr**2
+    return norm.cdf((sr - sr_star) * np.sqrt(T - 1) / np.sqrt(v))
+
+def min_trl(r, sr_star=0.0, alpha=0.05):
+    sr, g3, g4, _ = sr_moments(r)
+    v = 1 - g3 * sr + (g4 - 1) / 4 * sr**2
+    return 1 + v * (norm.ppf(1 - alpha) / (sr - sr_star))**2
+
+r = np.array([2, -1, 3, 0, 1, -2, 4, 1]) / 100
+print(round(psr(r), 4))      # 0.9003
+</code></pre>
+<p>Two implementation details matter. First, the benchmark must be in the same units as $\widehat{SR}$: a benchmark of $0.5$ annualised on daily data is $0.5/\sqrt{252}$. Second, decide once whether skewness and kurtosis use bias-corrected or population moments and keep it fixed; on short samples the choice moves PSR in the second decimal.</p>
+
+<h4>What breaks on real equity data</h4>
+<ul>
+<li><strong>Kurtosis is badly estimated.</strong> The sample kurtosis of daily equity strategy returns is dominated by a few days (a crash, an index rebalance, a short squeeze). Two researchers with windows that differ by one month can report very different $\hat\gamma_4$. The source suggests, when the moments are doubtful, plugging in a pessimistic bound (lower skewness, higher kurtosis) rather than the point estimate.</li>
+<li><strong>Volatility clustering.</strong> Returns are not IID even when they are uncorrelated. Under GARCH-type dynamics the IID variance formula is an approximation whose quality depends on the persistence of volatility; standardising returns by a lagged volatility forecast before computing the statistic often helps, but changes the strategy being evaluated.</li>
+<li><strong>Non-stationarity.</strong> PSR assumes one $SR$ over the whole record. A strategy whose edge decays (crowding, publication) has no single true Sharpe ratio, and a long track record can then hurt rather than help.</li>
+<li><strong>Gross versus net.</strong> Costs lower the mean and leave the volatility almost unchanged, so they enter PSR one-for-one through $\widehat{SR}$. A gross PSR of $0.99$ for a high-turnover equity strategy says little about the net strategy.</li>
+<li><strong>It is still a single test.</strong> PSR treats the track record as if it were the only one ever examined. If it is the best of a search, the benchmark $SR^*=0$ is far too low. Fixing that is the subject of the next lesson.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>The best of $N$ backtests estimates the expected maximum of $N$ noisy estimates, which is positive even when every trial is worthless.</li>
+<li>For IID returns, $\mathbb{V}[\widehat{SR}]\approx(1-\gamma_3SR+\frac{\gamma_4-1}{4}SR^2)/T$ in per-period units with non-excess kurtosis; it follows from the delta method applied to $(\hat\mu,\hat\sigma^2)$.</li>
+<li>The standard error of an annualised Sharpe ratio near zero is about $1/\sqrt{\text{years}}$; frequency does not buy calendar time. Autocorrelation changes both the variance and the annualisation factor.</li>
+<li>PSR is the normal CDF of the $z$-statistic for $SR\gt SR^*$; it penalises negative skew and fat tails and is free of calendar conventions.</li>
+<li>MinTRL inverts PSR into a required number of observations; non-normality can raise it by a third or more.</li>
+<li>PSR is a single-test statistic: it does not know how many strategies were tried.</li>
+</ul>

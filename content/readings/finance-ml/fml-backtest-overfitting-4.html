@@ -1,0 +1,87 @@
+<p>This lesson covers the minimum backtest length and the effect of memory on overfitting, from Bailey, Borwein, López de Prado &amp; Zhu (2014), <em>Pseudo-Mathematics and Financial Charlatanism</em>, sections 2–3 and 6; the multiple-testing view of Harvey, Liu &amp; Zhu (2016), <em>…and the Cross-Section of Expected Returns</em>, section 3 and its hurdle results; and, at chapter level, the research protocol of AFML ch. 11–14.</p>
+
+<h3>Minimum Backtest Length</h3>
+<h4>From the expected maximum to a data budget</h4>
+<p>The previous lessons fixed the data and asked how high the best Sharpe ratio would be under the null. Turn it around: given a number of trials, how much data is needed so that the best of them does not look good by chance?</p>
+<p>Work in annualised units. If a strategy's returns are IID normal with $q$ observations per year and $y$ years of data, the annualised Sharpe estimate is approximately normal with mean $SR$ and variance $(1+SR^2/(2q))/y$ (Lo 2002, written in annual units). When the true Sharpe ratio is zero the variance is exactly $1/y$, whatever $q$ is. So $N$ independent zero-skill trials produce annualised estimates that behave like $N$ independent $\mathcal N(0,1/y)$ variables, and by the lemma of the previous lesson,</p>
+$$\mathbb{E}\left[\max_N\widehat{SR}\right]\approx\frac{1}{\sqrt y}\left((1-\gamma)\Phi^{-1}\left[1-\frac1N\right]+\gamma\,\Phi^{-1}\left[1-\frac{1}{Ne}\right]\right).$$
+<div class="thm"><p><strong>Result (Minimum Backtest Length, Theorem 3.1 of Bailey et al. 2014).</strong> The backtest length in years needed so that the expected best IS Sharpe ratio among $N$ independent zero-skill configurations equals a target annualised value $\overline{SR}$ is</p>
+$$\mathrm{MinBTL}\approx\left(\frac{(1-\gamma)\Phi^{-1}\left[1-\frac1N\right]+\gamma\,\Phi^{-1}\left[1-\frac{1}{Ne}\right]}{\overline{SR}}\right)^2\lt\frac{2\ln N}{\overline{SR}^{\,2}}.$$</div>
+<p><em>Proof.</em> Set the expected maximum above equal to $\overline{SR}$ and solve for $y$. The upper bound follows from $\mathbb{E}[\max_N]\le\sqrt{2\ln N}$, proved in the previous lesson. $\blacksquare$</p>
+<p>The reading: if your backtest is shorter than MinBTL, the configuration you select is <em>expected</em> to show an IS Sharpe ratio of at least $\overline{SR}$ even when nothing works. MinBTL is a necessary condition, not a sufficient one; a longer backtest can still be overfit.</p>
+<div class="ex"><p><strong>Worked example (how many configurations can five years support?).</strong> With $\overline{SR}=1$, MinBTL equals the squared bracket. For $N=45$ the bracket is about $2.236$, so MinBTL $\approx4.998$ years; for $N=46$ it is about $5.04$ years. So five years of data support at most about 45 independent configurations before a Sharpe ratio of 1 is the expected outcome of pure luck, the figure quoted in the paper. The simple bound $2\ln45\approx7.6$ years is looser.</p>
+<table><thead><tr><th>$N$</th><th>MinBTL for $\overline{SR}=1$</th><th>MinBTL for $\overline{SR}=0.5$</th></tr></thead>
+<tbody>
+<tr><td>10</td><td>2.5 years</td><td>9.9 years</td></tr>
+<tr><td>45</td><td>5.0 years</td><td>20.0 years</td></tr>
+<tr><td>100</td><td>6.4 years</td><td>25.6 years</td></tr>
+<tr><td>1000</td><td>10.6 years</td><td>42.4 years</td></tr>
+</tbody></table>
+<p>Halving the target Sharpe ratio multiplies the required length by four. A typical single equity factor has an annualised Sharpe ratio around $0.5$; with twenty years of data, about 45 independent variants are enough for the best one to reach that level by chance.</p></div>
+<p><strong>Where it bites.</strong> Configurations multiply. A grid of five parameters with three values each is $3^5=243$ configurations; add three universes and two neutralisation choices and it is 1458. Not all are independent (the paper notes that the independence assumption makes MinBTL conservative and that a dimension reduction such as PCA can give the effective count), but even a heavily correlated grid quickly exceeds what twenty years of daily data can support for single-signal Sharpe ratios. For a researcher with a long daily history and one signal, the bound is mild; it becomes binding as soon as the search spans combinations of signals, universes and portfolio construction choices.</p>
+
+<h4>Why overfitting can hurt, not just fail to help</h4>
+<p>If the trials have no memory, an overfit selection simply has an OOS Sharpe ratio of zero: the IS winner is no better than any other OOS. Section 6 of the paper shows that with memory the selected strategy is expected to do <em>worse</em> than average OOS.</p>
+<div class="thm"><p><strong>Result (compensation under a global constraint, Proposition 6.1).</strong> Take two configurations A and B with the same volatility in the IS and OOS halves, and suppose each has the same full-sample mean $\mu$. Then $SR^A_{IS}\gt SR^B_{IS}$ if and only if $SR^A_{OOS}\lt SR^B_{OOS}$.</p></div>
+<p><em>Proof.</em> With halves of equal length, the full-sample mean is the average of the IS and OOS means: $\mu_{IS}+\mu_{OOS}=2\mu$ for both configurations. With a common volatility $\sigma$, $SR_{IS}+SR_{OOS}=2\mu/\sigma$ for both. So a higher IS Sharpe ratio means a lower OOS Sharpe ratio, one for one. $\blacksquare$</p>
+<p>A fixed full-sample mean is one form of memory: whatever a series gains in one half it must give back in the other. The paper shows the same conclusion for a first-order autoregressive performance process (Proposition 6.3), where deviations from the long-run level decay with half-life $-\ln2/\ln\phi$; for $\phi=0.995$ that is about $138$ observations. Mean reversion of this kind is common in strategy P&amp;L (factor crowding and unwinding, regime-dependent premia). Under memory, a strongly negative slope of OOS on IS performance appears, which is exactly the performance degradation diagnostic of the previous lesson.</p>
+
+<h3>The finance-literature view: t-stat hurdles and FDR</h3>
+<p>Harvey, Liu and Zhu (2016) frame the same problem at the level of the profession: hundreds of published factors are hundreds of tests. They catalogue 316 factors and argue that the usual $t\gt2$ threshold is far too low once that many have been tried.</p>
+<h4>Error rates</h4>
+<p>Test $M$ null hypotheses ("factor $m$ has zero premium") with $p$-values $p_1,\dots,p_M$. Let $V$ be the number of true nulls rejected (false discoveries) and $R$ the total number of rejections.</p>
+<div class="thm"><p><strong>Definitions.</strong> The <em>family-wise error rate</em> is $\mathrm{FWER}=\Pr[V\ge1]$, the probability of at least one false discovery. The <em>false discovery rate</em> is $\mathrm{FDR}=\mathbb{E}[V/\max(R,1)]$, the expected share of false discoveries among all discoveries.</p></div>
+<p>FWER control is strict: one false factor counts as a failure. FDR control tolerates a fixed proportion of false discoveries and therefore keeps more power when many hypotheses are tested. Three corrections matter, controlling different error rates:</p>
+<table><thead><tr><th>Method</th><th>Controls</th><th>Rule (sorted p-values $p_{(1)}\le\dots\le p_{(M)}$)</th></tr></thead>
+<tbody>
+<tr><td>Bonferroni</td><td>FWER</td><td>reject if $p_{(k)}\le \alpha/M$</td></tr>
+<tr><td>Holm</td><td>FWER (step-down)</td><td>reject while $p_{(k)}\le \alpha/(M-k+1)$</td></tr>
+<tr><td>BHY</td><td>FDR under arbitrary dependence</td><td>reject $k\le k^*$, $k^*=\max\{k: p_{(k)}\le \frac{k\,\alpha}{M\,c(M)}\}$, $c(M)=\sum_{j=1}^M \frac1j$</td></tr>
+</tbody></table>
+<div class="thm"><p><strong>Result (Bonferroni controls FWER).</strong> If each test is rejected when $p_m\le\alpha/M$, then $\mathrm{FWER}\le\alpha$, whatever the dependence between tests.</p></div>
+<p><em>Proof.</em> Let $I_0$ be the set of true nulls, $M_0=|I_0|\le M$. For a true null the $p$-value is uniform (or stochastically larger), so $\Pr[p_m\le\alpha/M]\le\alpha/M$. By the union bound, $\Pr[V\ge1]=\Pr[\bigcup_{m\in I_0}\{p_m\le\alpha/M\}]\le M_0\alpha/M\le\alpha$. $\blacksquare$</p>
+<p><strong>Holm</strong> walks up the sorted $p$-values, comparing $p_{(k)}$ with $\alpha/(M-k+1)$, and stops at the first failure; everything before is rejected. It also controls FWER under any dependence. The idea of the proof: consider the first true null in the sorted list; at most $M-M_0$ hypotheses come before it, so it sits at position $k\le M-M_0+1$ and is compared with a threshold $\alpha/(M-k+1)\le\alpha/M_0$; a false rejection therefore requires some true null to have $p\le\alpha/M_0$, which has probability at most $\alpha$ by the union bound. Because its thresholds are never smaller than Bonferroni's, Holm rejects everything Bonferroni rejects and sometimes more: it is uniformly more powerful.</p>
+<p><strong>BHY</strong> is the Benjamini–Hochberg step-up rule ($p_{(k)}\le k\alpha/M$, reject the $k^*$ smallest) with the extra factor $c(M)=\sum_{j\le M}1/j\approx\ln M+0.577$. Benjamini and Hochberg (1995) proved FDR control for independent tests; Benjamini and Yekutieli (2001) extended it to positively dependent (PRDS) tests and showed that dividing by $c(M)$ makes it valid under arbitrary dependence. The proof is longer and not needed here; what matters is the trade: the factor is about $2.9$ at $M=10$ and about $6.3$ at $M=316$, which costs power.</p>
+
+<div class="ex"><p><strong>Worked example (the ten-test illustration of Harvey, Liu and Zhu).</strong> Ten factors have $t$-statistics $1.99, 2.63, 2.21, 3.43, 2.17, 2.64, 4.56, 5.34, 2.75, 2.49$. The paper lists the two-sided $p$-values (in %) as $4.66, 0.85, 2.71, 0.05, 3.00, 0.84, 0.00, 0.00, 0.60, 1.28$. Use $\alpha=5\%$.</p>
+<ul>
+<li><strong>Single tests:</strong> all ten $p$-values are below 5%: ten discoveries.</li>
+<li><strong>Bonferroni:</strong> threshold $5\%/10=0.5\%$. Tests 4, 7 and 8 pass: three discoveries.</li>
+<li><strong>Holm:</strong> sorted $p$-values $0.00, 0.00, 0.05, 0.60, 0.84, 0.85, 1.28, 2.71, 3.00, 4.66$ against thresholds $0.50, 0.56, 0.63, 0.71, 0.83, 1.00,\dots$ The fourth ($0.60\le0.71$) passes, the fifth ($0.84\gt0.83$) fails, so Holm stops: four discoveries.</li>
+<li><strong>BHY:</strong> $c(10)=1+\frac12+\dots+\frac1{10}\approx2.929$, thresholds $k\times0.05/(10\times2.929)$, that is $0.17, 0.34, 0.51, 0.68, 0.85, 1.02, 1.19, 1.37, 1.54, 1.71$ (in %). The largest $k$ with $p_{(k)}$ below its threshold is $k=6$ ($0.85\le1.02$; $1.28\gt1.19$ at $k=7$ and all later ones fail too): six discoveries.</li>
+</ul>
+<p>Ten, six, four, three: the answer depends heavily on which error rate you control. A side remark that is useful in practice: recomputing the $p$-value of $t=2.64$ from the normal distribution gives $0.829\%$, just under Holm's fifth threshold $0.833\%$, in which case Holm would continue and find six. Hurdles near the boundary are sensitive to rounding and to the choice of reference distribution; do not treat a $t$-statistic of $2.99$ and one of $3.01$ as different findings.</p></div>
+
+<h4>The hurdles</h4>
+<p>Applying these methods to the history of published factors, with an extrapolation of the rate of new factors, Harvey, Liu and Zhu report:</p>
+<ul>
+<li>The Bonferroni-implied $t$-hurdle rises from $1.96$ to about $3.78$ by 2012 and about $4.00$ by their 2032 extrapolation. (Check: with $M=316$ two-sided tests at 5%, $\Phi^{-1}(1-0.05/632)\approx3.78$.) Holm tracks Bonferroni closely.</li>
+<li>The BHY-implied hurdle, at a 1% false discovery rate, stabilises around $3.39$ after 2010; at 5% it is about $2.78$ in 2012.</li>
+<li>Their headline: a newly proposed factor should clear a $t$-statistic of roughly $3.0$ rather than $2.0$, and the hurdle rises as more factors are mined.</li>
+</ul>
+<p>Converting a $t$-hurdle into a Sharpe ratio is a useful habit. For a long–short factor return series, $t\approx SR_{\text{annual}}\sqrt{\text{years}}$, so $t=3$ over ten years requires an annualised Sharpe ratio of about $0.95$, and over twenty years about $0.67$; $t=2$ over ten years needs only $0.63$.</p>
+<p>Harvey and Liu (2020) add the other side of the ledger, calibrating Type II errors so that the hurdle reflects the cost of missed discoveries. The counter-literature (Chen and Zimmermann 2022; Jensen, Kelly and Pedersen 2023; Chen 2025) argues that published anomalies replicate far better than a "most findings are false" reading implies, and that the case for higher hurdles is weakly identified because unpublished results are unobserved. For a practitioner the lesson is symmetric: FWER methods are appropriate when a single false positive is costly (a standalone product), FDR when you are building a diversified book of many weak signals.</p>
+<p><strong>What breaks.</strong> The number of tests $M$ is as uncertain here as $N$ was for DSR: unpublished and abandoned tests are unobserved, and the hurdle depends on how they are imputed. Factor returns are correlated, so Bonferroni with the raw count is too strict; BHY is valid under dependence but conservative. And a hurdle on the in-sample $t$-statistic says nothing about post-publication decay, implementation costs or capacity.</p>
+
+<h3>The protocol mindset (AFML ch. 11–14)</h3>
+<p>The statistics of this module correct a search after the fact. The research protocol of AFML ch. 11–14 aims to keep the search small and visible in the first place.</p>
+<ul>
+<li><strong>A backtest is not a research tool.</strong> Use feature importance, economic reasoning and controlled experiments to decide what to test; use the backtest once, at the end, as a sanity check. Iterating on backtest results is the fastest way to inflate $N$.</li>
+<li><strong>Log every trial</strong> (code hash, parameters, return series) so that $N$, $K$ and PBO can be computed honestly. The log is what makes the previous lesson's clustering and CSCV possible.</li>
+<li><strong>Prefer distributions to points.</strong> Combinatorial purged CV (AFML ch. 12) produces $\varphi[N,k]=\frac{k}{N}\binom{N}{N-k}$ backtest paths and hence a distribution of Sharpe ratios, rather than the single path of a walk-forward.</li>
+<li><strong>Test on synthetic data</strong> when the history is too short (ch. 13): calibrate a process, then check whether your rule's optimum is stable across simulated paths.</li>
+<li><strong>Report the right statistics</strong> (ch. 14): PSR, DSR, drawdown and time-under-water, turnover and capacity, alongside the trial count.</li>
+</ul>
+<div class="ex"><p><strong>Counting CPCV paths.</strong> Split the sample into $N$ groups and use every choice of $k$ groups as the test set, so there are $\binom{N}{k}=\binom{N}{N-k}$ splits. Each split tests $k$ groups, giving $k\binom Nk$ group-level test results in total. A complete backtest path needs one test result for each of the $N$ groups, and by symmetry every group is tested equally often, so the results assemble into $\frac kN\binom Nk$ paths. With $N=6$ and $k=2$: $\binom62=15$ splits, $30$ test results, $30/6=5$ paths. With $N=10$, $k=2$: $45$ splits and $9$ paths. A walk-forward gives one path.</p></div>
+<p>These ideas also give a practical checklist for reading someone else's backtest, which is most of a PM's exposure to the topic: How many configurations were tried, by whom, and over what period? Is there a trial log with return series? What are PSR and DSR for a range of trial counts? What is PBO, and how does the OOS Sharpe ratio of the IS winner compare with its IS value? Was the holdout looked at, and how many times?</p>
+
+<div class="callout"><strong>Practical pitfall — "holdout" contamination.</strong> A holdout period stops being out-of-sample the first time you look at it and change anything. Iterating "tweak, check holdout, tweak" turns the holdout into another in-sample block, and your effective $N$ silently includes every peek. Budget holdout looks in advance (ideally one) and count each look as a trial.</div>
+
+<h3>Summary</h3>
+<ul>
+<li>MinBTL $\approx(\text{bracket}/\overline{SR})^2\lt2\ln N/\overline{SR}^2$ years: with five years of data, about 45 independent configurations already make an IS Sharpe ratio of 1 the expected result of luck; halving the target Sharpe ratio quadruples the required length.</li>
+<li>With memory in the P&amp;L (a fixed full-sample mean, mean reversion), selecting the IS winner is expected to hurt OOS, not merely fail to help.</li>
+<li>Bonferroni and Holm control FWER under any dependence (union bound); BHY controls FDR under any dependence at a cost of a factor $c(M)\approx\ln M+0.58$.</li>
+<li>Harvey, Liu and Zhu's hurdles: Bonferroni about 3.78 by 2012, BHY about 3.39 (1% FDR) or 2.78 (5% FDR), headline $t\approx3$; in Sharpe terms, $t\approx SR\sqrt{\text{years}}$.</li>
+<li>The protocol matters more than the corrections: decide what to test before testing, log every trial, prefer distributions of OOS results to a single path, and count every holdout look as a trial.</li>
+</ul>

@@ -1,0 +1,97 @@
+<p>This lesson covers meta-labeling from López de Prado, <em>Advances in Financial Machine Learning</em> (AFML), ch. 3, with the link between precision and the Sharpe ratio of a strategy of binary bets, and refers to Joubert (2022), <em>Meta-Labeling: Theory and Framework</em>, for the later development of the method.</p>
+
+<h3>Meta-labeling: separating side from size</h3>
+<p>A trading decision has two parts: the <em>side</em> (long or short) and the <em>size</em> (including zero, meaning no trade). A single classifier trained on $\{-1,0,+1\}$ labels has to learn both at once, from the same features, with one loss function. Meta-labeling splits the decision into two models.</p>
+<div class="thm"><p><strong>Definition (meta-labeling).</strong></p>
+<ul>
+<li>A <strong>primary model</strong> decides, at each event $t_{i,0}$, a side $s_i\in\{-1,+1\}$. It can be anything: a discretionary view, a fundamental signal, a simple trend rule, or an ML classifier.</li>
+<li>Each primary bet is labeled with the triple-barrier method using the side (previous lesson): $z_i=\mathbb{1}\{s_i\,r_{t_{i,0},t_{i,1}}\gt0\}$, as in the previous lesson's code. (A stricter variant sets $z_i=1$ only if the profit-take is hit first; the two differ when the vertical barrier is reached with a positive side-adjusted return, which counts as a success here and as a failure in the variant.)</li>
+<li>A <strong>secondary model</strong> is trained on the primary model's bets only, with features $X_i$ (which may include $s_i$ and features unavailable to the primary), to predict $\hat p_i=\hat{\mathbb{P}}[z_i=1\mid X_i]$.</li>
+<li>The decision is: act on the primary bet if $\hat p_i$ exceeds a threshold, and size it as an increasing function of $\hat p_i$ (a later lesson gives the mapping).</li>
+</ul></div>
+<p>The secondary model never chooses a direction. It can only confirm, scale down, or veto the primary model's bet.</p>
+
+<h4>Why the split helps</h4>
+<ul>
+<li><strong>Interpretability of the alpha.</strong> The primary model can be a white box, for example an economically motivated factor rule whose direction a PM can explain. The ML layer only filters and sizes. If performance degrades, one can tell whether the primary signal stopped working or the filter did.</li>
+<li><strong>Different information.</strong> The secondary model can use features that say when the primary signal works rather than which way the market goes: the volatility regime, liquidity, crowding measures, dispersion, the primary model's own recent hit rate. These are often easier to predict with than direction.</li>
+<li><strong>Containment of overfitting.</strong> Because the secondary model cannot flip the side, a badly overfit secondary model at worst filters bets at random; it cannot create spurious directional bets.</li>
+<li><strong>Probabilistic size.</strong> The output $\hat p_i$ is a probability of success, which is what bet sizing and portfolio construction need. A classifier that outputs a side has no natural size.</li>
+<li><strong>Use with discretionary signals.</strong> Since the primary model can be a human, meta-labeling can evaluate and size a discretionary book: it learns in which conditions the analyst's calls tend to pay.</li>
+</ul>
+
+<h4>Training the secondary model</h4>
+<p>The training set consists of the events at which the primary model produced a bet, with labels $z_i$ and end times $t_{i,1}$. Three points are easy to get wrong.</p>
+<ul>
+<li><strong>The primary model's signals must be out-of-sample.</strong> If the primary model is itself fitted on the same period, its in-sample bets succeed too often and the secondary model learns to trust it. Generate the primary sides with a walk-forward or purged out-of-fold procedure.</li>
+<li><strong>Overlap.</strong> Primary bets often fire on consecutive events with overlapping holding periods. The meta-labels inherit the overlap, so the uniqueness weights and purged cross-validation of later modules apply.</li>
+<li><strong>The positive rate is the primary model's hit rate.</strong> A primary rule with 53% precision gives a nearly balanced secondary problem; one with 30% precision gives an imbalanced one. Accuracy is not a useful metric in either case, for the reason the next section makes precise.</li>
+</ul>
+<p>Joubert (2022) develops the method into a general framework, treating the primary model, the secondary model and the sizing step as separate components with their own design choices.</p>
+
+<h3>The confusion-matrix view</h3>
+<p>Consider all events at which a bet <em>could</em> have been placed, and call an event an opportunity if a bet in the right direction would have succeeded. For the combined system (primary plus filter), a "positive prediction" is a bet that is actually placed. With true positives TP (bets placed that succeeded), false positives FP (bets placed that failed) and false negatives FN (opportunities not taken),</p>
+$$\text{precision}=\frac{TP}{TP+FP},\qquad\text{recall}=\frac{TP}{TP+FN},\qquad F_1=\frac{2\,\text{precision}\cdot\text{recall}}{\text{precision}+\text{recall}}.$$
+<p>Precision is the hit rate of the bets placed; recall is the share of opportunities captured. $F_1$ is their harmonic mean, which is low whenever either one is low.</p>
+<p>The recommended workflow: tune the primary model for <strong>high recall</strong>, capturing most genuine opportunities even at the cost of many false positives, and let the secondary model raise <strong>precision</strong> by rejecting the bets it judges likely to fail. A filter can only lower recall (it removes bets, never adds them), so the design relies on recall being high to begin with.</p>
+<div class="ex"><p><strong>A filter in numbers.</strong> Among the events there are 80 opportunities. The primary model places 100 bets: 60 succeed and 40 fail, so it misses 20 opportunities.</p>
+$$\text{precision}=\frac{60}{100}=0.600,\qquad\text{recall}=\frac{60}{80}=0.750,\qquad F_1=\frac{2\cdot0.6\cdot0.75}{1.35}=0.667.$$
+<p>The secondary model keeps 62 of the 100 bets, of which 54 succeed: it rejected 32 of the 40 failures and 6 of the 60 successes. Now TP $=54$, FP $=8$, FN $=80-54=26$:</p>
+$$\text{precision}=\frac{54}{62}=0.871,\qquad\text{recall}=\frac{54}{80}=0.675,\qquad F_1=\frac{2\cdot0.871\cdot0.675}{1.546}=0.761.$$
+<p>Recall fell a little, precision rose a lot, and $F_1$ improved from 0.667 to 0.761.</p></div>
+
+<h4>Why precision matters so much: Sharpe as a function of the hit rate</h4>
+<div class="thm"><p><strong>Result (Sharpe ratio of a binary strategy).</strong> Suppose a strategy makes $n$ independent bets a year, each paying $+\pi$ with probability $p$ and $-\pi$ with probability $1-p$. Its annualised Sharpe ratio is</p>
+$$\theta(p,n)=\frac{2p-1}{2\sqrt{p(1-p)}}\,\sqrt n.$$</div>
+<p><em>Proof.</em> One bet has mean $p\pi-(1-p)\pi=\pi(2p-1)$ and second moment $\pi^2$, so its variance is $\pi^2-\pi^2(2p-1)^2=\pi^2\big(1-(2p-1)^2\big)=4\pi^2p(1-p)$. Its Sharpe ratio is $(2p-1)/\big(2\sqrt{p(1-p)}\big)$. Over a year, $n$ independent bets have $n$ times the mean and $n$ times the variance, so the annual Sharpe ratio is $\sqrt n$ times the per-bet ratio. $\blacksquare$</p>
+<p>The function is very steep near $p=1/2$. At $n$ fixed, raising precision from 0.52 to 0.56 changes the per-bet ratio from $0.04/(2\sqrt{0.2496})=0.0400$ to $0.12/(2\sqrt{0.2464})=0.1209$, a factor of 3.02. A few points of precision triple the Sharpe ratio.</p>
+<p>Filtering also lowers $n$, which costs a factor $\sqrt{n_{\text{new}}/n_{\text{old}}}$. The net effect is the trade-off that the secondary model's probability threshold controls.</p>
+<div class="ex"><p><strong>Precision versus the number of bets.</strong> A primary rule places 200 bets a year with precision 0.53 (106 successes); there are 150 opportunities. Then $\theta=\frac{0.06}{2\sqrt{0.53\cdot0.47}}\sqrt{200}=0.85$. A filter keeps 120 bets with 68 successes: precision 0.567, and</p>
+$$\theta=\frac{2\cdot0.5667-1}{2\sqrt{0.5667\cdot0.4333}}\sqrt{120}=1.47.$$
+<p>The Sharpe ratio rises by about 73%. Yet recall fell from $106/150=0.707$ to $68/150=0.453$, and $F_1$ fell from $0.606$ to $0.504$. $F_1$ treats precision and recall symmetrically; the Sharpe ratio of a strategy with symmetric payoffs cares mostly about precision near 1/2. $F_1$ is a reasonable diagnostic, but the economic objective is the Sharpe ratio (after costs), and the threshold should be chosen on it.</p></div>
+
+<h4>Asymmetric payoffs</h4>
+<p>With asymmetric barriers the payoffs are not symmetric. Let a success pay $\pi_+\gt0$ and a failure pay $\pi_-\lt0$. The same steps give a per-bet mean $p\pi_++(1-p)\pi_-=(\pi_+-\pi_-)p+\pi_-$ and variance $(\pi_+-\pi_-)^2p(1-p)$, so</p>
+$$\theta(p,n,\pi_+,\pi_-)=\frac{(\pi_+-\pi_-)\,p+\pi_-}{(\pi_+-\pi_-)\sqrt{p(1-p)}}\,\sqrt n.$$
+<p>The breakeven precision is $p^*=-\pi_-/(\pi_+-\pi_-)$. With a profit-take twice as far as the stop ($\pi_+=2$, $\pi_-=-1$) it is $1/3$, and $p=0.4$ with $n=100$ gives $\theta=\frac{3\cdot0.4-1}{3\sqrt{0.24}}\cdot10=1.36$. With asymmetric barriers, a "precision of 40%" can be a good strategy; the precision that matters is always relative to the breakeven set by the payoffs.</p>
+
+<h4>Evaluating the secondary model</h4>
+<p>Two common metrics can look fine while the economically relevant region is poor.</p>
+<ul>
+<li><strong>Accuracy</strong> counts correct rejections as successes. A filter that rejects almost everything is accurate when the primary precision is low, and useless.</li>
+<li><strong>ROC AUC</strong> averages performance over all thresholds, including those that keep almost every bet. Two models with the same AUC can differ widely in precision at the thresholds one would actually use.</li>
+</ul>
+<p>The precision–recall curve, computed on purged out-of-fold predictions, shows directly what precision is achievable at each level of recall (equivalently, at each number of bets). Overlaying $\theta$ computed from each point, with costs per bet, turns it into the curve on which the threshold should be chosen.</p>
+<pre><code>import numpy as np
+from sklearn.metrics import precision_recall_curve
+
+def sharpe_by_threshold(z, p_hat, n_per_year, pi_pos=1.0, pi_neg=-1.0, min_bets=30):
+    # z: realised meta-labels (0/1) of primary bets; p_hat: out-of-fold probabilities
+    prec, rec, thr = precision_recall_curve(z, p_hat)
+    kept = np.array([(p_hat &gt;= t).mean() for t in thr])      # share of bets kept
+    p = prec[:-1]; n = n_per_year * kept
+    d = pi_pos - pi_neg
+    with np.errstate(divide="ignore", invalid="ignore"):
+        theta = (d * p + pi_neg) / (d * np.sqrt(p * (1 - p))) * np.sqrt(n)
+    theta[(p * (1 - p) == 0) | (kept * len(p_hat) &lt; min_bets)] = np.nan
+    return thr, p, rec[:-1], theta   # choose the threshold with np.nanargmax(theta)
+</code></pre>
+<p>Thresholds at which the kept bets all succeed or all fail give $p(1-p)=0$ and an infinite Sharpe ratio; and a threshold that keeps one or two lucky bets can win any arg max. The function therefore returns NaN for those cases and for thresholds that keep fewer than <code>min_bets</code> bets.</p>
+
+<h4>What goes wrong in practice</h4>
+<ul>
+<li><strong>Independence.</strong> The Sharpe formula assumes independent bets. Bets from overlapping events in correlated stocks are not independent; the effective $n$ is smaller, often much smaller, and the realised Sharpe ratio below the formula.</li>
+<li><strong>Thin training sets.</strong> The secondary model sees only the primary model's bets, which may be a few hundred a year. Rich features on a small, overlapping sample overfit quickly.</li>
+<li><strong>Nonstationary hit rate.</strong> If the primary signal decays (crowding, publication), the secondary model trained on its earlier hit rate keeps trusting it. A feature for the primary's recent realised hit rate helps, as does retraining on a rolling window.</li>
+<li><strong>Threshold selection on the test set.</strong> The probability threshold is a hyperparameter like any other; choose it on training folds.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Meta-labeling: a primary model sets the side $s_i$; a secondary model, trained on triple-barrier labels with side $z_i=\mathbb{1}\{s_ir\gt0\}$, predicts $\hat p_i$ and decides whether to act and how much.</li>
+<li>The secondary model can veto or scale but never flip a bet; it can use features about when the primary works.</li>
+<li>Tune the primary for recall, the secondary for precision; a filter can only lower recall.</li>
+<li>Symmetric binary bets: $\theta=\frac{2p-1}{2\sqrt{p(1-p)}}\sqrt n$, steep near $p=1/2$ (0.52 to 0.56 triples it); filtering lowers $n$.</li>
+<li>Asymmetric payoffs: $\theta=\frac{(\pi_+-\pi_-)p+\pi_-}{(\pi_+-\pi_-)\sqrt{p(1-p)}}\sqrt n$, breakeven $p^*=-\pi_-/(\pi_+-\pi_-)$.</li>
+<li>Evaluate on the precision–recall curve and on Sharpe after costs, with purged out-of-fold predictions, not on accuracy or ROC AUC; $F_1$ can fall while Sharpe rises.</li>
+</ul>

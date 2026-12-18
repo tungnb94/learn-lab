@@ -1,0 +1,114 @@
+<p>This lesson covers the class-weight part of AFML ch. 4 (Sample Weights) and how the weighting layers of that chapter are combined in a validation pipeline, with the effective-sample bookkeeping of the earlier lessons in this module. Bet sizing from predicted probabilities (AFML ch. 10) appears only as the reason calibration matters.</p>
+
+<h3>Class weights</h3>
+<h4>The problem with imbalance</h4>
+<p>When one class is much rarer than the other, an unweighted classifier can reach a low loss by mostly predicting the majority class. The minority class contributes few terms to the loss, so the fit pays little attention to it. In financial ML the minority class is often the one that matters: in meta-labelling, the positive class is "the primary model's bet was profitable", and it may be 30% of events or less.</p>
+<h4>The balanced heuristic</h4>
+<p>With $K$ classes and $N_k$ observations in class $k$ (so $\sum_kN_k=N$), scikit-learn's <code>class_weight="balanced"</code> uses</p>
+$$w^{\text{cls}}_k=\frac{N}{K\,N_k}.$$
+<p>The total weight of class $k$ is then $N_k\cdot N/(KN_k)=N/K$, the same for every class, and the weights still add up to $N$. Each class carries an equal share of the loss.</p>
+<div class="ex"><p><strong>A 30/70 meta-label.</strong> $N=1{,}000$ events with $N_1=300$ positives and $N_0=700$ negatives, $K=2$. Then $w^{\text{cls}}_1=1000/(2\cdot300)=1.667$ and $w^{\text{cls}}_0=1000/(2\cdot700)=0.714$. Each class now has total weight $500$.</p></div>
+<p>In a random forest, <code>class_weight="balanced_subsample"</code> computes the same formula inside each bootstrap bag rather than once on the full training set. This matters exactly in the setting of the earlier lessons: with <code>max_samples</code> set to the average uniqueness, bags are small, and their class proportions vary a lot from bag to bag. A bag with 40% positives balanced with full-sample weights is still unbalanced; per-bag weights fix that.</p>
+
+<h4>Caution 1: class weights move the predicted probabilities</h4>
+<p>A model trained with class weights does not estimate $\Pr(y=1\mid x)$. It estimates the probability under a population in which the classes have been reweighted.</p>
+<div class="thm"><p><strong>Result (probability under class weights).</strong> Suppose that at a given $x$ the true probability of class 1 is $p$, and the model minimises the class-weighted log-loss with weights $w_1,w_0$. Its optimal prediction is</p>
+$$q=\frac{w_1p}{w_1p+w_0(1-p)},\qquad\text{equivalently}\qquad\frac{q}{1-q}=\frac{w_1}{w_0}\cdot\frac{p}{1-p}.$$
+<p>Inverting, the true probability is recovered as $p=\dfrac{w_0q}{w_0q+w_1(1-q)}$.</p></div>
+<p><em>Proof.</em> The expected weighted loss at $x$ for a prediction $q$ is $-\big[w_1p\log q+w_0(1-p)\log(1-q)\big]$. It is convex in $q$; setting the derivative to zero gives $w_1p/q=w_0(1-p)/(1-q)$, which rearranges to the formula. The inversion swaps the roles of $w_0$ and $w_1$. $\blacksquare$</p>
+<div class="ex"><p><strong>Back to base rates.</strong> With the 30/70 weights above, $w_1/w_0=0.714^{-1}\cdot1.667=2.333$. An $x$ with no information has $p=0.3$, and the weighted model predicts $q=\dfrac{1.667\cdot0.3}{1.667\cdot0.3+0.714\cdot0.7}=0.5$: balancing makes "no information" look like a coin flip. Conversely, a weighted prediction $q=0.7$ corresponds to a true probability $p=\dfrac{0.714\cdot0.7}{0.714\cdot0.7+1.667\cdot0.3}=0.5$.</p></div>
+<p>If predicted probabilities feed a bet-sizing rule (AFML ch. 10 maps $\hat p$ to a position size), a model trained with balanced weights will systematically overstate its confidence in the minority class. Two fixes: apply the odds correction above (exact only if the model is well calibrated under its own weights, which trees often are not), or recalibrate empirically, for example with isotonic or Platt scaling fitted on a purged validation fold.</p>
+
+<h4>Caution 2: balance total weight, not counts</h4>
+<p>The balanced formula counts observations. Once return-attribution and decay weights are in play, the classes can carry very different <em>total</em> weight even when their counts are equal, and count-based class weights can make the imbalance worse. The consistent version balances the total of the other weights:</p>
+$$w^{\text{cls}}_k=\frac{\sum_{i}w_i}{K\sum_{i:\,y_i=k}w_i},$$
+<p>where $w_i$ is the product of the other layers. Each class then carries total weight $\sum_iw_i/K$.</p>
+<div class="ex"><p><strong>Counts versus weight.</strong> Five labels with prior weights $w=(2,\,0.5,\,0.5,\,1,\,1)$ and labels $y=(1,0,0,0,0)$. The one positive already has $2$ of the $5$ units of weight.</p>
+<p><em>Count-based.</em> $w^{\text{cls}}_1=5/(2\cdot1)=2.5$, $w^{\text{cls}}_0=5/(2\cdot4)=0.625$. Final weights $(5,\,0.3125,\,0.3125,\,0.625,\,0.625)$: class totals are $5$ for the positive and $1.875$ for the negatives. The minority class is now overweighted by a factor of almost three.</p>
+<p><em>Weight-based.</em> Class totals before balancing are $2$ and $3$. Then $w^{\text{cls}}_1=5/(2\cdot2)=1.25$ and $w^{\text{cls}}_0=5/(2\cdot3)=0.833$. Final weights $(2.5,\,0.417,\,0.417,\,0.833,\,0.833)$, with both class totals equal to $2.5$.</p></div>
+
+<h4>Caution 3: some classes should be dropped, not up-weighted</h4>
+<p>With triple-barrier labels, events that hit the vertical barrier are sometimes given their own label (0) or the sign of the return at expiry. If this class is rare and mostly noise (small returns that happen to fall either side of zero), up-weighting it teaches the model to predict noise. Merging it into a neighbouring class, or dropping those events, is often better. The same applies to tiny classes created by corporate events or data errors.</p>
+
+<h3>Putting the layers together correctly</h3>
+<p>The order of operations matters, because each layer depends on quantities that can leak information across the train/test split.</p>
+<ol>
+<li><strong>Concurrency and uniqueness inside each training fold.</strong> Compute $c_t$ and $\bar u_i$ from training labels only, after purging. Labels whose end time falls after the training cutoff are dropped.</li>
+<li><strong>Return attribution on training bars.</strong> Compute $\tilde w_i$ with the fold's own $c_t$, then normalise so that the weights sum to the number of training labels.</li>
+<li><strong>Time decay and class weights.</strong> Multiply by the decay factor (labels sorted by $t_{i,1}$, clock = fold-level cumulative uniqueness) and then by class weights that balance total weight per class.</li>
+<li><strong>The same weights in fitting and scoring.</strong> Pass the weights to <code>fit(..., sample_weight=w)</code> and score the purged test fold with a weighted metric (weighted log-loss or weighted accuracy) using test weights computed from test labels with the same function but without class balancing (<code>balance=False</code>) and usually without decay (<code>c_decay=1.0</code>): class weights and decay are training devices, while uniqueness and attribution describe how much each test outcome counts. Fitting with weights and scoring without them answers a different question from the one the fit optimised.</li>
+<li><strong>Diagnostics with every model.</strong> Report the Kish $N_{\text{eff}}$ of the weights, $\sum_i\bar u_i$, and the share of total weight in the top 1% of labels.</li>
+</ol>
+<pre><code class="language-python">import numpy as np
+
+def fold_weights(t0, t1, y, log_ret, n_bars, c_decay=1.0, balance=True):
+    """All weight layers for one set of labels (a training or a test fold).
+    Uses concurrency_and_uniqueness, return_attribution_weights and time_decay
+    from the earlier lessons."""
+    c, avg_u = concurrency_and_uniqueness(t0, t1, n_bars)
+    w = return_attribution_weights(log_ret, t0, t1, c)       # sums to len(w)
+    order = np.argsort(t1, kind="stable")
+    d = np.empty_like(w)
+    d[order] = time_decay(avg_u[order], c_decay)
+    w = w * d
+    if balance:                                               # training folds only
+        classes = np.unique(y)
+        total = w.sum()
+        totals = {k: w[y == k].sum() for k in classes}       # before any rescaling
+        for k in classes:                                     # balance total weight
+            w[y == k] *= total / (len(classes) * totals[k])
+    w *= len(w) / w.sum()                                     # fold-level normalisation
+    diag = {"sum_avg_u": avg_u.sum(),
+            "kish": w.sum() ** 2 / (w ** 2).sum(),
+            "top1pct_share": np.sort(w)[-max(1, len(w) // 100):].sum() / w.sum()}
+    return w, diag</code></pre>
+<p>Test-fold weights come from the same function applied to test labels only, called with <code>balance=False</code> and <code>c_decay=1.0</code>, and are used only for scoring.</p>
+
+<h4>Weighted scores and calibration in code</h4>
+<p>The weighted metrics used for scoring are the obvious generalisations. For predicted probabilities $\hat p_i$ of class 1 on a test fold with weights $w_i$,</p>
+$$\text{wLogLoss}=-\frac{\sum_iw_i\big[y_i\log\hat p_i+(1-y_i)\log(1-\hat p_i)\big]}{\sum_iw_i},\qquad\text{wAcc}=\frac{\sum_iw_i\,\mathbb{1}\{\hat y_i=y_i\}}{\sum_iw_i}.$$
+<p>The test weights must exclude class weights when the goal is to measure performance on the true class mix: class weights are a training device, while uniqueness, attribution and decay describe how much each test outcome should count. Whether to keep attribution weights in the test metric is a choice about the objective (P&amp;L-like versus hit-rate-like); report both.</p>
+<pre><code class="language-python">from sklearn.metrics import log_loss
+from sklearn.isotonic import IsotonicRegression
+
+def undo_class_weights(q, w1, w0):
+    """Map a probability fitted under class weights back to the true class mix."""
+    return w0 * q / (w0 * q + w1 * (1.0 - q))
+
+# q_val: weighted-model probabilities on a purged validation fold
+iso = IsotonicRegression(out_of_bounds="clip").fit(q_val, y_val, sample_weight=w_val)
+p_test = iso.predict(q_test)                           # empirical recalibration
+score = log_loss(y_test, p_test, sample_weight=w_test)</code></pre>
+<p>With the 30/70 example, <code>undo_class_weights(0.5, 1.667, 0.714)</code> returns $0.300$ and <code>undo_class_weights(0.7, 1.667, 0.714)</code> returns $0.500$ (to three decimals), as computed above. The isotonic map must be fitted on a fold that is purged from the training data of the model, and the test fold must be distinct from both; otherwise the calibration inherits the overlap leakage of the first lesson of this module.</p>
+
+<h4>Weights and regularisation hyperparameters</h4>
+<p>Several hyperparameters are expressed in weight units, so changing the weighting scheme changes what they mean.</p>
+<ul>
+<li><strong><code>min_weight_fraction_leaf</code></strong> requires each leaf to hold a fraction of the total weight. With $1{,}000$ labels whose weights sum to $1{,}000$, a 5% floor is 50 units. Three crash-period labels with weight 20 each hold 60 units, so a leaf with just those three rows is allowed. The constraint that was meant to stop tiny leaves no longer does once weights are heavy-tailed.</li>
+<li><strong>Gradient boosting.</strong> For the logistic loss with weights, each row contributes gradient $g_i=w_i(p_i-y_i)$ and Hessian $h_i=w_ip_i(1-p_i)$, and a leaf's value is $-\sum g_i/(\sum h_i+\lambda)$. Weights scale both sums. Rescaling all weights by a factor $s$ therefore changes the relative strength of the L2 penalty $\lambda$ by $1/s$, and <code>min_child_weight</code> (a floor on $\sum h_i$) by the same factor. If weights are normalised to sum to 1 instead of $N$, every Hessian sum is divided by $N$ and default values of these parameters stop making sense. Normalise to sum to $N$, and retune after changing the scheme.</li>
+<li><strong>Neural networks.</strong> Weighted loss with small minibatches has high gradient variance when weights are extreme: a batch that happens to contain one heavy row is dominated by it. Weighted sampling of minibatch rows (with the loss unweighted) targets the same objective, as the previous lesson showed, with smoother gradients.</li>
+</ul>
+
+<div class="callout warn"><strong>Pitfall &mdash; normalisation that leaks scale between folds.</strong> If weights are normalised to sum to $N$ on the full sample and then split into folds, folds from volatile regimes carry more total weight. For example, two folds of 100 labels with mean raw attribution $0.01$ and $0.03$ have raw totals $1$ and $3$; normalising over all 200 labels multiplies both by $50$, giving fold totals of $50$ and $150$. A weighted loss that divides by the fold's own total weight is not affected by this. The scale difference does matter in two places: when test predictions are pooled across folds and scored once (the volatile fold then dominates the pooled score), and in training, where weights that do not sum to the fold size change the effective strength of weight-denominated regularisation such as <code>min_child_weight</code> or an L2 penalty. Normalise within each fold (each would then total 100), and report weighted and unweighted metrics side by side so a reader can see whether conclusions depend on a few heavy labels.</div>
+
+<h3>What weights cannot fix</h3>
+<p>Weights move influence between observations. They do not create information. The effective label count of the earlier lesson puts a hard ceiling on what any weighting can achieve, and that ceiling has a simple form.</p>
+<div class="thm"><p><strong>Result (the uniqueness budget).</strong> Let $\ell_{\min}$ and $\ell_{\max}$ be the shortest and longest label lengths in bars, and let $\text{cov}=\#\{t:\,c_t\gt0\}$ be the number of covered bars. Then</p>
+$$\frac{\text{cov}}{\ell_{\max}}\le\sum_{i=1}^N\bar u_i\le\frac{\text{cov}}{\ell_{\min}}\le\frac{T}{\ell_{\min}},$$
+<p>with equality throughout the first two when every label spans the same number of bars.</p></div>
+<p><em>Proof.</em> By definition $\text{len}_i\,\bar u_i=\sum_tu_{t,i}$. Summing over $i$ and using $\sum_iu_{t,i}=1$ on covered bars gives the identity $\sum_i\text{len}_i\,\bar u_i=\text{cov}$. Since $\ell_{\min}\le\text{len}_i\le\ell_{\max}$, the left side lies between $\ell_{\min}\sum_i\bar u_i$ and $\ell_{\max}\sum_i\bar u_i$, which gives both bounds. When all lengths are equal the bounds coincide. $\blacksquare$</p>
+<p>If some labels are very short (a barrier touched on the next bar gives $\ell_{\min}=1$), the upper bound becomes the number of covered bars, which is useless; the lower bound $\text{cov}/\ell_{\max}$ is then the informative one.</p>
+<p>The fixed-horizon examples of the earlier lesson hit this bound exactly: ten labels of length $3$ cover $12$ bars and $\sum_i\bar u_i=12/3=4.0$; $2{,}500$ labels of length $20$ cover $2{,}519$ bars and $\sum_i\bar u_i=2519/20=125.95$. For the three labels $A,B,C$ (shortest length $3$, six covered bars) the bound is $2$ and the actual value $\tfrac{11}{6}$.</p>
+<p>The bound has a practical reading. <strong>For labels of a common length, sampling events more or less often does not change the budget</strong> (and with variable lengths it stays between the two bounds): with 20-day labels on ten years of daily bars there are at most about 125 independent outcomes whether you sample 2,500 events or 125. What raises the budget is shorter label horizons (10-day labels double it), more history, or more bars per unit of time (intraday bars), and each of those changes the problem being solved.</p>
+<p>Model capacity must respect the budget. A random forest whose trees have 400 leaves, fitted on labels with $\sum_i\bar u_i=150$, has on average $150/400=0.375$ independent outcomes per leaf. No weighting scheme makes those leaf estimates reliable. The levers are upstream: fewer and more distinct events (a CUSUM filter with a higher threshold reduces redundancy and computation even though it does not raise the budget), label horizons matched to the signal's actual decay, and model complexity chosen in proportion to the effective sample, not the row count.</p>
+<p>The tools of AFML ch. 4 are best read as bookkeeping: they make overlapping labels usable without pretending they are independent, and the effective-sample diagnostics are the honest budget against which model complexity, the number of hyperparameters tried, and the reported confidence of results should all be measured.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Balanced class weights $w^{\text{cls}}_k=N/(KN_k)$ give every class total weight $N/K$; <code>balanced_subsample</code> recomputes them per bag, which matters with small bags.</li>
+<li>Class weights change the target: $\frac{q}{1-q}=\frac{w_1}{w_0}\frac{p}{1-p}$. Undo it analytically or recalibrate on a purged fold before using probabilities for bet sizing.</li>
+<li>With other weight layers present, balance total weight per class, not counts. Rare noisy classes may be better merged or dropped.</li>
+<li>Pipeline: fold-level concurrency, attribution, decay, class balance, fold-level normalisation; the same weights in fit and score; report $N_{\text{eff}}$, $\sum_i\bar u_i$ and top-1% share.</li>
+<li>Weight-denominated hyperparameters (<code>min_weight_fraction_leaf</code>, <code>min_child_weight</code>, $\lambda$) change meaning when weights change.</li>
+<li>$\text{cov}/\ell_{\max}\le\sum_i\bar u_i\le\text{cov}/\ell_{\min}$, from $\sum_i\text{len}_i\bar u_i=\text{cov}$: with labels of similar length, denser event sampling cannot raise the information budget; only shorter horizons or more bars can.</li>
+</ul>

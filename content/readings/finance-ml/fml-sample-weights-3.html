@@ -1,0 +1,125 @@
+<p>This lesson covers the second half of AFML ch. 4 (Sample Weights): weighting observations by attributed returns and by time decay, with Pesaran &amp; Timmermann (2007) on estimation windows under breaks as background for the decay choice. Notation ($\mathbb{1}_{t,i}$, $c_t$, $\bar u_i$) is that of the earlier lesson on concurrency and uniqueness.</p>
+
+<h3>Why uniqueness is not the end of the story</h3>
+<p>Average uniqueness measures how much <em>independent</em> information a label carries. It says nothing about how much is at stake in it. Two labels with the same $\bar u_i$ may describe a 10 bp drift and a 6% gap; for a strategy whose P&amp;L is dominated by large moves, getting the second right matters far more. Two more problems sit on top of this. Markets change, so a label from 2009 may describe a relationship that no longer holds. And class frequencies are rarely balanced: meta-labels in particular are often split 30/70 or worse.</p>
+<p>AFML ch. 4 handles these with weights that multiply each other: a return-attribution weight (which also carries the uniqueness discount), a time-decay factor, and a class weight. The model is then fitted by minimising a weighted empirical risk</p>
+$$\hat f=\arg\min_f\sum_{i=1}^Nw_i\,\ell\big(y_i,f(x_i)\big),\qquad w_i=w^{\text{ret}}_i\cdot d_i\cdot w^{\text{cls}}_{y_i}.$$
+<h4>What a sample weight does</h4>
+<p>Dividing by $\sum_iw_i$ does not change the minimiser, so the weighted risk is the expected loss under the reweighted empirical distribution that puts mass $w_i/\sum_jw_j$ on observation $i$. Two consequences are useful.</p>
+<ul>
+<li><strong>Weights act like replication.</strong> An integer weight $w_i=3$ gives the same objective as copying row $i$ three times. Equivalently, if rows are resampled with probabilities $w_i/\sum_jw_j$, the expected unweighted loss on the resample is the weighted loss divided by $\sum_jw_j$. So weighting and weighted resampling target the same objective; they differ in variance.</li>
+<li><strong>Trees use weights inside every split.</strong> Class proportions in a node become weighted proportions, $p_k=\sum_{i\in\text{node},\,y_i=k}w_i\big/\sum_{i\in\text{node}}w_i$, and the impurity decrease of a split is weighted by each child's share of the node's weight. A heavy row pulls splits towards itself exactly as several identical rows would.</li>
+</ul>
+<div class="ex"><p><strong>Weighted impurity.</strong> Put the three labels $A,B,C$ of this module in one tree node, with classes $y=(1,0,1)$. Unweighted, the class-1 share is $\tfrac23$ and the Gini impurity $2p(1-p)$ is $2\cdot\tfrac23\cdot\tfrac13=0.444$. With the return-attribution weights computed below, $w^{\text{ret}}=(1.286,0.214,1.5)$, the class-1 share becomes $(1.286+1.5)/3=0.929$ and the impurity drops to $2\cdot0.929\cdot0.071=0.133$. To the tree, the node is now almost pure: label $B$, which carries little weight, has become almost invisible. A split that separates $B$ gains little, so the tree is unlikely to spend a split on it.</p></div>
+<p>The weighting scheme therefore decides which observations the model treats as the population it is learning about. That is a modelling choice, and it should be validated like one.</p>
+
+<h3>Return-attribution weights</h3>
+<h4>Definition</h4>
+<p>Let $r_{t-1,t}$ be the log return of bar $t$. Split each bar's return equally among the labels alive on that bar, add up each label's shares over its lifespan, and take the absolute value:</p>
+$$\tilde w_i=\Big|\sum_{t=t_{i,0}}^{t_{i,1}}\frac{r_{t-1,t}}{c_t}\Big|,\qquad w^{\text{ret}}_i=\tilde w_i\,\frac{N}{\sum_{j=1}^N\tilde w_j}.$$
+<p>The rescaling makes the weights sum to $N$, so their average is one and hyperparameters expressed per observation keep roughly their usual meaning.</p>
+<h4>What it builds in</h4>
+<ul>
+<li><strong>A uniqueness discount, bar by bar.</strong> Dividing by $c_t$ shrinks the contribution of crowded bars. A label that lives entirely on bars shared with four others gets a fifth of each return.</li>
+<li><strong>Emphasis on economically large outcomes.</strong> Labels whose outcome came with a large attributed move get more weight. The classifier is pushed to be right where being right was worth the most, which is closer to a P&amp;L objective than plain accuracy.</li>
+<li><strong>Magnitude only.</strong> The direction of the outcome is already in $y_i$. The absolute value makes the weight measure size, not sign.</li>
+</ul>
+<div class="thm"><p><strong>Result (attributions add up to the covered return).</strong> Before taking absolute values, the attributed returns of all labels sum to the total log return of the covered bars:</p>
+$$\sum_{i=1}^N\sum_{t}\mathbb{1}_{t,i}\frac{r_{t-1,t}}{c_t}=\sum_{t:\,c_t\gt0}r_{t-1,t}.$$</div>
+<p><em>Proof.</em> Swap the sums: for each covered bar, $\sum_i\mathbb{1}_{t,i}/c_t=1$. $\blacksquare$</p>
+<p>This is the return-space counterpart of "each bar's information is shared out once": no bar's return is counted twice across labels, however many labels use it. Without the division by $c_t$, a large move on a crowded bar would be counted once per label, and a crisis week covered by 20 labels would receive 20 times its economic weight. Log returns are used so that summing over bars is meaningful; simple returns do not add over time.</p>
+
+<div class="ex"><p><strong>Return attribution on three labels.</strong> Use the labels $A=[1,3]$, $B=[2,5]$, $C=[4,6]$ with concurrency $c=(1,2,2,2,2,1)$, and bar log returns</p>
+$$r=(0.010,\,-0.020,\,0.030,\,0.005,\,-0.010,\,0.020).$$
+<p><em>Shares $r_t/c_t$.</em> $(0.010,\,-0.010,\,0.015,\,0.0025,\,-0.005,\,0.020)$.</p>
+<p><em>Sums over each lifespan.</em></p>
+$$\begin{aligned}A&amp;:\ 0.010-0.010+0.015=0.0150,\\ B&amp;:\ -0.010+0.015+0.0025-0.005=0.0025,\\ C&amp;:\ 0.0025-0.005+0.020=0.0175.\end{aligned}$$
+<p>They add to $0.035$, which is the sum of all six bar returns, as the result says. All three are positive, so the absolute values change nothing here.</p>
+<p><em>Normalise to sum to $N=3$.</em> Multiply by $3/0.035$:</p>
+$$w^{\text{ret}}=(1.286,\;0.214,\;1.500).$$
+<p>Label $B$ has average uniqueness $0.5$, not far below $A$ and $C$ ($0.667$), but its attributed return is small because the gain on bar 3 is offset by losses on bars 2 and 5. It ends up with a seventh of the weight of $C$. Without the division by $c_t$ the raw lifespan returns would be $0.020$, $0.005$ and $0.015$, which double-counts bars 2–5 and ranks $A$ above $C$.</p>
+<p><em>Concentration.</em> The Kish effective sample size of $w^{\text{ret}}$ is $(\sum w)^2/\sum w^2=9/3.949\approx2.28$ out of 3.</p></div>
+
+<h4>Failure modes and adjustments</h4>
+<ul>
+<li><strong>Heavy tails.</strong> The weights inherit the tails of returns. On a decade of daily equity data, a handful of labels from March 2020 or October 2008 can hold a large share of the total weight. A model whose fit is driven by a dozen crash labels is not robust. Always report the Kish $N_{\text{eff}}$ and the share of weight in the top 1% of labels. Two standard dampers are to winsorise $\tilde w$ at a high quantile, or to use $\tilde w^{\gamma}$ with $0\lt\gamma\lt1$ before normalising. In the example, $\gamma=\tfrac12$ gives weights $(1.206,0.492,1.302)$ and raises $N_{\text{eff}}$ from $2.28$ to $2.65$. Treat $\gamma$ or the winsorisation level as a hyperparameter chosen inside purged CV.</li>
+<li><strong>A volatility tilt.</strong> Attributed returns are large when volatility is high, so the weights favour volatile periods and volatile names. If the labels already scale barriers by volatility (as triple-barrier labels usually do), the label design removed volatility exposure that the weights then put back. One alternative is to attribute volatility-scaled returns $r_{t-1,t}/\hat\sigma_{t-1}$, with $\hat\sigma_{t-1}$ an ex-ante volatility estimate known at the start of bar $t$. Another is to accept the tilt on purpose, because the strategy is sized in currency and volatile periods really do carry more P&amp;L. Make the choice explicitly.</li>
+<li><strong>Cross-sectional scale.</strong> In a panel, small caps have larger returns than mega caps, so attribution weights shift the fit towards small, illiquid names, which are also the most expensive to trade. Volatility scaling, or attribution computed on residual (factor-adjusted) returns, avoids rewarding the model for predicting moves that cannot be captured after costs.</li>
+<li><strong>Returns that cancel.</strong> As label $B$ shows, a label whose path went up and then down gets a small weight even if the path was volatile and the label was hard. That is intended (little was at stake at the end), but it means the scheme weights the outcome, not the difficulty.</li>
+</ul>
+
+<h3>Time-decay weights</h3>
+<h4>Age measured in uniqueness</h4>
+<p>To let recent observations count more without cutting history off abruptly, AFML applies a decay factor that depends on the label's age. The age is not measured in calendar time or in number of events, but in <strong>cumulative uniqueness</strong>. Order the labels in time. As far as is known, AFML's code keeps them in event order, that is by start time $t_{i,0}$; here we sort by end time $t_{i,1}$, a choice that dates each label by when its outcome became known (for fixed-horizon labels the two orders coincide). Let</p>
+$$x_i=\sum_{j\le i}\bar u_j,\qquad X=\sum_{j=1}^N\bar u_j,$$
+<p>so $x_i$ runs from $\bar u_1$ (oldest label) to $X$ (newest). The decay is piecewise linear in $x$:</p>
+$$d(x)=\max\{0,\;a+bx\},\qquad d(X)=1,$$
+<p>with one user parameter $c\in(-1,1]$ that fixes the slope.</p>
+<div class="thm"><p><strong>Result (decay coefficients).</strong></p>
+<ul>
+<li>If $c\in[0,1]$: $d(0)=c$, giving $b=\dfrac{1-c}{X}$ and $a=c$. The oldest label gets weight close to $c$; $c=1$ means no decay and $c=0$ means weights fall linearly to zero at $x=0$.</li>
+<li>If $c\in(-1,0)$: $d(-cX)=0$, giving $b=\dfrac{1}{(c+1)X}$. Every label with $x_i\le-cX$, that is the oldest fraction $|c|$ of the uniqueness mass, gets weight zero.</li>
+</ul>
+<p>In both cases $a=1-bX$.</p></div>
+<p><em>Derivation.</em> The condition $d(X)=1$ gives $a+bX=1$, so $a=1-bX$. For $c\ge0$, impose $a=d(0)=c$: then $bX=1-c$. For $c\lt0$, impose $a+b(-cX)=0$; subtracting this from $a+bX=1$ gives $bX(1+c)=1$. $\blacksquare$</p>
+<p>A negative $c$ is a soft rolling window: the oldest part of the sample is dropped and the rest is weighted by a ramp. The edge of the window is set in units of information, not of time.</p>
+<h4>Why cumulative uniqueness</h4>
+<p>Suppose a volatile month produces 60 heavily overlapping CUSUM events and a quiet month produces 5 that barely overlap. Counted in events, the volatile month would age everything before it twelve times as fast as the quiet one. Counted in uniqueness, both months add roughly what they add in independent information. Decay is charged per unit of new information, which is the right clock if what we fear is that old information has gone stale.</p>
+
+<div class="ex"><p><strong>Decay on three labels.</strong> Sorted by end time the labels are $A$ (ends bar 3), $B$ (bar 5), $C$ (bar 6), with $\bar u=(\tfrac23,\tfrac12,\tfrac23)$. So $x=(\tfrac23,\tfrac76,\tfrac{11}{6})$ and $X=\tfrac{11}{6}$.</p>
+<ul>
+<li>$c=\tfrac12$: $a=\tfrac12$, $b=\tfrac{1/2}{11/6}=\tfrac{3}{11}$. Weights $d=(\tfrac{15}{22},\tfrac{9}{11},1)\approx(0.682,0.818,1)$.</li>
+<li>$c=0$: $a=0$, $b=\tfrac{6}{11}$. Weights $(\tfrac{4}{11},\tfrac{7}{11},1)\approx(0.364,0.636,1)$.</li>
+<li>$c=-\tfrac14$: $b=\tfrac{1}{(3/4)(11/6)}=\tfrac{8}{11}$, $a=1-\tfrac{8}{11}\cdot\tfrac{11}{6}=-\tfrac13$. The zero point is $x=\tfrac{11}{24}\approx0.458$, below $x_A$, so no label is cut. Weights $(\tfrac{5}{33},\tfrac{17}{33},1)\approx(0.152,0.515,1)$.</li>
+<li>$c=-\tfrac12$: $b=\tfrac{12}{11}$, $a=-1$, zero point $x=\tfrac{11}{12}\approx0.917$, above $x_A=\tfrac23$. Label $A$ gets weight $0$; the others get $(\tfrac{3}{11},1)\approx(0.273,1)$.</li>
+</ul>
+<p>Note that $c=-\tfrac14$ did not zero out $A$ although $A$ is the oldest label: the zero point is compared with $x_A=\bar u_A$, the cumulative uniqueness at $A$'s <em>end</em>, so a label is cut only if all of its uniqueness mass lies in the oldest fraction $|c|$.</p></div>
+
+<h4>Alternatives, and how to choose $c$</h4>
+<p>Exponential decay in the same clock, $d_i=2^{-(X-x_i)/H}$ with half-life $H$ in units of uniqueness, is an equally valid choice. With $H=1$ the three labels above get $(0.445,0.630,1)$. It never cuts data completely and has a single, easily read parameter. Whatever the form, the decay parameter is a <strong>hyperparameter</strong>: choose it inside purged cross-validation on the training data, not by looking at the backtest.</p>
+<p>There is theory on why some decay can help even when the past is "wrong". Pesaran &amp; Timmermann (2007) study forecasting with a structural break and show that the estimation window minimising mean squared forecast error can include pre-break observations: older data adds bias but also reduces estimation variance, and when the break is small or the post-break sample is short the variance reduction can win. Because break dates and sizes are poorly estimated, they also choose among, or average over, estimation windows, by cross-validation or forecast combination. Down-weighting old data is a smooth version of the same trade-off. The converse also holds: if there is no break, decay throws away information and raises variance, so a decay that helps in one asset or period can hurt in another.</p>
+
+<h4>Failure modes</h4>
+<ul>
+<li><strong>Decay inside cross-validation.</strong> In K-fold CV the training set can contain data from after the test fold. "Most recent" then means "closest to the end of the whole sample", and the decay favours data that is in the test fold's future. For a time-decay scheme to mean what it says, use walk-forward evaluation, or compute $x_i$ relative to the test fold.</li>
+<li><strong>Interaction with uniqueness.</strong> Since the decay clock uses $\bar u_i$, it must be computed from the same fold-specific concurrency as the uniqueness itself.</li>
+<li><strong>Selecting $c$ on a single break.</strong> On equity data a decay that "works" often does so because one regime change (2008, 2020) sits in the sample. A $c$ tuned to that one event is a fitted parameter with one effective observation behind it.</li>
+</ul>
+
+<h4>Code</h4>
+<pre><code class="language-python">import numpy as np
+
+def return_attribution_weights(log_ret, t0, t1, c):
+    """log_ret[t]: log return of bar t; c: concurrency per bar (same fold).
+    Each bar's return is split equally among the labels alive on it."""
+    r_over_c = np.where(c &gt; 0, log_ret / np.maximum(c, 1), 0.0)
+    P = np.concatenate([[0.0], np.cumsum(r_over_c)])
+    w = np.abs(P[t1 + 1] - P[t0])
+    return w * len(w) / w.sum()                    # normalise to sum to N
+
+def time_decay(avg_u, c_last=0.5):
+    """avg_u sorted by label end time. c_last in (-1, 1]: weight of the oldest
+    label (if &gt;= 0), or minus the fraction of uniqueness mass cut (if &lt; 0)."""
+    x = np.cumsum(avg_u)
+    X = x[-1]
+    b = (1.0 - c_last) / X if c_last &gt;= 0 else 1.0 / ((c_last + 1.0) * X)
+    a = 1.0 - b * X
+    return np.clip(a + b * x, 0.0, None)
+
+# three-label check
+c = np.array([1, 2, 2, 2, 2, 1.0])
+r = np.array([0.010, -0.020, 0.030, 0.005, -0.010, 0.020])
+w_ret = return_attribution_weights(r, np.array([0, 1, 3]), np.array([2, 4, 5]), c)
+# [1.286, 0.214, 1.5]
+d = time_decay(np.array([2/3, 1/2, 2/3]), c_last=-0.5)       # [0, 0.273, 1]
+# combined weight, passed to fit(..., sample_weight=w) and to the CV scorer
+w = w_ret * d</code></pre>
+
+<h3>Summary</h3>
+<ul>
+<li>Weighted empirical risk $\sum_iw_i\ell(y_i,f(x_i))$ is the risk under a reweighted empirical distribution; trees use the weights in every impurity computation.</li>
+<li>Return attribution: $\tilde w_i=|\sum_{t\in\text{life}(i)}r_{t-1,t}/c_t|$, rescaled to sum to $N$. The signed attributions add up to the total covered return, so no bar is double-counted.</li>
+<li>The weights are heavy-tailed and tilt towards volatile periods and names. Report $N_{\text{eff}}$ and top-1% weight share; consider winsorising, a power $\gamma\lt1$, or volatility-scaled returns.</li>
+<li>Time decay $d(x)=\max\{0,a+bx\}$ on cumulative uniqueness $x$, with $d(X)=1$: $b=(1-c)/X$ for $c\ge0$, $b=1/((c+1)X)$ for $c\lt0$, $a=1-bX$.</li>
+<li>The decay parameter is a hyperparameter chosen in purged, time-ordered validation; it helps under breaks and costs variance without them.</li>
+</ul>

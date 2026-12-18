@@ -1,0 +1,98 @@
+<p>This lesson covers AFML ch. 9 (hyper-parameter tuning with cross-validation: purged search, log-uniform distributions, scoring with log-loss), with the selection-bias point that links it to Bailey, Borwein, López de Prado &amp; Zhu (2017), <em>The Probability of Backtest Overfitting</em>.</p>
+
+<h3>Hyperparameter tuning with purged CV</h3>
+<p>A hyperparameter is a setting of the learning procedure that is not fitted by the training algorithm itself: the depth of a tree, the number of features tried at each split, the penalty $C$ of an SVM, the learning rate of a booster. Tuning chooses among candidate values $\theta_1,\dots,\theta_n$ by estimating the out-of-sample score of $\mathcal A_\theta$ for each and keeping the best. That estimate is a cross-validation, so tuning is a CV exercise nested inside the backtest, and everything from the earlier lessons applies to it.</p>
+<p>In particular the inner splitter must be purged and embargoed. If the tuning uses shuffled K-fold on overlapping labels, the score rewards configurations that memorise best (deep trees, small leaves, little regularisation), and the search will systematically pick the most overfitted configuration. The splitter must also receive the <code>t1</code> series of exactly the rows it splits: inside an outer split, that is <code>t1</code> restricted to the outer training rows.</p>
+
+<h4>Search space</h4>
+<p>Two search strategies are standard. A <strong>grid search</strong> evaluates every combination of a few values per hyperparameter, so its cost is the product of the grid sizes. A <strong>randomised search</strong> draws a fixed number of configurations from a distribution over the hyperparameters. With many hyperparameters of which only a few matter, the randomised search tries more distinct values of each important one for the same budget.</p>
+<p>The distribution matters as much as the strategy. Scale parameters, such as $C$ and $\gamma$ of an SVM, the learning rate of a booster or an $\ell_2$ penalty, act multiplicatively: going from $0.01$ to $0.1$ changes the model about as much as going from $10$ to $100$. They should be searched on a log scale.</p>
+<div class="thm"><p><strong>Definition (log-uniform distribution).</strong> $x$ is log-uniform on $[a,b]$, $0\lt a\lt b$, if $\log x\sim U(\log a,\log b)$. Its density is</p>
+$$p(x)=\frac{1}{x\,\log(b/a)},\qquad a\le x\le b.$$</div>
+<p>The density follows from the change of variables $u=\log x$: $u$ has density $1/\log(b/a)$ and $du/dx=1/x$. The probability of an interval $[c,d]\subseteq[a,b]$ is $\log(d/c)/\log(b/a)$, so each decade receives the same mass.</p>
+<div class="ex"><p><strong>Uniform against log-uniform on $[10^{-2},10^{2}]$.</strong></p>
+<p>Under a uniform draw, $\Pr(x\gt1)=(100-1)/(100-0.01)=0.990$: 99% of the draws land in the top two decades and the region $[0.01,1]$, where much of the interesting behaviour of a penalty often lies, is almost never explored. Under a log-uniform draw, $\Pr(x\gt1)=\log(100/1)/\log(100/0.01)=2/4=0.5$, and each of the four decades receives a quarter of the draws.</p></div>
+<p>Integer hyperparameters that also act on a scale, like the minimum leaf size, are treated the same way (draw on a log scale and round). Hyperparameters with a natural bounded range, like the fraction of features per split, can be drawn uniformly.</p>
+
+<h4>Sample weights</h4>
+<p>If observations are weighted by uniqueness and return attribution (AFML ch. 4), the weights must reach both the fit and the scorer. A model fitted without weights treats a cluster of overlapping labels as many independent votes; a score computed without weights rates the model mostly on the periods that happen to contain many events.</p>
+<p>A known scikit-learn pitfall is the routing of the weights through a <code>Pipeline</code>. <code>Pipeline.fit</code> expects fit parameters prefixed with the name of the step that should receive them, so a bare <code>sample_weight</code> is rejected, and in custom wrappers it can be silently dropped. The scorer must also be told to use the weights.</p>
+<pre><code class="language-python">from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import log_loss
+
+pipe = Pipeline([("scale", StandardScaler()), ("clf", LogisticRegression(C=1.0))])
+
+def purged_cv_score(pipe, X, y, w, cv):
+    scores = []
+    for tr, te in cv.split(X):                 # cv = PurgedKFold(t1, ...)
+        pipe.fit(X.iloc[tr], y.iloc[tr], clf__sample_weight=w.iloc[tr].values)
+        p = pipe.predict_proba(X.iloc[te])
+        scores.append(-log_loss(y.iloc[te], p, sample_weight=w.iloc[te].values,
+                                labels=pipe.classes_))
+    return sum(scores) / len(scores)
+</code></pre>
+<p>Writing the loop by hand, as above, makes both routes explicit and is often safer than relying on a search object's parameter plumbing.</p>
+
+<h4>Nested evaluation</h4>
+<p>The best inner score is biased upwards: it is a maximum over trials. Suppose all $n$ configurations have the same true score and the CV estimates are independent with standard deviation $s$. The winner's estimate then exceeds the true score by $s\,\mathbb E[\max_{i\le n}Z_i]$ on average, where $Z_i$ are IID standard normal. That expectation is about $1.54$ for $n=10$, $2.51$ for $n=100$ and $3.24$ for $n=1000$. With a CV standard error of $0.005$ in log-loss and 100 configurations, the winner looks $0.0125$ better than it is, which can be the whole edge of a weak signal. Real CV estimates are positively correlated across configurations, which reduces the bias somewhat, but it does not remove it.</p>
+<div class="ex"><p><strong>Selection bias on pure noise.</strong></p>
+<p>Draw 1000 training and 1000 fresh observations with ten standard normal features and a coin-flip label, so that no configuration can beat the constant forecast ($-\log2=-0.6931$ in negative log-loss). Search a grid of 18 random-forest configurations (depth 2, 4 or 8; minimum leaf 5, 20 or 80; one or three features per split) by five-fold CV on the training half, refit the winner and score it on the fresh half. Averaged over 20 repetitions, the winner's inner CV score is $-0.6934$ and its fresh score $-0.6954$. The search makes the winner look $0.002$ better than it is, almost exactly at the no-skill level, while its real performance is below no skill. On financial labels, where real edges in log-loss are of the same order, that gap is the difference between a signal and nothing.</p></div>
+<p>The fix is <strong>nested evaluation</strong>: an outer purged CV (or CPCV) whose test folds the inner search never sees. For each outer split, run the whole tuning procedure on the outer training set only (with its own purged inner splitter), refit the chosen configuration on that outer training set, and score it on the outer test fold. The outer score estimates the performance of the <em>procedure</em> "tune, then fit", which is what will be deployed. Purge and embargo at both levels: the outer test fold must be purged from the outer training set before the inner search starts.</p>
+
+<h4>Bagging the winner</h4>
+<p>Learners with high variance, such as deep trees, tuned on noisy financial labels benefit from bagging. With overlapping labels, a standard bootstrap of size $T$ draws many near-duplicate rows, so the trees in the ensemble are fitted to almost the same data and are highly correlated, which defeats the purpose of bagging. Setting the bootstrap size (<code>max_samples</code>) to about the average uniqueness $\bar u$ times $T$ draws about as many rows as there are effectively independent labels, which keeps the trees more diverse. The sequential bootstrap of AFML ch. 4 goes further by favouring rows that overlap little with those already drawn.</p>
+
+<h3>Choosing the score: log-loss versus accuracy</h3>
+<p>Accuracy counts hits. It ignores the confidence attached to each prediction. In a strategy, the predicted probability usually drives the size of the bet (AFML ch. 10): a correct call at $p=0.51$ earns little because the position is small, and a wrong call at $p=0.95$ hurts a lot because the position is large. A score for tuning should rank models in the order their P&amp;L would.</p>
+<div class="thm"><p><strong>Definition (weighted negative log-loss).</strong> For a classifier that outputs probabilities $p_{i,c}$ for each class $c$, with sample weights $w_i$,</p>
+$$\mathcal L=-\frac{1}{\sum_iw_i}\sum_iw_i\sum_c\mathbb 1[y_i=c]\log p_{i,c}=-\frac{1}{\sum_iw_i}\sum_iw_i\log p_{i,y_i}.$$
+<p>Lower is better; the score reported by scikit-learn's <code>neg_log_loss</code> is $-\mathcal L$, where higher is better. A constant prediction of $\tfrac12$ in a balanced binary problem gives $\mathcal L=\log2=0.693$.</p></div>
+<div class="thm"><p><strong>Log-loss is a proper scoring rule.</strong> If the true probability of class 1 is $p$, the expected log score of a forecast $q$ is maximised at $q=p$.</p></div>
+<p><em>Proof.</em> The expected log score is $g(q)=p\log q+(1-p)\log(1-q)$. Its derivative $g'(q)=p/q-(1-p)/(1-q)$ is zero at $q=p$, and $g''(q)=-p/q^2-(1-p)/(1-q)^2\lt0$, so $q=p$ is the unique maximum. $\blacksquare$</p>
+<p>For example, with $p=0.6$: $g(0.5)=-0.693$, $g(0.6)=-0.673$, $g(0.7)=-0.696$. A model minimising log-loss is pushed towards calibrated probabilities, which is what bet sizing needs. Accuracy is not proper in this sense: every $q\gt0.5$ earns the same expected accuracy when $p\gt0.5$.</p>
+<div class="ex"><p><strong>Three models, four observations.</strong></p>
+<p>Labels $y=(1,1,0,0)$. The table gives each model's predicted probability of class 1.</p>
+<table>
+<thead><tr><th>model</th><th>$p_1$</th><th>$p_2$</th><th>$p_3$</th><th>$p_4$</th><th>accuracy</th><th>log-loss</th></tr></thead>
+<tbody>
+<tr><td>A (timid)</td><td>0.55</td><td>0.55</td><td>0.45</td><td>0.45</td><td>1.00</td><td>0.598</td></tr>
+<tr><td>B (confident, one mild miss)</td><td>0.90</td><td>0.90</td><td>0.10</td><td>0.60</td><td>0.75</td><td>0.308</td></tr>
+<tr><td>C (confident, one bad miss)</td><td>0.95</td><td>0.95</td><td>0.05</td><td>0.97</td><td>0.75</td><td>0.915</td></tr>
+</tbody>
+</table>
+<p>For A, every observation contributes $-\log0.55=0.598$. For B, three contribute $-\log0.9=0.105$ and the miss contributes $-\log0.4=0.916$, so $\mathcal L=(3\times0.105+0.916)/4=0.308$. For C, three contribute $-\log0.95=0.051$ and the miss $-\log0.03=3.507$, so $\mathcal L=0.915$. Accuracy ranks A first and cannot separate B from C. Log-loss ranks B first, A second and C last, because C bets almost everything on a wrong call. If the fourth observation carries weight 3 (it is a highly unique label), the weighted log-losses become 0.598, 0.511 and 1.779: the ranking is unchanged here, but B's lead over A shrinks because its miss counts more.</p></div>
+<p>Accuracy also makes the search noisy. It changes only when a prediction crosses $0.5$, so it is a step function of the hyperparameters and is nearly flat around the optimum: many configurations tie, and the winner is decided by a handful of observations near the threshold. Log-loss varies smoothly with every probability.</p>
+<h4>When another score is better</h4>
+<ul>
+<li><strong>Meta-labelling.</strong> The primary model has already chosen the side; the secondary model decides whether to act. Positives (trades worth taking) are typically a minority, and accuracy rewards the trivial "never act" rule. Example: 100 events with 20 positives. "Never act" has accuracy $0.80$ and an F1 of 0 on the positive class. A model with 10 true positives, 10 false positives and 10 false negatives also has accuracy $(10+70)/100=0.80$, but precision $0.5$, recall $0.5$ and F1 $0.5$. F1, or precision at a fixed recall, on the positive class is the more relevant target.</li>
+<li><strong>Fixed-size, side-only positions.</strong> If position sizes do not depend on the probability, confidence does not reach the P&amp;L, and accuracy weighted by the absolute return of each label can be a defensible proxy.</li>
+</ul>
+<h4>Failure modes on real equity data</h4>
+<ul>
+<li><strong>Calibration drift.</strong> Log-loss heavily penalises confident misses, and confident misses cluster in volatility spikes. A configuration can win the search on a calm sample and be badly calibrated in the next stress period. Look at the log-loss per fold, not only its average.</li>
+<li><strong>Class balance changing over time.</strong> In a bull market most forward-return labels are positive; a model that predicts the base rate scores well on log-loss in that period and poorly in the next. Compare against the log-loss of the fold's own base rate, not against $\log 2$.</li>
+<li><strong>Weights that leak.</strong> Return-attribution weights use the realised return over the label's interval. They are fine for training and scoring, but they must never enter the features.</li>
+</ul>
+
+<div class="callout warn"><strong>Pitfall: every trial counts.</strong> Each hyperparameter configuration you score, each label horizon you try, each feature set you swap in is a trial. If you then report the best CPCV path mean, you have a selection-biased statistic. Log the number of trials and the dispersion of their scores from day one, so that you can compute a Deflated Sharpe Ratio or a probability of backtest overfitting at the end. Reconstructing the trial count afterwards is almost never honest.</div>
+<p>The CSCV procedure of the previous lesson needs exactly this log: the P&amp;L (or score) series of every configuration tried, on a common time index. A research workflow that keeps it can compute the probability of backtest overfitting for the tuning step itself, treating each hyperparameter configuration as one column of the matrix.</p>
+
+<h3>A decision guide</h3>
+<ul>
+<li>Use <strong>purged K-fold</strong> for model selection and feature importance: it is fast and gives one score per configuration, which is what a search needs.</li>
+<li>Use <strong>CPCV</strong> for the final research backtest of a small number of candidate strategies, to see the distribution of outcomes across paths.</li>
+<li>Use <strong>walk-forward</strong> as a last causal check of the shortlisted strategy and to estimate operational effects (retraining cadence, model drift), not as the instrument you iterate on.</li>
+<li>Wrap the tuning in an <strong>outer</strong> purged split whenever the tuned score is reported, and log every trial for the deflation step.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Tuning is a CV inside the backtest: the inner splitter must be purged and embargoed and receive the matching <code>t1</code>.</li>
+<li>Search scale parameters with log-uniform draws; a uniform draw on $[10^{-2},10^2]$ puts 99% of its mass above 1.</li>
+<li>Route sample weights to both the fit (<code>clf__sample_weight</code> in a pipeline) and the scorer.</li>
+<li>The best inner score is a maximum and is biased upwards by about $s\,\mathbb E[\max Z_i]$; report an outer, nested score.</li>
+<li>Negative log-loss is proper, rewards calibration and punishes confident errors, so it ranks models closer to their P&amp;L than accuracy; F1 suits imbalanced meta-labels.</li>
+<li>Every configuration is a trial: log them all so the final result can be deflated.</li>
+</ul>

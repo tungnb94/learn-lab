@@ -305,7 +305,7 @@
     pane.innerHTML = `
       <div class="lesson-wrap">
         <details class="toc"${matchMedia("(min-width:1241px)").matches ? " open" : ""}><summary class="eyebrow">On this page</summary><ol id="toc"></ol></details>
-        <article class="prose" id="lesson">${l.html ? `<p class="meta">Lesson ${i + 1} of ${m.lessons.length} · ${l.minutes} min read</p><h1 class="lesson-t">${esc(l.title)}</h1>${l.html}` : extLesson(l, i, m.lessons.length)}</article>
+        <article class="prose" id="lesson">${l.html ? ownLesson(l, i, m.lessons.length) : extLesson(l, i, m.lessons.length)}</article>
       </div>
       <div class="lesson-foot">
         ${st.lessons[l.id]
@@ -331,6 +331,16 @@
     return `<details class="excerpt"><summary><strong>Original pages:</strong> ${esc(x.label)} <span class="meta">(${esc(x.pages)}) · on this computer only</span></summary>
       <div class="excerpt-pages">${x.imgs.map(im => `<img loading="lazy" src="local/${esc(im.src)}" width="${im.w}" height="${im.h}" alt="${esc(x.label)}">`).join("")}</div>
       <p class="meta">${esc(x.source)}. Shown from your local copy for personal study; not part of the public site.</p></details>`;
+  }
+
+  // A lesson written on the site. With a full written lesson (data/<subject>/r/), the short version folds into a summary
+  // block and the full lesson is the main text.
+  function ownLesson(l, i, n) {
+    const reading = S.readings[l.id] || "";
+    const head = `<p class="meta">Lesson ${i + 1} of ${n} · ${reading ? "full lesson" : `${l.minutes} min read`}</p><h1 class="lesson-t">${esc(l.title)}</h1>`;
+    if (!reading) return head + l.html;
+    return head + `<details class="excerpt short-v"><summary><strong>Short version</strong> <span class="meta">(≈ ${l.minutes} min, the overview this lesson started as)</span></summary>${l.html}</details>
+      <div class="reading"><p class="reading-h">Full lesson</p>${reading}</div>`;
   }
 
   // A lesson that follows an external course: links out, plus original focus notes (what to watch for, what to predict first).
@@ -950,7 +960,7 @@
     index = [];
     allMods().forEach(m => {
       index.push({ t: m.title, k: "Module", h: `#/m/${m.id}/learn`, x: m.title + " " + m.summary });
-      m.lessons.forEach((l, i) => index.push({ t: l.title, k: "Lesson · " + m.title, h: `#/m/${m.id}/learn/${i}`, x: l.title + " " + strip(l.html || ((l.focus || "") + " " + (S.readings[l.id] || ""))) }));
+      m.lessons.forEach((l, i) => index.push({ t: l.title, k: "Lesson · " + m.title, h: `#/m/${m.id}/learn/${i}`, x: l.title + " " + strip((l.html || l.focus || "") + " " + (S.readings[l.id] || "")) }));
       m.cheatsheet.forEach(c => index.push({ t: c.term, k: "Cheatsheet · " + m.title, h: `#/m/${m.id}/cheatsheet`, x: c.term + " " + (c.note || "") }));
       (m.questions || []).forEach((q, i) => index.push({ t: strip(q.prompt).slice(0, 90), k: TYPE_LABEL[q.type] + " question · " + m.title, h: `#/m/${m.id}/questions/${i}`, x: strip(q.prompt) }));
       (m.problems || []).forEach((p, i) => index.push({ t: p.title, k: "Problem · " + m.title, h: `#/m/${m.id}/problems/${i}`, x: p.title + " " + strip(p.stem) }));

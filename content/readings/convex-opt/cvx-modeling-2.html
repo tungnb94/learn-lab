@@ -1,0 +1,145 @@
+<p>This lesson covers Boyd &amp; Vandenberghe §6.3 (regularized approximation: §6.3.1–6.3.3) and §6.5.4 (sparse descriptions and basis pursuit), section by section, in the book's notation. The matching EE364a slides are the "regularized approximation" part of deck 6; the EE364b deck on $\ell_1$ methods for convex-cardinality problems develops the sparsity heuristic further.</p>
+
+<h3>Bi-criterion formulation (§6.3.1)</h3>
+<p>The previous lesson either made the residual small (norm approximation) or made $x$ small subject to exact equations (least norm). Regularized approximation wants both at once: a vector $x$ that is small, if possible, and that also makes $Ax-b$ small. Two objectives, so it is a convex <em>vector</em> optimization problem:</p>
+$$\text{minimize (w.r.t. }\mathbf{R}^2_+)\quad\big(\|Ax-b\|,\ \|x\|\big).\qquad(6.7)$$
+<p>The two norms may differ: the first lives on $\mathbf{R}^m$ and measures the residual, the second lives on $\mathbf{R}^n$ and measures $x$.</p>
+<p>The solution of (6.7) is not one point but the <strong>optimal trade-off curve</strong> (the Pareto frontier): the plot of $\|Ax-b\|$ against $\|x\|$ over Pareto optimal $x$. It says how large one objective must be for the other to be small. Its two endpoints:</p>
+<ul>
+<li><strong>Smallest $\|x\|$.</strong> The minimum of $\|x\|$ is $0$, reached only at $x=0$, where the residual norm is $\|b\|$.</li>
+<li><strong>Smallest residual.</strong> Let $C$ be the set of minimizers of $\|Ax-b\|$ with no restriction on $x$. A point of $C$ with the smallest $\|x\|$ is Pareto optimal and gives the other endpoint. When both norms are Euclidean this point is unique and equals $x=A^\dagger b$, where $A^\dagger$ is the pseudo-inverse: among all least-squares solutions, the one with the smallest Euclidean norm.</li>
+</ul>
+<p>Points of $C$ that are not of minimum norm are <em>not</em> Pareto optimal: another point of $C$ has the same residual and a smaller $x$.</p>
+
+<h3>Regularization (§6.3.2)</h3>
+<p><em>Regularization</em> is the usual scalarization of (6.7): add a weighted multiple of the second objective to the first. Two common forms:</p>
+$$\text{minimize}\quad\|Ax-b\|+\gamma\|x\|\qquad(6.8)$$
+<p>with $\gamma\gt0$, whose solutions trace the optimal trade-off curve as $\gamma$ runs over $(0,\infty)$; and, especially with Euclidean norms, the weighted sum of squares</p>
+$$\text{minimize}\quad\|Ax-b\|^2+\delta\|x\|^2\qquad(6.9)$$
+<p>with $\delta\gt0$. Squaring each objective is a monotone change, so (6.9) traces the same Pareto points with a different parametrization: the weight is not the same number, but the curve is. Either way the extra term is a penalty on the size of $x$.</p>
+
+<h4>Interpretations</h4>
+<ul>
+<li><strong>Estimation:</strong> the term $\gamma\|x\|$ encodes the prior knowledge that $\|x\|$ is not too large.</li>
+<li><strong>Design:</strong> it adds the cost of using large design variables to the cost of missing the target.</li>
+<li><strong>Model validity:</strong> $y=Ax$ may only approximate a true relation $y=f(x)$, accurately for small $x$. To have $f(x)\approx b$ we need $Ax\approx b$ <em>and</em> $x$ small enough that $f(x)\approx Ax$.</li>
+<li><strong>Uncertainty in $A$:</strong> a large $x$ is one for which a perturbation of $A$ changes $Ax$ a lot. The next lesson shows that robust approximation under variation of $A$ produces exactly such penalties.</li>
+<li><strong>Ill-conditioned square systems:</strong> when $A$ is square but nearly singular (or singular), regularization compromises between solving $Ax=b$ exactly and keeping $x$ of reasonable size.</li>
+</ul>
+<p>A later lesson shows the statistical version: a regularization term is the negative log of a prior density (MAP estimation).</p>
+
+<h4>Tikhonov regularization</h4>
+<p>The most common case is (6.9) with Euclidean norms:</p>
+$$\text{minimize}\quad\|Ax-b\|_2^2+\delta\|x\|_2^2=x^T(A^TA+\delta I)x-2b^TAx+b^Tb.\qquad(6.10)$$
+<p>Setting the gradient $2(A^TA+\delta I)x-2A^Tb$ to zero gives the analytical solution</p>
+$$x=(A^TA+\delta I)^{-1}A^Tb .$$
+<p>Since $A^TA\succeq0$, the matrix $A^TA+\delta I$ is positive definite for every $\delta\gt0$. No assumption on the rank or the shape of $A$ is needed, unlike plain least squares.</p>
+<div class="thm"><p><strong>Tikhonov through the SVD.</strong> Let $A=\sum_{i=1}^r\sigma_iu_iv_i^T$ be the (compact) singular value decomposition, $r=\operatorname{rank}A$. Then</p>
+$$x_{\rm tik}=\sum_{i=1}^r\frac{\sigma_i}{\sigma_i^2+\delta}\,(u_i^Tb)\,v_i .$$</div>
+<p><em>Proof.</em> Complete $v_1,\dots,v_r$ to an orthonormal basis $v_1,\dots,v_n$ of $\mathbf{R}^n$. Then $A^TA+\delta I=\sum_{i\le r}(\sigma_i^2+\delta)v_iv_i^T+\sum_{i\gt r}\delta v_iv_i^T$, whose inverse has the same eigenvectors and reciprocal eigenvalues. And $A^Tb=\sum_{i\le r}\sigma_i(u_i^Tb)v_i$ has no component along $v_i$, $i\gt r$. Multiplying gives the formula. $\blacksquare$</p>
+<p>Compare least squares, which (for full column rank) is $\sum_i\sigma_i^{-1}(u_i^Tb)v_i$. Tikhonov multiplies the $i$th term by the <em>filter factor</em> $\sigma_i^2/(\sigma_i^2+\delta)$: close to $1$ when $\sigma_i^2\gg\delta$, close to $0$ when $\sigma_i^2\ll\delta$. Directions in which $A$ is strong are kept; weak directions, in which a small change in $b$ would cause a large change in $x$, are damped.</p>
+<div class="ex"><p><strong>Filter factors on a $2\times2$ example.</strong> Take $A=\operatorname{diag}(2,\,0.1)$, $b=(2,\,0.2)$, $\delta=0.01$. Least squares gives $x=(2/2,\ 0.2/0.1)=(1,\,2)$. Tikhonov acts coordinate by coordinate:</p>
+$$x_1=\frac{2}{4+0.01}\cdot2=\frac{4}{4.01}\approx0.9975,\qquad x_2=\frac{0.1}{0.01+0.01}\cdot0.2=1 .$$
+<p>The filter factors are $4/4.01\approx0.998$ in the strong direction and $0.01/0.02=0.5$ in the weak one. A $\delta$ that is negligible against $\sigma_1^2=4$ halves the coefficient along the weak direction. The residual rises from $0$ to about $0.100$ and $\|x\|_2$ falls from $\sqrt5\approx2.236$ to about $1.412$.</p></div>
+
+<h4>Smoothing regularization</h4>
+<p>Instead of penalizing the size of $x$ we can penalize $\|Dx\|$ for a matrix $D$. Often $D$ is a discrete first or second derivative, and $\|Dx\|$ measures how much $x$ varies. Suppose $x_i$ is a physical quantity (say temperature) at the point $i/n$ of $[0,1]$. The first derivative near $i/n$ is about $n(x_{i+1}-x_i)$, and the second derivative is about the second difference</p>
+$$n\big(n(x_{i+1}-x_i)-n(x_i-x_{i-1})\big)=n^2(x_{i+1}-2x_i+x_{i-1}).$$
+<p>Stacking these gives the tridiagonal Toeplitz matrix $\Delta\in\mathbf{R}^{(n-2)\times n}$ whose $i$th row is $n^2(0,\dots,0,1,-2,1,0,\dots,0)$ with the $1,-2,1$ in positions $i,i+1,i+2$. Then $\|\Delta x\|_2^2$ is a measure of the mean-square curvature of the quantity over $[0,1]$, and</p>
+$$\text{minimize}\quad\|Ax-b\|_2^2+\delta\|\Delta x\|_2^2$$
+<p>trades fit to the data against smoothness, with $\delta$ setting the balance or, swept over its range, tracing the fit-versus-smoothness curve. Several terms can be combined, for example</p>
+$$\text{minimize}\quad\|Ax-b\|_2^2+\delta\|\Delta x\|_2^2+\eta\|x\|_2^2,$$
+<p>where $\delta\ge0$ controls smoothness and $\eta\ge0$ controls size.</p>
+
+<div class="ex"><p><strong>Optimal input design (Example 6.3).</strong> A system with scalar input $u(0),\dots,u(N)$ and output $y(0),\dots,y(N)$ related by convolution,</p>
+$$y(t)=\sum_{\tau=0}^th(\tau)u(t-\tau),\qquad t=0,1,\dots,N,$$
+<p>where $h$ is the impulse response. Three goals, each a quadratic:</p>
+<ul>
+<li>tracking a desired output $y_{\rm des}$: $J_{\rm track}=\frac1{N+1}\sum_{t=0}^N(y(t)-y_{\rm des}(t))^2$;</li>
+<li>a small input: $J_{\rm mag}=\frac1{N+1}\sum_{t=0}^Nu(t)^2$;</li>
+<li>small input variations: $J_{\rm der}=\frac1N\sum_{t=0}^{N-1}(u(t+1)-u(t))^2$.</li>
+</ul>
+<p>Since $y$ is linear in $u$, minimizing $J_{\rm track}+\delta J_{\rm der}+\eta J_{\rm mag}$ with $\delta,\eta\gt0$ is a regularized least-squares problem of the form above. The book uses $N=200$ and $h(t)=\frac19(0.9)^t(1-0.4\cos(2t))$.</p>
+<p><strong>The picture (Figure 6.6).</strong> Three rows of input/output plots. With $\delta=0$, $\eta=0.005$ the output tracks the target well, but the input is large (its plot needs a vertical range of about $-10$ to $5$) and changes rapidly. With $\delta=0$, $\eta=0.05$ the input is smaller (its plot fits in $\pm4$) and tracking is somewhat worse. With $\delta=0.3$, $\eta=0.05$ the input becomes much smoother while tracking barely deteriorates. The third term buys a lot of smoothness for little loss of fit.</p></div>
+
+<h4>$\ell_1$-norm regularization</h4>
+<p>Regularizing with the $\ell_1$-norm is a heuristic for <em>sparse</em> solutions:</p>
+$$\text{minimize}\quad\|Ax-b\|_2+\gamma\|x\|_1 .\qquad(6.11)$$
+<p>Sweeping $\gamma$ traces the trade-off curve between $\|Ax-b\|_2$ and $\|x\|_1$, which serves as a stand-in for the curve between $\|Ax-b\|_2$ and $\operatorname{card}(x)$, the number of nonzero entries. Problem (6.11) is an SOCP:</p>
+$$\begin{array}{ll}\text{minimize} & t+\gamma\mathbf{1}^Ts\\ \text{subject to} & \|Ax-b\|_2\le t,\quad -s\preceq x\preceq s.\end{array}$$
+<p><strong>Why exact zeros appear.</strong> The mechanism is the same as for $\ell_1$ residuals in the previous lesson: $|x_i|$ has a kink at $0$, so a coefficient stays at exactly $0$ unless the marginal gain in fit exceeds the constant marginal cost. The scalar version shows it cleanly. Minimizing $(x-\beta)^2+\lambda|x|$ over $x\in\mathbf{R}$ gives the <em>soft threshold</em></p>
+$$x^\star=\operatorname{sign}(\beta)\max\big(|\beta|-\lambda/2,\,0\big),$$
+<p>by the same subgradient argument as the Huber identity of the previous lesson; for $|\beta|\le\lambda/2$ the answer is exactly zero. The quadratic penalty, $(x-\beta)^2+\lambda x^2$, gives $x^\star=\beta/(1+\lambda)$, which shrinks but is never zero unless $\beta$ is. For example with $\beta=0.3$ and $\lambda=1$: soft threshold gives $0$, ridge gives $0.15$.</p>
+<p>The same argument gives the point where the solution of (6.11) leaves zero. At $x=0$ (and $b\ne0$) the first term is differentiable with gradient $-A^Tb/\|b\|_2$, so $x=0$ is optimal exactly when $0\in-A^Tb/\|b\|_2+\gamma[-1,1]^n$, that is when</p>
+$$\gamma\ \ge\ \|A^Tb\|_\infty/\|b\|_2 .$$
+<p>(With the squared form $\tfrac12\|Ax-b\|_2^2+\lambda\|x\|_1$ the threshold is $\lambda\ge\|A^Tb\|_\infty$.) Above this value nothing is selected; as $\gamma$ falls, coefficients enter.</p>
+
+<div class="ex"><p><strong>Regressor selection (Example 6.4).</strong> Given candidate regressors (the columns of $A\in\mathbf{R}^{m\times n}$) and $b$, fit $b$ with at most $k\lt n$ of them:</p>
+$$\begin{array}{ll}\text{minimize} & \|Ax-b\|_2\\ \text{subject to} & \operatorname{card}(x)\le k.\end{array}$$
+<p>This is a hard combinatorial problem. The exact method checks every sparsity pattern with $k$ nonzeros: for each, keep the corresponding columns $\tilde A$ and solve the least-squares problem in $\tilde x$; there are $n!/(k!(n-k)!)$ patterns. The heuristic: solve (6.11) for a range of $\gamma$, find the smallest $\gamma$ whose solution has $\operatorname{card}(x)=k$, freeze that sparsity pattern, and re-solve least squares on it (the "polishing" step, which removes the shrinkage the $\ell_1$ term caused).</p>
+<p><strong>The picture (Figure 6.7).</strong> For $A\in\mathbf{R}^{10\times20}$, $\operatorname{card}(x)$ (vertical, $0$ to $10$) is plotted against $\|Ax-b\|_2$ (horizontal, $0$ to $4$). One curve joins the globally Pareto optimal points found by enumeration; another joins the points found with the $\ell_1$ heuristic. The heuristic points can only be on or to the right of the exact ones (same cardinality, at least as much residual); at $\operatorname{card}(x)=1$ the heuristic finds the global optimum.</p>
+<p>The same idea, at much larger scale, is basis pursuit (§6.5.4 below).</p></div>
+
+<h3>Reconstruction, smoothing, and de-noising (§6.3.3)</h3>
+<p>A special case of the bi-criterion problem with its own vocabulary. A signal $x\in\mathbf{R}^n$ holds samples of a function of time at evenly spaced points, and is assumed not to vary too fast, so typically $x_i\approx x_{i+1}$. (Images and video work the same way in two or more dimensions.) We observe a corrupted version</p>
+$$x_{\rm cor}=x+v,$$
+<p>where the noise $v$ is unknown, small and, unlike the signal, rapidly varying. Estimating $x$ from $x_{\rm cor}$ is called <em>reconstruction</em> or <em>de-noising</em>, and since most methods smooth $x_{\rm cor}$, also <em>smoothing</em>. A simple formulation:</p>
+$$\text{minimize (w.r.t. }\mathbf{R}^2_+)\quad\big(\|\hat x-x_{\rm cor}\|_2,\ \phi(\hat x)\big),\qquad(6.12)$$
+<p>with variable $\hat x$, where the convex function $\phi:\mathbf{R}^n\to\mathbf{R}$, the <em>regularization function</em> or <em>smoothing objective</em>, measures roughness. We want $\hat x$ close to the data and smooth. Problem (6.12) is a convex bi-criterion problem; its Pareto points are found by scalarization.</p>
+
+<h4>Quadratic smoothing</h4>
+<p>The simplest choice is</p>
+$$\phi_{\rm quad}(x)=\sum_{i=1}^{n-1}(x_{i+1}-x_i)^2=\|Dx\|_2^2,$$
+<p>with the bidiagonal $D\in\mathbf{R}^{(n-1)\times n}$ whose $i$th row has $-1$ in position $i$ and $1$ in position $i+1$. The trade-off between $\|\hat x-x_{\rm cor}\|_2$ and $\|D\hat x\|_2$ is traced by minimizing $\|\hat x-x_{\rm cor}\|_2^2+\delta\|D\hat x\|_2^2$ over $\delta\gt0$. Setting the gradient $2(\hat x-x_{\rm cor})+2\delta D^TD\hat x$ to zero,</p>
+$$\hat x=(I+\delta D^TD)^{-1}x_{\rm cor}.$$
+<p>The matrix $I+\delta D^TD$ is tridiagonal, so this linear system is solved in $O(n)$ operations.</p>
+<div class="ex"><p><strong>Quadratic smoothing example (Figures 6.8–6.10).</strong> The book takes a smooth signal $x\in\mathbf{R}^{4000}$ and a noisy $x_{\rm cor}$. On the trade-off curve of $\|D\hat x\|_2$ against $\|\hat x-x_{\rm cor}\|_2$ (Figure 6.9), the left end is $\hat x=x_{\rm cor}$, with $\|Dx_{\rm cor}\|_2=4.4$; the right end is $\hat x=0$, with $\|\hat x-x_{\rm cor}\|_2=\|x_{\rm cor}\|_2=16.2$. The curve has a clear knee near $\|\hat x-x_{\rm cor}\|_2\approx3$. Figure 6.10 shows reconstructions at distances $8$, $3$ and $1$ from $x_{\rm cor}$: the one at the knee ($3$) is the best; at $8$ the signal is over-smoothed, at $1$ too much noise remains.</p></div>
+
+<h4>Total variation reconstruction</h4>
+<p>Quadratic smoothing works well when the true signal is very smooth and the noise is fast. Any fast variation of the signal itself, such as a jump, is smoothed away along with the noise. Replacing the square by an absolute value fixes this:</p>
+$$\phi_{\rm tv}(\hat x)=\sum_{i=1}^{n-1}|\hat x_{i+1}-\hat x_i|=\|D\hat x\|_1,$$
+<p>the <strong>total variation</strong> of $\hat x$. Like $\phi_{\rm quad}$ it is large for rapidly varying signals, but it charges a large single difference linearly instead of quadratically. A jump of size $J$ in one step costs $J$ in total variation; spreading it over $k$ steps also costs $J$ in total variation but $J^2/k$ in $\phi_{\rm quad}$, which strongly prefers spreading. Total variation has no such preference, and it has the $\ell_1$ tendency to set many differences exactly to zero: the result is piecewise constant, with sharp edges kept.</p>
+<div class="ex"><p><strong>A four-sample step, by hand.</strong> Take $x_{\rm cor}=(0,0,1,1)$, a clean step, and compare the two smoothers with weight $1$.</p>
+<p><em>Quadratic:</em> solve $(I+D^TD)\hat x=x_{\rm cor}$ with</p>
+$$I+D^TD=\begin{bmatrix}2&amp;-1&amp;0&amp;0\\-1&amp;3&amp;-1&amp;0\\0&amp;-1&amp;3&amp;-1\\0&amp;0&amp;-1&amp;2\end{bmatrix}.$$
+<p>By symmetry $\hat x=(a,c,1-c,1-a)$. Row 1: $2a-c=0$. Row 2: $-a+3c-(1-c)=0$, i.e. $-a+4c=1$. So $c=2a$, $7a=1$, and $\hat x=(1/7,\,2/7,\,5/7,\,6/7)\approx(0.143,0.286,0.714,0.857)$: the step has become a ramp.</p>
+<p><em>Total variation:</em> minimize $\|\hat x-x_{\rm cor}\|_2^2+\|D\hat x\|_1$. Try a step $\hat x=(c,c,d,d)$ with $d\gt c$: the objective is $2c^2+2(1-d)^2+(d-c)$, minimized at $c=1/4$, $d=3/4$. To confirm that no other shape does better, check the optimality condition $0\in2(\hat x-x_{\rm cor})+D^Ts$ with $s_i\in\partial|(D\hat x)_i|$. Here $2(\hat x-x_{\rm cor})=(0.5,0.5,-0.5,-0.5)$ and $D^Ts=(-s_1,\ s_1-s_2,\ s_2-s_3,\ s_3)$, so $s=(0.5,1,0.5)$. The middle entry must equal $\operatorname{sign}(d-c)=1$, and it does; the others need only lie in $[-1,1]$ because those differences are zero. So $\hat x=(0.25,0.25,0.75,0.75)$: the jump shrinks but stays a jump.</p>
+<p>With noise inside the flat parts, $x_{\rm cor}=(0.1,-0.1,1.1,0.9)$ and weight $0.5$, total variation returns $(0.125,0.125,0.875,0.875)$: the within-segment noise is gone and the edge is intact. Quadratic smoothing with weight $1$ returns approximately $(0.186,0.271,0.729,0.814)$, again a ramp.</p></div>
+<div class="ex"><p><strong>Total variation example (Figures 6.11–6.14).</strong> The book's signal $x\in\mathbf{R}^{2000}$ is mostly smooth with a few jumps; the noise is fast. Quadratic smoothing (Figure 6.12, at $\|\hat x-x_{\rm cor}\|_2=10$, $7$, $4$) either smooths out the jumps along with the noise ($10$), or leaves a lot of noise while still rounding the jumps ($4$); the middle one is the best compromise and still rounds them. Total variation (trade-off curve in Figure 6.13, reconstructions at $\|D\hat x\|_1=5$, $8$, $10$ in Figure 6.14) keeps the sharp transitions at every level: at $5$ some of the slowly varying parts of the signal are flattened out, at $10$ the noise reduction is not quite enough, and $8$ sits between the two.</p></div>
+
+<h3>Sparse descriptions and basis pursuit (§6.5.4)</h3>
+<p>This subsection belongs to the function-fitting section, which a later lesson covers in full. All that is needed here is its setting: a family of basis functions $f_1,\dots,f_n$, and the functions $f=x_1f_1+\dots+x_nf_n$ parametrized by the coefficient vector $x\in\mathbf{R}^n$; the subspace they span is $\mathcal F$. Fitting data $(u_i,y_i)$ means choosing $x$ so that $f(u_i)\approx y_i$, and $f(u_i)$ is linear in $x$.</p>
+<p>In <strong>basis pursuit</strong> the number of basis functions is very large, the family is linearly dependent (an <em>over-complete basis</em>, or <em>dictionary</em>), and we look for a good fit that uses only a few of them. The name says it: we pursue a small basis inside the big one. We want $f(u_i)\approx y_i$, $i=1,\dots,m$, with $\operatorname{card}(x)$ small. Writing $\mathcal B=\{i\mid x_i\ne0\}$ for the chosen elements,</p>
+$$f=x_1f_1+\dots+x_nf_n=\sum_{i\in\mathcal B}x_if_i$$
+<p>is a <strong>sparse description</strong> of the data. Mathematically this is the regressor selection problem of §6.3.2 (the book's text points to §6.4 at this spot, but the regressor selection problem is Example 6.4 in §6.3.2, which is most likely what was meant); the interpretation and the scale differ.</p>
+<p>Uses include de-noising, smoothing and compression. For compression, sender and receiver share the dictionary; the sender transmits only the nonzero coefficients (to some precision), and the receiver rebuilds an approximation of the signal from them.</p>
+<p>The standard approach is the same $\ell_1$ heuristic as for regressor selection, now with a squared fit term. First solve</p>
+$$\text{minimize}\quad\sum_{i=1}^m\big(f(u_i)-y_i\big)^2+\gamma\|x\|_1,\qquad(6.18)$$
+<p>where $\gamma\gt0$ trades fit against sparsity. Its solution $\hat x$ can be used directly, or <em>refined</em>: set $\mathcal B=\{i\mid\hat x_i\ne0\}$ and solve the least-squares problem</p>
+$$\text{minimize}\quad\sum_{i=1}^m\big(f(u_i)-y_i\big)^2$$
+<p>over $x_i$, $i\in\mathcal B$, with $x_i=0$ for $i\notin\mathcal B$. Dictionaries with $n$ of order $10^4$ or much more are common, so practical solvers for (6.18) must exploit the structure of the dictionary.</p>
+
+<h4>Time-frequency analysis via basis pursuit</h4>
+<p>Signals on $[0,1]$, with the variable written $t$ (time). Each dictionary element is a Gaussian-windowed sinusoid, a <em>Gabor function</em>:</p>
+$$e^{-(t-\tau)^2/\sigma^2}\cos(\omega t+\phi),$$
+<p>with width $\sigma\gt0$, center time $\tau$, frequency $\omega\ge0$ and phase $\phi$. The book fixes $\sigma=0.05$ and uses</p>
+$$\tau=0.002k,\ k=0,\dots,500,\qquad\omega=5k,\ k=0,\dots,30.$$
+<p>For each $\tau$ there is one element with $\omega=0$ (phase $0$) and, for each of the 30 nonzero frequencies, a cosine and a sine element (phase $0$ and $\pi/2$). That is $1+2\cdot30=61$ elements per time and $501\times61=30561$ elements in all, labelled $f_{\tau,\omega,c}$ ($\omega=0,5,\dots,150$) and $f_{\tau,\omega,s}$ ($\omega=5,\dots,150$). <strong>The picture (Figure 6.21)</strong>: three cosine elements centered at $\tau=0.5$, with $\omega=0$ (a plain Gaussian bump), $75$ and $150$ (oscillations under the same bump, faster for higher $\omega$).</p>
+<p>A selected element $f_{\tau,\omega,\cdot}$ means "the signal contains frequency $\omega$ around time $\tau$", so basis pursuit with this dictionary is a time-frequency analysis.</p>
+<div class="ex"><p><strong>The signal and the result (Figures 6.22–6.23).</strong> The signal is</p>
+$$y(t)=a(t)\sin\theta(t),\qquad a(t)=1+0.5\sin(11t),\qquad\theta(t)=30\sin(5t),$$
+<p>chosen because it is easy to describe and its frequency content changes over time. $a$ is the amplitude and $\theta$ the total phase; the instantaneous frequency is</p>
+$$\omega(t)=\left|\frac{d\theta}{dt}\right|=150|\cos(5t)|.$$
+<p>The data are $501$ samples $t_k=0.005k$, $y_k=y(t_k)$, $k=0,\dots,500$. (As printed this grid runs to $t=2.5$, not over $[0,1]$; the book has the same inconsistency, and a spacing of $0.002$, matching the pulse times, would cover $[0,1]$.) Solving (6.18) with $\gamma=1$ gives a coefficient vector with only $42$ nonzeros out of $30561$. Refitting by least squares on those $42$ elements gives $\hat y$, and the relative error</p>
+$$\frac{(1/501)\sum_{i=1}^{501}(y(t_i)-\hat y(t_i))^2}{(1/501)\sum_{i=1}^{501}y(t_i)^2}=2.6\cdot10^{-4}.$$
+<p><strong>The picture.</strong> In Figure 6.22, $y$ and $\hat y$ are indistinguishable on the top plot, and the error on the bottom plot is drawn on a vertical scale of $\pm0.05$, against $\pm1.5$ for the signal. In Figure 6.23, each of the 42 selected elements is drawn as a circle at its $(\tau,\omega)$, over the curve $150|\cos(5t)|$: the circles follow the instantaneous frequency closely. Forty-two numbers recover the time-varying spectrum of the signal.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Regularized approximation is the bi-criterion problem $(\|Ax-b\|,\|x\|)$. Its trade-off curve runs from $x=0$ (residual $\|b\|$) to the minimum-norm minimizer of the residual ($A^\dagger b$ in the Euclidean case). Weighted sums, plain or squared, trace it.</li>
+<li>Tikhonov: $x=(A^TA+\delta I)^{-1}A^Tb=\sum_i\frac{\sigma_i}{\sigma_i^2+\delta}(u_i^Tb)v_i$, no rank condition needed; filter factors $\sigma_i^2/(\sigma_i^2+\delta)$ damp the weak directions.</li>
+<li>Penalizing $\|Dx\|$ (first or second differences) regularizes toward smooth solutions; several penalty terms can be combined.</li>
+<li>$\ell_1$ regularization, $\|Ax-b\|_2+\gamma\|x\|_1$, is an SOCP and a heuristic for the cardinality trade-off: soft thresholding produces exact zeros, nothing enters until $\gamma\lt\|A^Tb\|_\infty/\|b\|_2$, and a least-squares refit on the selected pattern removes the shrinkage.</li>
+<li>Quadratic smoothing $\hat x=(I+\delta D^TD)^{-1}x_{\rm cor}$ turns jumps into ramps; total variation $\|D\hat x\|_1$ gives piecewise-constant reconstructions that keep edges.</li>
+<li>Basis pursuit is regressor selection with a huge over-complete dictionary: $\ell_1$-regularized least squares, then refit. With Gabor functions it yields a sparse time-frequency description (42 of 30561 elements in the book's example).</li>
+</ul>

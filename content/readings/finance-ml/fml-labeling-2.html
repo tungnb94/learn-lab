@@ -1,0 +1,107 @@
+<p>This lesson covers the triple-barrier labeling method, labeling with a known side, and the dropping of rare labels, from López de Prado, <em>Advances in Financial Machine Learning</em> (AFML), ch. 3.</p>
+
+<h3>The triple-barrier method</h3>
+<p>The previous lesson showed that a fixed-horizon label ignores the path and does not match how positions are closed. The triple-barrier method labels each event by the first of three exit conditions to occur, which is how a position with a profit target, a stop-loss and a maximum holding period is actually managed.</p>
+<div class="thm"><p><strong>Definition (triple barrier).</strong> For an event starting at $t_{i,0}$ with price $P_{t_{i,0}}$ and volatility estimate $\hat\sigma_{t_{i,0}}$ (the causal estimate of the previous lesson), and parameters $u,\ell\ge0$ and $h\gt0$, define</p>
+<ul>
+<li>the <strong>upper horizontal barrier</strong> (profit-taking) at $P_{t_{i,0}}\exp(u\,\hat\sigma_{t_{i,0}})$;</li>
+<li>the <strong>lower horizontal barrier</strong> (stop-loss) at $P_{t_{i,0}}\exp(-\ell\,\hat\sigma_{t_{i,0}})$;</li>
+<li>the <strong>vertical barrier</strong> at $t_{i,0}+h$ (in bars or in calendar time), the maximum holding period.</li>
+</ul>
+<p>Let $t_{i,1}$ be the time of the first touch of any of the three. The label is</p>
+$$y_i=\begin{cases}+1 & \text{upper barrier touched first}\\ -1 & \text{lower barrier touched first}\\ \operatorname{sign}\big(r_{t_{i,0},t_{i,1}}\big)\ \text{or}\ 0 & \text{vertical barrier touched first.}\end{cases}$$</div>
+<p>Equivalently, in terms of the log return $x_t=\log(P_t/P_{t_{i,0}})$, the horizontal barriers are the levels $+u\hat\sigma_{t_{i,0}}$ and $-\ell\hat\sigma_{t_{i,0}}$, and $t_{i,1}=\min\{t\gt t_{i,0}:x_t\ge u\hat\sigma\ \text{or}\ x_t\le-\ell\hat\sigma\}\wedge(t_{i,0}+h)$.</p>
+
+<h4>The vertical case</h4>
+<p>When the holding period expires before either horizontal barrier is touched, two conventions are in use. Assigning 0 creates a third class, "no conviction": the price did not move decisively in either direction. Assigning the sign of the return at $t_{i,1}$ keeps the problem binary, at the cost of positive and negative classes that contain many small, noisy moves. Which one fits depends on the use: a model that decides whether to trade at all benefits from the 0 class; a model whose output is always a position prefers the binary form.</p>
+
+<h4>Configurations</h4>
+<p>Each barrier can be switched off (a horizontal barrier by setting $u=0$ or $\ell=0$ to mean "inactive", a vertical one by setting $h=\infty$). Writing the configuration as [upper, lower, vertical] with 1 for active, the useful ones are:</p>
+<ul>
+<li>$[1,1,1]$: the standard case; a position with a target, a stop and a time limit.</li>
+<li>$[0,0,1]$: only the vertical barrier, which recovers the fixed-horizon label of the previous lesson (with the sign convention at expiry).</li>
+<li>$[1,1,0]$: no time limit; wait for a decisive move. Labels are never 0, but $t_{i,1}$ can be very far away and some events never resolve within the sample.</li>
+<li>$[1,0,1]$ or $[0,1,1]$: a target with a time limit but no stop (or the reverse), for asymmetric exit rules.</li>
+<li>$[1,0,0]$, $[0,1,0]$: a single horizontal barrier and no time limit; rarely sensible, since the position may be held indefinitely.</li>
+</ul>
+
+<div class="ex"><p><strong>Two events by hand.</strong> Bar closes $100,\ 101.2,\ 100.5,\ 102.3,\ 101.0,\ 99.4,\ 98.9$ at bars 0–6.</p>
+<p><em>Event at bar 0.</em> $\hat\sigma=1\%$, $u=\ell=2$, vertical barrier 5 bars later (bar 5). The horizontal barriers are $\pm2\%$ in log return. The log returns from bar 0 are $0,\ 1.193\%,\ 0.499\%,\ 2.274\%,\dots$ At bar 3, $2.274\%\ge2\%$: the upper barrier is touched first. Label $y=+1$, end time $t_1=$ bar 3, return $2.274\%$.</p>
+<p><em>Event at bar 4.</em> $\hat\sigma=1.2\%$, barriers $\pm2.4\%$, vertical barrier 2 bars later (bar 6). The log returns from 101.0 are $\log(99.4/101)=-1.597\%$ and $\log(98.9/101)=-2.101\%$. Neither horizontal barrier is touched by bar 6, so the vertical barrier is touched first, with return $-2.101\%$. Label $-1$ under the sign convention or 0 under the no-conviction convention; $t_1=$ bar 6.</p></div>
+
+<h4>What the label measures: a Brownian benchmark</h4>
+<p>To see what the triple-barrier label is a function of, model the log price as a Brownian motion with drift, $x_t=\mu t+\sigma W_t$, and put the horizontal barriers at $+a$ and $-b$.</p>
+<div class="thm"><p><strong>Result (first touch, no vertical barrier).</strong> For $\mu\ne0$,</p>
+$$\mathbb{P}[\text{hit }+a\text{ before }-b]=\frac{e^{2\mu b/\sigma^2}-1}{e^{2\mu b/\sigma^2}-e^{-2\mu a/\sigma^2}},$$
+<p>and for $\mu=0$ the probability is $b/(a+b)$.</p></div>
+<p><em>Proof.</em> The process $M_t=\exp(-2\mu x_t/\sigma^2)$ is a martingale: for $\theta=-2\mu/\sigma^2$, $\mathbb{E}[e^{\theta x_t}]=\exp\big((\theta\mu+\tfrac12\theta^2\sigma^2)t\big)$ and $\theta\mu+\tfrac12\theta^2\sigma^2=-2\mu^2/\sigma^2+2\mu^2/\sigma^2=0$. The exit time $T$ from $(-b,a)$ is finite with probability one and $M$ is bounded up to $T$, so optional stopping gives $1=M_0=\mathbb{E}[M_T]=p\,e^{-2\mu a/\sigma^2}+(1-p)\,e^{2\mu b/\sigma^2}$, where $p$ is the probability of hitting $+a$ first. Solve for $p$. For $\mu=0$, $x_t$ itself is a martingale and $0=pa-(1-p)b$. $\blacksquare$</p>
+<p>In units of daily volatility ($\sigma=1$) with barriers $a=b=2$: without drift $p=0.5$; with a drift of $0.1$ standard deviations a day, $p=0.599$. With an asymmetric pair $a=2$, $b=1$ (a target twice as far as the stop) and the same drift, $p=0.402$. A label distribution far from these benchmarks on real data says something about the path (drift, mean reversion, jumps); a label distribution that matches them says the "signal" is mostly volatility.</p>
+<p>With the vertical barrier, the share of events that expire matters just as much. For driftless Brownian motion and symmetric barriers at $\pm a$, the probability of staying inside up to time $t$ has the series form</p>
+$$\mathbb{P}\Big[\sup_{s\le t}|W_s|\lt a\Big]=\frac4\pi\sum_{n\ge0}\frac{(-1)^n}{2n+1}\exp\Big(-\frac{(2n+1)^2\pi^2t}{8a^2}\Big)$$
+<p>(with $\sigma=1$; it comes from expanding the heat equation on $(-a,a)$ with absorbing ends in sine modes). With barriers at $\pm2$ daily standard deviations, the vertical share is $0.909$ for a 1-day horizon and $0.272$ for 5 days; with $\pm1$ and 5 days it is $0.003$, and with $\pm3$ and 5 days it is $0.641$. The vertical share is controlled by the ratio of barrier width to $\sqrt h$, so $u$, $\ell$ and $h$ must be chosen together.</p>
+
+<h4>Two outputs: the label and the end time</h4>
+<p>The routine returns two things per event. The <strong>label</strong> $y_i$ is the target. The <strong>end time</strong> $t_{i,1}$ defines the interval $[t_{i,0},t_{i,1}]$ over which observation $i$ uses price information. Because events are close together and holding periods are long compared with the spacing of events, intervals overlap: the labels of nearby events depend on the same returns and are not i.i.d. The overlap structure drives the uniqueness-based sample weights and the purging and embargo of cross-validation in later modules. A labeling routine that discards $t_{i,1}$ makes those corrections impossible.</p>
+
+<pre><code>import numpy as np, pandas as pd
+
+def triple_barrier(close, events, vol, u=2.0, l=2.0, h=pd.Timedelta(days=5), side=None):
+    # events: DatetimeIndex of t0; side: optional pd.Series of +1/-1 from a primary model
+    out = []
+    for t0 in events.intersection(vol.dropna().index):
+        s = 1.0 if side is None else float(side.loc[t0])
+        t_v = close.index[min(close.index.searchsorted(t0 + h), len(close) - 1)]
+        path = np.log(close.loc[t0:t_v] / close.loc[t0]) * s   # side-adjusted log return
+        trg = vol.loc[t0]
+        hit_u = path[path &gt;= u * trg].index.min() if u &gt; 0 else pd.NaT
+        hit_l = path[path &lt;= -l * trg].index.min() if l &gt; 0 else pd.NaT
+        t1 = min([t for t in (hit_u, hit_l, t_v) if pd.notna(t)])
+        ret = path.loc[t1]
+        y = np.sign(ret) if side is None else float(ret &gt; 0)   # meta-label in {0,1}
+        out.append((t0, t1, ret, y))
+    return pd.DataFrame(out, columns=["t0", "t1", "ret", "y"]).set_index("t0")
+</code></pre>
+<p>Reading the code: the vertical barrier is the first bar at or after $t_0+h$; the path is the log return from $t_0$, multiplied by the side if one is given; each horizontal barrier's first touch is the earliest bar beyond it; $t_1$ is the earliest of the three. The loop is $O(n\cdot h)$ in the number of events times the bars per holding period; for large event sets vectorise per asset with NumPy or Numba, or parallelise across assets.</p>
+
+<h4>Intrabar touches</h4>
+<p>The code checks closes only. A barrier can be crossed inside a bar and the bar can close back inside, so close-only monitoring misses touches: it understates horizontal hits and overstates the vertical class. The effect is large. Simulating driftless Brownian paths on a fine grid (390 steps a day, 20,000 paths, seed 0) with barriers at $\pm2$ daily standard deviations and a 5-day horizon, the fraction of paths that never touch was $0.284$ on the fine grid (the exact value is $0.272$; the fine grid itself still misses some touches) and $0.480$ when only the five daily closes are checked. Use each bar's high and low to detect touches. When both the high and the low cross barriers in the same bar, the order is unknown; resolve it conservatively (assume the stop was hit first) or go down to a finer bar.</p>
+
+<h3>Side and size</h3>
+<p>The <code>side</code> argument separates two questions that a single classifier conflates: which direction to bet, and whether (and how much) to bet.</p>
+<p>Without side information, the barriers are symmetric in direction and the label says which way the price went: the model must predict the side. With a side $s_i\in\{-1,+1\}$ supplied by some prior model or rule, the path is multiplied by $s_i$, so the upper barrier becomes a genuine profit-take and the lower barrier a genuine stop-loss for <em>that</em> position. The label collapses to</p>
+$$z_i=\mathbb{1}\big\{s_i\,r_{t_{i,0},t_{i,1}}\gt0\big\}\in\{0,1\}:$$
+<p>did the bet in direction $s_i$ make money? Asymmetric barriers $u\ne\ell$ now have a meaning: a trend-following rule might use a wide profit-take and a tight stop, a mean-reversion rule the opposite.</p>
+<div class="ex"><p><strong>The same path with a side.</strong> Take the first event of the earlier example, but suppose a primary rule said "short" ($s=-1$). The side-adjusted path is $0,\ -1.193\%,\ -0.499\%,\ -2.274\%$: at bar 3 it crosses $-2\%$, the stop-loss. The meta-label is $z=0$: the short bet failed, although the label without side was $+1$.</p></div>
+<p>This is the setup for <strong>meta-labeling</strong>, developed in the next lesson: a secondary model predicts whether the primary model's bet will succeed, and its probability becomes the bet size.</p>
+
+<div class="callout warn"><strong>Pitfall: barrier parameters are hyperparameters, and labels leak through them.</strong> Choosing $u$, $\ell$, $h$ and the volatility span by looking at backtest results on the full sample is model selection on the test set. Also check that $\hat\sigma_{t_{i,0}}$ uses only data up to $t_{i,0}$; a centred or full-sample volatility makes barrier widths, and therefore labels, depend on the future. Finally, intraday touches computed from close-only bars and labels that cross data gaps (halts, delistings) silently bias the class distribution. Log the share of each barrier type per year: large swings are a red flag.</div>
+
+<h4>What goes wrong on real equity data</h4>
+<ul>
+<li><strong>Gaps.</strong> A stock that closes at 100 with a stop at 97 and opens at 90 after bad news touches the stop at 90, not 97. The label is right ($-1$) but the return attached to it, if used for sizing or as a regression target, should be the gap price.</li>
+<li><strong>End of sample and delistings.</strong> The code sets the vertical barrier to the last available bar when $t_0+h$ is beyond the data. Events near the end of the sample, or near a delisting, then get labels from a shorter horizon. Drop events whose full horizon is not observed, and handle delistings with the delisting return.</li>
+<li><strong>Halts and overnight periods.</strong> A calendar vertical barrier of 5 days includes weekends and holidays; a barrier in bars does not. Be explicit about which is meant, and make sure the volatility unit matches.</li>
+<li><strong>Volatility regimes.</strong> Even with $\hat\sigma$ scaling, the vertical share moves with the error of the volatility forecast: in a volatility spike that $\hat\sigma$ has not caught up with, horizontal hits become far more frequent.</li>
+</ul>
+
+<h3>Dropping rare labels</h3>
+<p>Classifiers handle very rare classes badly: a class that appears in 1% of events contributes almost nothing to the loss, its estimated probabilities are unstable, and it is rarely worth modelling separately. AFML's rule is iterative: while the least frequent class has a share below a minimum (for example 5%) and more than two classes remain, drop the observations of that class and recompute the shares. For example, a $\{-1,0,+1\}$ labeling with shares $48\%,\ 3\%,\ 49\%$ loses the 0 class and becomes a binary problem. Merging the rare class into a neighbour is an alternative when its observations carry information about the others.</p>
+<pre><code>def drop_labels(y, min_pct=0.05):
+    while True:
+        share = y.value_counts(normalize=True)
+        if share.min() &gt; min_pct or share.size &lt; 3:
+            return y
+        y = y[y != share.idxmin()]
+</code></pre>
+<p>Report the class balance before and after. When imbalance remains, prefer class weights or balanced bagging over naive oversampling: duplicating an observation whose interval overlaps many others multiplies the overlap the later sample-weighting is trying to correct, and it puts identical rows on both sides of any cross-validation split that is not purged.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Triple barrier: profit-take at $+u\hat\sigma$, stop-loss at $-\ell\hat\sigma$ (in log return), vertical barrier at $t_{i,0}+h$; the label is set by the first touch, at time $t_{i,1}$.</li>
+<li>At the vertical barrier use the sign of the return (binary) or 0 (no conviction); configuration $[0,0,1]$ recovers the fixed-horizon label.</li>
+<li>Under Brownian motion, $\mathbb{P}[\text{upper first}]=(e^{2\mu b/\sigma^2}-1)/(e^{2\mu b/\sigma^2}-e^{-2\mu a/\sigma^2})$, $b/(a+b)$ without drift; the vertical share depends on barrier width relative to $\sqrt h$.</li>
+<li>Keep $t_{i,1}$: overlapping intervals drive sample weights and purging later.</li>
+<li>Detect touches with highs and lows; close-only monitoring raised the vertical share by about 70% in the simulation (0.48 against 0.28).</li>
+<li>With a side $s_i$ from a primary model, the label becomes $z_i=\mathbb{1}\{s_ir\gt0\}$ and asymmetric barriers become meaningful; this is the input to meta-labeling.</li>
+<li>Drop classes below a minimum share iteratively; prefer class weights to oversampling.</li>
+</ul>

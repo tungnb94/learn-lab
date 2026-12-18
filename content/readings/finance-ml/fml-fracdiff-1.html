@@ -1,0 +1,107 @@
+<p>This lesson covers the first part of AFML ch. 5 (Fractionally Differentiated Features): the stationarity–memory dilemma and the fractional difference operator with its binomial weights. The operator itself goes back to Granger &amp; Joyeux (1980) and Hosking (1981), whose papers introduced fractional differencing into time-series analysis.</p>
+
+<h3>The stationarity&ndash;memory dilemma</h3>
+<h4>Why ML wants stationary features</h4>
+<p>A supervised learner fitted on a training period is used on a later period. That only works if the joint distribution of features and labels in the later period resembles the one it was trained on. The minimal formal version of this is stationarity.</p>
+<div class="thm"><p><strong>Definition (weak stationarity, integration order).</strong> A series $\{Y_t\}$ is <em>weakly stationary</em> if its mean $\mathbb E[Y_t]$ and its autocovariances $\operatorname{Cov}(Y_t,Y_{t-k})$ do not depend on $t$. A series is <em>integrated of order one</em>, I(1), if it is not stationary but its first difference $Y_t-Y_{t-1}$ is. A random walk $Y_t=Y_{t-1}+\varepsilon_t$ with white-noise $\varepsilon_t$ is the basic example: $\operatorname{Var}(Y_t)$ grows linearly in $t$.</p></div>
+<p>A log price is close to I(1). Its unconditional mean and variance are not defined, and its range over a decade is wider than over a year. A tree that learns "if log price $\gt4.6$ then buy" has learned something about one period of history, not a rule that transfers. Feeding levels to an ML model invites exactly this kind of spurious, era-specific split.</p>
+<p>The scale of the problem is easy to compute. With a daily log-return volatility of 1%, the standard deviation of the change in log price over $n$ days is $0.01\sqrt n$: $0.16$ after one year (252 days) and $0.5$ after ten years (2,500 days). A ten-year training sample therefore typically spans a range of log prices of the order of $\pm0.5$, a factor of $e^{\pm0.5}\approx0.61$ to $1.65$ in price, and the test period will often sit in a region the model has hardly seen. Returns, by contrast, have the same distribution (to a first approximation) in both periods.</p>
+<h4>What integer differencing throws away</h4>
+<p>The usual fix is to difference once: use returns $\Delta X_t=X_t-X_{t-1}$. Returns are close to stationary, but they keep almost nothing about <em>where</em> the price is relative to its own history. Daily returns have autocorrelations near zero; a signal that depends on levels (distance from a long-run equilibrium, the gap of a spread from its mean, slow drift) must be rebuilt from many lagged returns, and most models do this badly. The first difference removes the trend in the level and, with it, the memory.</p>
+<p>So there is a dilemma. Order $d=0$ (the level) keeps all the memory and is not stationary. Order $d=1$ (returns) is stationary and nearly memoryless. Nothing says that the amount of differencing has to be an integer. The idea of AFML ch. 5 is to allow any real $d\in(0,1)$ and to look for the <strong>smallest</strong> $d^*$ for which the transformed series passes a stationarity test. The transformed series then keeps as much level information as stationarity allows. AFML reports, on a large set of liquid futures, that this minimum is typically well below 1, and that the resulting series stay highly correlated with the original log prices. A later lesson examines what such a $d^*$ does and does not mean.</p>
+
+<h3>The operator $(1-B)^d$ and its binomial weights</h3>
+<h4>From integer to real order</h4>
+<p>Let $B$ be the backshift operator, $BX_t=X_{t-1}$, so $B^kX_t=X_{t-k}$. The first difference is $(1-B)X_t$ and the second difference is $(1-B)^2X_t=X_t-2X_{t-1}+X_{t-2}$. For integer $d$, the binomial theorem expands $(1-B)^d$ into finitely many terms. For real $d$, use the generalised binomial series.</p>
+<div class="thm"><p><strong>Definition (generalised binomial coefficient, fractional difference).</strong> For real $d$ and integer $k\ge0$,</p>
+$$\binom dk=\frac{d(d-1)\cdots(d-k+1)}{k!},\qquad\binom d0=1.$$
+<p>The fractional difference operator of order $d$ is the formal power series</p>
+$$(1-B)^d=\sum_{k=0}^\infty\binom dk(-B)^k=\sum_{k=0}^\infty\omega_kB^k,\qquad\omega_k=(-1)^k\binom dk,$$
+<p>and the fractionally differenced series is $\tilde X_t=\sum_{k\ge0}\omega_kX_{t-k}$.</p></div>
+<p>Equivalently, using $\Gamma(z+1)=z\Gamma(z)$,</p>
+$$\omega_k=(-1)^k\frac{\Gamma(d+1)}{\Gamma(k+1)\,\Gamma(d-k+1)}=\frac{\Gamma(k-d)}{\Gamma(-d)\,\Gamma(k+1)},$$
+<p>where the second form is valid for non-integer $d$ and is the one used for asymptotics below.</p>
+<h4>The recursion</h4>
+<p>The Gamma-function formula is not how the weights should be computed: for large $k$ the Gamma values overflow. The ratio of consecutive weights is simple:</p>
+$$\frac{\omega_k}{\omega_{k-1}}=-\frac{\binom dk}{\binom d{k-1}}=-\frac{d-k+1}{k},$$
+<p>because $\binom dk$ is $\binom d{k-1}$ times the one new factor $(d-k+1)/k$. Hence</p>
+$$\omega_0=1,\qquad\omega_k=-\,\omega_{k-1}\,\frac{d-k+1}{k},\quad k\ge1.$$
+<div class="ex"><p><strong>The first weights.</strong></p>
+<p><em>$d=0.4$.</em> $\omega_1=-1\cdot\frac{0.4}{1}=-0.4$; $\omega_2=0.4\cdot\frac{0.4-1}{2}=-0.12$; $\omega_3=0.12\cdot\frac{0.4-2}{3}=-0.064$; $\omega_4=0.064\cdot\frac{0.4-3}{4}=-0.0416$; $\omega_5=-0.029952$.</p>
+<p><em>$d=0.5$.</em> $(1,\,-0.5,\,-0.125,\,-0.0625,\,-0.0390625,\dots)$.</p>
+<p><em>Integer orders.</em> For $d=1$, $\omega_2=-(-1)\cdot\frac{1-2+1}{2}=0$, and every later weight is zero: $(1,-1,0,0,\dots)$, the first difference. For $d=2$: $(1,-2,1,0,\dots)$, the second difference. The factor $d-k+1$ vanishes at $k=d+1$ whenever $d$ is a nonnegative integer, which is why the series terminates exactly in the integer case and never otherwise.</p>
+<p>These values agree with the Gamma-function formula to machine precision.</p></div>
+
+<h4>Properties of the weights for $0\lt d\lt1$</h4>
+<div class="thm"><p><strong>Result 1 (signs).</strong> $\omega_0=1$ and $\omega_k\lt0$ for all $k\ge1$.</p></div>
+<p><em>Proof.</em> $\omega_1=-d\lt0$. For $k\ge2$, $d-k+1\lt0$, so the factor $-(d-k+1)/k$ is positive and $\omega_k$ has the sign of $\omega_{k-1}$. $\blacksquare$</p>
+<div class="thm"><p><strong>Result 2 (partial sums).</strong> Let $S_L=\sum_{k=0}^L\omega_k$. Then</p>
+$$S_L=\prod_{k=1}^L\Big(1-\frac dk\Big)=\frac{\Gamma(L+1-d)}{\Gamma(1-d)\,\Gamma(L+1)}.$$</div>
+<p><em>Proof.</em> Pascal's rule $\binom dk=\binom{d-1}k+\binom{d-1}{k-1}$ holds for real $d$ (both sides are polynomials in $d$ that agree at every integer). Multiply by $(-1)^k$ and sum over $k=0,\dots,L$:</p>
+$$S_L=\sum_{k=0}^L(-1)^k\binom{d-1}k-\sum_{k=1}^{L}(-1)^{k-1}\binom{d-1}{k-1}=(-1)^L\binom{d-1}L,$$
+<p>since the second sum is the first sum without its last term. Writing out the coefficient, $(-1)^L\binom{d-1}L=\prod_{k=1}^L\frac{k-d}{k}=\prod_{k=1}^L(1-\frac dk)$. The Gamma form follows from $\Gamma(L+1-d)=\Gamma(1-d)\prod_{k=1}^L(k-d)$. $\blacksquare$</p>
+<div class="thm"><p><strong>Result 3 (asymptotics).</strong> As $k\to\infty$ and $L\to\infty$,</p>
+$$\omega_k\sim\frac{k^{-d-1}}{\Gamma(-d)},\qquad S_L\sim\frac{L^{-d}}{\Gamma(1-d)}.$$
+<p>In particular $S_L\to0$, so the infinite sum of the weights is $(1-1)^d=0$.</p></div>
+<p><em>Proof sketch.</em> Both follow from the Gamma forms and the standard ratio $\Gamma(k+a)/\Gamma(k+b)\sim k^{a-b}$. For $\omega_k$ take $a=-d$, $b=1$; for $S_L$ take $a=1-d$, $b=1$. Since $\Gamma(-d)\lt0$ for $0\lt d\lt1$, the asymptotic form is negative, consistent with Result 1. $\blacksquare$</p>
+<div class="ex"><p><strong>How fast the approximations kick in.</strong> For $d=0.4$: $\omega_{10}=-0.011006$ against the asymptotic $-0.010693$ (ratio $1.029$); $\omega_{100}=-4.2690\times10^{-4}$ against $-4.2571\times10^{-4}$ (ratio $1.003$). The partial sums are $S_1=0.6$, $S_2=0.48$, $S_3=0.416$, $S_9=0.2752$, $S_{99}=0.1067$, $S_{999}=0.0424$. They decrease, but slowly: multiplying the window by ten divides $S_L$ by about $10^{0.4}\approx2.5$.</p></div>
+
+<h4>Hyperbolic decay: the memory</h4>
+<p>The tail $\omega_k\propto k^{-d-1}$ decays as a power of $k$. Compare it with the weights of an exponentially weighted moving average, $\lambda^k$, which decay geometrically. For $d=0.4$, going from lag 10 to lag 100 shrinks $|\omega_k|$ by a factor of about $26$ (from $0.0110$ to $0.00043$). An EWMA with $\lambda=0.9$ shrinks by $0.9^{90}\approx7.6\times10^{-5}$ over the same span, and at lag 100 its weight is $0.9^{100}\approx2.7\times10^{-5}$, sixteen times smaller than $|\omega_{100}|$. The long, slowly decaying tail is what lets a fractionally differenced series keep information about levels far in the past. That tail is the "memory" in the title of the chapter.</p>
+
+<h4>Reading the operator as "level minus a weighted past average"</h4>
+<p>By Results 1 and 3, the weights $|\omega_k|$, $k\ge1$, are positive and add up to $1-\lim S_L=1$. So for $0\lt d\lt1$ the infinite filter can be written</p>
+$$\tilde X_t=X_t-\sum_{k\ge1}|\omega_k|\,X_{t-k}=X_t-\overline{X}^{(d)}_{t-1},$$
+<p>where $\overline{X}^{(d)}_{t-1}$ is a weighted average of past levels with weights $|\omega_k|$ summing to one. The fractional difference is the current level minus a carefully shaped average of its past. Two consequences:</p>
+<ul>
+<li><strong>Constants are removed.</strong> If $X_t=\mu$ for all $t$, then $\tilde X_t=\mu-\mu=0$. This is what makes stationarity possible: a shift in the level does not shift the output. With a truncated filter of $L+1$ weights, however, the output is $S_L\mu$, not zero. That residual matters in the next lesson.</li>
+<li><strong>The role of $d$.</strong> As $d\to1$, the average concentrates on the last value ($|\omega_1|=d\to1$) and $\tilde X_t\to X_t-X_{t-1}$. As $d\to0$, the weight on any fixed finite window of lags goes to zero ($|\omega_1|=d$, and $1-S_L\to0$ for fixed $L$): the subtracted average moves into the distant past, and over any practical window $\tilde X_t$ is close to the level itself.</li>
+</ul>
+
+<div class="ex"><p><strong>A three-weight filter by hand.</strong> Take log prices $X=(4.60,\,4.62,\,4.61,\,4.65,\,4.64)$ and $d=0.5$, truncated to the first three weights $(1,-0.5,-0.125)$. The output exists from the third point on:</p>
+$$\begin{aligned}\tilde X_3&amp;=4.61-0.5\cdot4.62-0.125\cdot4.60=1.7250,\\ \tilde X_4&amp;=4.65-0.5\cdot4.61-0.125\cdot4.62=1.7675,\\ \tilde X_5&amp;=4.64-0.5\cdot4.65-0.125\cdot4.61=1.73875.\end{aligned}$$
+<p>These numbers are not small, unlike the returns $(0.02,-0.01,0.04,-0.01)$. The truncated weights sum to $S_2=0.375$, and $0.375\times4.6\approx1.73$: most of each output is a scaled copy of the level. To see the split, write each lag in terms of the oldest one used and the returns $\varepsilon_t=X_t-X_{t-1}$:</p>
+$$\tilde X_t=S_2\,X_{t-2}+S_0\,\varepsilon_t+S_1\,\varepsilon_{t-1},\qquad S_0=1,\ S_1=0.5.$$
+<p>At $t=3$: $0.375\cdot4.60+(-0.01)+0.5\cdot0.02=1.725+0=1.725$. At $t=4$: $0.375\cdot4.62+0.04+0.5\cdot(-0.01)=1.7325+0.035=1.7675$. The first term carries the level, the rest is a short weighted sum of returns. With realistic window lengths $S_L$ is much smaller (about $0.1$ for $d=0.35$ and a few hundred weights), but it never reaches zero; the next lesson studies the consequences.</p></div>
+
+<h4>The filter in the frequency domain</h4>
+<p>A second way to see what $d$ does is to ask how the filter treats cycles of different lengths. Apply the infinite filter to a pure oscillation $X_t=e^{i\lambda t}$ of frequency $\lambda$ (period $2\pi/\lambda$ bars). Since $B^ke^{i\lambda t}=e^{-i\lambda k}e^{i\lambda t}$, the output is $(1-e^{-i\lambda})^de^{i\lambda t}$: the same oscillation, multiplied by a complex factor whose modulus is the <em>gain</em></p>
+$$G_d(\lambda)=|1-e^{-i\lambda}|^d=\Big(2\sin\frac\lambda2\Big)^d,\qquad0\lt\lambda\le\pi,$$
+<p>using $|1-e^{-i\lambda}|^2=2-2\cos\lambda=4\sin^2(\lambda/2)$. Near $\lambda=0$ the gain behaves like $\lambda^d$; at the shortest cycle ($\lambda=\pi$, a two-bar period) it is $2^d$. Every differencing operator is a <em>high-pass filter</em>: it damps slow movements and keeps or amplifies fast ones. The order $d$ sets how hard the slow movements are damped.</p>
+<div class="ex"><p><strong>What survives of a slow cycle.</strong> On daily bars, take a one-year cycle (period 250 bars), a one-month cycle (21 bars) and the two-day cycle. The gains are:</p>
+<ul>
+<li>$d=1$ (returns): $0.025$, $0.298$, $2.0$.</li>
+<li>$d=0.4$: $0.229$, $0.616$, $1.32$.</li>
+<li>$d=0.2$: $0.479$, $0.785$, $1.15$.</li>
+</ul>
+<p>Returns keep 2.5% of the amplitude of an annual swing in the price level and double the amplitude of day-to-day noise. With $d=0.4$ the annual swing keeps 23% of its amplitude and the noise is amplified much less. This is the "memory" seen from the frequency side: fractional differencing removes the lowest frequencies (the trend, which is what makes the level non-stationary) while leaving much more of the slow-but-not-infinitely-slow variation that level-based signals live on.</p></div>
+<h4>Negative orders: fractional integration</h4>
+<p>The same expansion works for negative orders. $(1-B)^{-d}$ with $d\gt0$ has weights $\psi_k$ given by the same recursion with $d$ replaced by $-d$; for $d=0.4$ they are $(1,\,0.4,\,0.28,\,0.224,\,0.1904,\dots)$, all positive. Because operator power series multiply like ordinary power series, $(1-B)^d(1-B)^{-d}=1$: convolving the two weight sequences gives $(1,0,0,\dots)$, which is easy to check numerically. Fractional <em>integration</em> is the inverse of fractional differencing, just as cumulative summing is the inverse of taking returns. This is the operator behind the long-memory models of a later lesson, where a series is defined as fractionally integrated white noise.</p>
+
+<h4>Computing the weights</h4>
+<pre><code class="language-python">import numpy as np
+from scipy.special import gamma
+
+def frac_weights(d, n):
+    """First n weights of (1-B)^d by the recursion. w[k] multiplies X_{t-k}."""
+    w = np.empty(n)
+    w[0] = 1.0
+    for k in range(1, n):
+        w[k] = -w[k - 1] * (d - k + 1) / k
+    return w
+
+w = frac_weights(0.4, 6)          # [1, -0.4, -0.12, -0.064, -0.0416, -0.029952]
+S = np.cumsum(frac_weights(0.4, 1000))
+assert np.isclose(S[99], np.prod(1 - 0.4 / np.arange(1, 100)))      # Result 2
+assert np.isclose(S[99], gamma(100 - 0.4) / (gamma(1 - 0.4) * gamma(100)))</code></pre>
+<p>Practical checks for any implementation: $d=0$ must return the input unchanged, $d=1$ must return the first difference exactly, and the partial sums must match the product formula. Apply the operator to <strong>log</strong> prices (or a cumulative-return index): the filter is linear, so it should act on a series where equal moves mean equal percentage changes.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Levels ($d=0$) keep memory but are not stationary; returns ($d=1$) are stationary but nearly memoryless. Fractional $d\in(0,1)$ trades between the two; AFML seeks the smallest $d$ that passes a stationarity test.</li>
+<li>$(1-B)^d=\sum_k\omega_kB^k$ with $\omega_0=1$, $\omega_k=-\omega_{k-1}(d-k+1)/k$. For integer $d$ the series terminates; otherwise it does not.</li>
+<li>For $0\lt d\lt1$: $\omega_1=-d$, all later weights negative, $\omega_k\sim k^{-d-1}/\Gamma(-d)$ (hyperbolic, not geometric decay).</li>
+<li>$S_L=\sum_{k\le L}\omega_k=\prod_{k=1}^L(1-d/k)\sim L^{-d}/\Gamma(1-d)\to0$, slowly.</li>
+<li>In the frequency domain $(1-B)^d$ is a high-pass filter with gain $(2\sin\frac\lambda2)^d$: it removes the trend and damps slow cycles much less than returns do (an annual cycle on daily data keeps 23% of its amplitude at $d=0.4$, 2.5% at $d=1$).</li>
+<li>The infinite filter is "level minus a weighted average of past levels" and removes constants; a truncated filter leaves a fraction $S_L$ of the level in the output.</li>
+</ul>

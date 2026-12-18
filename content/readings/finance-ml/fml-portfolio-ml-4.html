@@ -1,0 +1,93 @@
+<p>This lesson covers Nested Clustered Optimization from López de Prado (2019), <em>A Robust Estimator of the Efficient Frontier</em>, and MLAM ch. 7 (at chapter level); the Monte Carlo designs used to justify HRP (AFML ch. 16) and NCO (MLAM ch. 7); the comparison with Ledoit &amp; Wolf (2004) shrinkage; and the known weaknesses of HRP, including the tree-respecting variants HCAA (Raffinot 2017) and HERC (Raffinot 2018).</p>
+
+<h3>Nested Clustered Optimization</h3>
+<p>HRP sidesteps instability by discarding the optimiser. NCO (López de Prado 2019; MLAM ch. 7) keeps the optimiser but quarantines the instability caused by clusters:</p>
+<ol>
+<li>Denoise the covariance (earlier lesson) and cluster the correlation matrix into $K$ clusters, ideally with ONC (k-means on the correlation-distance matrix with silhouette-based selection of $K$).</li>
+<li><strong>Intra-cluster:</strong> for each cluster $k$, solve the chosen problem (minimum variance or maximum Sharpe) on $\Sigma_{kk}$ to get weights $w^{(k)}$; stack them into an $N\times K$ matrix $W_{\text{in}}$.</li>
+<li><strong>Reduce:</strong> each cluster becomes a synthetic asset. The reduced covariance is $\Sigma_{\text{red}}=W_{\text{in}}'\Sigma W_{\text{in}}$ (and $\mu_{\text{red}}=W_{\text{in}}'\mu$).</li>
+<li><strong>Inter-cluster:</strong> solve the same problem on $\Sigma_{\text{red}}$ to get $w_{\text{out}}\in\mathbb{R}^K$.</li>
+<li><strong>Combine:</strong> $w=W_{\text{in}}\,w_{\text{out}}$.</li>
+</ol>
+<p>Column $k$ of $W_{\text{in}}$ holds the intra-cluster weights $w^{(k)}$ in the rows of cluster $k$ and zeros elsewhere. The entry $(\Sigma_{\text{red}})_{kl}=w^{(k)\prime}\Sigma_{kl}w^{(l)}$ is the covariance between the returns of cluster portfolios $k$ and $l$, so the reduced problem is an ordinary portfolio problem over $K$ assets. Since each $w^{(k)}$ sums to one and $w_{\text{out}}$ sums to one, $w$ sums to one.</p>
+
+<h4>Two sanity checks</h4>
+<div class="thm"><p><strong>Result.</strong> For the minimum-variance problem: (i) with one cluster ($K=1$) or with every asset its own cluster ($K=N$), NCO returns the ordinary minimum-variance portfolio; (ii) if $\Sigma$ is block-diagonal along the clusters, NCO returns the exact minimum-variance portfolio for any $K$.</p></div>
+<p><em>Proof.</em> (i) With $K=1$ the intra-cluster problem is the whole problem and the outer weight is $1$. With $K=N$, $W_{\text{in}}=I$ and the outer problem is the whole problem. (ii) If $\Sigma$ is block-diagonal, so is $\Sigma^{-1}$, with blocks $\Sigma_{kk}^{-1}$, and the minimum-variance portfolio is proportional to the stacked vectors $\Sigma_{kk}^{-1}\mathbf 1$. The intra-cluster solution is $w^{(k)}=\Sigma_{kk}^{-1}\mathbf 1/s_k$ with $s_k=\mathbf 1'\Sigma_{kk}^{-1}\mathbf 1$, whose variance is $1/s_k$. Cross-cluster blocks are zero, so $\Sigma_{\text{red}}=\operatorname{diag}(1/s_1,\dots,1/s_K)$ and the outer minimum-variance weights are proportional to $s_k$. The product puts weight proportional to $s_k\cdot\Sigma_{kk}^{-1}\mathbf 1/s_k=\Sigma_{kk}^{-1}\mathbf 1$ on cluster $k$, which is the exact solution. $\blacksquare$</p>
+<p>So NCO changes the answer only through the cross-cluster covariances. It uses them, but only in aggregated form: the $K\times K$ matrix $\Sigma_{\text{red}}$ instead of the $N\times N$ off-diagonal blocks.</p>
+
+<h4>Why it helps</h4>
+<p>Why it helps: the condition number of a block-structured correlation matrix is driven largely by high intra-cluster correlation. Each intra-cluster problem has small dimension, and the reduced problem involves synthetic assets that are much less collinear than the stocks inside a cluster, so both sub-problems are better conditioned. In the lesson's examples the cluster portfolios are nearly uncorrelated; real equity cluster portfolios all share the market mode and are highly correlated, so the outer problem stays ill-conditioned unless the market mode is handled (for example by detoning before clustering, or by a separate market allocation). NCO is a wrapper: any optimiser (including one with constraints) can sit inside it.</p>
+<p>The mechanism is easiest to see as error containment. In the full problem, an error in the correlation of two stocks in the same cluster can be exploited by a long-short position anywhere in the portfolio, including a hedge against a third stock in another cluster. In NCO the same error can only rearrange weights inside its own cluster and slightly change that cluster's variance in $\Sigma_{\text{red}}$. Cross-cluster errors are averaged through the cluster portfolios before they reach the outer optimiser, which sees a few synthetic assets instead of $N$ stocks (still correlated through the market mode in real equity data).</p>
+
+<div class="ex"><p><strong>Worked example (four assets, two clusters).</strong> Take the matrix of the previous lessons: correlation $0.7$ within $\{1,2\}$, $0.6$ within $\{3,4\}$, cross-correlations $0.2$ and $0.1$, volatilities $20\%,25\%,15\%,30\%$. Clusters $\{1,2\}$ and $\{3,4\}$.</p>
+<ul>
+<li><strong>Intra, cluster 1.</strong> Two-asset minimum variance: $w_1=(\sigma_2^2-\rho\sigma_1\sigma_2)/(\sigma_1^2+\sigma_2^2-2\rho\sigma_1\sigma_2)=(0.0625-0.035)/(0.0325)\approx0.846$, so $w^{(1)}=(0.846,0.154)$, with variance $0.0392$.</li>
+<li><strong>Intra, cluster 2.</strong> $w_3=(0.09-0.027)/(0.0585)\approx1.077$, so $w^{(2)}=(1.077,-0.077)$, with variance $0.0222$. The optimiser shorts a little of the volatile asset 4 against asset 3.</li>
+<li><strong>Reduce.</strong> $\Sigma_{\text{red}}=\begin{pmatrix}0.0392&0.0055\\0.0055&0.0222\end{pmatrix}$; the two synthetic assets have correlation about $0.19$.</li>
+<li><strong>Inter.</strong> Minimum variance over the two synthetic assets: $w_{\text{out}}\approx(0.330,0.670)$.</li>
+<li><strong>Combine.</strong> $w=(0.330\times0.846,\ 0.330\times0.154,\ 0.670\times1.077,\ -0.670\times0.077)\approx(0.280,0.051,0.721,-0.052)$.</li>
+</ul>
+<p>The full minimum-variance portfolio is $(0.204,0.123,0.749,-0.075)$ with volatility $12.84\%$; NCO's has $12.91\%$. Setting the cross-cluster correlations to zero, NCO and the full optimiser both give $(0.305,0.056,0.688,-0.049)$, as the result above requires. With the true matrix, NCO gives up very little variance. Its value shows when the matrix is estimated, which is what the simulations measure.</p></div>
+
+<pre><code class="language-python">import numpy as np
+
+def min_var(cov):
+    w = np.linalg.solve(cov, np.ones(len(cov)))
+    return w / w.sum()
+
+def nco_min_var(cov, clusters):
+    """clusters: list of lists of asset indices (a partition)."""
+    N, K = len(cov), len(clusters)
+    W_in = np.zeros((N, K))
+    for k, idx in enumerate(clusters):
+        W_in[idx, k] = min_var(cov[np.ix_(idx, idx)])
+    cov_red = W_in.T @ cov @ W_in
+    return W_in @ min_var(cov_red)
+</code></pre>
+<p>For maximum Sharpe, replace <code>min_var</code> by a function returning $\Sigma^{-1}\mu$ normalised, and pass $\mu$ restricted to each cluster inside and $\mu_{\text{red}}=W_{\text{in}}'\mu$ outside.</p>
+
+<h3>Monte Carlo evidence</h3>
+<p>Both HRP and NCO were justified by controlled simulations rather than by single historical backtests, which is the right design for comparing estimators:</p>
+<ul>
+<li><strong>AFML ch. 16 (HRP):</strong> simulate correlated returns with common and idiosyncratic shocks plus random jumps; estimate weights on a rolling in-sample window, hold out of sample, repeat many times; compare out-of-sample portfolio variance for the critical-line minimum-variance solution, inverse-variance and HRP. HRP's out-of-sample variance was substantially below the quadratic optimiser's and also below inverse-variance in that setting.</li>
+<li><strong>MLAM ch. 7 (NCO):</strong> draw a "true" block covariance and mean vector, simulate $T$ observations, estimate weights with Markowitz and with NCO (each with and without denoising), and measure RMSE against the true optimal weights. NCO reduces the RMSE versus plain Markowitz, especially for maximum-Sharpe allocations, and combining it with denoising helps further.</li>
+</ul>
+<p>The weight RMSE is $\sqrt{\frac1N\sum_i(\hat w_i-w_i^*)^2}$, the distance from the estimated weights to the optimum computed from the true matrix. It can only be measured in simulation, which is why both papers use one.</p>
+<p>A small replication of the NCO design for minimum variance, continuing the simulation of the denoising lesson ($N=40$ in four blocks, within-block correlation $0.5$, across $0.1$, $T=80$, 300 samples), gives average weight RMSE in units of $10^{-3}$: sample covariance $60.7$, Ledoit–Wolf $38.3$, denoised $26.0$, NCO on the sample covariance $27.3$, NCO on the denoised covariance $20.9$. Two caveats: the clusters were given to NCO (the true blocks), so this is NCO with perfect clustering; and the setting is Gaussian and stationary. The ordering matches the qualitative claim: NCO and denoising each roughly halve the error of the sample optimiser, and they combine.</p>
+<p>Design lessons: compare estimators on the <em>same</em> simulated paths, measure distance to the known truth (weight RMSE) as well as realised out-of-sample variance or Sharpe, and report dispersion across simulations, not just means.</p>
+
+<h3>Relation to Ledoit–Wolf shrinkage</h3>
+<p>A fair benchmark for HRP or NCO is <em>not</em> sample-covariance Markowitz but minimum variance with a Ledoit–Wolf (linear or nonlinear) estimator. Shrinkage attacks the eigenvalue dispersion directly; HRP and NCO attack it through structure. They are complementary: one can feed a shrunk or denoised covariance into HRP or NCO. Empirically, once a good covariance estimator is used, the variance advantage of HRP over minimum variance tends to shrink and can reverse when $T\gg N$; the robustness advantage (fewer extreme weights, lower turnover) is more persistent.</p>
+<div class="ex"><p><strong>A simulation of the benchmark question.</strong> Same 40-asset block market as above. For each sample length, 200 samples; each method's weights are evaluated on the <em>true</em> covariance, so the number reported is the true out-of-sample volatility of the portfolio (in %, with asset volatilities between 10% and 30%). The true minimum-variance portfolio has $4.91$ and the true IVP $7.29$.</p>
+<table><thead><tr><th>$T/N$</th><th>sample min-var</th><th>Ledoit–Wolf min-var</th><th>IVP</th><th>HRP</th></tr></thead>
+<tbody>
+<tr><td>1.5</td><td>8.47</td><td>6.23</td><td>7.31</td><td>7.36</td></tr>
+<tr><td>3</td><td>5.99</td><td>5.66</td><td>7.30</td><td>7.33</td></tr>
+<tr><td>10</td><td>5.17</td><td>5.14</td><td>7.30</td><td>7.30</td></tr>
+<tr><td>30</td><td>4.99</td><td>4.99</td><td>7.30</td><td>7.29</td></tr>
+</tbody></table>
+<p>In this design HRP is essentially IVP: the blocks have equal size and similar volatility mix, so the tree adds little beyond inverse variances. HRP beats the sample optimiser only when $T/N$ is very small, and Ledoit–Wolf minimum variance beats HRP at every sample length. This does not contradict the AFML ch. 16 experiment; it uses a different data-generating process (no jumps, stable correlations, a strong diversification benefit that only an optimiser can harvest). The lesson is that the ranking of these methods depends on the market you simulate, which is why the benchmark set must include a shrinkage minimum-variance portfolio.</p>
+<p>The same simulation at $T/N=3$ shows the robustness side. Across the 200 samples, the standard deviation of each asset's weight (averaged over assets) is about $0.041$ for sample minimum variance, $0.026$ for Ledoit–Wolf, $0.007$ for HRP and $0.003$ for IVP. Gross exposure $\sum_i|w_i|$ averages $2.29$, $1.85$, $1.00$ and $1.00$, and about 47% and 40% of the optimiser weights are negative against none for HRP and IVP. Weight dispersion across samples is a proxy for turnover between rebalancing dates. So in this design shrinkage minimum variance has the lower true risk while HRP has far more stable weights and no leverage; which matters more depends on costs, constraints and how much the true risk advantage survives non-stationarity.</p></div>
+
+<h3>When HRP underperforms</h3>
+<ul>
+<li><strong>Well-estimated covariance.</strong> With long samples relative to $N$, the minimum-variance optimiser's estimation error is small and HRP's heuristic allocation leaves variance on the table. The simulation above shows the gap: about $7.3\%$ against $5.0\%$ at $T/N=30$.</li>
+<li><strong>Bisection ignores the tree.</strong> The original recursive bisection splits the ordered list in halves, not at dendrogram nodes, so clusters can be cut arbitrarily. Variants such as HCAA (Raffinot 2017) and HERC (Raffinot 2018) split along the tree. For example, with five assets forming clusters $\{1,2,3\}$ and $\{4,5\}$, the first bisection of the ordered list is $\{1,2\}$ against $\{3,4,5\}$: asset 3 is grouped with the other cluster.</li>
+<li><strong>Single linkage chaining.</strong> Single linkage produces elongated, chained clusters; average or Ward linkage often yields more stable hierarchies. Because a cluster joins another as soon as <em>one</em> pair of members is close, a chain of moderately correlated stocks can link otherwise unrelated sectors.</li>
+<li><strong>Within-cluster inverse-variance ignores correlations</strong> and the allocation is risk-only: HRP has no view on expected returns, so it can lag when return signals are informative. A final pair is weighted by IVP whatever its correlation (previous lesson).</li>
+<li><strong>Low-volatility concentration.</strong> Like inverse-variance, HRP tilts toward low-vol assets; in asset classes with very different volatilities (bonds vs. equities) this can mean heavy fixed-income concentration and leverage-dependence.</li>
+<li><strong>Structural instability.</strong> If the hierarchy itself changes from window to window, weights can jump. Monitor dendrogram stability (e.g. cophenetic correlation between consecutive windows).</li>
+</ul>
+<p>NCO has weaknesses of its own: it inherits the instability of the clustering step (a stock that switches cluster between windows moves between two optimisations), it still inverts matrices and can produce shorts and leverage inside clusters, and with a noisy $\mu$ the maximum-Sharpe version remains sensitive to the mean forecast. Its gains come from containment, not from removing estimation error.</p>
+
+<div class="callout warn"><strong>Pitfall — comparing a robust heuristic against a strawman.</strong> Many published "HRP beats Markowitz" results use unconstrained sample-covariance maximum Sharpe as the opponent and a single historical path as evidence. Always include inverse-variance, Ledoit–Wolf minimum variance and an equal-weight portfolio, use identical rebalancing and costs, and treat the number of method variants you tried (linkages, distances, lookbacks) as trials for the deflation tools of the previous module.</div>
+
+<h3>Summary</h3>
+<ul>
+<li>NCO optimises within clusters, treats each cluster portfolio as a synthetic asset with $\Sigma_{\text{red}}=W_{\text{in}}'\Sigma W_{\text{in}}$, optimises across them and combines $w=W_{\text{in}}w_{\text{out}}$.</li>
+<li>NCO equals the ordinary optimiser for $K=1$, $K=N$ and for block-diagonal $\Sigma$; it differs only through cross-cluster covariances, which it uses in aggregated form.</li>
+<li>Its benefit is error containment: in simulation, NCO and denoising each cut the weight error of sample minimum variance roughly in half, and they combine.</li>
+<li>Judge HRP and NCO against shrinkage minimum variance, IVP and equal weight on the same paths; in a stationary block market with enough data, Ledoit–Wolf minimum variance beats HRP, which is then close to IVP.</li>
+<li>HRP's known weaknesses: midpoint bisection, single-linkage chaining, correlation-blind final pairs, low-volatility concentration and tree instability.</li>
+</ul>

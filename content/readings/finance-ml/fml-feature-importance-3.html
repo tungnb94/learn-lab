@@ -1,0 +1,117 @@
+<p>This lesson covers López de Prado, <em>Machine Learning for Asset Managers</em> (MLAM), ch. 6 (clustered feature importance), Lundberg &amp; Lee (2017), <em>A Unified Approach to Interpreting Model Predictions</em> (SHAP), and the research protocol that closes AFML ch. 8's argument for importance over backtesting.</p>
+
+<h3>Clustered feature importance (MLAM ch. 6)</h3>
+<p>The previous lesson showed that substitutes ruin individual importance: MDI dilutes their credit and MDA can reorder the ranking. PCA removes linear substitution by rotating the features, at the price of meaning. Clustered importance keeps the meaning by <em>grouping</em> substitutes instead of rotating them away, and then measuring importance per group. The procedure has four steps.</p>
+
+<h4>Step 1: cluster the features</h4>
+<p>Clustering needs a distance between features. For standardised features with correlation $\rho_{ij}$, a standard choice is</p>
+$$d_{ij}=\sqrt{\tfrac12\big(1-\rho_{ij}\big)}.$$
+<div class="thm"><p><strong>Result.</strong> $d$ is a metric on standardised features, with values in $[0,1]$.</p></div>
+<p><em>Proof.</em> Let $z_i,z_j\in\mathbf R^T$ be the standardised columns, with mean zero and $\|z_i\|^2=\|z_j\|^2=T$, so that $\rho_{ij}=z_i^\top z_j/T$. Then $\|z_i-z_j\|^2=2T-2z_i^\top z_j=2T(1-\rho_{ij})$, hence</p>
+$$d_{ij}=\frac{\|z_i-z_j\|}{2\sqrt T}.$$
+<p>A positive multiple of a Euclidean distance is a metric (on distinct columns; two identical columns are at distance zero). Since $\rho\in[-1,1]$, $d\in[0,1]$. $\blacksquare$</p>
+<p>For example $\rho=0.9$ gives $d=0.224$, $\rho=0.5$ gives $0.5$, $\rho=0$ gives $0.707$ and $\rho=-1$ gives $1$. Note the last value: this distance puts perfectly <em>negatively</em> correlated features furthest apart, although for importance they are perfect substitutes (a feature and its negative carry the same information). When sign does not matter, use $\sqrt{1-|\rho_{ij}|}$ instead. For nonlinear dependence, an information-theoretic distance such as the variation of information can replace the correlation.</p>
+<p>The clustering algorithm must also choose the number of clusters. MLAM uses its ONC algorithm ("optimal number of clusters"): run k-means for many values of $k$ and many random seeds, score each partition by the quality</p>
+$$q=\frac{\operatorname{mean}(s_i)}{\operatorname{sd}(s_i)}$$
+<p>of its silhouette scores, keep the best, and then recursively re-cluster the clusters whose own quality is below average. The silhouette of item $i$ compares the mean distance $a_i$ to the other members of its cluster with the mean distance $b_i$ to the members of the nearest other cluster:</p>
+$$s_i=\frac{b_i-a_i}{\max(a_i,b_i)}\in[-1,1].$$
+<p>$s_i$ near 1 means $i$ sits well inside its cluster; near 0 or negative means it is on a boundary or misassigned. Dividing the mean by the standard deviation rewards partitions in which all items are well placed, not just most.</p>
+<div class="ex"><p><strong>Silhouettes for four features.</strong></p>
+<p>Take four features with correlations $\rho_{12}=0.8$, $\rho_{34}=0.6$, $\rho_{13}=\rho_{24}=0.1$, $\rho_{14}=\rho_{23}=0$, and the partition $\{1,2\},\{3,4\}$. The distances are $d_{12}=\sqrt{0.1}=0.316$, $d_{34}=\sqrt{0.2}=0.447$, $d_{13}=d_{24}=\sqrt{0.45}=0.671$ and $d_{14}=d_{23}=\sqrt{0.5}=0.707$.</p>
+<p>Feature 1: $a_1=d_{12}=0.316$ and $b_1=\tfrac12(d_{13}+d_{14})=0.689$, so $s_1=(0.689-0.316)/0.689=0.541$; feature 2 is symmetric, $s_2=0.541$. Feature 3: $a_3=d_{34}=0.447$ and $b_3=\tfrac12(d_{13}+d_{23})=0.689$, so $s_3=(0.689-0.447)/0.689=0.351$; likewise $s_4=0.351$. The mean silhouette is $0.446$ and the (population) standard deviation $0.095$, so $q=4.69$. The looser cluster $\{3,4\}$ pulls the quality down, and in ONC it would be the first candidate for re-clustering if there were more structure inside it. (This example applies the silhouette directly to $d$; MLAM's implementation clusters the rows of the distance matrix, which changes the numbers but not the logic.)</p></div>
+
+<h4>Step 2 (optional): residualise across clusters</h4>
+<p>Clustering removes substitution <em>within</em> clusters only if each cluster's information is unique to it. Features in different clusters can still be partly substitutable. MLAM ch. 6 proposes residualising on the other clusters to weaken this. The idea: regress a feature on features from the other clusters (or, if the sample is short of degrees of freedom, on one combination per cluster, such as its first principal component) and replace the feature by the residual. OLS residuals are orthogonal to the regressors, so what remains is the part of the feature that no other cluster explains linearly. The step is most useful when the silhouette scores show features that straddle two clusters. The price is that the residualised features are no longer the original variables, and the residuals must be computed on training data only.</p>
+
+<h4>Step 3: clustered MDI</h4>
+<p>Sum MDI within each cluster:</p>
+$$\operatorname{MDI}_{C_k}=\sum_{j\in C_k}\operatorname{MDI}_j.$$
+<p>With <code>max_features=1</code> and no signal, each feature has an expected normalised share of about $1/F$, so a cluster of $|C_k|$ features has an expected share of $|C_k|/F$. The null line therefore differs from cluster to cluster and must be drawn for each one: a cluster of eight noise features will show about four times the MDI of a cluster of two. Summing is the right operation for MDI because the impurity decreases of substitutes add up to roughly what one of them would have received alone (in the previous lesson's simulation, $0.335+0.321=0.656$ against $0.579$ for the feature without its copy).</p>
+
+<h4>Step 4: clustered MDA</h4>
+<p>The version recommended here permutes <em>all columns of a cluster jointly</em>: apply the same row permutation to every column of the block, which destroys the block's link with the label while preserving the dependence within it. Record the score drop $S-S_{(C_k)}$. Every substitute of a feature inside the cluster is scrambled at the same time, so within-cluster substitution cannot rescue the model. In the previous lesson's simulation, permuting $I_1$ alone cost $0.093$ in log-loss, its near-copy alone $0.091$, and the two jointly $0.363$: clustered MDA restores the importance that individual MDA had hidden, and puts the driver back above the weaker one ($0.130$).</p>
+<p>Implementations differ on this point (some shuffle each column of the cluster separately), so check what a given code does. Why prefer the joint row permutation? Both versions scramble every substitute in the cluster, so both stop within-cluster substitution. But independent permutations would also break the dependence between the members of the cluster, creating combinations that never occur (a 6-month momentum of $+40\%$ with a 12-month momentum of $-30\%$), which is the extrapolation problem again, now inside the cluster.</p>
+<p>In synthetic experiments with blocks of informative and redundant features, plain MDA often ranks entire informative blocks near zero, whereas clustered MDA restores them to the top and puts the noise cluster near zero. The economic payoff is a statement like "the short-term reversal cluster matters, the profitability cluster does not", which is the right level of detail for research decisions.</p>
+<pre><code class="language-python">import numpy as np, pandas as pd
+from sklearn.metrics import log_loss
+
+def clustered_mda(model, X, y, w, cv, clusters, seed=None):
+    rng = np.random.default_rng(seed)
+    # clusters: dict name -&gt; list of column names (e.g. from ONC on corr distance)
+    out = []
+    for tr, te in cv.split(X):                       # purged + embargoed folds
+        m = model.fit(X.iloc[tr], y.iloc[tr], sample_weight=w.iloc[tr])
+        Xt, yt, wt = X.iloc[te], y.iloc[te], w.iloc[te]
+        base = log_loss(yt, m.predict_proba(Xt), sample_weight=wt, labels=m.classes_)
+        row = {}
+        for name, cols in clusters.items():
+            Xp = Xt.copy()
+            idx = rng.permutation(len(Xp))
+            Xp[cols] = Xt[cols].values[idx]           # joint row shuffle of the block
+            row[name] = log_loss(yt, m.predict_proba(Xp), sample_weight=wt,
+                                 labels=m.classes_) - base
+        out.append(row)
+    d = pd.DataFrame(out)
+    return pd.DataFrame({"mean": d.mean(), "se": d.std() / np.sqrt(len(d))})
+</code></pre>
+<p>Each entry is the increase in log-loss when the cluster is scrambled, so it has the same sign convention as MDA: positive when the cluster helps. One permutation per fold is used here; repeat and average when folds are short.</p>
+<h4>Failure modes on real equity data</h4>
+<ul>
+<li><strong>Clusters that move.</strong> Correlations among characteristics change with the regime (value and low volatility are close in some periods and not in others). Cluster on the training data of each fold and check that the partition is stable before interpreting cluster importance across folds.</li>
+<li><strong>One giant cluster.</strong> In a panel with a strong size or liquidity component, many characteristics correlate through it and the clustering returns one block that contains half the features. Cross-sectionally neutralise the features (rank within date, residualise on size) before clustering.</li>
+<li><strong>Cluster size and the null.</strong> Forgetting that the MDI null is $|C_k|/F$ makes large clusters look important by construction.</li>
+</ul>
+
+<h3>SHAP and its limits</h3>
+<h4>Shapley values</h4>
+<p>SHAP (Lundberg and Lee, 2017) explains a <em>single</em> prediction $f(x)$ by dividing it among the features, using the Shapley value of a cooperative game. The players are the features $\mathcal F=\{1,\dots,F\}$. The game is defined by a value function $v_x(S)$, the model's expected output when only the features in $S\subseteq\mathcal F$ are known. The Shapley value of feature $j$ is its marginal contribution $v_x(S\cup\{j\})-v_x(S)$, averaged over all orders in which features could be added:</p>
+$$\phi_j(x)=\sum_{S\subseteq\mathcal F\setminus\{j\}}\frac{|S|!\,(F-|S|-1)!}{F!}\Big[v_x(S\cup\{j\})-v_x(S)\Big].$$
+<p>The weight is the probability that, in a uniformly random ordering of the $F$ features, the features placed before $j$ are exactly those in $S$: there are $|S|!$ orderings of $S$, $(F-|S|-1)!$ of the rest, and $F!$ in total. For $F=3$ the weights are $1/3$ for $S=\varnothing$, $1/6$ for each of the two singletons, and $1/3$ for the pair, summing to one.</p>
+<div class="thm"><p><strong>Efficiency.</strong> $\displaystyle\sum_{j=1}^F\phi_j(x)=v_x(\mathcal F)-v_x(\varnothing)=f(x)-\mathbb E[f(X)].$</p></div>
+<p><em>Proof.</em> Fix an ordering of the features. Adding them one at a time, the marginal contributions telescope: their sum is $v_x(\mathcal F)-v_x(\varnothing)$. The Shapley value of each feature is the average of its marginal contribution over all orderings, so the sum of the Shapley values is the average of these telescoped sums, which is the same number for every ordering. Finally, $v_x(\mathcal F)=f(x)$ (all features known) and $v_x(\varnothing)=\mathbb E[f(X)]$ (none known). $\blacksquare$</p>
+<p>Efficiency is the selling point: local attributions add up exactly to the prediction minus the base value. Lundberg and Lee show that, among additive attribution methods, the Shapley values are the only ones satisfying three properties they call local accuracy (efficiency), missingness (a feature absent from the simplified input gets zero) and consistency (if a model changes so that a feature's marginal contribution never decreases, its attribution does not decrease). They also give approximations: Kernel SHAP, a weighted linear regression whose weights recover the Shapley values; and, for a linear model $f(x)=\sum_jw_jx_j+b$ with independent features, the closed form $\phi_j=w_j\big(x_j-\mathbb E[X_j]\big)$. For tree ensembles, TreeSHAP (Lundberg, Erion and Lee, 2018) computes exact values in polynomial time. Global importance is usually summarised as $\mathbb E\,|\phi_j(X)|$ over a sample.</p>
+<div class="ex"><p><strong>An interaction split by hand.</strong></p>
+<p>Let $f(x)=x_1x_2$ with independent binary features, each 0 or 1 with probability $\tfrac12$, and explain $x=(1,1)$. With the value function "average $f$ over the unknown features": $v(\varnothing)=\mathbb E[X_1X_2]=\tfrac14$, $v(\{1\})=\mathbb E[1\cdot X_2]=\tfrac12$, $v(\{2\})=\tfrac12$, $v(\{1,2\})=1$. Then</p>
+$$\phi_1=\tfrac12\big[v(\{1\})-v(\varnothing)\big]+\tfrac12\big[v(\{1,2\})-v(\{2\})\big]=\tfrac12\cdot\tfrac14+\tfrac12\cdot\tfrac12=0.375,$$
+<p>and by symmetry $\phi_2=0.375$. The sum $0.75=f(x)-\mathbb E f=1-0.25$, as efficiency requires. The interaction is shared equally.</p></div>
+
+<h4>The value function</h4>
+<p>The subtle part is $v_x(S)$: what does it mean to "know only $S$"? Two choices dominate.</p>
+<ul>
+<li><strong>Observational (conditional):</strong> $v_x(S)=\mathbb E\big[f(X)\mid X_S=x_S\big]$. This is the definition in Lundberg and Lee. It respects the dependence between features, but it spreads credit to correlated features the model may not even use.</li>
+<li><strong>Interventional (marginal):</strong> $v_x(S)=\mathbb E_{X_{\bar S}}\big[f(x_S,X_{\bar S})\big]$, averaging over the unknown features drawn independently of $x_S$. This is what Kernel SHAP computes when it averages over a background data set; Lundberg and Lee present it as a simplification that assumes the features are independent. It breaks the dependence and, like permutation importance, evaluates the model off the data manifold.</li>
+</ul>
+<div class="ex"><p><strong>Two value functions, two answers.</strong></p>
+<p>Let the background data be two equally likely points, $(0,0)$ and $(1,1)$, so $X_2=X_1$ exactly. The model uses only the first feature, $f(x)=x_1$. Explain $x=(1,1)$, where $f(x)-\mathbb Ef=1-\tfrac12=\tfrac12$.</p>
+<p>Interventional: $v(\{2\})=\mathbb E_{X_1}[f(X_1,1)]=\tfrac12$ and $v(\{1\})=1$, so $\phi_1=\tfrac12[(1-\tfrac12)+(1-\tfrac12)]=0.5$ and $\phi_2=\tfrac12[(\tfrac12-\tfrac12)+(1-1)]=0$. All credit goes to the feature the model uses.</p>
+<p>Observational: knowing $X_2=1$ reveals $X_1=1$, so $v(\{2\})=\mathbb E[X_1\mid X_2=1]=1$. Then $\phi_1=\tfrac12[(1-\tfrac12)+(1-1)]=0.25$ and $\phi_2=\tfrac12[(1-\tfrac12)+(1-1)]=0.25$. Half the credit goes to a feature the model never reads.</p></div>
+<p>Janzing, Minorics and Blöbaum (2020) argue that the interventional version is the right one for explaining what the <em>model</em> does; Aas, Jullum and Løland (2021) develop conditional estimators for when the observational one is wanted. Neither resolves the attribution ambiguity among substitutes. They choose different conventions for it, as the example shows.</p>
+
+<h4>Practical limits for an equity quant</h4>
+<ul>
+<li><strong>SHAP explains the model, not the data-generating process.</strong> Computed on training data, a forest that memorised overlapping labels yields crisp, confident attributions to noise. Compute SHAP on purged out-of-fold predictions, each from the model that did not see that row.</li>
+<li><strong>Size of influence is not predictive value.</strong> $\mathbb E|\phi_j|$ measures how much $X_j$ moves the prediction, not whether those moves reduce the loss. A feature can swing predictions widely and be useless or harmful out of sample, which MDA would detect (negative MDA) and SHAP cannot.</li>
+<li><strong>Correlated features.</strong> Under the observational convention credit is split among substitutes much as in MDI, and a cluster of five momentum variants can look weaker than a lone noisy feature. Summing $\phi_j$ within clusters is a pragmatic fix. It is not the Shapley value of the game whose players are the clusters, but by efficiency the cluster sums still add up to $f(x)-\mathbb E f$.</li>
+<li><strong>No inference.</strong> SHAP returns numbers without standard errors. Bootstrap over folds or refits to get dispersion. Kumar et al. (2020) catalogue further mathematical and interpretation problems.</li>
+</ul>
+
+<div class="callout warn"><strong>Pitfall: the in-sample SHAP beeswarm.</strong> The most common figure in ML-for-finance decks is a SHAP summary plot computed on the training sample of a gradient-boosted model. It looks authoritative and says almost nothing about generalisation. Before showing one, check that (a) the attributions come from out-of-fold predictions under purged CV, (b) the ranking is stable across folds (for example, weighted Kendall tau between fold rankings above 0.5), and (c) it is consistent with purged MDA.</div>
+
+<h3>Putting it together: a research protocol</h3>
+<ol>
+<li><strong>Hypothesis and label.</strong> State the economic hypothesis and the label; construct features; log everything, including every feature set and label definition tried.</li>
+<li><strong>Clustered importance.</strong> Cluster the features on the training data; run clustered MDI (with cluster-specific null lines) and purged clustered MDA with weighted log-loss; run SFI on one representative per cluster with an empirical null.</li>
+<li><strong>Structure check.</strong> Run the PCA diagnostic and the weighted Kendall tau check; investigate disagreements rather than discarding components.</li>
+<li><strong>Stability.</strong> Check rankings across time (subperiods, per-fold values) and across models (forest, boosted trees, regularised logit). An importance that appears for one model only is a property of that model.</li>
+<li><strong>One backtest.</strong> Only then design a strategy and run a single recorded backtest, counted as a trial in the log used for the Deflated Sharpe Ratio or the probability of backtest overfitting.</li>
+</ol>
+<p>Importance is still association, not causation. A feature can be important because it proxies for a confounder whose relation with returns may change, and a model can rely on it until the day it stops working. Treat the importance map as a set of hypotheses for causal and economic scrutiny, which is the direction López de Prado's later work on causal factor investing pushes.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Cluster features with $d=\sqrt{\tfrac12(1-\rho)}$ (or $\sqrt{1-|\rho|}$ when sign does not matter), choosing the number of clusters by silhouette quality as in ONC.</li>
+<li>Clustered MDI sums MDI within clusters; its null is $|C_k|/F$. Clustered MDA permutes a cluster's rows jointly, so substitutes cannot rescue the model, and restores the importance individual MDA hides.</li>
+<li>Shapley values average marginal contributions over orderings and add up to $f(x)-\mathbb Ef$; the value function (observational or interventional) decides how credit is split among correlated features.</li>
+<li>SHAP measures influence on the prediction, not predictive value; compute it out of fold and report dispersion.</li>
+<li>Protocol: hypothesis, clustered importance, structure and stability checks, then one logged backtest; read importance as a hypothesis, not a cause.</li>
+</ul>

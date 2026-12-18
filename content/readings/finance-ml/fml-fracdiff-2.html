@@ -1,0 +1,111 @@
+<p>This lesson covers the implementation part of AFML ch. 5 (Fractionally Differentiated Features): the expanding-window and fixed-width-window (FFD) methods, with Jensen &amp; Nielsen (2014) for fast computation and Schwert (1989) on the size of unit-root tests. Notation ($\omega_k$, $S_L=\sum_{k\le L}\omega_k$) is that of the previous lesson.</p>
+
+<h3>Implementing it on a finite sample: expanding vs. fixed window</h3>
+<p>The operator $(1-B)^d$ uses infinitely many past values, and a sample has only $X_1,\dots,X_T$. The infinite sum must be cut somewhere. There are two ways to cut it, and the choice changes the statistical properties of the output.</p>
+
+<h4>Expanding window</h4>
+<p>Use all the history available at each date:</p>
+$$\tilde X_t=\sum_{k=0}^{t-1}\omega_kX_{t-k},\qquad t=1,\dots,T.$$
+<p>The first output uses one weight, the second two, and the last uses $T$. Early outputs are poor approximations of the infinite filter, because the omitted weights still carry a lot of mass. The fix is to drop early points until the omitted mass is small. Measure it by the share of the absolute weight mass that the point at position $l$ cannot use:</p>
+$$\lambda_l=\frac{\sum_{j=l+1}^{T-1}|\omega_j|}{\sum_{j=0}^{T-1}|\omega_j|},$$
+<p>and keep only the points with $\lambda_l\le\tau$ for a tolerance $\tau$. (AFML writes the same ratio with the sample indexed from the other end; the idea is identical.)</p>
+<div class="ex"><p><strong>How many points are discarded.</strong> Take $d=0.4$ and $T=1{,}000$. The total absolute mass is $\sum_{j=0}^{999}|\omega_j|=1+(1-S_{999})=2-0.0424=1.958$, because $|\omega_0|=1$ and the negative weights add to $S_{999}-1$. Scanning $l$ upwards, the first point with $\lambda_l\le0.1$ is $l=14$; with $\tau=0.05$ it is $l=50$; with $\tau=0.01$ it is $l=387$. A strict tolerance throws away a large part of a short sample, because the tail of the weights is heavy.</p></div>
+<p><strong>The flaw of the expanding window.</strong> Each retained output is produced by a <em>different</em> filter: later points use more weights. The previous lesson showed that a truncated filter applied to a constant $\mu$ returns $S_L\mu$. Under the expanding window, a constant input therefore produces the output $\mu S_{t-1}$, which changes with $t$. For $d=0.4$, $S_9=0.275$, $S_{99}=0.107$ and $S_{999}=0.042$: the loading of the output on the level decays as the window grows. On a real price series this shows up as a slow drift in the output's mean that has nothing to do with the data. The method also cannot be run consistently in a live system: today's value uses a filter that did not exist yesterday, so history would need recomputing every day to stay comparable.</p>
+
+<h4>Fixed-width window fractional differentiation (FFD)</h4>
+<p>Drop every weight whose absolute value is below a threshold $\tau$, and apply the same truncated filter at every date.</p>
+<div class="thm"><p><strong>Definition (FFD).</strong> Given $d$ and $\tau\gt0$, let $L=\min\{k:|\omega_{k+1}|\lt\tau\}$ be the last lag kept. The FFD series is</p>
+$$\tilde X_t=\sum_{k=0}^L\omega_kX_{t-k},\qquad t=L+1,\dots,T.$$</div>
+<p>Since $|\omega_k|$ decreases in $k$ for $0\lt d\lt1$ (the ratio $|d-k+1|/k=(k-1-d)/k$ is below one for $k\ge2$), the dropped weights are exactly the tail beyond $L$. Every output point is a draw from the same linear transformation of the input, there is no drift caused by a growing window, and the first $L$ observations are lost as warm-up. This is the version to use for features.</p>
+<h4>How wide is the window?</h4>
+<p>From the asymptotic form $|\omega_k|\approx k^{-d-1}/|\Gamma(-d)|$, the condition $|\omega_L|\approx\tau$ gives</p>
+$$L\approx\big(\tau\,|\Gamma(-d)|\big)^{-1/(1+d)}.$$
+<p>So the width scales like $\tau^{-1/(1+d)}$: dividing $\tau$ by ten multiplies $L$ by $10^{1/(1+d)}$, which is about $5.5$ for $d=0.35$. The formula is accurate: in the table below it is within one lag of the exact width everywhere.</p>
+<div class="ex"><p><strong>Exact window widths $L$ (and $S_L$ in brackets).</strong></p>
+<table>
+<thead><tr><th>$d$</th><th>$\tau=10^{-3}$</th><th>$\tau=10^{-4}$</th><th>$\tau=10^{-5}$</th></tr></thead>
+<tbody>
+<tr><td>0.1</td><td>61 (0.620)</td><td>502 (0.502)</td><td>4,075 (0.408)</td></tr>
+<tr><td>0.2</td><td>72 (0.365)</td><td>496 (0.248)</td><td>3,381 (0.169)</td></tr>
+<tr><td>0.35</td><td>60 (0.172)</td><td>331 (0.095)</td><td>1,825 (0.052)</td></tr>
+<tr><td>0.4</td><td>54 (0.136)</td><td>281 (0.070)</td><td>1,457 (0.036)</td></tr>
+<tr><td>0.5</td><td>43 (0.086)</td><td>199 (0.040)</td><td>926 (0.019)</td></tr>
+<tr><td>0.8</td><td>17 (0.022)</td><td>63 (0.008)</td><td>227 (0.003)</td></tr>
+</tbody></table>
+<p>For $d=0.35$ and $\tau=10^{-4}$ the window is 331 bars, well over a year of daily data. At $\tau=10^{-5}$ it is 1,825 bars, more than seven years. Two further readings. The width is not monotone in $d$ at small $d$: $|\Gamma(-d)|\approx1/d$ is large there, which shortens the window, so $d=0.1$ and $d=0.2$ need about the same warm-up at $\tau=10^{-4}$. And $S_L$, the fraction of the level left in the output, is far from zero at small $d$.</p></div>
+<p>Choose $\tau$ together with the bar frequency and the sample length, before modelling, and always report $L$ and the number of observations lost.</p>
+
+<h4>Code</h4>
+<pre><code class="language-python">import numpy as np
+import pandas as pd
+
+def ffd_weights(d, tau=1e-4, max_len=100_000):
+    """Weights of (1-B)^d, truncated when |w_k| &lt; tau. w[k] multiplies X_{t-k}."""
+    w = [1.0]
+    for k in range(1, max_len):
+        w_k = -w[-1] * (d - k + 1) / k
+        if abs(w_k) &lt; tau:
+            break
+        w.append(w_k)
+    return np.array(w)
+
+def frac_diff_ffd(x: pd.Series, d, tau=1e-4):
+    """Fixed-width-window fractional difference of a (log) price series."""
+    x = x.dropna()
+    w = ffd_weights(d, tau)
+    vals = np.convolve(x.to_numpy(), w, mode="valid")   # same weights at every t
+    return pd.Series(vals, index=x.index[len(w) - 1:], name=f"ffd_{d:.2f}")
+
+w = ffd_weights(0.35)
+print(len(w) - 1, w.sum().round(4))                     # L = 331, S_L = 0.0947</code></pre>
+<p><code>np.convolve</code> flips its second argument, so in <code>"valid"</code> mode output $i$ is $\sum_kw_kx_{i+L-k}$: weight $w_0$ multiplies the newest value, as required, and output $i$ belongs to date $i+L$. The <code>dropna</code> matters: a single missing value inside the window would contaminate $L+1$ outputs. Missing bars should be handled before differencing (forward-filled prices on non-trading days, or bars that skip them consistently).</p>
+<p><strong>Computation.</strong> Direct convolution costs $O(TL)$, fine for $L$ in the hundreds. For tick or volume bars with $L$ in the thousands, use an FFT convolution (<code>scipy.signal.fftconvolve</code>), which costs $O(T\log T)$. Jensen &amp; Nielsen (2014) give an FFT-based algorithm for the <em>untruncated</em> fractional difference of the whole sample in $O(T\log T)$, which makes the expanding version and very small $\tau$ affordable on long series.</p>
+
+<h3>What FFD actually does to a unit-root series</h3>
+<h4>The decomposition</h4>
+<p>Suppose $X_t$ is a pure random walk, $X_t=X_{t-1}+\varepsilon_t$ with white noise $\varepsilon_t$ of variance $\sigma^2$. Apply an FFD filter of width $L$.</p>
+<div class="thm"><p><strong>Result (FFD of a random walk).</strong></p>
+$$\tilde X_t=S_L\,X_{t-L}+\sum_{j=0}^{L-1}S_j\,\varepsilon_{t-j},\qquad S_j=\sum_{k=0}^j\omega_k.$$
+<p>The second term is a finite moving average of white noise, hence stationary. The first is the random walk itself, scaled by $S_L\gt0$. So for $d\lt1$, the FFD of an I(1) series is still I(1).</p></div>
+<p><em>Proof.</em> For $k\le L$ write $X_{t-k}=X_{t-L}+\sum_{j=k}^{L-1}\varepsilon_{t-j}$ (the walk from $t-L$ up to $t-k$). Substitute into $\sum_{k=0}^L\omega_kX_{t-k}$:</p>
+$$\tilde X_t=\Big(\sum_{k=0}^L\omega_k\Big)X_{t-L}+\sum_{k=0}^{L}\omega_k\sum_{j=k}^{L-1}\varepsilon_{t-j}.$$
+<p>In the double sum, exchange the order: $\varepsilon_{t-j}$ appears for every $k\le j$, with total coefficient $\sum_{k=0}^j\omega_k=S_j$. $\blacksquare$</p>
+<p>The previous lesson's three-weight example is this decomposition with $L=2$. For realistic settings, $d=0.35$ and $\tau=10^{-4}$ give $L=331$ and $S_L\approx0.095$: about a tenth of the random walk survives the filter.</p>
+<h4>Why a unit-root test still passes</h4>
+<p>Compare the two parts' variability within a sample of $n$ bars (with $\sigma=1$).</p>
+<ul>
+<li>The MA part has variance $\sum_{j=0}^{L-1}S_j^2$, which is $9.24$ for $d=0.35$, $L=331$.</li>
+<li>The level part $S_LX_{t-L}$ wanders. The expected sample variance of a random walk over $n$ steps is about $n/6$, so the level part contributes about $S_L^2n/6$, which is $3.74$ for $n=2{,}500$ (ten years of daily bars).</li>
+</ul>
+<p>A simulation of 400 random walks of 2,500 bars confirms the order of magnitude: average within-sample variance $3.6$ for the level part and $8.2$ for the MA part (lower than $9.24$ because a strongly autocorrelated series varies less within a finite sample than its population variance). The two become comparable only when $n\approx6\sum_jS_j^2/S_L^2\approx6{,}200$ bars, about 25 years of daily data. Over typical sample lengths, the stationary MA part dominates the series' movements.</p>
+<p>This is the classic configuration in which Dickey–Fuller tests reject a unit root too often: a unit-root component buried under a large stationary component, equivalently, a first difference whose moving-average part nearly cancels the unit root. Here the MA polynomial of $\Delta\tilde X_t$, evaluated at $B=1$, equals $S_L$, which is small; in the simplest version of the problem, $\Delta Y_t=\varepsilon_t+\theta\varepsilon_{t-1}$, it is an MA coefficient $\theta$ close to $-1$. Schwert's (1989) Monte Carlo study documented that the tests are badly oversized in that case. The distortion is worst with few augmentation lags, so the single-lag ADF of AFML's procedure is the most exposed choice; longer lags absorb more of the moving-average structure and reduce the over-rejection. The next lesson shows the consequence on a simulated random walk: its FFD passes the ADF test at small $d$.</p>
+<h4>Two readings</h4>
+<ul>
+<li><strong>"Memory preserved" partly measures the leftover unit root.</strong> The correlation between the FFD series and the original log price is driven in part by the level component $S_LX_{t-L}$, whose share of the variance grows with the sample. For a pure random walk with $d=0.35$, $\tau=10^{-4}$, the average correlation across simulations is $0.79$ with 2,500 bars, $0.90$ with 10,000 bars and $0.97$ with 50,000 bars. A high correlation should not be read as evidence that the transform kept useful information.</li>
+<li><strong>The feature can still be useful.</strong> Over horizons of a few years the level part moves slowly relative to the MA part, and the FFD series carries level information that returns discard. But its distribution is not guaranteed to be stable over decades. Monitor its mean and spread out of sample as you would any feature, and expect slow drift.</li>
+</ul>
+
+<h4>The opposite case: FFD of a series that is already stationary</h4>
+<p>The decomposition above concerns an I(1) input. Many inputs one might fractionally difference (volume, spreads, volatility measures) may already be stationary or only fractionally integrated. Differencing such a series too much creates structure that was not there. The simplest case is white noise: the infinite filter $(1-B)^d$ applied to white noise produces ARFIMA$(0,-d,0)$, fractionally integrated noise of negative order, whose first-order autocorrelation is</p>
+$$\rho_1=\frac{-d}{1+d}.$$
+<p>(This is the formula $\rho_1=d/(1-d)$ for fractionally integrated noise, derived in the next lesson, with $d$ replaced by $-d$.) For $d=0.4$ that is $-0.286$, and for $d=1$ it is $-0.5$, the familiar negative autocorrelation of over-differenced data. A simulation of 200,000 white-noise points filtered with 2,000 weights gives $-0.289$ and $-0.503$. A model fed an over-differenced feature sees mean reversion that is an artefact of the transform. Check the autocorrelation function of the FFD output, not only a unit-root test: a strongly negative lag-one autocorrelation on an input that did not have one means $d$ is too high for that series.</p>
+
+<div class="callout warn"><strong>Pitfall &mdash; choosing $\tau$ (and hence the window) after looking at results.</strong> The width $L$ decides how many warm-up observations are discarded and therefore which period the model is trained on. Tuning $\tau$ on the full sample until the backtest looks good is a look-ahead and selection problem. Fix $\tau$ from computational considerations before modelling (for example $10^{-4}$ for daily bars, $10^{-5}$ for intraday bars), and keep the warm-up strictly inside the training data. When several instruments are stacked, compute FFD per instrument: a convolution that runs across a contract roll or a ticker change creates artificial jumps unless a continuous, roll-adjusted series is built first.</div>
+
+<h3>Practical inputs</h3>
+<ul>
+<li><strong>Apply FFD to log prices</strong> or to cumulative-return indices, not to raw prices. The operator is linear; multiplicative structure should be removed first, or a 1% move at a price of 400 would count forty times as much as at a price of 10.</li>
+<li><strong>Futures.</strong> Use back-adjusted continuous series. AFML ch. 2's "ETF trick" builds a series that behaves like the value of one dollar invested in the rolled contract, which is the right input. Raw front-month prices contain roll gaps that the long filter spreads over $L$ outputs.</li>
+<li><strong>Equities.</strong> Use total-return adjusted prices. Splits and dividends would otherwise appear as price moves, and the heavy tail of the filter would carry each one for hundreds of bars. Be aware that vendor adjustment factors are revised retroactively: the FFD feature of a past date can change after a later corporate action, which is a subtle form of look-ahead in stored features.</li>
+<li><strong>Other persistent series.</strong> FFD applies equally to volume, spreads, yields, implied volatility or any persistent feature for which stationarity is wanted without collapsing to first differences. Volume and spreads are often better candidates than prices, because they are plausibly fractionally integrated rather than I(1), as a later lesson discusses.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Expanding window: all available history at each date; early points dropped by a weight-loss tolerance. Each point uses a different filter, so a constant input gives an output $\mu S_{t-1}$ that drifts.</li>
+<li>FFD: keep weights with $|\omega_k|\ge\tau$; the same width-$L$ filter at every date; the first $L$ points lost. $L\approx(\tau|\Gamma(-d)|)^{-1/(1+d)}$, e.g. $L=331$ for $d=0.35$, $\tau=10^{-4}$.</li>
+<li>FFD of a random walk $=S_LX_{t-L}+\sum_{j\lt L}S_j\varepsilon_{t-j}$: still I(1), with loading $S_L$ (about $0.095$ in that example). The stationary MA part dominates typical samples, so ADF tends to reject.</li>
+<li>Applied to an input that is already stationary, FFD over-differences: white noise becomes anti-persistent with $\rho_1=-d/(1+d)$.</li>
+<li>Correlation with the original series rises towards one with sample length for a pure random walk; do not treat it as a measure of useful memory.</li>
+<li>Fix $\tau$ in advance, report $L$; use log, total-return or back-adjusted inputs, computed per instrument.</li>
+</ul>

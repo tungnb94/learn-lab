@@ -1,0 +1,131 @@
+<p>This lesson covers AFML ch. 12 (backtesting through cross-validation: walk-forward, the CV backtest and combinatorial purged cross-validation), and the combinatorially symmetric cross-validation (CSCV) estimate of the probability of backtest overfitting from Bailey, Borwein, López de Prado &amp; Zhu (2017), <em>The Probability of Backtest Overfitting</em>.</p>
+
+<h3>Three ways to backtest a learned strategy</h3>
+<p>Once a model produces positions, a backtest is a particular cross-validation scheme: each observation receives an out-of-sample forecast, the forecasts are turned into positions, and the positions are stitched into a P&amp;L path. What distinguishes the schemes is which data train the model that forecasts each observation. Write $\mathcal A$ for the learning procedure and $\mathcal D_S$ for the data restricted to a set of times $S$.</p>
+
+<h4>Walk-forward (WF)</h4>
+<p>Train on $[0,t)$, forecast $[t,t+\Delta)$, move $t$ forward by $\Delta$ and repeat:</p>
+$$\hat f_t=\mathcal A\big(\mathcal D_{[0,t)}\big),\qquad \text{forecasts on }[t,t+\Delta).$$
+<p>The training window can expand (all past data) or roll (the last $W$ observations). Purging still applies: the last training labels must end before $t$, so the training set is really the rows with $t_{i,1}\lt t$, which drops the final label horizon before each forecast date.</p>
+<p>Walk-forward is the only scheme of the three that is <strong>causal</strong>: every forecast uses only information that existed when it would have been made. It simulates the historical decision process faithfully, and its result has a clear interpretation. Its weaknesses are statistical.</p>
+<ul>
+<li><strong>One path.</strong> It yields a single P&amp;L series and so a single Sharpe ratio, one draw from a distribution whose width you never observe.</li>
+<li><strong>Easy to overfit.</strong> Because there is only one path, iterating on it (change a feature, rerun, keep what helps) turns the walk-forward into an in-sample objective.</li>
+<li><strong>Uneven training sizes.</strong> With an expanding window, the forecasts of the first years come from models trained on little data, the last ones from models trained on a lot. The path mixes models of very different quality, and the early part is usually the worst.</li>
+<li><strong>Dependence on the order of history.</strong> The result depends on the specific sequence of regimes: a strategy whose training sample happens to include a crisis before it is tested on the next one looks different from one that meets the crisis out of sample first.</li>
+</ul>
+<div class="ex"><p><strong>How wide is a single path?</strong></p>
+<p>For IID returns with mean $\mu$ and standard deviation $\sigma$, the per-period Sharpe ratio $\widehat{SR}=\hat\mu/\hat\sigma$ estimated from $T$ periods has, by the delta method, asymptotic variance</p>
+$$\operatorname{Var}(\widehat{SR})\approx\frac{1}{T}\Big(1+\frac{SR^2}{2}\Big).$$
+<p>The two terms come from the two estimated moments. $\hat\mu$ has variance $\sigma^2/T$, which contributes $1/T$ after dividing by $\sigma^2$. $\hat\sigma$ has variance about $\sigma^2/(2T)$ for normal returns; the derivative of $\mu/\sigma$ with respect to $\sigma$ is $-\mu/\sigma^2$, which contributes $(\mu^2/\sigma^4)\cdot\sigma^2/(2T)=SR^2/(2T)$; and $\hat\mu$, $\hat\sigma$ are uncorrelated under normality.</p>
+<p>Take a strategy with true annualised Sharpe 1, observed monthly for ten years: the monthly Sharpe is $1/\sqrt{12}=0.289$ and $T=120$. The annualised standard error is</p>
+$$\sqrt{12}\cdot\sqrt{\frac{1+0.289^2/2}{120}}=\sqrt{\frac{12\,(1+1/24)}{120}}=0.323.$$
+<p>A simulation of 200,000 such ten-year paths gives a standard deviation of 0.326. A single ten-year walk-forward Sharpe of 1 is therefore compatible with a true value anywhere from about 0.35 to 1.65, and the walk-forward alone cannot tell you where.</p></div>
+
+<h4>Cross-validation backtest</h4>
+<p>Split the sample into $K$ contiguous folds. Each fold is forecast by a model trained on the other folds, past and future, after purging and embargo (an earlier lesson). Every observation is tested exactly once, and every forecast comes from a model trained on roughly $\tfrac{K-1}{K}T$ observations, so the path is homogeneous in model quality.</p>
+<p>The standard criticism is that the model forecasting 2008 has seen 2009–2020, so the path is not a historical simulation. The defence has two parts. The purpose is not to reproduce history but to estimate how the strategy behaves across scenarios, and each fold is one scenario. And after purging and embargo, the future training data share no labels and no feature windows with the test fold, so the model is not told the test outcomes. What it may still learn from the future is the <em>structure</em> of later regimes (that factor X stopped working after its publication, say), which is a genuine form of look-ahead that purging cannot remove. The CV backtest still produces <strong>one path</strong>.</p>
+
+<h4>Combinatorial Purged CV (CPCV)</h4>
+<p>CPCV generalises the CV backtest so that it produces <em>many</em> paths. The backtest then delivers a distribution of performance statistics instead of a point estimate, which addresses the "one draw" problem of both previous schemes.</p>
+
+<h3>CPCV mechanics</h3>
+<p>Partition the $T$ observations, in time order, into $N$ contiguous groups of about $T/N$ observations each. For each split choose $k$ of the groups as the test set and train on the other $N-k$, after purging and embargo around <em>every</em> test group.</p>
+<div class="thm"><p><strong>Result (number of splits and paths).</strong> CPCV with $N$ groups and $k$ test groups per split has</p>
+$$\#\text{splits}=\binom{N}{k},$$
+<p>each group is tested in $\binom{N-1}{k-1}$ splits, and the forecasts can be assembled into</p>
+$$\varphi[N,k]=\frac kN\binom Nk=\binom{N-1}{k-1}$$
+<p>complete backtest paths, each covering all $T$ observations exactly once.</p></div>
+<p><em>Proof.</em> The splits are the $k$-subsets of the $N$ groups, so there are $\binom Nk$ of them. A given group $g$ is in the test set of a split exactly when the other $k-1$ test groups are chosen among the remaining $N-1$, which happens in $\binom{N-1}{k-1}$ splits. Counting (split, tested group) pairs in two ways, $k\binom Nk=N\binom{N-1}{k-1}$, which gives the identity. A complete path needs one forecast for every group. Since every group has the same number $\binom{N-1}{k-1}$ of forecasts, list them for each group in a fixed order and let path $p$ take, for every group, its $p$-th forecast. This produces exactly $\binom{N-1}{k-1}$ paths and uses every forecast once. $\blacksquare$</p>
+<p>With $k=1$, CPCV is ordinary purged K-fold with $K=N$: $\binom N1=N$ splits and $\varphi=\binom{N-1}{0}=1$ path.</p>
+<div class="ex"><p><strong>Path assembly for $N=6$, $k=2$.</strong></p>
+<p>There are $\binom62=15$ splits. Number them in lexicographic order of their test groups:</p>
+<table>
+<thead><tr><th>split</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th><th>11</th><th>12</th><th>13</th><th>14</th><th>15</th></tr></thead>
+<tbody><tr><td>test groups</td><td>1,2</td><td>1,3</td><td>1,4</td><td>1,5</td><td>1,6</td><td>2,3</td><td>2,4</td><td>2,5</td><td>2,6</td><td>3,4</td><td>3,5</td><td>3,6</td><td>4,5</td><td>4,6</td><td>5,6</td></tr></tbody>
+</table>
+<p>Group 1 is tested in splits 1–5, group 2 in splits 1, 6, 7, 8, 9, group 3 in 2, 6, 10, 11, 12, and so on: each group in $\binom51=5$ splits, as the result says. Path $p$ takes, for each group, the $p$-th split in which it was tested:</p>
+<table>
+<thead><tr><th>path</th><th>G1</th><th>G2</th><th>G3</th><th>G4</th><th>G5</th><th>G6</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>1</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td></tr>
+<tr><td>2</td><td>2</td><td>6</td><td>6</td><td>7</td><td>8</td><td>9</td></tr>
+<tr><td>3</td><td>3</td><td>7</td><td>10</td><td>10</td><td>11</td><td>12</td></tr>
+<tr><td>4</td><td>4</td><td>8</td><td>11</td><td>13</td><td>13</td><td>14</td></tr>
+<tr><td>5</td><td>5</td><td>9</td><td>12</td><td>14</td><td>15</td><td>15</td></tr>
+</tbody>
+</table>
+<p>Each of the 30 group-forecasts appears once, and $\varphi[6,2]=\tfrac26\cdot15=5$. Path 1 forecasts groups 1 and 2 with the model of split 1 (trained on groups 3–6), group 3 with the model of split 2, and so on.</p></div>
+<p>The ordering used to assemble paths is arbitrary: any assignment that gives each path one forecast per group is equally valid. That already shows the paths are <strong>exchangeable</strong> but <strong>not independent</strong>. Paths can share a model: the model of split 2 forecasts group 3 in path 1 and group 1 in path 2. More importantly, all the models were trained on heavily overlapping data, and every path is evaluated on the same $T$ observations.</p>
+<h4>The design dials</h4>
+<table>
+<thead><tr><th>$N$</th><th>$k$</th><th>splits</th><th>paths $\varphi$</th><th>train fraction $1-k/N$</th></tr></thead>
+<tbody>
+<tr><td>6</td><td>2</td><td>15</td><td>5</td><td>0.67</td></tr>
+<tr><td>8</td><td>2</td><td>28</td><td>7</td><td>0.75</td></tr>
+<tr><td>10</td><td>2</td><td>45</td><td>9</td><td>0.80</td></tr>
+<tr><td>10</td><td>3</td><td>120</td><td>36</td><td>0.70</td></tr>
+<tr><td>10</td><td>4</td><td>210</td><td>84</td><td>0.60</td></tr>
+</tbody>
+</table>
+<p>The training fraction is before purging and embargo. Raising $k$ buys more paths at the cost of smaller training sets, which biases performance downwards for data-hungry models, and of more purging: a test group in the interior of the sample has two boundaries, so two non-adjacent interior test groups create four boundaries, while two adjacent ones (groups 3 and 4 in split 10) form a single block with two. Raising $N$ shortens each group: with ten years of daily data, $N=10$ gives groups of $252$ days, and a 20-day label horizon then purges about $20/252\approx8\%$ of a group's length at every boundary, against $20/420\approx5\%$ for $N=6$.</p>
+<p>A practical rule: choose the smallest $k$ that gives a usable number of paths (5–10 for a first look, 30 or more if you want a lower quantile of the Sharpe distribution), with groups at least an order of magnitude longer than the label horizon. The cost is $\binom Nk$ model fits, which grows fast: $N=10$, $k=4$ means 210 fits per configuration.</p>
+
+<h3>What CPCV buys and what it does not</h3>
+<p>The paths give an empirical distribution $\{\widehat{SR}_p\}_{p=1}^{\varphi}$ of the Sharpe ratio, so you can report its mean, its dispersion and its lower quantiles, and compare strategies by the whole distribution. A strategy whose path Sharpes range from 0.2 to 1.8 is a different object from one whose paths all lie between 0.8 and 1.0, even if their means agree. In the controlled synthetic-market experiments of Arian, Norouzi Mobarekeh and Seco (2024), CPCV produced a lower probability of backtest overfitting than walk-forward and plain purged K-fold. The caveats matter as much as the gain.</p>
+<ul>
+<li><strong>The dispersion is too small.</strong> Paths share test observations (all of them evaluate on the same $T$ days) and their models share most of their training data. The spread of $\widehat{SR}_p$ therefore reflects only the variation due to <em>which model</em> forecasts each group, not the sampling variation of the history itself. The ten-year example above has a sampling standard error of about 0.32; the cross-path standard deviation measures something narrower and can be much smaller. Treat $\operatorname{sd}(\widehat{SR}_p)$ as a lower bound on the uncertainty, never as a standard error.</li>
+<li><strong>CPCV inherits the non-causality of CV.</strong> If the edge depends on a structural break (a change in market microstructure, decimalisation, a regulatory change, the publication of the anomaly), a model trained after the break and tested before it misleads, and many CPCV splits do exactly that.</li>
+<li><strong>It does nothing about selection across strategies.</strong> Running 500 configurations through CPCV and keeping the one with the best mean path Sharpe is still a multiple-testing problem: the winner's mean is the maximum of 500 noisy estimates. The Deflated Sharpe Ratio, or the CSCV-based probability of backtest overfitting below, must be applied on top.</li>
+</ul>
+<h4>CSCV and the probability of backtest overfitting</h4>
+<p>Bailey et al. (2017) attack the selection problem directly, without any model of the strategies. Collect the P&amp;L series of all $N_s$ configurations tried into a $T\times N_s$ matrix $M$, with synchronous rows. Partition the rows into an even number $S$ of contiguous blocks. For every way of choosing $S/2$ blocks as the in-sample set $J$ (the remaining $S/2$ form the out-of-sample set $\bar J$):</p>
+<ol>
+<li>Compute the performance (say, Sharpe) of every configuration on $J$ and pick the best one, $n^*$.</li>
+<li>Compute every configuration's performance on $\bar J$ and the rank $\bar r$ of $n^*$ among them (1 = worst, $N_s$ = best); set $\bar\omega=\bar r/(N_s+1)\in(0,1)$.</li>
+<li>Record the logit $\lambda=\ln\big(\bar\omega/(1-\bar\omega)\big)$.</li>
+</ol>
+<p>A logit below zero means the in-sample winner landed below the median out of sample. The probability of backtest overfitting is estimated as the share of combinations with $\lambda\le0$. There are $\binom{S}{S/2}$ combinations: 6 for $S=4$, $\binom{16}{8}=12{,}870$ for $S=16$. The scheme is "symmetric" because every in-sample set is also used as an out-of-sample set, and both halves have the same length. Its assumptions are worth stating: the performance measure must be estimable on half-samples, and splitting the series into blocks treats them as exchangeable, which a regime-dependent strategy violates in the same way the CV backtest does.</p>
+<p>CPCV and CSCV answer different questions. CPCV asks how one learned strategy performs across many backtest paths. CSCV asks how likely it is that the process of selecting among many strategies picked a lucky one.</p>
+
+<h3>Implementation</h3>
+<p>The splitter and the path bookkeeping. Purging and embargo are applied to each test group separately, using the block rule of the earlier lesson on each contiguous group.</p>
+<pre><code class="language-python">from itertools import combinations
+from math import comb
+import numpy as np
+
+def cpcv_splits(n_obs, N=6, k=2):
+    groups = np.array_split(np.arange(n_obs), N)
+    for test_groups in combinations(range(N), k):
+        test = np.concatenate([groups[g] for g in test_groups])
+        yield test_groups, test          # purge/embargo each test group before training
+
+def n_paths(N, k):
+    return comb(N, k) * k // N           # equals comb(N-1, k-1)
+
+assert n_paths(6, 2) == 5 and n_paths(10, 3) == 36
+
+def assemble_paths(N, k):
+    seen = {g: [] for g in range(N)}
+    for s, (tg, _) in enumerate(cpcv_splits(N * 10, N, k)):
+        for g in tg: seen[g].append(s)
+    # path p uses split seen[g][p] for group g
+    return [[seen[g][p] for g in range(N)] for p in range(n_paths(N, k))]
+</code></pre>
+<p>With zero-based numbering, <code>assemble_paths(6, 2)[0]</code> is <code>[0, 0, 1, 2, 3, 4]</code>, which is the first row of the table above. Given an array of forecasts indexed by (split, observation), path $p$ is built by taking, for each group, the forecasts of split <code>seen[g][p]</code> on that group's observations.</p>
+<h4>Failure modes on real equity data</h4>
+<ul>
+<li><strong>Group boundaries inside crises.</strong> If a group ends in the middle of October 2008, the purge and embargo around it remove precisely the most informative days. Shifting the grid by a few weeks can change the path distribution noticeably; checking that sensitivity is cheap.</li>
+<li><strong>Cross-sectional strategies.</strong> Groups must be formed on dates, with all stocks of a date in the same group, for the same reason as in purged K-fold: the common factor in same-date labels.</li>
+<li><strong>Refit cost and early stopping.</strong> With boosted trees, early stopping on the test group leaks the test labels into model selection. Use an inner validation split taken from the training groups.</li>
+<li><strong>Retraining cadence.</strong> A CPCV model is fitted once per split and then forecasts whole groups that can be years long. A production model is refitted every month or quarter. CPCV says nothing about how the strategy degrades between refits; walk-forward does.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Walk-forward is causal but gives one path, uneven model quality and an easy target for iterative overfitting; a ten-year Sharpe of 1 has a standard error of about 0.32.</li>
+<li>The CV backtest gives homogeneous training sizes and, after purging and embargo, no label leakage, but it is not a historical simulation and still gives one path.</li>
+<li>CPCV with $N$ groups and $k$ test groups has $\binom Nk$ splits and $\varphi=\binom{N-1}{k-1}$ paths; $k=1$ is purged K-fold.</li>
+<li>Paths are exchangeable but dependent, so their spread understates the true uncertainty; CPCV remains non-causal and does not correct for selection.</li>
+<li>CSCV estimates the probability that an in-sample winner falls below the median out of sample, over all $\binom S{S/2}$ half-splits; it addresses selection, which CPCV does not.</li>
+</ul>

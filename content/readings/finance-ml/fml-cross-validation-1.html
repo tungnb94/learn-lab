@@ -1,0 +1,137 @@
+<p>This lesson covers López de Prado, <em>Advances in Financial Machine Learning</em> (AFML), ch. 7 (why K-fold fails in finance, purging, embargo, the purged K-fold class), with the link to sample uniqueness from AFML ch. 4, and Bates, Hastie &amp; Tibshirani (2024), <em>Cross-validation: what does it estimate and how well does it do it?</em>, for what CV estimates even when the data are IID.</p>
+
+<h3>What K-fold silently assumes</h3>
+<p>Fix a learning procedure $\mathcal A$ (an algorithm plus its hyperparameters) that maps a training set $\mathcal D$ to a fitted model $\hat f=\mathcal A(\mathcal D)$, and a loss $\ell(\hat f(x),y)$. K-fold cross-validation splits the row indices $\{1,\dots,T\}$ into $K$ disjoint folds $\mathcal T_1,\dots,\mathcal T_K$ and computes</p>
+$$\widehat{\operatorname{Err}}_{\text{CV}}=\frac1T\sum_{k=1}^K\sum_{i\in\mathcal T_k}\ell\big(\hat f^{(-k)}(X_i),\,y_i\big),\qquad \hat f^{(-k)}=\mathcal A\big(\{(X_i,y_i)\}_{i\notin\mathcal T_k}\big).$$
+<p>Each row is predicted by a model that was not fitted on that row. The estimator is meant to approximate the expected loss of $\mathcal A$ applied to a training set of size about $\tfrac{K-1}{K}T$ and evaluated on a new draw $(X,y)$.</p>
+<div class="thm"><p><strong>Why it works under exchangeability.</strong> Suppose the pairs $(X_i,y_i)$ are IID. For a test row $i\in\mathcal T_k$, the model $\hat f^{(-k)}$ is a function of the other rows only, so it is independent of $(X_i,y_i)$, and</p>
+$$\mathbb E\big[\ell(\hat f^{(-k)}(X_i),y_i)\big]=\mathbb E\Big[\,\mathbb E\big[\ell(\hat f^{(-k)}(X),y)\,\big|\,\hat f^{(-k)}\big]\Big]=\overline{\operatorname{Err}}_{T(K-1)/K},$$
+<p>the expected test loss of $\mathcal A$ trained on $T(K-1)/K$ rows. Averaging over rows keeps the expectation.</p></div>
+<p>The whole argument rests on one step: the test row is independent of the training rows. Remove that and the identity fails. The test loss can then be far smaller than the loss on genuinely new data, because the training set already contains information about the test row.</p>
+<p>Two remarks on the IID case, from Bates, Hastie and Tibshirani (2024). First, the expectation above is over the training set as well. So CV estimates the <em>average</em> error of the procedure over training sets one could have drawn, not the error of the particular model fitted on the data at hand. They prove this for least squares and show the same behaviour for other common error estimates. Second, the usual confidence interval, which takes the standard deviation of the per-row losses and divides by $\sqrt T$, ignores that the fold errors are correlated (each row is used both to train and to test), so it is too narrow and can under-cover badly. Both points hold before any time-series issue appears. Finance adds a much more basic problem: the held-out fold is not even a fresh draw.</p>
+<p>Two mechanisms break exchangeability in a typical supervised financial data set.</p>
+<ul>
+<li><strong>Label overlap.</strong> A label is a function of prices over an interval, $y_i=f\big(p_{[t_{i,0},\,t_{i,1}]}\big)$: a fixed-horizon return, a triple-barrier outcome, a meta-label. Here $t_{i,0}$ is the time the observation is formed (the features are known) and $t_{i,1}$ the time the outcome is known. When observations are sampled more often than the label horizon, the intervals overlap, and adjacent labels are built from mostly the same returns.</li>
+<li><strong>Serially correlated features.</strong> Rolling volatility, moving-average spreads, fractionally differentiated prices and order-flow imbalance are persistent by construction, so $X_i\approx X_{i+1}$.</li>
+</ul>
+<p>Put the two together. A randomly assigned test row $j$ almost always has a training neighbour $i$ with $X_i\approx X_j$ and $y_i\approx y_j$. A flexible learner (a deep tree, a forest without depth limits, a nearest-neighbour rule) stores $(X_i,y_i)$ and then "predicts" $y_j$ by looking it up. The CV score measures how well the model remembers a near-duplicate, not how well it generalises.</p>
+<div class="ex"><p><strong>Memorisation without any signal.</strong></p>
+<p>A small simulation makes this concrete. Draw $T=3000$ IID standard normal daily returns. The label of day $t$ is $y_t=\mathbb 1\{r_{t+1}+\dots+r_{t+20}\gt0\}$, a 20-day forward sign. Build three features as independent AR(1) processes $x_t=0.98\,x_{t-1}+e_t$, drawn independently of the returns. The features carry <em>no</em> information about the labels; they are only persistent, so each one acts as a noisy clock. Fit a random forest (200 trees, leaves of size 1) and score accuracy with five folds. In one run (seed 1):</p>
+<table>
+<thead><tr><th>Splitter</th><th>mean accuracy</th><th>sd across folds</th></tr></thead>
+<tbody>
+<tr><td>K-fold, shuffled</td><td>0.682</td><td>0.010</td></tr>
+<tr><td>K-fold, contiguous</td><td>0.507</td><td>0.043</td></tr>
+<tr><td>Purged K-fold, 1% embargo</td><td>0.499</td><td>0.017</td></tr>
+</tbody>
+</table>
+<p>The share of positive labels is 0.473, so the no-skill level is about 0.5. The shuffled splitter reports a 68% hit rate on pure noise. Over seeds 1 to 5 of the same setup, shuffled K-fold gives 0.65 to 0.68, while contiguous and purged K-fold stay between 0.47 and 0.54, around each sample's base rate; the fold-to-fold standard deviation of the purged score ranges from 0.017 to 0.032, so read the purged entry in the last column as "about 0.02–0.03". The forest learns "at this value of the clock features the label was 1" from the neighbours of each test day, whose labels share 19 of their 20 returns with it.</p></div>
+
+<h3>How much overlap is there?</h3>
+<h4>Correlation of overlapping labels</h4>
+<p>Take daily sampling and an $h$-day forward-return label $R_t=r_{t+1}+\dots+r_{t+h}$, with IID daily returns of variance $\sigma^2$. Two labels $\ell$ days apart ($0\le\ell\lt h$) share $h-\ell$ daily returns, so</p>
+$$\operatorname{Cov}(R_t,R_{t+\ell})=(h-\ell)\sigma^2,\qquad \operatorname{Var}(R_t)=h\sigma^2,\qquad \rho_\ell=\frac{(h-\ell)\sigma^2}{h\sigma^2}=1-\frac{\ell}{h},$$
+<p>and $\rho_\ell=0$ for $\ell\ge h$, which gives $\rho_\ell=\max(0,1-\ell/h)$. With $h=5$: $\rho_1,\dots,\rho_5=0.8,\,0.6,\,0.4,\,0.2,\,0$.</p>
+<p>Classification labels inherit this dependence. If the returns are Gaussian, $(R_t,R_{t+\ell})$ is bivariate normal with correlation $\rho$, and the signs have correlation $\tfrac2\pi\arcsin\rho$ (a classical identity for the bivariate normal orthant probability). For $h=10$ and $\ell=1$ this is $\tfrac2\pi\arcsin(0.9)=0.713$; at $\ell=5$ it is $\tfrac2\pi\arcsin(0.5)=1/3$. A Monte Carlo check on two million simulated days gives 0.712 and 0.333.</p>
+<h4>Shuffled K-fold</h4>
+<p>Each observation overlaps with the $h-1$ observations before it and the $h-1$ after it, so with $2(h-1)$ neighbours. Under shuffled K-fold each neighbour is assigned to the test row's own fold with probability $1/K$ and otherwise to a training fold. Treating the assignments as independent (they are very nearly so when $T$ is large), the probability that a test row has <em>no</em> overlapping training neighbour is</p>
+$$\Pr(\text{clean})=\Big(\frac1K\Big)^{2(h-1)}.$$
+<p>For $K=5$ and $h=10$ this is $5^{-18}\approx2.6\times10^{-13}$. Essentially every test row has an overlapping row in training.</p>
+<h4>Contiguous K-fold</h4>
+<p>Unshuffled K-fold (<code>KFold(shuffle=False)</code> in scikit-learn) keeps each fold a block of consecutive rows, so overlap only happens at block boundaries. At the end of a test block, the last $h-1$ test rows have labels that reach into the next training block; at its start, the first $h-1$ test rows overlap with the labels of the last $h-1$ rows of the previous training block. A leak of this size scales with $h/(T/K)$.</p>
+<div class="ex"><p><strong>Ten years, five folds, a 60-day label.</strong></p>
+<p>$T=2520$ trading days and $K=5$ give folds of $504$ days. With $h=60$, each boundary contaminates $h-1=59$ test rows: $59/504=11.7\%$ of the fold per boundary. An interior fold has two boundaries, so $118/504=23.4\%$ of its rows overlap a training label. The two edge folds have one boundary each. Over the whole sample there are $8$ contaminated boundary zones, $8\times59/2520=18.7\%$ of all test predictions.</p></div>
+<p>So the contiguous leak is much smaller than the shuffled one, but for long horizons it is far from negligible. It also grows with $K$: more folds mean more boundaries.</p>
+<h4>Link to sample uniqueness</h4>
+<p>AFML ch. 4 measures overlap through the uniqueness of each label: at each time $t$ count the labels $c_t$ whose interval contains $t$; the uniqueness of label $i$ is the average of $1/c_t$ over its interval. For the $h$-day label sampled daily, $c_t=h$ away from the sample edges, so every label has uniqueness $1/h$. If $\bar u$ is the average uniqueness, the effective number of non-overlapping labels is roughly</p>
+$$T_{\text{eff}}\approx\bar u\,T.$$
+<p>Ten years of daily 60-day labels give $T_{\text{eff}}\approx2520/60=42$. Any procedure that treats the $T$ rows as independent (a naive standard error, a significance test on the CV score, a learner with leaves of size one) is overconfident by a factor of order $1/\bar u$ in sample size, even before any leakage.</p>
+
+<h3>Purging</h3>
+<p>Let the test set be $\mathcal T$, with label intervals $\{[t_{j,0},t_{j,1}]\}_{j\in\mathcal T}$. Purging removes from the training set every observation whose label shares information with a test label.</p>
+<div class="thm"><p><strong>Definition (purged training set).</strong> Observation $i\notin\mathcal T$ is kept for training only if its label interval is disjoint from every test label interval:</p>
+$$i\in\mathcal S_{\text{train}}\iff[t_{i,0},t_{i,1}]\cap[t_{j,0},t_{j,1}]=\varnothing\quad\forall j\in\mathcal T.$$</div>
+<p>Two closed intervals intersect in one of three ways: the training label starts inside a test label ($t_{j,0}\le t_{i,0}\le t_{j,1}$), it ends inside one ($t_{j,0}\le t_{i,1}\le t_{j,1}$), or it envelops one ($t_{i,0}\le t_{j,0}\le t_{j,1}\le t_{i,1}$). All three are summarised by the single condition $t_{i,0}\le t_{j,1}$ and $t_{i,1}\ge t_{j,0}$.</p>
+<div class="thm"><p><strong>Purging a contiguous test block.</strong> If the test set is a block of consecutive observations, let $a=\min_{j\in\mathcal T}t_{j,0}$ (start of the first test label) and $b=\max_{j\in\mathcal T}t_{j,1}$ (end of the latest test label). Then observation $i$ must be purged if</p>
+$$t_{i,0}\le b\quad\text{and}\quad t_{i,1}\ge a.$$</div>
+<p><em>Proof.</em> In a block, the test label intervals cover $[a,b]$ without gaps when consecutive labels overlap or touch, which is the case of interest. An interval $[t_{i,0},t_{i,1}]$ meets the union $[a,b]$ exactly when $t_{i,0}\le b$ and $t_{i,1}\ge a$, and it meets the union exactly when it meets at least one of the test intervals. If the test labels are short and leave gaps, the block rule purges a few training rows that fall in the gaps, which is conservative. $\blacksquare$</p>
+<p>The input needed is therefore the <strong>series of label end times</strong> $t_1$ indexed by the start times $t_0$ (the <code>t1</code> series produced by triple-barrier labelling), not only the positions of the rows. A splitter that sees only row positions cannot purge correctly when events are irregularly spaced, for instance CUSUM-filtered events or dollar bars, where the same number of rows can cover a day or a month.</p>
+<div class="ex"><p><strong>Purging by hand.</strong></p>
+<p>Take 20 observations at days $t_0=0,1,\dots,19$, each with a two-day label, $t_1=t_0+2$. Split into $K=4$ contiguous folds of five. For the second fold the test rows are $5,\dots,9$, so $a=5$ and $b=9+2=11$. The rule drops $i$ when $i\le11$ and $i+2\ge5$, that is $3\le i\le11$. Outside the test rows this removes $3,4$ (their labels $[3,5]$ and $[4,6]$ reach into the test period) and $10,11$ (their labels start inside $[5,11]$, the window spanned by the test labels). Running the class given below with a 5% embargo (one row) on this example gives, fold by fold:</p>
+<table>
+<thead><tr><th>test rows</th><th>purged</th><th>embargoed</th><th>training rows</th></tr></thead>
+<tbody>
+<tr><td>0–4</td><td>5, 6</td><td>7</td><td>8–19</td></tr>
+<tr><td>5–9</td><td>3, 4, 10, 11</td><td>12</td><td>0–2, 13–19</td></tr>
+<tr><td>10–14</td><td>8, 9, 15, 16</td><td>17</td><td>0–7, 18, 19</td></tr>
+<tr><td>15–19</td><td>13, 14</td><td>none</td><td>0–12</td></tr>
+</tbody>
+</table></div>
+<p><strong>Open or closed intervals.</strong> The rule above treats intervals as closed, so two labels that only share an endpoint count as overlapping. If a label is the return from the close of $t_0$ to the close of $t_1$, it depends on the returns in $(t_0,t_1]$, and two labels share a return only if these half-open intervals intersect. Under that convention row 3 in the example, which uses the returns of days 4 and 5, shares nothing with test row 5, which uses days 6 and 7. The closed rule purges one extra row at each side. That costs little and is the safe default when it is unclear exactly which bars a label uses.</p>
+<h4>What purging costs</h4>
+<p>Around an interior test block about $h$ rows are purged before it (their labels reach into the test period) and about $h$ after it (they start before $b$, the end of the last test label). An edge block loses only one side. With $K$ contiguous folds there are $K-2$ interior and two edge folds, so summed over all splits the purge removes about $2h(K-2)+2h=2h(K-1)$ training rows, an average of $2h(K-1)/K$ per split. For ten years of daily data, $K=5$ and $h=60$, an interior split loses $120$ of its $2016$ training rows, $6\%$. With $h=5$ the loss is half a percent. The trade-off is itself informative: a long label horizon really does mean fewer independent observations, and purging makes that visible instead of hiding it.</p>
+
+<h3>Embargo</h3>
+<p>Purging handles overlap of <em>labels</em>. It does not handle leakage through <em>features</em>. Consider a training observation that starts right after the test block ends. Its features, say a 20-day realised volatility or an EWMA of returns, are computed from returns that lie inside the window spanned by the test labels. The channel through which this leaks is serial dependence across the boundary. Because the features are persistent, $X_i$ just after the block is close to $X_j$ at the end of the block; and because volatility clusters and regimes persist, the label of $i$ is correlated with the labels of the last test rows even though their returns do not overlap. A flexible model fitted on row $i$ has therefore partly learned the feature–label pairs of the end of the test block, which is the same near-duplicate problem as before, one step removed. The dependence fades as rows move further from the boundary, which is why a finite embargo is enough.</p>
+<div class="thm"><p><strong>Definition (embargo).</strong> After each test block, also drop the training observations with</p>
+$$t_{i,0}\in(b,\;b+h_e],\qquad h_e\approx\delta\,T,$$
+<p>where $b$ is the end of the last test label. AFML suggests $\delta$ around $0.01$. A conservative alternative is to set $h_e$ to the longest lookback used by any feature, so that no training row has a feature window overlapping the test period.</p></div>
+<p>With ten years of daily data, $\delta=0.01$ gives $h_e\approx25$ days. If a feature uses a 63-day volatility window, the conservative rule gives 63 days, since a row only becomes free of test-period returns once its whole lookback window starts after $b$. The rule has a cost: with a one-year lookback (252 days), five folds on ten years of daily data, each interior split loses another $252$ of its $2016$ training rows, about $12\%$, on top of the purge. Whether all of that is needed depends on how fast the dependence across the boundary decays, which can be checked by comparing CV scores for several embargo lengths.</p>
+<p><strong>Why only after the test block.</strong> A training observation before the test set has features built from data that predates the test period. If its label reaches into the test period, it has already been purged. Nothing in it is computed from test-period data. A training observation after the test set is different: its <em>features</em> look backwards into the test period. The asymmetry follows from the direction of the lookback. It is easy to get wrong when copying a symmetric "gap" from a generic time-series splitter.</p>
+<p>In the hand example above, the embargo of one row removes row 12 after the second fold, row 7 after the first, row 17 after the third, and nothing after the last fold, where no training data follow.</p>
+
+<h3>Implementation</h3>
+<p>A minimal purged K-fold with embargo, taking the label-end series as input. It keeps folds contiguous and never shuffles. It follows the logic of the purged K-fold class in AFML ch. 7, rewritten with a block-level purge.</p>
+<pre><code class="language-python">import numpy as np, pandas as pd
+
+class PurgedKFold:
+    def __init__(self, t1: pd.Series, n_splits=5, embargo_pct=0.01):
+        # t1: index = label start t0 (sorted), values = label end t1
+        self.t1, self.k, self.pct = t1, n_splits, embargo_pct
+
+    def split(self, X, y=None, groups=None):
+        t0 = self.t1.index.values; t1 = self.t1.values
+        n = len(t0); emb = int(n * self.pct)
+        for test_idx in np.array_split(np.arange(n), self.k):
+            a, b = t0[test_idx[0]], t1[test_idx].max()
+            overlap = (t0 &lt;= b) &amp; (t1 &gt;= a)          # purge
+            last = np.searchsorted(t0, b, side="right")  # first row with t0 &gt; b
+            embargo = np.zeros(n, bool)
+            embargo[last:last + emb] = True              # embargo after test
+            train = ~(overlap | embargo)
+            train[test_idx] = False
+            yield np.where(train)[0], test_idx
+
+    def get_n_splits(self, *a, **k): return self.k
+</code></pre>
+<p>Three details. The purge uses the block rule, so it relies on the test rows being contiguous in time; with non-contiguous test sets (the combinatorial scheme of a later lesson) apply it to each contiguous test group separately. The embargo is counted in rows; with irregularly spaced events, count it in time instead (drop rows with $t_0\in(b,b+\Delta]$ for a calendar span $\Delta$). And the class must receive the <code>t1</code> series of exactly the rows in <code>X</code>, in the same order; inside a nested search (a later lesson) this means slicing <code>t1</code> to the outer training subset.</p>
+<p><strong>Tests to write.</strong> For every split, assert that no training interval intersects any test interval and that no training $t_0$ falls in $(b,b+h_e]$. Then run the same model under shuffled K-fold, contiguous K-fold and purged K-fold on a data set where the features carry no information about the labels, as in the simulation at the top. Only the purged splitter should sit at the no-skill level. If it does not, something upstream leaks.</p>
+
+<div class="callout warn"><strong>Pitfall: leakage upstream of the splitter.</strong> Purging the final CV is useless if a step before it already saw the test period: a <code>StandardScaler</code> or PCA fitted on the full sample, a feature chosen because it looked good on the full history, a fractional-differencing order $d$ chosen on all data, or a target encoding computed globally. Every data-dependent transformation must sit inside the pipeline and be refitted on each training set. Also, scikit-learn's <code>TimeSeriesSplit(gap=g)</code> drops $g$ <em>rows</em> before the test set: it is not label-aware, it is not an after-test embargo, and with irregular event sampling a fixed row gap corresponds to a variable amount of calendar time.</div>
+
+<h4>Failure modes on real equity data</h4>
+<ul>
+<li><strong>Panels.</strong> In a cross-section of stocks, rows at the same date for different stocks share the market and sector component of their labels. A splitter that purges by time per stock but lets AAPL on date $t$ train while MSFT on date $t$ is tested still leaks the common factor. Split by <em>date</em> (all stocks of a date in the same fold) and purge by date.</li>
+<li><strong>Labels with random ends.</strong> Triple-barrier labels end at the first barrier touch, so $t_1-t_0$ varies from one bar to the full vertical barrier. The block rule needs the actual <code>t1</code>, not the maximum horizon; using the maximum is safe but wastes data.</li>
+<li><strong>Corporate events and gaps.</strong> A stock suspended for a week or a holiday cluster makes row counts and calendar time diverge; an embargo in rows can then be much shorter than the feature lookback in days.</li>
+<li><strong>Hidden lookback.</strong> Features such as "252-day rank of the stock's momentum" or a rolling beta have long windows. The conservative embargo matches the longest of them, which can be a year, at a cost of about 12% of each training set in a ten-year, five-fold design.</li>
+</ul>
+
+<h3>What survives and what does not</h3>
+<p>Purging and embargo remove the <em>leakage</em> bias. Three problems remain.</p>
+<ul>
+<li><strong>Variance.</strong> The CV estimate is noisier than the fold-to-fold standard deviation suggests. The folds share most of their training data, so their errors are positively correlated, which is the IID-case point of Bates, Hastie and Tibshirani; and the labels within a fold are correlated, so each fold contains fewer independent observations than rows. A purged CV score with a standard error computed as if the $T$ rows were independent can be several times too precise.</li>
+<li><strong>Non-stationarity.</strong> Past and future folds are draws from different distributions. A model trained on 2010–2019 and tested on 2008 is scored on a regime it may never see again, and a model tested on the post-2020 period with training data from the same regime looks better than a real-time forecaster would have.</li>
+<li><strong>Selection.</strong> Running many configurations through the same splitter and keeping the best one makes the reported score the maximum of many noisy estimates. Purging does nothing about this.</li>
+</ul>
+<p>The last two motivate the next lessons: comparing walk-forward with CV backtests, generating many paths with combinatorial purged CV, and counting trials when tuning.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>K-fold is unbiased only because the test row is independent of the training set; overlapping labels and persistent features break that, and a flexible learner then scores well by remembering near-duplicates.</li>
+<li>Overlapping $h$-period labels have correlation $\max(0,1-\ell/h)$; shuffled K-fold leaves almost no test row clean, contiguous K-fold leaks at the $h-1$ rows next to each boundary.</li>
+<li>Purging drops training rows whose label interval meets any test label interval; for a block, drop $i$ if $t_{i,0}\le b$ and $t_{i,1}\ge a$. It needs the <code>t1</code> series.</li>
+<li>Embargo drops training rows that start within $h_e$ after the test block, because their features look back into it; the longest feature lookback is a conservative choice of $h_e$.</li>
+<li>The effective sample size is about $\bar u\,T$; purging costs about $2h$ rows per interior split.</li>
+<li>Purging fixes leakage, not variance, non-stationarity or selection bias, and every data-dependent preprocessing step must be refitted inside each training set.</li>
+</ul>
