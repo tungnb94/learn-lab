@@ -90,6 +90,13 @@
     item(c.task.id).mats.forEach(m => add(m, true));
     return out;
   }
+  // Lead-in of a task: what it is, what to know first, what it gives, where it is used next. [task-id] becomes a link.
+  function lead(d, titles) {
+    if (!d) return "";
+    const link = x => esc(x).replace(/\[([a-z0-9-]+)\]/g, (m, k) => titles[k] ? `<a href="#/roadmap/do/${k}" title="${esc(titles[k])}">${esc(titles[k].length > 48 ? titles[k].slice(0, 46) + "…" : titles[k])}</a>` : m);
+    const row = (h, x) => x ? `<dt>${h}</dt><dd>${link(x)}</dd>` : "";
+    return `<details class="wk-lead" open><summary>Đề dẫn</summary>${d.about ? `<p>${link(d.about)}</p>` : ""}<dl>${row("Cần biết trước", d.pre)}${row("Làm xong nắm được", d.get)}${row("Dùng vào đâu tiếp", d.next)}</dl></details>`;
+  }
   function view(main, o) {
     if (cur && cur.tick) clearInterval(cur.tick);
     document.documentElement.classList.remove("wk-lock");
@@ -98,7 +105,7 @@
     const id = c.task.id, tab = "mat";
     if (window.LAB_SETCTX) window.LAB_SETCTX({ course: "Roadmap", module: c.phase, item: c.task.t, noteId: "rm-" + id, noteTitle: "Roadmap · " + c.task.t, href: "#/roadmap/do/" + id });
     main.innerHTML = `<nav class="crumbs"><a href="#/roadmap/today">Roadmap</a><span>›</span><a href="#/roadmap/plan">${esc(c.phase)}</a><span>›</span><span>Bàn làm việc</span></nav>
-      <header class="wk-head"><p class="meta">${esc(c.cat)}</p><h1>${esc(c.task.t)}</h1>${c.task.n ? `<p class="wk-note">${esc(c.task.n)}</p>` : ""}
+      <header class="wk-head"><p class="meta">${esc(c.cat)}</p><h1>${esc(c.task.t)}</h1>${lead(c.task.d, o.titles || {})}${c.task.n ? `<p class="wk-note">${esc(c.task.n)}</p>` : ""}
         <div class="wk-bar"><button class="btn primary" type="button" id="wkTimer"></button><span class="meta" id="wkTime"></span><span class="wk-sp"></span>
           <button class="btn" type="button" id="wkAsk" title="Claude biết việc này và đọc được PDF đang mở">💬 Học kèm Claude</button><button class="btn" type="button" id="wkNb">✏️ Sổ tay</button>
           <label class="wk-done"><input type="checkbox" id="wkDone"> Đã xong</label></div>
@@ -120,7 +127,7 @@
     $("#wkAsk", main).addEventListener("click", () => {
       if (!window.LAB_ASK || !/^[a-z0-9-]{1,76}$/.test(id)) return say("Không mở được Ask Claude cho việc này.");
       window.LAB_ASK.discuss({ kind: "task", id: "rm-" + id, title: c.task.t, selection: grabbed.length > 3 ? grabbed : "",
-        state: () => ({ where: `${c.phase}. Today's study block: ${c.slot.t || "free"} (${c.slot.h || 0} h).`, notes: c.task.n, material: c.mat ? `${c.mat.l} (${c.mat.k === "yt" ? "YouTube " : ""}${c.mat.s})` : "", file: c.mat && (c.mat.k === "pdf" || c.mat.k === "text") ? c.path : "", page: c.page || 0 }) });
+        state: () => ({ where: `${c.phase}. Today's study block: ${c.slot.t || "free"} (${c.slot.h || 0} h).`, notes: c.task.n, lead: c.task.d ? [c.task.d.about, c.task.d.pre, c.task.d.get, c.task.d.next].filter(Boolean).join(" ") : "", material: c.mat ? `${c.mat.l} (${c.mat.k === "yt" ? "YouTube " : ""}${c.mat.s})` : "", file: c.mat && (c.mat.k === "pdf" || c.mat.k === "text") ? c.path : "", page: c.page || 0 }) });
     });
     $("#wkNb", main).addEventListener("click", () => { const b = $("#nbBtn"); if (b) b.click(); });
     c.tick = setInterval(() => { if (!alive(c)) { clearInterval(c.tick); return; } paintTimer(c); }, 1000);

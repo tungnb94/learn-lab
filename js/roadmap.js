@@ -291,7 +291,7 @@
       <p><button class="btn primary" type="button" id="rmRetry">Thử lại</button></p></div>`;
     $("#rmRetry").addEventListener("click", () => view(main, tab));
   }
-  const prep = () => { ALL = C.PHASES.flatMap(p => p.tasks.map(t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", ph: p.k, s: studyOf(t[0], t[3] || "") }))); };
+  const prep = () => { ALL = C.PHASES.flatMap(p => p.tasks.map(t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", d: (C.LEAD && C.LEAD[t[0]]) || null, ph: p.k, s: studyOf(t[0], t[3] || "") }))); };
   // #/roadmap/do/<id>: the workspace of one task (js/work.js), where the material is read and the work is done inside the app.
   async function doView(main, id) {
     root = null;
@@ -299,7 +299,7 @@
       prep(); const t = ALL.find(x => x.id === id);
       if (!t || !window.LAB_WORK) { main.innerHTML = `<nav class="crumbs"><a href="#/roadmap/today">Roadmap</a></nav><div class="card"><h3>Không tìm thấy việc này</h3><p>Việc “${esc(id || "")}” không có trong lộ trình hiện tại. <a href="#/roadmap/plan">Xem lộ trình</a>.</p></div>`; return; }
       const p = C.PHASES.find(x => x.k === t.ph), s = C.SLOTS[todayIdx()];
-      window.LAB_WORK.view(main, { task: t, phase: p.name, cat: C.CAT[t.c] || "", mats: (C.MAT && C.MAT[t.id]) || [], slot: s });
+      window.LAB_WORK.view(main, { task: t, phase: p.name, cat: C.CAT[t.c] || "", titles: Object.fromEntries(ALL.map(x => [x.id, x.t])), mats: (C.MAT && C.MAT[t.id]) || [], slot: s });
     };
     const here = () => location.hash === "#/roadmap/do/" + id;
     if (C) show(); else main.innerHTML = `<p class="meta">Đang lấy lộ trình từ helper…</p>`;

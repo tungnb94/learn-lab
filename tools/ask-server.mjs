@@ -106,7 +106,7 @@ function ask(req, res, body) {
       (st.committed ? `\nCommitted probabilities:\n${clip(st.committed, 1500)}` : "") + (st.notes ? `\nStudent's written notes so far:\n"""\n${clip(st.notes, 5000)}\n"""` : "");
     if (task) {
       const mat = localDoc(clip(st.file, 300)), inRoot = LOCAL_DIR === path.join(ROOT, "local");
-      prompt = `[App state, refreshed every turn] Roadmap task ${did.slice(3)}: "${clip(d.title, 300)}". ${clip(st.where, 300)}` + (st.notes ? `\nTask note: ${clip(st.notes, 1500)}` : "") +
+      prompt = `[App state, refreshed every turn] Roadmap task ${did.slice(3)}: "${clip(d.title, 300)}". ${clip(st.where, 300)}` + (st.notes ? `\nTask note: ${clip(st.notes, 1500)}` : "") + (st.lead ? `\nTask lead-in (prerequisites, what it gives, where it is used next): ${clip(st.lead, 2000)}` : "") +
         (st.material ? `\nMaterial open in the app: ${clip(st.material, 300)}` + (mat && inRoot ? `\nIts file (you may read it): ${docSrc(mat)}` + (/\.pdf$/i.test(mat) && st.page ? ` — the student is on page ${Math.round(rnum(st.page, 1, 1e5))}` : "") : " (no file to read)") : "") +
         (c.selection ? `\nText the student selected in the material:\n"""\n${clip(c.selection, 4000)}\n"""` : "") + `\n\nStudent:\n${question}`;
     } else
