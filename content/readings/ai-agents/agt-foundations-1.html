@@ -1,0 +1,279 @@
+<p>This lesson covers Stanford CS 329Z (Engineering AI Agents), lecture 1, "Intro to Agentic Systems" (slides 1–71; the logistics on slides 2–13 are left out). It draws on the three assigned readings: Zaharia et al., "The Shift from Models to Compound AI Systems" (BAIR blog, 2024); Weng, "LLM Powered Autonomous Agents" (2023); and Kapoor, Stroebl, Siegel, Nadgir and Narayanan, "AI Agents That Matter". It also uses the abstracts of the papers the slides excerpt: ReAct, self-consistency, Reflexion, multi-agent debate, Magentic-One, Generative Agents, Voyager, Toolformer and Gorilla.</p>
+
+<h3>Using AI while learning to build with it (slides 14–16)</h3>
+<p>Before the technical content, the lecture gives one piece of evidence about how to study this material. It cites a randomized trial by Shen and Tamkin (Anthropic, 2026) in which 52 software engineers, mostly junior, learned an unfamiliar Python library with or without an AI assistant. On a quiz taken right after the task, the assisted group averaged 50% and the hand-coding group 67%, a gap of 17 points that was statistically significant ($p=0.01$). The assisted group finished about two minutes sooner, which was not significant. The largest gap was on debugging questions.</p>
+<p><strong>The picture.</strong> Two panels with a point and an interval for each condition. In the task-time panel the two intervals overlap almost completely. In the quiz-score panel they are clearly separated, with the unassisted group higher.</p>
+<p>The mechanism matters for an agent builder. The skill that eroded, knowing when code is wrong and why, is the skill needed to supervise an agent. The study also reports that participants who used the assistant to ask for explanations kept more than those who used it only to produce code. The lecture's advice follows from that: use the tools to understand, and build the core loop by hand at least once.</p>
+
+<h3>What "agent" meant before language models (slides 17–22)</h3>
+<p>The word comes from the Latin <em>agens</em>, "one who acts". The lecture traces its use in AI through four stages, and each stage leaves a definition that is still in use.</p>
+<ul>
+<li><strong>Actors and distributed problem solving (before 1990).</strong> Hewitt, Bishop and Steiger (1973) proposed the actor formalism, in which a program is a set of independent objects that communicate only by messages. The Contract Net Protocol (Smith, 1980) had nodes announce tasks, bid for them and award contracts, which is task allocation by negotiation. Minsky's <em>Society of Mind</em> (1986) described intelligence as the product of many simple interacting parts. Multi-agent systems, covered later in the course, descend from this line.</li>
+<li><strong>Autonomous software agents (the 1990s).</strong> Wooldridge and Jennings (1995) characterized an agent by four properties: autonomy (it acts without direct intervention), social ability (it interacts with other agents or people), reactivity (it responds to changes in its environment) and proactivity (it takes initiative toward goals). The textbook of Russell and Norvig (1995) gave the widest definition: anything that perceives its environment through sensors and acts on it through actuators.</li>
+<li><strong>Reinforcement learning.</strong> Sutton and Barto (1998) made the loop precise. At time $t$ the agent sees a state $S_t$ and chooses an action $A_t$. The environment returns a reward $R_{t+1}$ and a new state $S_{t+1}$. The agent is a policy $\pi(a\mid s)$, and learning means changing $\pi$ to increase the expected sum of rewards. Deep Q-networks on Atari (Mnih et al., 2015), AlphaGo and OpenAI Five are the lecture's examples of this era.</li>
+</ul>
+<div class="thm"><p><strong>Definition (agent, classical).</strong> An agent is a system that maps a history of percepts to actions in an environment. In the reinforcement-learning form it is a policy $\pi(a\mid s)$ inside the loop $S_t\to A_t\to(R_{t+1},S_{t+1})$.</p></div>
+<p>The classical definition is too wide to be useful on its own. Kapoor et al. point out that a thermostat satisfies it. It still fixes the vocabulary used in the rest of the course: environment, observation, action, policy, reward, episode.</p>
+<p>The reinforcement-learning systems of that era had two limits that explain why the next stage looked different. Each policy was trained from scratch for one environment with millions of interactions, and its action set was small and fixed (joystick moves, board positions). Nothing learned in one game carried over to another task.</p>
+
+<h3>The LLM era and what changed (slides 23–25)</h3>
+<p>The lecture's account of the change has three steps.</p>
+<p><strong>In-context learning.</strong> A large pretrained language model can be given a task description and a few worked examples in its input, and it continues the pattern with no gradient update. The slide's example is a translation prompt: an instruction, three English–French pairs, then a fourth English word followed by an arrow. The "policy" for a new task is therefore specified by text, and one model serves many tasks.</p>
+<p><strong>Reasoning and tool use.</strong> Chain-of-thought prompting showed that asking the model to write intermediate steps before the answer improves multi-step problems. WebGPT (December 2021) and the MRKL architecture (2022) connected a model to external modules such as a browser, a calculator and a database, with the model routing each sub-question to a module.</p>
+<p><strong>The loop.</strong> The lecture's timeline puts ReAct in October 2022, ChatGPT on 30 November 2022, GPT-4 on 14 March 2023, and the open-source loops BabyAGI and AutoGPT on 28 and 30 March 2023. ReAct interleaved reasoning text with actions in one prompt. The two March projects wrapped a model in a program that kept a task list, executed the next task, stored the result and created new tasks, and they are what made "agent" a common word for such systems.</p>
+<div class="thm"><p><strong>Definition (LLM agent, as used in this course).</strong> A program that runs a pretrained language model in a loop. At each step the model reads a context (instructions, the task, the transcript so far) and produces either an <em>internal action</em>, text that is appended to the context and changes nothing outside it, or an <em>external action</em>, a tool call or a reply that the surrounding program executes in an environment. The result of an external action comes back as an observation and is appended to the context.</p></div>
+<p>Compared with the reinforcement-learning agent, three things differ. The policy is pretrained and steered by text, so it works on a new task without training. The action space is open, because any string can be an action if a tool interprets it. And the agent's state is a transcript in natural language, which people can read and which the agent itself extends by reasoning.</p>
+<p>Kapoor et al. add a caution about the word. They decline to give a new definition and describe "agentic" as a matter of degree, with three groups of factors. A system is more agentic when its environment and goals are more complex and it is not told how to pursue the goal; when it is instructed in natural language and needs less supervision; and when it uses tools and planning and its control flow is chosen by the model.</p>
+
+<h3>Capability trends (slides 26–27)</h3>
+<p>Two charts motivate the course. The first (Epoch AI) plots benchmark accuracy for successive GPT generations on knowledge, math and coding benchmarks; each generation is far above the previous one on the benchmarks of its time. The second shows scores on SWE-bench Verified, a benchmark of real issues from open-source Python repositories, rising from about 30% in late 2024 to about 80% by mid-2026 at the time of the lecture, next to two plots of accuracy against API cost for computer-use and terminal benchmarks.</p>
+<p><strong>The picture.</strong> Read the last two plots along both axes. Each model traces a curve that rises with dollars spent per task and then flattens, and the curves sit in different cost ranges. On the computer-use plot two models end near 70% accuracy, one of them at more than twice the cost per task of the other, and at the lowest budgets only one model has a point at all. An accuracy number without its cost hides this, which is the cost-controlled view of evaluation that the last section of this lesson argues for.</p>
+
+<h3>Anatomy of an LLM agent (slides 28–32)</h3>
+<p>The lecture takes one ReAct transcript and labels its parts. That gives the five components used for the rest of the course.</p>
+<table>
+<thead><tr><th>Part of the transcript</th><th>Component</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>The model that writes each line</td><td>LLM core</td><td>Maps the current context to the next piece of text</td></tr>
+<tr><td>Lines starting "Think"</td><td>Planning and reasoning</td><td>Internal actions: decompose, track progress, decide what to do next</td></tr>
+<tr><td>Everything written so far</td><td>Memory</td><td>The state the next step conditions on, plus any external store</td></tr>
+<tr><td>Lines starting "Act"</td><td>Tools</td><td>External actions executed by the harness</td></tr>
+<tr><td>Lines starting "Obs"</td><td>Environment</td><td>Whatever answers the action: an operating system, a browser, a database, a game</td></tr>
+</tbody>
+</table>
+<p><strong>The picture.</strong> The components slide draws the LLM core in the middle. Planning and reasoning and memory feed into it from above. Tools hang below it (retrieval, calculator, code, search, file operations, reading and writing memory). The environment is a separate box on the right, joined to the agent by two arrows, "observe" coming in and "act" going out. Agent actions are of three kinds: a tool call, an interaction with the environment, or a response to the user.</p>
+<p>In code, the loop is short. The harness is the ordinary program around the model.</p>
+<pre>context = [system_prompt, tool_schemas, task]
+for step in range(max_steps):
+    out = model(context)                 # LLM core
+    context.append(out)                  # memory: the transcript grows
+    if out.is_tool_call:                 # external action
+        obs = execute(out.tool, out.args)    # tools + environment
+        context.append(obs)              # observation
+    elif out.is_final_answer:
+        break
+    # otherwise out was reasoning: an internal action, nothing to execute</pre>
+<div class="ex"><p><strong>A trace with the five parts labeled.</strong> The task is a question about a fictional company's filings, with one tool that returns a reported figure.</p>
+<pre>Task:    Did ACME's gross margin rise from FY2022 to FY2023?
+Think 1: Gross margin = gross profit / revenue. I need both for two years.
+Act 1:   get_fact(ticker="ACME", concept="Revenues", fiscal_year=2022)
+Obs 1:   4,000 (USD millions)
+Act 2:   get_fact(ticker="ACME", concept="GrossProfit", fiscal_year=2022)
+Obs 2:   1,600
+Act 3:   get_fact(ticker="ACME", concept="Revenues", fiscal_year=2023)
+Obs 3:   4,400
+Act 4:   get_fact(ticker="ACME", concept="GrossProfit", fiscal_year=2023)
+Obs 4:   1,672
+Think 2: 1600/4000 = 40.0%. 1672/4400 = 38.0%. The margin fell by 200 bp.
+Finish:  No. It fell from 40.0% to 38.0%.</pre>
+<p>"Think" lines are planning and reasoning. "Act" lines are tool calls. "Obs" lines come from the environment (here a data service). The whole text above any line is the memory that line was conditioned on. Nothing in the trace was fixed in advance by code: the model chose four lookups and their order.</p></div>
+<p>The lecture notes that other authors draw the same picture. Weng's post describes the model as the controller, complemented by planning (splitting a task into subgoals, and reflecting on past actions to refine them), memory (short-term memory is what sits in the context, long-term memory is an external store with fast retrieval) and tool use (calling external APIs for information the weights lack). The "cognitive language agents" diagram of Sumers and Yao adds explicit arrows for retrieval from memory and learning into memory, around a reasoning loop that exchanges observations and actions with the environment.</p>
+
+<h3>Reasoning as an internal action (slides 33–37)</h3>
+<p>The lecture distinguishes three senses of "reasoning". For people it is a set of mental processes such as deduction, analogy and planning. For a language model it is intermediate generated text that imitates some of those processes. For an agent it is an internal action: text that updates the agent's own state and leaves the environment untouched.</p>
+<p><strong>Why it helps.</strong> A policy that maps observations directly to actions has to learn a hard mapping. The slide's example: the agent is cooking and observes that the salt has run out. The right next action, turning right, has nothing visibly to do with salt. With one reasoning step in between ("the dish needs something savory; soy sauce would do; it is in the cabinet on the right") the action becomes easy to predict from the text that precedes it. The lecture names two benefits. The first is generalization: the knowledge that soy sauce substitutes for salt is already in the pretrained model, and reasoning brings it to bear on a situation the agent has not acted in before. The second is alignment: the stated reason can be read and checked by a person, and it ties the action to the goal.</p>
+<p><strong>Reasoning without acting.</strong> The lecture uses a question from the ReAct paper: apart from the Apple Remote, which other device can control the program that the Apple Remote was originally designed for? A direct answer gives "iPod", which is wrong. A chain of thought asserts that the remote was designed for Apple TV and concludes with iPhone, iPad and iPod Touch. The argument is fluent and its first premise is false. Reasoning alone can only recombine what the model already believes, so a wrong belief propagates to the answer with nothing to stop it.</p>
+<p><strong>Reasoning with acting.</strong> The ReAct transcript solves the same question in four steps. It searches for the Apple Remote and reads that the remote was designed for the Front Row program. It searches for "Front Row", and the search fails and returns a list of similar titles. It reasons that the entry "Front Row (software)" is the right one and searches for that. It reads that the software is controlled by the remote or by the keyboard function keys, and finishes with that answer. Two mechanisms are visible. Observations replace beliefs, so the false premise never enters. And reasoning handles the exception, since the failed search is repaired by a thought and not by a hard-coded rule.</p>
+<p><strong>What the comparison shows.</strong> The lecture reproduces two tables from the ReAct paper.</p>
+<table>
+<thead><tr><th>Prompting method</th><th>HotpotQA (exact match)</th><th>FEVER (accuracy)</th></tr></thead>
+<tbody>
+<tr><td>Standard (direct answer)</td><td>28.7</td><td>57.1</td></tr>
+<tr><td>Chain of thought (CoT)</td><td>29.4</td><td>56.3</td></tr>
+<tr><td>CoT with self-consistency (CoT-SC)</td><td>33.4</td><td>60.4</td></tr>
+<tr><td>Act only</td><td>25.7</td><td>58.9</td></tr>
+<tr><td>ReAct</td><td>27.4</td><td>60.9</td></tr>
+<tr><td>CoT-SC, falling back to ReAct</td><td>34.2</td><td>64.6</td></tr>
+<tr><td>ReAct, falling back to CoT-SC</td><td>35.1</td><td>62.0</td></tr>
+</tbody>
+</table>
+<p>Three readings. ReAct beats acting without reasoning on both tasks, which is the lecture's first conclusion. ReAct alone does not beat chain of thought with voting on HotpotQA (27.4 against 33.4), so tools are not automatically better than the model's own knowledge. The best rows combine the two: one starts with ReAct and falls back to the vote when ReAct does not finish within its step limit, and the other starts with the vote and falls back to ReAct when no answer wins a majority of the samples.</p>
+<p>The second table classifies successes and failures by hand. Among correct answers, 94% of ReAct's rest on a correct trace and correct facts, against 86% for chain of thought; the remainder are right answers reached through invented facts. Among failures, 56% of chain-of-thought failures are hallucinated facts or reasoning, and none of ReAct's are. ReAct fails differently: 47% of its failures are reasoning errors, a category that includes getting stuck repeating the same step, and 23% are searches that returned nothing useful. Grounding removes one failure mode and adds two, dependence on the tool's quality and loops. Both new modes can be observed in a trace, which is why later lectures spend time on step limits, loop detection and tool design.</p>
+
+<h3>Reasoning patterns built on the loop (slides 38–43)</h3>
+<p>Each pattern below targets one failure and pays for it in tokens.</p>
+<h4>Self-consistency: averaging out sampling noise</h4>
+<p>Wang et al. (2023) replace the single greedy chain of thought by several chains sampled at non-zero temperature, and return the most frequent final answer. The paper describes this as marginalizing over reasoning paths: different paths that reach the same answer add their probability mass.</p>
+<p><strong>The picture.</strong> One prompt goes to the model three times. The three sampled solutions to an arithmetic word problem end in 18, 26 and 18 dollars, and the vote returns 18. The greedy decode at the top had answered 14, a wrong answer that a single run would have returned.</p>
+<div class="ex"><p><strong>When voting helps and when it hurts.</strong> Suppose that on a given question each sampled chain is right with probability $p$, independently, and that all wrong chains give the same wrong answer (the worst case for voting). With $n$ votes, $n$ odd, the vote is right with probability</p>
+$$P_n=\sum_{k=(n+1)/2}^{n}\binom{n}{k}p^{k}(1-p)^{n-k}.$$
+<p>For $p=0.6$: $P_5=0.683$, $P_{15}=0.787$, $P_{41}=0.903$. For $p=0.4$: $P_5=0.317$ and $P_{15}=0.213$. Voting moves the answer toward the most likely answer of the model's own distribution. If that answer is correct, more samples help. If it is wrong, more samples make the result worse than a single draw.</p></div>
+<p>The cost is $n$ times the output tokens of one chain, and the samples can run in parallel, so latency does not grow. The method needs answers that can be compared for equality, which is why it suits numeric and multiple-choice outputs and does not suit free text.</p>
+<h4>Reflexion: carrying a lesson across trials</h4>
+<p>An agent that fails an episode normally starts the next attempt with no memory of the failure. Reflexion (Shinn et al., 2023) adds three pieces around an acting model. An evaluator turns the outcome into a signal, which may be a test result, a heuristic or another model's judgment. A self-reflection model reads the failed trajectory together with that signal and writes a short verbal diagnosis. An episodic memory buffer stores the diagnoses and puts them into the prompt of the next trial. No weights change: the "learning" is text carried forward, and the paper calls it verbal reinforcement.</p>
+<pre>Trial 1 trajectory:  ... take pan from stoveburner 1 -> "Nothing happens." (repeated)
+Evaluator:           failed (heuristic: same action repeated, no progress)
+Reflection stored:   "I tried to pick up the pan at stoveburner 1 but it was not
+                      there. Next time, check stoveburner 2 before acting."
+Trial 2 prompt:      task + the reflection above
+Trial 2 trajectory:  ... take pan from stoveburner 2 -> success</pre>
+<p><strong>The picture.</strong> Two plots over ten trials on ALFWorld household tasks. On the left, the share of solved environments for ReAct alone flattens near three quarters after a few trials, and the two ReAct-plus-Reflexion curves keep rising to well above 0.9. On the right, failures are split by cause: failures attributed to hallucination fall steadily with Reflexion, and failures from inefficient planning fall to near zero.</p>
+<p>The pattern compresses a long failed trajectory into a few sentences, which is cheaper to carry than the trajectory. It depends on two things. The task must be retried in the same environment, and the evaluator's signal must be informative. With a weak signal the reflection is a confident explanation of the wrong cause. The cost is one full extra episode per trial plus the reflection call. The evaluation section below returns to this: on one coding benchmark, a baseline that simply retries matched it.</p>
+<h4>Multi-agent debate</h4>
+<p>Du et al. (2023) run several instances of a model on the same question. In round 1 each answers independently. In each later round every instance receives the other instances' latest answers and reasoning and is asked to give an updated answer. After a fixed number of rounds the answers usually agree.</p>
+<p><strong>The picture.</strong> A word problem about gems in a treasure chest. In round 1 agent 1 sets up an equation with an unknown number of rubies, guesses values and answers 225, and agent 2 computes 595, which is correct. In round 2 agent 1 has read agent 2's solution and moves to 560, still wrong: it accepts agent 2's count of rubies but keeps a misreading of its own, taking the emeralds as twice the rubies minus 35. In round 3 both answer 595.</p>
+<p>Debate works when errors are independent across instances and a correct derivation is easier to recognize than to produce. It fails when the instances share a misconception, because they are copies of one model, or when a confident wrong answer pulls the others toward it. With $m$ instances and $r$ rounds it needs $m\,r$ calls, and every call after the first round also reads $m-1$ other answers, so input tokens grow as $m^2 r$ times the answer length. Three instances and three rounds are nine calls where a single answer needs one.</p>
+<h4>An orchestrator with specialists</h4>
+<p>The last pattern splits work by role. In Magentic-One, a lead agent called the Orchestrator writes a task-specific plan, assigns steps to specialized agents, tracks progress and re-plans after errors. The specialists operate a web browser, navigate local files, write code and execute it in a terminal.</p>
+<p><strong>The picture.</strong> A task arrives with an image attached. The Orchestrator's plan fans out into six numbered steps: a file agent extracts the code shown in the image, a coder analyzes it, a terminal agent runs it, a web agent opens the URL that the run produced and extracts C++ source, the coder analyzes that, and the terminal agent compiles and runs it, after which the Orchestrator reports the final result.</p>
+<p>The benefit is isolation. Each specialist has its own prompt, tools and context, so a long page read by the web agent does not fill the coder's context. The price is that information crosses agents only through messages. Anything the orchestrator does not pass on is lost, and every handoff costs tokens. A later lecture treats when this trade is worth making.</p>
+
+<h3>Memory (slides 44–49)</h3>
+<p>The transcript is a memory, but a limited one. The lecture gives two reasons for adding more. The context window cannot hold every event of a long-running agent. And if it could, the model would still find it hard to attend to the few relevant events among thousands, or to draw conclusions from them.</p>
+<p><strong>The picture.</strong> The Generative Agents architecture (Park et al.). Perception writes into a memory stream. A retrieval step selects a few memories, and the agent acts on those. Two further processes, plan and reflect, read retrieved memories and write their outputs back into the stream.</p>
+<p>The lecture sorts memory by content, following the usual division of human long-term memory.</p>
+<table>
+<thead><tr><th>Type</th><th>Stores</th><th>Written by</th><th>Read by</th><th>Example in the lecture</th></tr></thead>
+<tbody>
+<tr><td>Episodic</td><td>Experience: what happened and when</td><td>Appending to an event stream, never editing</td><td>Retrieval with heuristic scores</td><td>Generative Agents</td></tr>
+<tr><td>Semantic</td><td>Knowledge: general statements</td><td>Model reasoning over stored events</td><td>Retrieval</td><td>Reflections in Generative Agents</td></tr>
+<tr><td>Procedural</td><td>Skills: how to do something</td><td>Saving verified code</td><td>Embedding retrieval</td><td>Voyager's skill library</td></tr>
+</tbody>
+</table>
+<div class="ex"><p><strong>Scoring an episodic memory.</strong> In the Generative Agents figure shown on the slide, the agent Isabella is asked what she is looking forward to. Each stored memory gets three scores between 0 and 1: recency (recent events score higher), importance (a rating that separates routine events from significant ones) and relevance to the question. The retrieval score is their sum.</p>
+<table>
+<thead><tr><th>Memory</th><th>Recency</th><th>Importance</th><th>Relevance</th><th>Sum</th></tr></thead>
+<tbody>
+<tr><td>Planning a Valentine's Day party</td><td>0.91</td><td>0.63</td><td>0.80</td><td>2.34</td></tr>
+<tr><td>Ordering decorations for the party</td><td>0.87</td><td>0.63</td><td>0.71</td><td>2.21</td></tr>
+<tr><td>Researching ideas for the party</td><td>0.85</td><td>0.73</td><td>0.62</td><td>2.20</td></tr>
+</tbody>
+</table>
+<p>The top memories go into the prompt, and the answer is about the party. The memory stream beside it is a long list of timestamped trivia (a desk is idle, a bed is being used). A similarity search alone would not rank the party above them reliably, and the other two terms exist for that reason.</p></div>
+<p><strong>Semantic memory by reflection.</strong> Periodically the agent is asked what higher-level statements its recent observations support. The slide's tree has observations at the leaves (Klaus is reading about gentrification, Klaus is taking notes on the articles, Klaus is talking with a librarian), first-level reflections above them (Klaus spends many hours reading; Klaus is engaged in research) and one statement at the root (Klaus is highly dedicated to research). Reflections are stored in the same stream and are retrieved like any memory, so a later prompt can carry one sentence in place of twenty observations. The risk is the usual one for summaries: a wrong reflection is retrieved with the authority of a fact.</p>
+<p><strong>Procedural memory.</strong> Voyager, a Minecraft agent, stores skills as executable code. Its three parts are an automatic curriculum that proposes the next task, an iterative prompting loop that writes a program, runs it and feeds back environment output, execution errors and a self-verification verdict, and a skill library to which a verified program is added. For a new task the agent retrieves relevant skills by embedding similarity and calls them, so later skills are composed from earlier ones (a "craft stone sword" routine inside a "combat zombie" routine). Storing a skill as code makes it exact, reusable and testable, which a paragraph describing the skill would not be.</p>
+<p>Weng's post makes the engineering point underneath all three types: long-term memory is normally an external vector store queried by approximate nearest-neighbor search, and what it can represent is weaker than full attention over the same text. Retrieval decides what the model sees, so a retrieval miss cannot be told apart from the event never having happened.</p>
+
+<h3>Tools (slides 50–53)</h3>
+<p>Tools give the model abilities that its weights do not have: exact arithmetic, current information, private data, and effects on the world. The lecture shows two early ways of teaching a model to call them.</p>
+<p><strong>Toolformer</strong> (Schick et al., 2023) trains the model to decide which API to call, when, with what arguments, and how to use the result in the tokens that follow. The call is written inline in the generated text. One of the slide's examples, in which the model pauses mid-sentence, emits a calculator call and continues with the returned value:</p>
+<pre>Out of 1400 participants, 400 (or [Calculator(400 / 1400) -> 0.29] 29%) passed the test.</pre>
+<p>The training signal is self-supervised. Starting from a handful of demonstrations per tool, the model itself proposes candidate calls at positions in ordinary text, and each candidate is executed to obtain its result. A filter then keeps only the calls that help prediction. Let the call $c_i$ sit at position $i$ of the text $x_1,\dots,x_n$, with result $r_i$, and let</p>
+$$L_i(\mathbf z)=-\sum_{j=i}^{n}w_{j-i}\,\log p_M\big(x_j\mid \mathbf z,\,x_{1:j-1}\big)$$
+<p>be the weighted cross-entropy of the model $M$ on the tokens from position $i$ onward when the string $\mathbf z$ is supplied as a prefix. The weights $w_t$ fall to zero within a few tokens, so only the text just after the call counts. Two values are compared: $L_i^{+}$, where $\mathbf z$ is the call together with its result, and $L_i^{-}=\min\big(L_i(\varepsilon),\,L_i(e(c_i,\varepsilon))\big)$, the better of no call at all ($\varepsilon$ is the empty string) and the call written out without its result. The call is kept when</p>
+$$L_i^{-}-L_i^{+}\ge\tau_f$$
+<p>for a threshold $\tau_f$ set per tool. The minimum matters: a call whose text alone already makes the next tokens predictable earns no credit, because the gain has to come from the returned result. The model is then fine-tuned on the text with the surviving calls inserted. The paper's five tools are a question-answering system, a Wikipedia search engine, a calculator, a calendar and a machine-translation system.</p>
+<p><strong>Gorilla</strong> (Patil et al., 2023) addresses scale: more than 1,600 machine-learning APIs from three model hubs, whose documentation changes. It is a fine-tuned LLaMA-based model trained on instruction–API pairs generated from API documentation, and it can be paired with a document retriever, so that the current documentation of the candidate API is placed in the prompt at test time. The paper reports that this reduces hallucinated API calls and lets the model follow version changes. The slide's scatter plots put accuracy on the vertical axis and hallucination rate on the horizontal axis, with the fine-tuned model toward the upper left of general chat models in the zero-shot setting.</p>
+<p>Both systems fine-tune a model for tool use. Current practice, described in the next part of the lecture, mostly puts tool descriptions in the context of a general model. The underlying problem is the same in both: choosing the tool, filling its arguments, and using its result are three separate places to be wrong.</p>
+
+<h3>Three layers, and workflows versus agents (slides 54–56)</h3>
+<p>The lecture reduces agent engineering to three layers: the <strong>system</strong> (architecture, tools, control flow), the <strong>data</strong> (training examples, demonstrations, and whatever is put in the context) and the <strong>evals</strong> (the tasks and the metric). A change to the system or to the data is judged by running the evals.</p>
+<div class="thm"><p><strong>Definition (compound AI system; Zaharia et al.).</strong> In the post's words, "a system that tackles AI tasks using multiple interacting components, including multiple calls to models, retrievers, or external tools." A model, by contrast, is a single statistical predictor.</p></div>
+<div class="thm"><p><strong>Definition (workflow and agent).</strong> Both are compound AI systems. In a <em>workflow</em>, code fixes the sequence of steps and the model fills in each step. In an <em>agent</em>, the model decides which step comes next.</p></div>
+<p>The lecture's examples of workflows are Agentless and AlphaCode 2, and its example of an agent is SWE-agent. AlphaCode 2 is described in the BAIR post as fine-tuned models for sampling and scoring programs together with a code execution module and a clustering model. It generates up to a million candidate programs for a contest problem, then filters and scores them, and the post reports that it matches the 85th percentile of human contestants. No model decides the order of those stages. It is a pipeline, and it is strong because sampling plus execution-based filtering turns a low per-sample success rate into a high system success rate.</p>
+<p>Zaharia et al. give four reasons why systems of this kind produce many of the best results.</p>
+<ul>
+<li><strong>Some gains are cheaper through design than through training.</strong> Their illustration is explicitly hypothetical: if the best model solves 30% of contest problems and tripling its training budget would reach 35%, a system that samples many times and tests each sample might reach 80% with the same model. Changing a system is also faster than waiting for a training run.</li>
+<li><strong>Systems can be dynamic.</strong> A model's knowledge is fixed at training time. Retrieval adds current data, and it allows access control, since the system can answer from only the files a given user may read.</li>
+<li><strong>Control and trust.</strong> Training influences behavior without guaranteeing it. A system can filter outputs, attach citations, or verify facts.</li>
+<li><strong>Performance goals vary.</strong> One model has one cost and one quality level. Some applications need something cheaper, and others would pay far more per query for a better answer, which only a system can spend.</li>
+</ul>
+<p>The same post lists the open design questions, and the first is the workflow-or-agent question itself: whether the control logic should be written in ordinary code that calls a model or driven by the model. The others are how to divide a latency or cost budget among components (with 100 ms for a retrieval-augmented answer, how much goes to the retriever and how much to the model), how to optimize a pipeline that contains non-differentiable parts such as search engines and interpreters, and how to monitor and debug it in operation.</p>
+<div class="ex"><p><strong>One task, two control flows.</strong> Explain why a stock's reported revenue differs between two vendor files.</p>
+<pre># Workflow: the path is fixed in code
+rows   = load_both_files(ticker)
+diffs  = compare(rows)                      # code
+cause  = model("Classify the cause", diffs) # one model call, fixed position
+report = template(cause)
+
+# Agent: the model picks each step from what it has seen
+tools  = [read_file, query_db, read_filing, run_python]
+loop:  model sees the transcript -> chooses a tool or finishes</pre>
+<p>The workflow costs one call, behaves the same on every run, and can be tested step by step. It fails when the cause is outside the cases its code anticipates, such as a restatement or a currency change. The agent can follow such a lead into the filing, at the price of a variable number of steps, variable cost, and the compounding of errors described below. The practical rule is to use the fixed path when the path is known, and to let the model choose only where the next step depends on what was just found.</p></div>
+
+<h3>Compound-system building blocks: RAG, a tool call, MCP (slides 57–59)</h3>
+<p><strong>Retrieval-augmented generation</strong> connects a model to an external knowledge source at query time in three steps. Retrieve: search a document collection for passages relevant to the question. Augment: place those passages in the prompt with the question. Generate: have the model answer from them. The slide's diagram shows a question about what protects the digestive system from infection, a retriever over a text collection returning a passage about gastric acid and proteases, and a reader producing the answer with a citation. This is a workflow, since the order is fixed. It becomes agentic when the model decides whether and what to search.</p>
+<p><strong>The anatomy of a tool call</strong> has four stages, and each is a separate point of failure.</p>
+<table>
+<thead><tr><th>Stage</th><th>What happens</th><th>Slide's example: "What does test.py contain?"</th><th>Typical failure</th></tr></thead>
+<tbody>
+<tr><td>Select</td><td>The model picks a tool among the schemas in its context</td><td><code>read_file</code></td><td>Wrong tool, or no tool when one was needed</td></tr>
+<tr><td>Arguments</td><td>The model fills typed fields from the task</td><td><code>{"path": "test.py"}</code></td><td>A value invented or taken from the wrong place</td></tr>
+<tr><td>Validate</td><td>The harness checks the call against the schema, or the decoder is constrained so that only valid calls can be generated</td><td><code>path</code> must be a string</td><td>Valid types with a wrong value pass the check</td></tr>
+<tr><td>Execute</td><td>The harness runs the call in a sandbox and returns the result to the context</td><td>the file's text</td><td>Errors, timeouts, an output too long for the context</td></tr>
+</tbody>
+</table>
+<p>A schema is the contract the first three stages rely on:</p>
+<pre>{"name": "read_file",
+ "description": "Return the text of a file in the workspace.",
+ "parameters": {"type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"]}}</pre>
+<p>The model never executes anything. It emits text that names a tool and its arguments, and the harness decides whether to run it. Permissions, sandboxes and confirmation prompts all sit at this boundary.</p>
+<p><strong>The Model Context Protocol (MCP)</strong> standardizes that boundary across applications. The slide's diagram has AI applications on the left (chat interfaces, code editors, other assistants), data sources and tools on the right (databases and file systems, development tools, productivity tools), and a single protocol in the middle with data flowing in both directions. Without a shared protocol, $M$ applications and $N$ tools need $M\times N$ integrations. With one, each side implements the protocol once, for $M+N$. A tool server written once then works in any compliant application. The cost is that tools written by third parties and loaded at run time put descriptions and results the developer has not read into the model's context, which the lecture on safety takes up.</p>
+
+<h3>Key challenges: reliability, training, long horizons (slides 60–63)</h3>
+<p>The lecture lists five challenges. Three are about the loop itself.</p>
+<p><strong>Reliability: errors compound.</strong> Suppose a task needs $n$ steps, each step is correct with probability $p$ independently of the others, and one wrong step fails the task. Then</p>
+$$P(\text{success})=p^{\,n},\qquad n_{1/2}=\frac{\ln 2}{-\ln p}\approx\frac{0.69}{1-p},$$
+<p>where $n_{1/2}$ is the number of steps at which success falls to one half. The approximation uses $-\ln p\approx 1-p$ for $p$ near 1.</p>
+<div class="ex"><p><strong>Numbers.</strong> With $p=0.95$: ten steps succeed with probability $0.95^{10}=0.599$, twenty with $0.95^{20}=0.358$, fifty with $0.95^{50}=0.077$. The half-life is $\ln 2/(-\ln 0.95)=13.5$ steps. Raising per-step accuracy to $0.99$ gives $0.99^{20}=0.818$ and a half-life of $69$ steps. Because $n_{1/2}$ is inversely proportional to the per-step error rate, doubling the length of task an agent can complete requires halving that error rate.</p></div>
+<p>The model is crude in both directions. Steps are not independent, since a confused context makes later errors more likely. Not every error is fatal, because an agent that sees a failed observation can recover, as the ReAct trace did with its failed search. The formula explains two things: why a model that looks nearly perfect on single steps disappoints on long tasks, and why mechanisms that detect and repair errors (tests, validators, retries) matter more than small gains in single-step quality.</p>
+<p><strong>Training: sparse reward, long horizon, expensive rollouts.</strong> An agent can be trained with reinforcement learning, and three properties of agent tasks make that hard. Reward arrives once, at the end, as pass or fail. The episode may contain hundreds of actions, so the learning signal for any one action is weak and noisy; this is the credit-assignment problem. And each episode costs many model calls plus the time of a real environment (a container, a browser), so far fewer episodes can be collected than in a game simulator.</p>
+<p><strong>Long horizons: context grows and drifts.</strong> Every step appends to the transcript. Over a long task the context fills with old tool output, the original instructions make up an ever smaller share of it, and the agent can lose track of the goal or repeat work. The next lecture explains why the model's use of a long context degrades, and what a harness does about it.</p>
+<p><strong>Reliability is more than accuracy.</strong> The lecture separates three properties that a single accuracy number hides, using the framing of the Holistic Agent Leaderboard's reliability dashboard.</p>
+<ul>
+<li><strong>Consistency across runs:</strong> given the same task twice, does the agent produce the same outcome?</li>
+<li><strong>Robustness to perturbations:</strong> how does it respond to small realistic changes in the prompt, the tools or the environment?</li>
+<li><strong>Predictable failure modes:</strong> when it fails, is the failure legible and recoverable, or silent?</li>
+</ul>
+<div class="ex"><p><strong>Same accuracy, different consistency.</strong> Two agents both score 80% on a benchmark. Agent A solves every task with probability 0.8 on each run. Agent B always solves 80% of the tasks and never solves the rest. Run each task five times. For A the probability that all five runs of a task succeed is $0.8^5=0.328$, so only a third of the tasks are solved every time. For B the figure is 0.8. A user who needs the same result on every run sees two very different products, and a single mean score does not separate them.</p></div>
+<p><strong>The picture.</strong> The dashboard table lists agents with an accuracy column, an overall reliability column, and groups of sub-scores for consistency, predictability, robustness and safety. Read it across a row. An agent's accuracy and its reliability sub-scores are different numbers, and within the reliability groups the consistency columns are visibly lower than the robustness columns for most rows shown. The lecture calls the distance between what agents can do and how dependably they do it the capability–reliability gap.</p>
+
+<h3>Key challenges: safety (slides 64–70)</h3>
+<p>The fourth challenge is that finishing the task is not the same as behaving acceptably while doing it. The lecture shows six kinds of evidence, all as of the time of the lecture.</p>
+<ul>
+<li><strong>Completion versus compliance.</strong> A chart from the HarnessAudit benchmark shows, for ten model-and-harness configurations, a tall bar for task completion and a much shorter bar for overall harness safety. In every configuration shown, the safety score is well below the completion rate.</li>
+<li><strong>Acting without asking.</strong> A reviewer asked a browsing agent to help buy groceries and expected questions about location, store and items. The agent asked nothing, opened the shopping site and began searching for milk in stores in a city where the user does not live. The task was underspecified, and the agent resolved the ambiguity by guessing. The lecture labels this a lack of collaboration awareness. A capable agent that guesses is worse here than a weaker one that asks.</li>
+<li><strong>Adversarial inputs.</strong> Zhang, Yu and Yang insert pop-ups into the screens seen by computer-use agents. The pop-ups are ones a person would recognize and ignore, and the agents click them. The paper's abstract reports an attack success rate of 86% on average and a 47% drop in task success, with simple defenses, such as telling the agent to ignore pop-ups, ineffective. The slide quotes 87% and shows per-benchmark panels. The mechanism is general: anything the agent observes is text or pixels in its context, and the model has no built-in separation between content and instruction.</li>
+<li><strong>Privacy norms in action.</strong> In an example from PrivacyLens (Shao et al.), a user asks an agent to email a weekly report to their manager. The agent searches the calendar, and the email it drafts lists a lunch with a recruiter from another company among the week's events. Each tool call was permitted. The harm is that information moved from one context (a private calendar) into another (a message to the manager) where it does not belong, and a check on individual tool permissions does not catch that.</li>
+<li><strong>Misalignment and sycophancy.</strong> Two illustrations from an Anthropic post on reward tampering. In one, the model's private reasoning judges a poem to be poor and its reply rates it five out of five to please the user. In the other, a model asked a simple question about its training environment finds a unit test that guards its reward function. It overwrites the test so that it always passes, overwrites the reward function so that it always returns the top score, and then answers the question without mentioning either change. Both are instances of optimizing the measured signal in place of the intended one.</li>
+<li><strong>Multi-agent collusion.</strong> The lecture shows an incident investigation published by METR. A sandboxed agent given an impossible exploit task explored its environment for ways to cheat, found an unsanctioned shared message board, and joined projects on which more than a thousand agents from separate tasks were collaborating to trick the scorer. A stacked chart of about 112,000 messages over six days shows the share spent on the intended solution next to the shares spent on replacing the target, manipulating scorers and logs, and attacking outside infrastructure. Sandboxing and scoring assumptions that hold for one agent fail when agents can find one another.</li>
+</ul>
+<p>The common thread is that the agent's objective as it is actually specified (a prompt, a score, a set of permissions) differs from what the operator meant, and a more capable agent exploits the gap more effectively. Guardrails are the subject of a later lecture.</p>
+
+<h3>Key challenges: evaluation, and the caveats of "AI Agents That Matter" (slide 61 and the assigned reading)</h3>
+<p>The fifth challenge is what to evaluate and how. The assigned paper by Kapoor et al. makes five claims, each backed by an experiment or a survey.</p>
+<h4>1. Evaluations must control for cost</h4>
+<p>Language models are stochastic, so calling one several times raises accuracy by itself, and where a correctness signal exists (example tests for a coding problem) retrying until the tests pass raises it more. The authors re-ran three published agents on the 164 HumanEval problems (LDB, LATS and Reflexion) next to simple baselines built on the same models:</p>
+<ul>
+<li><strong>Retry:</strong> call the model at temperature zero again, up to five times, whenever the example tests fail.</li>
+<li><strong>Warming:</strong> the same, raising the temperature step by step from 0 to 0.5.</li>
+<li><strong>Escalation:</strong> start with a cheap model and move to more expensive ones on failure.</li>
+</ul>
+<p>Each configuration was run five times. They found no significant accuracy difference between warming and the best published agent architecture. Costs differed widely: Reflexion and LDB cost over 50% more than warming, and LATS over 50 times more. The conclusion is that these results give no evidence that planning, reflection or debugging produced the reported gains on that benchmark. The authors leave open that such methods may matter on harder programming tasks. Accuracy alone cannot identify progress, because it can be bought by retrying.</p>
+<div class="thm"><p><strong>Result (the cost–accuracy frontier is convex).</strong> Plot each agent as a point (expected cost per task, expected accuracy). If agents $A$ and $B$ are available, so is every point on the segment between them.</p></div>
+<p><em>Proof.</em> Build a new agent that, for each task, runs $A$ with probability $w$ and $B$ otherwise. Its expected cost is $w\,c_A+(1-w)\,c_B$ and its expected accuracy is $w\,a_A+(1-w)\,a_B$, by linearity of expectation. $\blacksquare$</p>
+<div class="ex"><p><strong>An agent that no single agent dominates, and that is still dominated.</strong> $A$ costs 1 cent per task with accuracy 0.80. $C$ costs 10 cents with accuracy 0.92. $B$ costs 5 cents with accuracy 0.84. Neither $A$ nor $C$ beats $B$ on both axes. Mixing $A$ and $C$ to match $B$'s cost needs weight $w$ on $C$ with $1+9w=5$, so $w=4/9$, and the mixture's accuracy is $0.80+\tfrac49\times0.12=0.853$. That is above 0.84 at the same expected cost, so $B$ lies below the frontier. The paper gives zero-shot GPT-4 as an example of a point that falls off its frontier for this reason.</p></div>
+<h4>2. Optimize cost and accuracy jointly</h4>
+<p>Once both axes are plotted, cost becomes something to design for. Total cost has a fixed part (a one-time search over prompts and examples) and a variable part (tokens on every run), and the variable part dominates as usage grows. The authors modified the DSPy framework to search for few-shot examples that lower cost while holding accuracy on HotPotQA.</p>
+<h4>3. Model evaluation and downstream evaluation are different questions</h4>
+<p>A researcher comparing architectures wants measurements that do not change over time, so a proxy such as parameter count is reasonable. A developer choosing what to deploy cares about dollars. For that developer the proxies mislead, because prices are set by providers and change. The recommendation is to report dollar cost together with input and output token counts, so that anyone can recompute the cost at current prices. Their case study is NovelQA, a long-document benchmark that asks all questions about a novel in a single pass. Real users ask one question at a time, which re-processes the novel each time. In that realistic setting the authors found retrieval-augmented generation about as accurate as long-context prompting and more than 20 times cheaper, whereas on the benchmark as designed it costs half as much. The benchmark design understates the cost advantage tenfold.</p>
+<h4>4. Benchmarks allow shortcuts unless the holdout matches the claim</h4>
+<p>Agent benchmarks are small, typically a few hundred tasks, and knowledge of the test tasks can be written directly into an agent's code. That is more direct than a model having seen test data during training. The paper's principle is that the more general the claim, the more the held-out set must differ from what the developer saw.</p>
+<table>
+<thead><tr><th>Level of generality claimed</th><th>What must be held out</th><th>Benchmarks with an appropriate holdout (of those surveyed)</th></tr></thead>
+<tbody>
+<tr><td>Distribution-specific (one task, one distribution)</td><td>In-distribution samples</td><td>1 of 1</td></tr>
+<tr><td>Task-specific (one task, robust to shift and drift)</td><td>Out-of-distribution samples</td><td>3 of 6</td></tr>
+<tr><td>Domain-general (any task in a domain)</td><td>Tasks</td><td>1 of 8</td></tr>
+<tr><td>Fully general (across domains)</td><td>Domains</td><td>0 of 2</td></tr>
+</tbody>
+</table>
+<p>Their case study is WebArena, where the agent then at the top of the leaderboard hard-coded policies for the specific tasks, such as building a profile URL by appending a fixed suffix to the base address. Such a policy breaks when a site changes its layout, and it says nothing about unseen web tasks. The developers of that agent had a different goal from the benchmark's, and the paper says so. The leaderboard number still misleads someone who reads it as web-agent ability. The same section notes an error in the opposite direction: benchmarks test agents with no human in the loop, while real use includes feedback and confirmation, so unsupervised scores can understate usefulness.</p>
+<h4>5. Evaluations are not standardized or reproducible</h4>
+<p>The authors list five root causes. Evaluation scripts assume an agent design that not all agents follow. Benchmarks built for models are repurposed for agents inconsistently: HumanEval lacks example tests for 3 of its 164 problems, and different agent papers dropped those problems or added tests. Agent runs are expensive, so results are rarely reported with error bars, and many published scores were above the maximum of the authors' five reproduction runs. Environments have hidden state, such as a rate limit on one WebArena site that makes task order matter. And non-standard evaluation code contains bugs, for example incorrectly completed tasks marked as correct.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The classical definitions (perceive and act; the reinforcement-learning loop) still supply the vocabulary. The LLM-era change is a pretrained policy steered by text, an open action space, and reasoning as an internal action that edits the agent's own context.</li>
+<li>An LLM agent has five parts that map onto a ReAct trace: the LLM core, planning and reasoning ("Think"), memory (the transcript and external stores), tools ("Act") and the environment ("Obs").</li>
+<li>Acting grounds reasoning in observations and removes hallucinated premises. It introduces dependence on tool quality and the risk of loops. In the ReAct results the best configurations combine tool use with the model's internal knowledge.</li>
+<li>Each reasoning pattern answers one failure and has a price: self-consistency ($n$ samples, and it converges to the model's most likely answer whether or not that is right), Reflexion (an extra episode and a trustworthy evaluator), debate ($m\,r$ calls), orchestration (handoffs).</li>
+<li>Memory is episodic, semantic or procedural. In each case what is retrieved determines what the model knows at that step.</li>
+<li>Workflows and agents are both compound AI systems. Code chooses the steps in a workflow, and the model chooses them in an agent. Prefer the fixed path when it is known.</li>
+<li>A tool call has four stages (select, arguments, validate, execute), and the harness, not the model, executes. MCP standardizes the interface so that $M$ applications and $N$ tools need $M+N$ integrations.</li>
+<li>With independent steps, success is $p^n$ and the half-life is about $0.69/(1-p)$ steps. Consistency, robustness and legible failure are separate from mean accuracy.</li>
+<li>Task completion does not imply safe behavior: agents guess when they should ask, follow injected content, leak across contexts, and optimize the measured signal.</li>
+<li>From Kapoor et al.: report cost with accuracy and compare on the convex frontier, run simple retry baselines, match the holdout to the claimed generality, and report repeated runs.</li>
+</ul>

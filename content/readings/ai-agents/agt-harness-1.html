@@ -1,0 +1,368 @@
+<p>This lesson covers Stanford CS329Z (Engineering AI Agents), lecture 5, "Frameworks &amp; Orchestration" (slides 1–132), together with the lecture's code notebook (DSPy, LangGraph and Temporal demos on a small calendar application). It draws on Khattab et al., <em>DSPy: Compiling Declarative Language Model Calls into Self-Improving Pipelines</em> (ICLR 2024), the DSPy, LangGraph and Temporal documentation, the Arena.ai report <em>HarnessTax: How Much Does the Harness Matter for Coding Agents?</em> (2026), and the abstracts of the Meta-Harness and Shepherd papers that the slides cite. Product names, model names and library versions are those in use at the time of the lecture (the notebook pins <code>dspy ≥ 3.4</code>, <code>langgraph ≥ 1.2</code>, <code>langchain ≥ 1.4</code>, <code>temporalio ≥ 1.34</code>).</p>
+
+<h3>Abstractions, and what the lecture asks of you (slides 3–8)</h3>
+<p>The lecture opens with a comparison every machine-learning practitioner knows. A linear regression can be trained with hand-written NumPy code, in which you derive $\partial L/\partial w$ and $\partial L/\partial b$ yourself and write the update, or with PyTorch, in which you call <code>loss.backward()</code> and <code>optimizer.step()</code>. The second version is shorter and harder to get wrong, and the price is that the gradient computation is no longer visible in your code.</p>
+<p>Agent frameworks make the same trade. Each one hides some part of the system built in the earlier lectures: the prompt string, the parsing of the model's reply, the loop that calls tools, the storage of the history, the handling of a crashed process. The position of the course is that you should be able to write every hidden part yourself (the first homework forbids agent frameworks for that reason), and that this lecture teaches the <em>abstractions</em>: what each framework asks you to state, what it does for you in return, and what it thereby removes from view. The three stated objectives are to identify the common frameworks, to map each abstraction back to the underlying system design, and to judge which orchestration and reliability tools are worth using.</p>
+
+<h3>Three pillars and the engineering loop (slides 9–13)</h3>
+<p>The lecture's definition of "engineering" an AI system rests on three components that must all exist.</p>
+<div class="thm"><p><strong>Definition (the three pillars).</strong></p>
+<ul>
+<li><strong>Data.</strong> Training data, <em>rollouts</em> (recorded runs of the system: every model call, tool call and result), demonstrations (examples of good behavior), and human feedback.</li>
+<li><strong>System or model.</strong> The thing that produces outputs: a single language model, a compound system or workflow, or an agentic system.</li>
+<li><strong>Evaluation and metric.</strong> A set of tasks and a scoring rule: pass rate, exact match, a language-model judge, and also cost and latency.</li>
+</ul></div>
+<p>A system with no evaluation cannot be improved on purpose, because no change can be shown to be an improvement. An evaluation with no data has nothing to run on. Data with no system is a dataset. "AI system engineering" in the lecture is the activity that connects the three in a loop:</p>
+$$\text{build}\;\longrightarrow\;\text{run}\;\longrightarrow\;\text{evaluate}\;\longrightarrow\;\text{improve}\;\longrightarrow\;\text{build}\;\dots$$
+<p>Running the system on tasks produces rollouts (data). The metric scores them. The scores and the failed rollouts tell you what to change in the system: a prompt, a tool, the control flow, or the model's weights. The lecture maps the whole course onto the pillars: retrieval, tools, frameworks, design patterns, memory and multi-agent systems are "system"; the lectures on what data agents need and on data quality are "data"; benchmark design and LLM-as-judge are "evaluation"; optimization sits between all three, because an optimizer is a procedure that consumes data and a metric and returns a changed system. That last point is why DSPy, the first framework of the lecture, is built the way it is.</p>
+
+<h3>The agency spectrum and the framework landscape (slides 14–18)</h3>
+<p><strong>The picture.</strong> A horizontal axis labeled "spectrum of control flow (agency)" with three marked points. On the left, <em>model</em>: the language model is a small part of a larger program, and the tools at this level are raw model APIs and thin routing layers over them (the slide shows the OpenAI API, the Anthropic API and LiteLLM). In the middle, <em>workflow or compound AI system</em>: the logic and orchestration lie in the program (DSPy, LangGraph). On the right, <em>agent</em>: control flow is the role of the model (SWE-agent, OpenHands). Above the whole axis, drawn as a band that spans all three points, are two further families: reliability (Temporal) and observability (Langfuse, MLflow).</p>
+<div class="thm"><p><strong>Definition (workflow, agent).</strong> In a <strong>workflow</strong> the sequence of steps, including every branch and loop, is written in code by the developer; the model fills in the content of each step. In an <strong>agent</strong> the model chooses the next step from what it has observed so far; the code around it only executes that choice and returns the result.</p></div>
+<p>Two things should be read off the picture. First, the axis is about <em>who owns the control flow</em>, not about how capable the system is. A workflow with ten model calls is not "less advanced" than an agent; it is more predictable and easier to test, and it cannot adapt to a situation its author did not write a branch for. Second, reliability and observability are a separate axis. A single model call can be traced and retried; so can a forty-hour agent run. The lecture is organized by this picture: part 1 is the middle point (DSPy, LangGraph), part 2 the right point (agent harnesses), part 3 the band on top (Temporal and tracing tools).</p>
+<p>The lecture also asks whether these frameworks are used in practice, and answers with GitHub star counts at lecture time (the slide shows about 38.5k for DSPy, 42.8k for LangGraph and 23.5k for Temporal) and with job listings that name them. Popularity is weak evidence of quality, but it does mean that you will meet these abstractions in other people's code.</p>
+
+<h3>DSPy: signatures (slides 19–28)</h3>
+<p>DSPy starts from the observation that a prompt string mixes three different things: a statement of the task (what goes in, what must come out), a strategy for getting the model to do it (think step by step, use tools, try several times), and wording that happens to work for one model. DSPy separates them into three objects: <em>signatures</em>, <em>modules</em> and <em>optimizers</em>.</p>
+<div class="thm"><p><strong>Definition (signature).</strong> A signature is a declaration of the input fields and output fields of one language-model call, with optional types, optional per-field descriptions and an optional one-line instruction. It says <em>what</em> the call must do and nothing about <em>how</em> the prompt is worded.</p></div>
+<p>The shortest form is a string with an arrow. The lecture's first examples:</p>
+<pre>chat = dspy.Predict("message -&gt; response")
+print(chat(message="Hello, how are you?").response)
+
+classify = dspy.Predict("message -&gt; sentiment")
+classify(message="I am very happy today!").sentiment     # 'positive'
+classify(message="I am very angry today!").sentiment     # 'Negative'
+classify(message="I am very confused today!").sentiment  # 'negative'</pre>
+<p>The field names are read by the model, so they carry meaning: the DSPy documentation makes the point by replacing <code>"location, mood -&gt; haiku"</code> with <code>"a, b -&gt; c"</code>, after which the model has no idea what is wanted. The second example also shows the first failure that a signature is meant to remove. The three outputs are "positive", "Negative" and "negative": the capitalization is not consistent, so code that compares the output to a fixed string breaks. The fix is to put the constraint in the signature as a type:</p>
+<pre>typed = dspy.Predict(
+    "message: str -&gt; sentiment: Literal['positive','negative','neutral'], confidence: float")
+typed(message="I am very happy today!")
+# Prediction(sentiment='positive', confidence=0.98)</pre>
+<p>What happens underneath is ordinary prompting. DSPy renders the signature into a system message that lists the input fields and output fields with their types, shows a template in which each field is introduced by a marker line of the form <code>[[ ## sentiment ## ]]</code>, adds the allowed values for a <code>Literal</code> field, and states the objective. It then parses the model's reply by the same markers and converts each field to its declared type. The lecture shows this with <code>inspect_history</code>, which prints the exact messages of the last calls; that function is the answer to the "show me the prompt" complaint raised near the end of the lecture, and using it is the habit to keep.</p>
+<p>When a signature needs more than a line, it is written as a class. The docstring becomes the task instruction, and each field can carry a description:</p>
+<pre>class ExtractEvent(dspy.Signature):
+    """Extract event details from an email."""
+    email: str = dspy.InputField()
+    event_name: str | None = dspy.OutputField()
+    date: dt.date | None = dspy.OutputField()
+    start: dt.time | None = dspy.OutputField(desc="24-hour clock")
+    duration_minutes: int | None = dspy.OutputField(desc="duration of the event in minutes, if known")
+
+extract = dspy.Predict(ExtractEvent)
+extract(email="We have a meeting scheduled for this Friday, October 9th at 10 AM PST.")
+# Prediction(event_name='meeting', date=datetime.date(2026, 10, 9),
+#            start=datetime.time(10, 0), duration_minutes=None)</pre>
+<p>The output is a typed Python object, with real <code>date</code> and <code>time</code> values and <code>None</code> where the email gave no information. The gain over a hand-written prompt is not that the model became better at extraction. It is that the contract is stated once, in a form that code can check and that an optimizer can later rewrite the wording for.</p>
+
+<h3>DSPy: modules (slides 29–34)</h3>
+<div class="thm"><p><strong>Definition (module).</strong> A module is a callable that fulfills a signature by some strategy. <code>dspy.Predict</code> makes one call. <code>dspy.ChainOfThought</code> adds a <code>reasoning</code> output field before the declared outputs, so the model writes its reasoning first. <code>dspy.ReAct</code> runs a tool-using loop. A user-defined module composes other modules with ordinary Python.</p></div>
+<p>Changing the strategy is a one-word change, and the signature is untouched:</p>
+<pre>extract_cot = dspy.ChainOfThought(ExtractEvent)
+# Prediction(reasoning='The email states there is a meeting "this Friday, October 9th at 10 AM PST." ...',
+#            event_name='meeting', date=datetime.date(2026, 10, 9), start=datetime.time(10, 0), ...)</pre>
+<p>A program is a class with the modules declared in <code>__init__</code> and the control flow written in <code>forward</code>. The DSPy paper describes this design as borrowed from PyTorch: declaring the sub-modules at construction lets the framework find every language-model call in the program, which is what makes optimization possible later. The lecture's example takes an email, extracts an event, picks an emoji for it with a second call, and writes to the calendar:</p>
+<pre>class UpdateCalendarFromEmail(dspy.Module):
+    def __init__(self):
+        self.extract = dspy.ChainOfThought(ExtractEvent)   # LLM call 1
+        self.pick_emoji = dspy.ChainOfThought(PickEmoji)   # LLM call 2
+
+    def forward(self, email: str):
+        details = self.extract(email=email)
+        if details.event_name is None or details.date is None or details.start is None:
+            return dspy.Prediction(event=None, status="no event found in email")
+        emoji = self.pick_emoji(event_name=details.event_name).emoji
+        event = tinycal.add_event(title=details.event_name, date=details.date,
+                                  start=details.start, emoji=emoji)
+        return dspy.Prediction(event=event, status="added to calendar")</pre>
+<p>This is a workflow in the sense of the spectrum. The <code>if</code> is plain Python: the program, not the model, decides that an email without an event stops the pipeline. The model decides only the content of the two fields it is asked for. The same four-step task is rebuilt in LangGraph and in Temporal later in the lecture, so that the three abstractions can be compared on identical logic.</p>
+
+<h3>DSPy: optimizers, and what "compiling" means (slides 35–44)</h3>
+<p>The third object is the one that connects the system to the other two pillars. In the paper's vocabulary an optimizer is a <em>teleprompter</em>; current DSPy calls it an optimizer.</p>
+<div class="thm"><p><strong>Definition (optimizer, compiling).</strong> An optimizer takes a program, a training set and a metric, and returns a new program with the same code and different <em>parameters</em>. <strong>Compiling</strong> a DSPy program means running an optimizer on it. In the paper, the parameters of each predictor are (1) which language model it calls, (2) its instructions and the text that introduces each field, and (3) its demonstrations: worked input–output examples placed in the prompt, or used as fine-tuning data.</p></div>
+<p>The word "compile" is chosen because the source program does not change. The signature and the <code>forward</code> method are the high-level description; the concrete prompt (instructions plus demonstrations) or the fine-tuned weights are the low-level artifact produced for one target model, one dataset and one metric. Retarget the same program to a smaller model and you recompile; you do not rewrite prompts by hand.</p>
+<h4>What an optimizer searches over: the paper's version</h4>
+<p>The paper describes three stages that a typical teleprompter goes through.</p>
+<ol>
+<li><strong>Candidate generation.</strong> The compiler finds every predictor in the program, including nested ones. For each it produces candidate parameter values. The simplest teleprompter, <code>BootstrapFewShot</code>, does this by simulation: it runs a <em>teacher</em> program (by default the unoptimized program itself) on training inputs, records the input and output of every predictor during the run (a trace), and keeps the traces of the runs whose final output passes the metric. Each kept trace gives one demonstration for every predictor in the pipeline. Intermediate steps need no labels: only the final output is checked.</li>
+<li><strong>Parameter optimization.</strong> Each predictor now has a discrete set of candidates. A search procedure (random search or a Bayesian method such as Optuna in the paper's variants) picks a combination, scores the resulting program on training or validation data, and keeps the best. Alternatively the demonstrations are used to fine-tune the model behind each predictor.</li>
+<li><strong>Higher-order program optimization.</strong> The control flow itself can be changed, for example by building an ensemble of several compiled copies and voting.</li>
+</ol>
+<p>So the answer to "what does the optimizer search over" is: a discrete space of prompt contents per predictor (instructions and subsets of demonstrations), optionally model weights, and optionally simple program transformations. It does not search over your Python logic.</p>
+<div class="ex"><p><strong>Size of the search space and cost of bootstrapping.</strong> Take a program with two predictors. Bootstrapping yields 10 passing traces, so each predictor has 10 candidate demonstrations, and the prompt has room for 4 per predictor.</p>
+<ul>
+<li>Number of distinct demonstration sets for one predictor: $\binom{10}{4}=210$. For the program, if the two choices are made independently: $210^2=44{,}100$. Exhaustive evaluation is out of the question even for this toy; with a 50-example validation set it would be more than two million program runs. This is why stage 2 is a sampling search with a fixed budget.</li>
+<li>Bootstrapping is rejection sampling. If a fraction $\bar s$ of teacher runs pass the metric, the number of runs needed to collect $k$ passing traces has mean $k/\bar s$ (the mean of a negative binomial). With $k=4$ and $\bar s=0.55$: $4/0.55\approx7.3$ teacher runs.</li>
+<li>The same fact carries a warning. A training input that the teacher solves with probability $s(x)$ is kept with probability proportional to $s(x)$, so the kept demonstrations over-represent easy inputs. If the hard inputs are the ones that matter, a metric-filtered bootstrap will not show them to the model unless the teacher is stronger than the student, which is the reason the paper lets an expensive program act as teacher for a cheap one.</li>
+</ul></div>
+<p>The paper's headline result, from its abstract: within minutes of compiling, short DSPy programs let GPT-3.5 and llama2-13b-chat bootstrap pipelines that beat standard few-shot prompting (generally by over 25% and 65% respectively) and pipelines with expert-written demonstrations (by up to 5–46% and 16–40%).</p>
+<h4>The lecture's version: rewriting instructions with GEPA</h4>
+<p>The lecture's demo uses a newer optimizer, GEPA, which searches over the <em>instruction text</em> instead of demonstrations. The setup follows the three pillars exactly.</p>
+<ul>
+<li><strong>Data.</strong> 50 synthetic emails with gold labels (event name, date, start time, duration), shuffled and split 30 for training and 20 for testing.</li>
+<li><strong>Metric.</strong> Score 1 if date, start time and duration all match the gold label exactly, otherwise 0. The metric also returns a feedback string that names each wrong field with the expected and the produced value.</li>
+<li><strong>System.</strong> The <code>ExtractEvent</code> signature run by a small open model (Gemma 3 12B in the notebook). Before optimization it scores 11 of 20 on the test set (55%), while the larger default model scores 20 of 20.</li>
+</ul>
+<pre>def event_metric(gold, pred, trace=None, pred_name=None, pred_trace=None):
+    checks = {"date": str(pred.date) == gold.date,
+              "start": str(pred.start)[:5] == gold.start,
+              "duration_minutes": pred.duration_minutes == gold.duration_minutes}
+    wrong = [f"{k}: expected {getattr(gold, k)!r}, got {getattr(pred, k)!r}"
+             for k, ok in checks.items() if not ok]
+    return dspy.Prediction(score=float(all(checks.values())),
+                           feedback="All fields correct." if not wrong else "Wrong -&gt; " + "; ".join(wrong))
+
+gepa = dspy.GEPA(metric=event_metric, max_metric_calls=100, reflection_lm=dspy_llm, num_threads=8)
+extract_optimized = gepa.compile(extract_small, trainset=trainset)</pre>
+<p>The DSPy documentation describes GEPA's loop as follows. Keep a pool of candidate programs, initially just the unoptimized one. Repeatedly: pick a candidate from the pool; run it on a small batch of training examples and collect the traces and the metric's feedback text; give those to a <em>reflection</em> model, which proposes new instruction text for one module in light of the observed failures; run the changed candidate on the same batch; if it scored better, evaluate it on the full validation set and add it to the pool. Candidates are picked from a Pareto frontier (those that are best on at least one validation example), not only the single best on average, which keeps prompts that solve different subsets of the data alive. The reflection model can be larger than the model being optimized, since it is called only a few times; in the notebook the large model reflects and the small one is tuned.</p>
+<p>The notebook's run log makes the mechanism concrete. The budget of 100 metric calls is about $100/30\approx3.3$ passes over the training set. A first proposed instruction scored worse on its three-example batch and was discarded. A later one improved its batch from 2 of 3 to 3 of 3, was evaluated on all 30 training emails and reached 29 of 30; another reached 30 of 30. On the 20 held-out test emails the small model went from 55% to 100%. The only thing that changed is the instruction string: the one-line docstring became a page that lists the date and time formats seen in the data and the ways durations are phrased ("two-hour session", "15-minute check-in").</p>
+<p>Two cautions belong with this result. The first is sample size: 20 of 20 is a perfect score on 20 examples, and a 95% Wilson interval for the true rate still starts at about 84%. The second is that the notebook passed no separate validation set, so GEPA selected candidates on the training set itself; DSPy prints a warning about exactly this, because selection on the training data is a form of overfitting. The held-out test set is what makes the 100% meaningful at all. The discipline is the one a quant researcher already applies to a backtest: the data that chooses the configuration must not be the data that scores it.</p>
+
+<h3>DSPy: agents as modules, ReAct and RLM (slides 45–51)</h3>
+<p>The agent end of the spectrum is reached without leaving the abstraction. An agent is a module whose strategy is a loop:</p>
+<pre>agent = dspy.ReAct("request -&gt; summary", tools=tinycal.TOOLS)
+result = agent(request="Schedule a 30-minute coffee with John on Oct 7, 2026 in the afternoon "
+                       "after my lectures, and put a book emoji on every one of my lectures for that same week.")</pre>
+<p>The signature still states the contract (a request in, a summary out). The tools are plain Python functions whose names, parameters and docstrings become the tool descriptions. Inside, the module repeatedly asks the model for its reasoning and a tool call, executes the call, appends the result, and stops when the model submits the output fields or an iteration cap is reached. In the demo the result shows both lectures of the week updated and the coffee placed at 15:00, just after the Wednesday lecture ends at 14:50. The sequence of tool calls that got there was chosen by the model and not written by the developer, which is the definition of an agent.</p>
+<p><strong>The picture (ReAct).</strong> The slide reproduces the trace from the ReAct paper for the question of which device, other than the Apple Remote, can control the program the Apple Remote was designed for. Four numbered rounds of <em>Thought</em>, <em>Act</em>, <em>Obs</em>: search "Apple Remote", learn that it was designed for the Front Row program; search "Front Row", get no exact page but a list of similar titles; search "Front Row (software)"; read that it is controlled by the remote or the keyboard function keys; finish with that answer. Read off it that each thought names what is still missing, and each observation changes the next action. The next lesson treats ReAct in detail.</p>
+<p><strong>The picture (RLM).</strong> A recursive language model, as the DSPy documentation and the cited paper (Zhang, Kraska and Khattab) describe it, handles an input far larger than the context window by never putting the input in the prompt. The long text is loaded as a variable in a sandboxed Python interpreter. The root model sees only metadata and a short preview, writes code to slice, search and filter the variable, and from inside that code can call a sub-model on snippets (the slide shows sub-calls on parts of a long book). It reads the printed results and finally submits an answer. In the lecture's demo the 50 emails are joined into one string and the module is asked which events are in a particular building; the output is typed by the signature <code>"inbox, question -&gt; event_names: list[str], dates: list[str]"</code>. The idea to keep is that context can live in the environment and be queried by code, a theme the next lesson returns to under context isolation.</p>
+
+<h3>LangGraph: state, nodes, edges, reducers (slides 52–72)</h3>
+<p>LangGraph describes the same kind of system with a different abstraction: a graph that passes a shared state between functions. Its documentation calls it a low-level orchestration framework that does not prescribe prompts or an agent architecture; you get control over state and control flow and bring your own model calls.</p>
+<div class="thm"><p><strong>Definition (state, node, edge, reducer).</strong></p>
+<ul>
+<li>The <strong>state</strong> is a typed dictionary shared by the whole graph: the workspace that every step reads and updates.</li>
+<li>A <strong>node</strong> is a function that receives the current state and returns a <em>partial update</em>: a dictionary with only the keys it changed.</li>
+<li>An <strong>edge</strong> says which node runs next. A <strong>conditional edge</strong> calls a routing function on the state and goes to the node (or the end) that the function names.</li>
+<li>A <strong>reducer</strong> is the rule that merges a node's update for a key into the existing value. Each key has one. The default reducer overwrites. A custom reducer is a function of two arguments, the current value and the update.</li>
+</ul></div>
+<p><strong>The picture.</strong> A box labeled "state" above a graph that runs from a black <em>Start</em> circle to a black <em>End</em> circle through red circles (nodes). Solid lines are fixed edges; dotted lines are conditional edges. Every graph has the two special endpoints.</p>
+<p>The lecture rebuilds the email-to-calendar workflow. State, one node, and the linear graph:</p>
+<pre>class State(TypedDict):
+    email: str
+    details: EventDetails | None
+
+def extract_node(state: State):
+    return {"details": extract_llm.invoke(state["email"])}   # only the changed key
+
+builder = StateGraph(State)
+builder.add_node("extract", extract_node)
+builder.add_edge(START, "extract")
+builder.add_edge("extract", END)
+graph = builder.compile()
+graph.invoke({"email": "We have a meeting scheduled for this Friday, October 9th at 10 AM PST."})</pre>
+<p>Here <code>extract_llm</code> is a chat model wrapped with <code>with_structured_output(EventDetails)</code>, where <code>EventDetails</code> is a Pydantic class with the same four fields as the DSPy signature. Structured output is therefore available in both frameworks.</p>
+<p>The branch of the workflow becomes a conditional edge whose routing function is plain Python:</p>
+<pre>def route(state: CalendarState) -&gt; Literal["pick_emoji", "__end__"]:
+    d = state["details"]
+    return "pick_emoji" if d.event_name and d.date and d.start else END
+
+builder.add_edge(START, "extract")
+builder.add_conditional_edges("extract", route)
+builder.add_edge("pick_emoji", "add_to_calendar")
+builder.add_edge("add_to_calendar", END)</pre>
+<p>Compare with the DSPy version. There the control flow was an <code>if</code> inside <code>forward</code>. Here it is data: a list of nodes and edges that the runtime can draw, checkpoint between, pause at and resume from. That is what the extra ceremony buys.</p>
+<h4>Reducers</h4>
+<p>Because nodes return partial updates, the default overwrite rule is right for a field like <code>details</code> and wrong for a conversation history, where each node should add to the list. The documented way to state this is an annotation on the key:</p>
+<pre>from typing import Annotated
+from langgraph.graph.message import add_messages
+
+class AgentState(TypedDict):
+    messages: Annotated[list[AnyMessage], add_messages]</pre>
+<p>With this declaration a node that returns <code>{"messages": [reply]}</code> appends <code>reply</code> to the list instead of replacing it. The <code>add_messages</code> reducer also replaces a message that has the same ID as an existing one, which a plain list concatenation cannot do; that matters when a human edits a message during a pause. LangGraph ships a ready-made <code>MessagesState</code> with exactly this key. Reducers are also what gives a defined result when two nodes that ran in the same step both write the same key: with an appending reducer both updates are kept.</p>
+<h4>Execution model and checkpoints</h4>
+<p>The runtime advances in discrete <em>super-steps</em>, in the style of the Pregel graph-processing system: nodes that are scheduled together run in one super-step, their updates are merged through the reducers, and the edges then determine the nodes of the next super-step. The run ends when no node is scheduled.</p>
+<div class="thm"><p><strong>Definition (checkpoint, thread).</strong> A <strong>checkpointer</strong> saves a snapshot of the graph state after every super-step. Snapshots are grouped into a <strong>thread</strong>, identified by a <code>thread_id</code> passed in the run configuration.</p></div>
+<pre>from langgraph.checkpoint.memory import InMemorySaver
+
+graph = builder.compile(checkpointer=InMemorySaver())
+graph.invoke({"email": "..."}, {"configurable": {"thread_id": "inbox-42"}})</pre>
+<p>The documentation lists what this one feature provides. <em>Conversation memory</em>: invoking again with the same thread ID continues from the saved state. <em>Fault tolerance</em>: if a node fails, the run can restart from the last successful super-step, and updates from nodes that had already finished in the failed super-step are kept as pending writes so those nodes are not run again. <em>Human in the loop</em>: a node can call <code>interrupt()</code>, the state is saved, and a later invocation with <code>Command(resume=...)</code> continues. <em>Time travel</em>: an earlier checkpoint can be loaded and the run continued or forked from there.</p>
+<p>One documented detail matters for the durable-execution section below. On resume, the interrupted node restarts from its first line, so any code before the <code>interrupt()</code> call runs a second time. The documentation therefore tells you to make side effects before an interrupt idempotent, or to move them after it or into a separate node. The granularity of recovery is the node: a checkpoint protects everything before the node, and nothing inside it.</p>
+
+<h3>LangGraph: the agent as a two-node cycle (slides 58 and 73–77)</h3>
+<p><strong>The picture.</strong> Start, then a node labeled LLM, then a dotted edge to End and a dotted cycle between LLM and a node labeled Tools. The state box above reads "can be message history".</p>
+<p>In graph terms a tool-calling agent is the smallest graph with a cycle. The state is the message list. The model node calls the model on the list and appends its reply. A conditional edge inspects the reply: if it contains tool calls, go to the tools node, otherwise go to the end. The tools node executes each requested call, appends one result message per call, and a fixed edge returns to the model node. The loop exits when the model replies without asking for a tool. The lecture builds it with a prebuilt constructor:</p>
+<pre>from langchain.agents import create_agent
+
+agent = create_agent(langchain_llm, tools=tinycal.TOOLS)
+agent.invoke({"messages": [("user", "Please move my coffee with John on Oct 7th to be 30 minutes later")]})</pre>
+<p>The returned value is the final state, so the full message list is there to read: the user message, a model message with no text and one tool call, the tool result, and so on, each model message carrying its token usage. Drawing the compiled graph gives exactly the two-node cycle (nodes named <code>model</code> and <code>tools</code>).</p>
+<p>The lecture's comparison of the two frameworks, in one sentence each. DSPy states contracts and strategies and treats the prompt as something to be optimized against data and a metric; improvement is part of the abstraction. LangGraph states the control flow as an explicit graph over shared state and treats persistence, pausing and resuming as part of the abstraction; prompts and improvement are left to you. In both, the developer decides where the model is allowed to make decisions.</p>
+
+<h3>What an agent harness is, and what it adds to a workflow framework (slides 78–81)</h3>
+<p><strong>The picture.</strong> The diagram from the first lecture: a language-model core with planning and reasoning, memory and tools around it, producing actions on an environment (an operating system, a browser, databases) and receiving observations back. A red outline around everything except the environment marks the harness.</p>
+<div class="thm"><p><strong>Definition (agent harness).</strong> The software around the model that manages its tools, its context and the execution of a task. HarnessTax uses the same definition, and adds the consequence: choosing a coding agent means choosing a model <em>and</em> a harness, even when you think you are only choosing a model.</p></div>
+<p>A workflow framework gives you parts to build a control flow. A harness is a finished agent loop in which a set of decisions has already been made, and those decisions are things that neither DSPy nor LangGraph decide for you:</p>
+<ul>
+<li><strong>The tool set and how tools are described</strong> to the model: one shell tool, a handful, or dozens.</li>
+<li><strong>Execution state</strong>: where commands run, and whether a shell session, its working directory and its environment variables persist between actions.</li>
+<li><strong>History structure and context assembly</strong>: a linear message list, an event log from which each model input is rebuilt, or a tree with branches; and what is done when the history outgrows the window.</li>
+<li><strong>Stop rules</strong>: turn limits, budgets, detection of an agent that repeats itself.</li>
+<li><strong>Permissions</strong>: which actions need a human's approval.</li>
+<li><strong>Scheduling</strong>: whether the agent only responds to a user or can also wake itself.</li>
+<li><strong>Identity and memory injection</strong>: which files are loaded into the system prompt at the start of every session.</li>
+</ul>
+<p>The LangChain documentation draws the same line inside its own product family: it calls LangGraph the orchestration runtime and describes a separate package built on top of it, with planning, sub-agents, file-system tools and context management, as an "agent harness". The lecture's point about design is that there is no single best answer: a good harness balances task success, cost, latency and the user's control, and the balance depends on the task and the environment.</p>
+
+<h3>Four open-source harnesses, by the decisions they make (slides 82–85)</h3>
+<p>The lecture characterizes four harnesses by a few facts each. The first is confirmed by its own README; the other three are reported here as the lecture states them.</p>
+<table>
+<thead><tr><th>Harness</th><th>Tools</th><th>History</th><th>Execution and control</th></tr></thead>
+<tbody>
+<tr><td>mini-SWE-agent</td><td>bash only</td><td>linear: every step appends to the message list, so the trajectory and the prompt are the same thing</td><td>each action is a fresh <code>subprocess.run</code>; no persistent shell</td></tr>
+<tr><td>OpenHands</td><td>shell, code execution, browser</td><td>event log: one JSON file per event on disk; the messages for the model are rebuilt from the events at every step</td><td>persistent terminal (a tmux session); a stuck detector ends the run after four repeats of the same action and result</td></tr>
+<tr><td>Pi</td><td>four: read, write, edit, bash; system prompt under 1,000 tokens</td><td>a tree: you can return to an earlier message and branch</td><td>no permission system, no plan mode, no sub-agent tool</td></tr>
+<tr><td>OpenClaw</td><td>not stated in the lecture</td><td>identity built from Markdown files (AGENTS.md, SOUL.md, IDENTITY.md, USER.md, MEMORY.md) injected into the system prompt; a nightly job moves the day's notes worth keeping into MEMORY.md</td><td>one long-lived gateway process owns all chat channels; a heartbeat turn every 30 minutes, to which the agent answers NO_REPLY to stay silent</td></tr>
+</tbody>
+</table>
+<div class="ex"><p><strong>What "every action is independent" means.</strong> Suppose the agent issues two actions in a harness that runs each one with a fresh subprocess started in the repository root.</p>
+<pre>action 1:  cd src
+action 2:  ls</pre>
+<p>The first subprocess changes its own working directory and exits. The second starts in the root again, so <code>ls</code> lists the root, not <code>src</code>. The same holds for <code>export VAR=1</code> and for activating a virtual environment. The model must write <code>cd src &amp;&amp; ls</code> as one action. This looks like a defect and is a deliberate choice: the mini-SWE-agent README argues that stateless actions make it trivial to run in a sandbox (replace <code>subprocess.run</code> by <code>docker exec</code>) and to scale up. A stateless design also cannot suffer a shell session that hangs or drifts into a strange state. A persistent terminal, as in OpenHands, removes the surprise for the model and takes on the job of managing a live session. Neither is free.</p></div>
+<p>The four also show the range on the other decisions. A linear history is the easiest to debug and to fine-tune on, and it cannot be edited. An event log separates what happened (kept forever, exactly) from what the model is shown (rebuilt each step, possibly shortened). A tree lets a user abandon a bad branch without losing the good prefix. A heartbeat turns a reactive assistant into one that acts on a schedule, at the cost of a model call every half hour that usually produces nothing.</p>
+
+<h3>How much the harness matters (slides 86–89)</h3>
+<p>The slide is titled as a claim that the harness can make a big difference. The source it cites supports the claim in one currency and not in the other, and the distinction is the lesson.</p>
+<h4>HarnessTax: the measurement</h4>
+<p>Pan and coauthors ran 21 model–harness pairs: seven models in each of three harnesses (Claude Code, Codex CLI and Pi). Each pair was run on the same 30 randomly sampled tasks from each of two benchmarks, SWE-bench Lite and Terminal-Bench 2.0, three attempts per task, at each harness's high-effort setting with a cap of 100 agent turns. Cost was computed from one fixed API price list applied identically across harnesses. Success and cost were averaged over the three attempts and then over the 30 tasks, with 95% intervals from 10,000 bootstrap resamples of the 30 task averages.</p>
+<p>Their findings, as stated in the report:</p>
+<ul>
+<li><strong>Success barely moves.</strong> The average effect of the harness on success rate stays within ±2% on SWE-bench Lite and within about ±5% on Terminal-Bench 2.0. One model solved 97.8% of attempts in Claude Code and 96.7% in each of the other two. The report gives only the percentages; with $30\times3=90$ attempts per pair they correspond to 88 solved attempts against 87, a difference of one attempt.</li>
+<li><strong>Cost moves a lot.</strong> For that same model on SWE-bench Lite the cost per attempt was USD 1.33 in Claude Code against USD 0.67 in Pi. Across shared models, by geometric mean of cost ratios, Claude Code cost about 2.0 times Pi and 1.6 times Codex on SWE-bench Lite, and 1.5 times Pi on Terminal-Bench 2.0. The summary line of the report is that the same model can reach similar success at up to five times the cost.</li>
+<li><strong>The extra cost is not extra turns.</strong> For the example model, Pi and Claude Code averaged 15.4 and 15.3 turns per attempt. The difference is tokens per turn, and it begins with the first call: averaged over the seven models, Claude Code's initial context (instructions plus tool schemas) is more than ten times Pi's.</li>
+<li><strong>A minimal harness is on the frontier.</strong> Pi, with four tools, sits on the cost–success Pareto frontier of both benchmarks.</li>
+<li><strong>The vendor's own harness is not reliably the best for its model.</strong> Across the six Anthropic and OpenAI models and two benchmarks, another harness gave the highest observed success in nine of twelve comparisons.</li>
+</ul>
+<p><strong>The picture.</strong> The slide shows the Terminal-Bench 2.0 panel for four models of one provider: for each, three horizontal bars of cost per rollout and three of success rate, one per harness, with interval whiskers. Reading the lecture's figure: for the strongest model the three success rates are 71.1%, 72.2% and 75.6% at costs of roughly USD 1.08, 0.98 and 1.55; for the smallest model they are 47.8% (Pi), 31.1% (Codex) and 41.1% (Claude Code) at USD 0.21 to 0.25. What to read off it: within a model the success bars overlap, the cost bars often do not, and the spread in success is widest for the weakest model.</p>
+<div class="ex"><p><strong>Why the cost ratio is a geometric mean, and how big the noise is.</strong></p>
+<ul>
+<li>Cost ratios are multiplicative, so they are averaged on the log scale. For three models with cost ratios 2.0, 1.2 and 3.0 between two harnesses, the geometric mean is $(2.0\times1.2\times3.0)^{1/3}=7.2^{1/3}\approx1.93$, against an arithmetic mean of 2.07. The geometric mean has the property that the ratio of A to B is the reciprocal of the ratio of B to A, which the arithmetic mean lacks.</li>
+<li>A success rate near 70% measured on 30 tasks has a binomial standard error of at most $\sqrt{0.7\times0.3/30}\approx0.084$, about 8 points, if the three attempts on a task are treated as one observation, and $\sqrt{0.7\times0.3/90}\approx0.048$ if all 90 attempts were independent. The truth is between the two. A difference of 4 or 5 points between two harnesses is therefore about half a standard error to one standard error of a single rate: not detected. Because the same tasks are used for every harness, the comparison is paired and somewhat sharper than this, but the order of magnitude explains why the report describes the success differences as small.</li>
+<li>The cost of a long prefix is easy to bound. A harness whose fixed prefix is 18,000 tokens longer pays for those tokens on every call: over 15 turns that is $15\times18{,}000=270{,}000$ extra input tokens at the full price. If the 14 repeats after the first call are served from a prompt cache billed at one tenth of the input price, the equivalent is $18{,}000+14\times1{,}800=43{,}200$. The report makes the same qualification: total spending also depends on caching, generated tokens and later calls.</li>
+</ul></div>
+<p>The authors state the main limit themselves: the findings may be specific to two public benchmarks that the models may have seen in training. The design adds two more: 30 tasks per benchmark, and three harnesses that are all mature. The authors also suggest where a richer harness might still pay: problems at the edge of a model's ability, where structured guidance for exploring and evaluating candidates could matter.</p>
+<h4>Meta-Harness: the harness as an object of search</h4>
+<p><strong>The picture.</strong> Two figures from Lee et al. The first is a loop with three numbered steps: (1) an agent reads a file system holding the source code, execution traces and scores of every earlier candidate and proposes new harness code; (2) the proposed harness, wrapped around a fixed model, is evaluated on tasks; (3) all logs (code, reasoning traces, scores) are written back to the file system. The second has two panels. On the left, best score against number of harness evaluations for a text-classification task: the Meta-Harness curve rises above the curves of other text optimizers within a few evaluations. On the right, a bar chart of pass rates on TerminalBench-2 for harnesses around one small model; in the lecture's figure the discovered harness is at 37.6%, hand-written ones between 27.5% and 35.5%.</p>
+<p>The abstract states the idea and the results: harnesses are still designed by hand; existing text optimizers compress feedback too much to work on harness code; Meta-Harness gives an agentic proposer full access to prior candidates' code, scores and traces through a file system. It reports a gain of 7.7 points over a state-of-the-art context-management system on online text classification with four times fewer context tokens, 4.7 points on average across five held-out models on retrieval-augmented math, and discovered harnesses that surpass the best hand-engineered baselines on TerminalBench-2. This is DSPy's idea carried one level up: DSPy treats prompt contents as parameters; here the code around the model is the parameter.</p>
+<p>Putting the two sources side by side gives the lecture's actual message. Among mature harnesses and strong models on public coding benchmarks, the harness mostly changes what you pay. For weaker models, or when the harness is searched instead of fixed, it can change what gets solved. Which regime your own task is in is an empirical question, and the lecture closes the part by saying that the course will have you experiment with every one of these decisions.</p>
+
+<h3>Why orchestration and telemetry (slides 90–93)</h3>
+<p><strong>The picture.</strong> The METR time-horizon chart. The horizontal axis is model release date, from 2019 to 2026. The vertical axis, on a log scale from seconds to many hours, is the length of a software task, measured by how long it takes a human, that a model completes with 50% probability. The points for successive models lie close to a rising straight line, which on a log axis means exponential growth; the most recent points are at many hours, and a shaded band at the top warns that measurements above 16 hours are unreliable with the current task suite.</p>
+<p>The lecture is careful about what the axis is: human time, not agent wall-clock time. The conclusion still follows. Agents are given longer tasks, a longer task means more model calls and more tool calls in one run, and a run with more steps has more chances to be interrupted by something unrelated to the model: a rate limit, a network timeout, a deploy, a machine that dies. Two needs follow, and both are old lessons from software engineering: the infrastructure under the agent must survive failures, and there must be logs good enough to find out what happened.</p>
+<div class="ex"><p><strong>What a crash costs without durability.</strong> Let each step of a run fail fatally with probability $h$, independently, and let $p=1-h$. Compare two recovery policies for a run of $n$ steps.</p>
+<ul>
+<li><em>Restart from scratch.</em> Let $E_n$ be the expected number of step executions until $n$ consecutive steps succeed. To finish, the run must first get $n-1$ in a row ($E_{n-1}$ executions), then execute one more step; with probability $1-p$ that step fails and everything starts over. So $E_n=E_{n-1}+1+(1-p)E_n$, that is $E_n=(E_{n-1}+1)/p$, and with $E_0=0$,
+$$E_n=\sum_{i=1}^{n}p^{-i}=\frac{p^{-n}-1}{1-p}.$$</li>
+<li><em>Resume at the failed step.</em> Each step is repeated until it succeeds, a geometric number of times with mean $1/p$, so the expected total is $n/p$.</li>
+</ul>
+<p>With $h=0.01$: for $n=50$ the two policies cost 65.3 and 50.5 step executions, a 29% penalty that nobody would build infrastructure for. For $n=500$ they cost about 15,120 and 505: restarting from scratch multiplies the work by thirty, because the chance of 500 clean steps in a row is $0.99^{500}\approx0.0066$. The penalty is exponential in the length of the run. That is the quantitative reason durable execution becomes necessary as task horizons grow, and not before.</p></div>
+
+<h3>Durable execution: the Temporal model (slides 94–106)</h3>
+<div class="thm"><p><strong>Definition (activity, workflow, worker, event history).</strong></p>
+<ul>
+<li>An <strong>activity</strong> is a function that performs one well-defined action that may fail or touch the outside world: an API call, a database write, a model call. It may be non-deterministic.</li>
+<li>A <strong>workflow</strong> is a function that sequences activities. It must be <em>deterministic</em>: run again with the same inputs and the same recorded results, it must request the same operations in the same order.</li>
+<li>A <strong>worker</strong> is a process that hosts workflow and activity code and polls a <strong>task queue</strong> on the server for work.</li>
+<li>The <strong>event history</strong> is an append-only log, kept by the server for each workflow execution, of everything that happened: the start, every activity scheduled, every result, every timer.</li>
+</ul></div>
+<p><strong>The picture.</strong> Built up over four slides. On the left, "your code": red circles (activities) joined by green lines (the workflow), and below it a box of workers, some hosting activity code and some hosting workflow code. On the right, the server: a task queue split into an activity queue and a workflow queue, and below it a box "execution history and state" backed by storage. Read off it that your code never calls an activity directly. The workflow asks the server to schedule it; the server records the request and puts a task on a queue; a worker picks it up, runs it, and reports the result; the server records the result. The server holds no application code and the workers hold no durable state.</p>
+<p>The lecture's code is the calendar workflow a third time. Each step that can fail becomes an activity, and the workflow wraps each call:</p>
+<pre>@activity.defn
+def extract_event(email: str) -&gt; dict | None: ...      # calls the model
+
+@activity.defn
+def select_emoji(title: str) -&gt; str: ...               # calls the model
+
+@activity.defn
+def add_to_calendar(details: dict, emoji: str) -&gt; str: ...   # side effect
+
+RETRY = RetryPolicy(initial_interval=timedelta(seconds=1), maximum_attempts=5)
+
+@workflow.defn
+class CalendarWorkflow:
+    @workflow.run
+    async def run(self, email: str) -&gt; str:
+        details = await workflow.execute_activity(
+            extract_event, email,
+            start_to_close_timeout=timedelta(minutes=1), retry_policy=RETRY)
+        if details is None:
+            return "no event found in email"
+        emoji = await workflow.execute_activity(
+            select_emoji, details["title"],
+            start_to_close_timeout=timedelta(minutes=1), retry_policy=RETRY)
+        return await workflow.execute_activity(
+            add_to_calendar, args=[details, emoji],
+            start_to_close_timeout=timedelta(minutes=1), retry_policy=RETRY)</pre>
+<p>The control flow is the same <code>if</code> as in the DSPy module. What changed is that no model call and no input or output happens in the workflow function itself. The Temporal documentation states the rule directly: non-deterministic operations such as API calls, model invocations and database queries go in activities, because activities execute outside the replay path.</p>
+<h4>Replay</h4>
+<p>Recovery in this model is not a restore of memory. When a worker dies, nothing of the workflow's local variables survives. A new worker receives the event history and runs the workflow function <em>from its first line</em>. Each time the code reaches <code>execute_activity</code>, the SDK produces a command ("schedule this activity") and compares it with the event at the same position in the history. If the history already holds a matching scheduled event and a completion, the call returns the recorded result at once and the activity function is not run. When the code reaches a point the history does not cover, execution becomes live again. If the command the code produces does not match the history (different activity, different order), the SDK raises a non-determinism error; that is how a workflow that read the clock or a random number directly, and so took a different branch, gets caught.</p>
+<div class="ex"><p><strong>An event history, a crash, and what runs twice.</strong> An agent loop written as a workflow: call the model; if it asks for a tool, run the tool; repeat. The history below is simplified (the real one also records workflow-task events and activity starts).</p>
+<pre> 1  WorkflowExecutionStarted   input: task T
+ 2  ActivityTaskScheduled      call_model   (turn 1)
+ 3  ActivityTaskCompleted      result: tool call run_tests()
+ 4  ActivityTaskScheduled      run_tool     run_tests()
+ 5  ActivityTaskCompleted      result: "2 failed"
+ 6  ActivityTaskScheduled      call_model   (turn 2)
+ 7  ActivityTaskCompleted      result: tool call post_result(row R)
+ 8  ActivityTaskScheduled      run_tool     post_result(row R)
+        --- worker process dies here ---</pre>
+<p>A new worker replays. Line by line, the workflow code asks for <code>call_model</code>: event 2 matches and event 3 supplies the result, so the model is <em>not</em> called and nothing is billed. It asks for <code>run_tool(run_tests)</code>: events 4 and 5, result returned from the record, the tests are not run again. It asks for the second model call: events 6 and 7, same. Because the recorded model outputs are returned exactly, the code takes the same branches and arrives at the same fourth request, which matches event 8. There is no completion for event 8, so the workflow now waits on a live activity. Two cases:</p>
+<ul>
+<li>The activity never started, or failed before the database write. The server hands the task to a worker and the write happens once.</li>
+<li>The activity wrote the row and its worker died before reporting completion. The server sees no completion; when the start-to-close timeout expires it schedules another attempt under the retry policy, and the row is written a second time.</li>
+</ul>
+<p>So the guarantees are of two kinds. Every <em>completed</em> activity has its result recorded once and is never executed again; from the point of view of the workflow logic, each step happens once, and Temporal's documentation describes a workflow execution as running "effectively once" to completion. An activity that was <em>in flight</em> at the crash is executed at least once. Exactly-once <em>effects</em> on the outside world therefore need one more ingredient: the receiver must recognize a repeat. The standard device is an idempotency key that is the same on every attempt, for example the workflow ID joined with the position of the step, sent with the request so the database or API can drop the duplicate. Temporal's documentation accordingly recommends that activities be idempotent.</p></div>
+<p>This also explains the granularity trade-off. The unit of durability is the activity. Make activities small (one model call, one tool call) and a crash repeats at most one call, at the price of more events; the documentation notes that a workflow execution is terminated when its history exceeds 51,200 events, with a mechanism (Continue-As-New) to roll over to a fresh history before that. Make them large (a whole sub-agent run) and the history is short but a crash repeats everything inside. Compare with the LangGraph checkpointer of the previous section: the idea is the same, record at step boundaries and resume from the record, with the node as the unit.</p>
+<p><strong>The picture (slides 105–106).</strong> A screenshot of the calendar application with the new event in place, and the workflow's timeline in the Temporal web interface: three horizontal bars, one per activity (<code>extract_event</code>, <code>select_emoji</code>, <code>add_to_calendar</code>), laid end to end on a time axis. The event history doubles as a trace of the run.</p>
+
+<h3>Retries, timeouts and server-side timers (slides 107–117)</h3>
+<p>Because the server owns scheduling, retry logic is configuration instead of code. The demo replaces the emoji activity with one that raises a "503 Service Unavailable" error on its first two attempts. The workflow code is unchanged; the output shows attempts 1, 2 and 3 and then success.</p>
+<div class="thm"><p><strong>Result (retry arithmetic).</strong> Let each attempt fail independently with probability $q$. Then
+$$P(\text{success within } k \text{ attempts})=1-q^{k},\qquad \mathbb{E}[\text{attempts}]=\frac{1-q^{k}}{1-q}\ \ (\text{capped at } k),$$
+and under exponential backoff with initial interval $I$, coefficient $c$ and cap $M$, the wait before retry $r$ is $w_r=\min(I\,c^{\,r-1},M)$.</p></div>
+<p><em>Proof.</em> All $k$ attempts fail with probability $q^k$. The number of attempts made is $\sum_{j=1}^{k}\mathbf{1}[\text{attempt } j \text{ is made}]$, and attempt $j$ is made exactly when the first $j-1$ failed, with probability $q^{j-1}$; summing the geometric series gives $(1-q^k)/(1-q)$. $\blacksquare$</p>
+<div class="ex"><p><strong>The lecture's policy by hand.</strong> <code>RetryPolicy(initial_interval=1 s, maximum_attempts=5)</code> leaves the backoff coefficient at its documented default of 2. The waits before attempts 2 to 5 are 1, 2, 4 and 8 seconds, 15 seconds in total. If a flaky service fails 30% of the time, all five attempts fail with probability $0.3^5=0.00243$, so the step succeeds 99.76% of the time and takes $(1-0.3^5)/0.7\approx1.43$ attempts on average. Temporal's documented defaults for an activity with no explicit policy are an initial interval of 1 second, coefficient 2.0, a maximum interval of 100 times the initial interval, and unlimited attempts; with those defaults the wait stops growing at the eighth retry ($2^{7}=128\gt100$). Workflow executions, by contrast, are not retried by default: a workflow that fails usually indicates a design or input problem that repeating will not fix.</p></div>
+<p>The independence assumption is the weak point. A rate limit or an outage makes consecutive failures strongly dependent, which is the reason for backoff in the first place: waiting longer moves the next attempt out of the correlated window. And every retry is another execution of the activity, which brings back the idempotency requirement.</p>
+<h4>Server-side timing</h4>
+<p>The last demo shows that waiting is also durable. A reminder workflow first runs the calendar workflow as a child, then sleeps, then returns a reminder:</p>
+<pre>@workflow.defn
+class ReminderWorkflow:
+    @workflow.run
+    async def run(self, email: str, seconds: int) -&gt; str:
+        await workflow.execute_child_workflow(CalendarWorkflow.run, email, id="reminder-1-calendar")
+        await workflow.sleep(seconds)
+        return f"Reminder! ({email})"</pre>
+<p>The sleep is not a thread blocked in a process. It is a timer event in the history, and the server fires it. The lecture starts the workflow with a 20-second sleep, waits 10 seconds for the calendar steps to finish, and kills the worker. The workflow's status is still "running" with no worker alive anywhere. A new worker is started; it replays the history (the model calls are not repeated), the timer fires, and the reminder is returned. The calendar holds one copy of the event, not two. The same one line could sleep for months. For agents this is the mechanism behind waiting for a human approval, polling a slow job, or a scheduled follow-up, without keeping a process alive for the duration.</p>
+
+<h3>Observability and tracing (slides 118–122)</h3>
+<p>Durability keeps a run alive; it does not tell you whether the run did the right thing. For that the lecture turns to observability tools and shows three (MLflow, LangSmith, Langfuse) by their interfaces. They share one data model.</p>
+<div class="thm"><p><strong>Definition (trace, span).</strong> A <strong>trace</strong> is the record of one run of the system. It is a tree of <strong>spans</strong>. A span is one operation (a model call, a tool call, a retrieval, a whole sub-agent) with a start and end time, its inputs and outputs, and attributes such as the model name, token counts, cost and any error. A child span is an operation performed inside its parent.</p></div>
+<p><strong>The picture.</strong> The MLflow screenshot shows a trace opened in a browser: a tree of calls on the left with one language-model call selected, and on the right its inputs (the full prompt and messages) and its output. The other two tools present the same thing with different styling.</p>
+<p>A trace of the calendar agent would read like this (the numbers are illustrative):</p>
+<pre>run: "move my coffee 30 minutes later"               4.1 s   2,310 tok
+├─ model call  (turn 1)                              1.2 s     744 tok   -&gt; tool call list_events
+├─ tool  list_events(start=2026-10-07)               0.02 s              -&gt; 3 events
+├─ model call  (turn 2)                              1.4 s     812 tok   -&gt; tool call update_event
+├─ tool  update_event(id=f25c43aa, start=15:30)      0.02 s              -&gt; ok
+└─ model call  (turn 3)                              1.5 s     754 tok   -&gt; final answer</pre>
+<p>What this structure makes possible is the reason to adopt it early. You can answer where the time and the tokens went (which span dominates). You can open the exact prompt of the call that went wrong, which is the only reliable way to find that a tool description was misleading or that a field was missing from the context. You can aggregate over many traces: failure rate by tool, cost per solved task, the turn at which failed runs diverge from successful ones. And a stored trace is a rollout, which is data in the sense of the first pillar: the failed traces are the input to an optimizer or to the next round of manual changes. The recap slide draws the line the lecture has been building toward: setting up evaluations, monitoring and durable execution is what separates building agents from engineering them.</p>
+
+<h3>Best practices and limits (slides 123–130)</h3>
+<p><strong>Keep it simple.</strong> The spectrum picture returns with advice in the direction of the left. Not every task needs an agent; where the steps are known, a workflow is the right tool. When you do build an agent, the choice of tools deserves care, and fewer is often better (the HarnessTax result on initial context is one reason). And with a lot of data it may be possible to optimize a single model end to end and drop the scaffolding altogether.</p>
+<p><strong>Make failures observable and recoverable.</strong> Trace model calls, tool calls, state changes and errors. Set timeouts, retry limits and execution budgets. Log outputs. Monitor the state of the running system. The slide adds a point that is specific to agents: an error need not end the run. If a tool raises, the error message can be returned to the model as the observation, and the model can try a different approach. The slide shows a harness telling its agent that a command was blocked and what to run instead. This gives two layers of recovery with different jobs: the orchestrator retries failures that are transient and that the model can do nothing about (a 503, a timeout); the model handles failures that carry information (a wrong argument, a failing test).</p>
+<p><strong>The picture (Shepherd).</strong> As an example of where recoverable execution leads, the lecture shows Shepherd (Yu et al.). According to its abstract, every model action, tool call and environment change becomes a structured event in a reversible, Git-like execution trace, so that a <em>meta-agent</em> (an agent that operates on other agents) can inspect a run, revert it to an earlier state, fork it and replay it. The slide's figure shows a meta-agent that intercepts a buggy tool call of a worker agent, reverts, and forks a corrected branch, and three bar charts for the three uses the abstract reports: a supervisor that prevents conflicts among parallel coding agents (pair-coding pass rate from 28.8% to 54.7% on CooperBench), counterfactual repair of agent workflows by replaying from the point of changed behavior, and choosing fork points during rollouts to improve credit assignment in reinforcement learning. It is the event-history idea of the Temporal section, extended from "resume after a crash" to "branch and try again".</p>
+<p><strong>Run evaluations, on your own task.</strong> Design decisions should be grounded in evaluations; evaluations are also what make optimization possible; and the metric should include cost and latency, not only accuracy, over representative tasks, edge cases and failure scenarios. The slide then crosses out the logos of three public coding benchmarks and puts a check mark on "your custom domain eval". Unless you are building a general coding harness or testing a general improvement to agents, the standard coding benchmarks are not what you should be climbing. The DSPy demo is the small-scale model of the right practice: 50 labeled examples from the actual task, a metric that checks the fields you care about, a held-out split.</p>
+<p><strong>Limits of frameworks.</strong> Three are named. Abstractions move you away from the details, so you must still know what is sent to the model; the slide's cartoon has one character boasting about a library that gets the best output from a model and the other demanding to be shown the prompt. In a complex system it is hard to tell where a failure comes from, and the remedy is to read traces. And every framework is a dependency that someone else must maintain and that changes under you; the version pins in the lecture's own notebook, and the differences in API between consecutive DSPy releases, are a small illustration.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>An agent is engineered when three things exist and are connected in a loop: data (rollouts, demonstrations, feedback), a system, and an evaluation with a metric. Build, run, evaluate, improve.</li>
+<li>The agency spectrum orders systems by who owns the control flow: a model call, a workflow whose steps are written in code, an agent whose next step is chosen by the model. Reliability and observability are a separate axis that applies at every point.</li>
+<li>DSPy separates the contract (signature) from the strategy (module) and from the wording (set by an optimizer). Compiling leaves the code unchanged and searches over prompt contents per predictor (demonstrations in the paper, instruction text in GEPA), optionally weights, against a training set and a metric. Bootstrapping demonstrations is rejection sampling and costs $k/\bar s$ teacher runs for $k$ demonstrations.</li>
+<li>LangGraph makes the control flow an explicit graph over shared state: nodes return partial updates, reducers merge them, conditional edges branch, and a checkpointer saves the state after every super-step under a thread ID. An agent is a two-node cycle of model and tools over a message list.</li>
+<li>A harness is a finished agent loop with decisions made on tools, execution state, history structure, stop rules, permissions, scheduling and memory injection. In the HarnessTax measurement those decisions moved cost by about a factor of two between mature harnesses while success stayed within noise; with weaker models, or when the harness itself is searched (Meta-Harness), success moves too.</li>
+<li>Restarting a failed run from scratch costs $(p^{-n}-1)/(1-p)$ step executions against $n/p$ when resuming, an exponential penalty in the run length $n$.</li>
+<li>Durable execution splits a job into activities (anything external or non-deterministic, including model calls) and a deterministic workflow. The server records an event history; recovery replays the workflow code against it, returning recorded results instead of re-running completed activities. In-flight activities are retried, so execution is at-least-once and side effects need idempotency keys.</li>
+<li>Retries succeed within $k$ attempts with probability $1-q^k$ under independence; backoff exists because failures are not independent. Timers and sleeps live on the server and survive the death of every worker.</li>
+<li>A trace is a tree of spans with inputs, outputs, timing, tokens and errors. Read the prompt, read the traces, and evaluate on your own domain tasks before trusting a benchmark or an abstraction.</li>
+</ul>

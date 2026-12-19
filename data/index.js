@@ -77,5 +77,8 @@ window.LAB_FILES = [
   "finance-ml/r/fml-fracdiff.js",
   "finance-ml/r/fml-labeling.js",
   "finance-ml/r/fml-portfolio-ml.js",
-  "finance-ml/r/fml-sample-weights.js"
+  "finance-ml/r/fml-sample-weights.js",
+  "ai-agents/r/agt-blocks.js",
+  "ai-agents/r/agt-foundations.js",
+  "ai-agents/r/agt-harness.js"
 ];
