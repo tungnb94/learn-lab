@@ -80,5 +80,8 @@ window.LAB_FILES = [
   "finance-ml/r/fml-sample-weights.js",
   "ai-agents/r/agt-blocks.js",
   "ai-agents/r/agt-foundations.js",
-  "ai-agents/r/agt-harness.js"
+  "ai-agents/r/agt-harness.js",
+  "ai-agents/r/agt-evaluation.js",
+  "ai-agents/r/agt-memory-multi.js",
+  "ai-agents/r/agt-optimization-data.js"
 ];

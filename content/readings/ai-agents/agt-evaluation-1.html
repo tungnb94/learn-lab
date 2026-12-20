@@ -1,0 +1,317 @@
+<p>This lesson covers Stanford CS329Z (Engineering AI Agents), lecture 13, "Evaluation Fundamentals and Benchmark Design" (slides 1–71). It draws on the assigned reading, Zhu et al., <em>Establishing Best Practices for Building Rigorous Agentic Benchmarks</em> (2025), and on the two additional readings: Press, <em>How to Build Good Language Modeling Benchmarks</em> (blog post, 2024, with later edits), and Polo et al., <em>tinyBenchmarks</em> (ICML 2024). One formula is taken from the WebShop paper (Yao et al., 2022), which the slides cite as a case study, and one experiment from Anthropic's post <em>Quantifying infrastructure noise in agentic coding evals</em> (2026).</p>
+
+<h3>From training loss to task benchmarks (slides 3–12)</h3>
+<p>The course has so far covered how to build an agent (tools, retrieval, harnesses, memory, multi-agent systems) and how to improve one (optimization, data). The lecture opens with the question that all of it depends on: how do we know that any change made the system better? The lecture builds the answer up from the simplest measurement.</p>
+<p><strong>The picture.</strong> Slide 5 puts two formulas side by side. On the left, the autoregressive factorization of a language model; on the right, the cross-entropy loss for one prediction:</p>
+$$P(x_{1:T})=\prod_{t=1}^{T}P(x_t\mid x_{\lt t}),\qquad L=-\sum_{i=1}^{V}y_i\log p_i ,$$
+<p>where $V$ is the vocabulary size, $p_i$ is the probability the model gives to token $i$, and $y_i$ is 1 for the token that actually occurs in the data and 0 for every other token. The loss is therefore $-\log$ of the probability assigned to the true next token.</p>
+<p>The loss is a measurement, and it is the first evaluation anyone runs: held-out loss says how well the model predicts text it has not seen. It is an <em>intrinsic</em> measure. It does not say whether the model can answer a question, translate a sentence or fix a bug, and two models with close losses can differ a great deal on such tasks. A <em>benchmark</em> is an <em>extrinsic</em> measure: a fixed set of tasks with a rule for scoring the outputs.</p>
+<p><strong>The picture.</strong> Slide 6 is a grid of classical natural-language tasks in five groups: sequence labeling, syntax and structure, classification, semantics and extraction, and question answering. Linguists studied these tasks long before language models existed, and several were turned into the first benchmarks.</p>
+<p>Every benchmark of this kind has the same shape, which the lecture writes as one line of code:</p>
+<pre>response = LM(prompt)</pre>
+<p>The benchmark supplies the prompts and a reference for each one; the model produces one response per prompt; a scoring rule compares response and reference. Two examples from the slides show the two usual scoring rules.</p>
+<div class="ex"><p><strong>SQuAD and MultiNLI.</strong> In SQuAD (slide 7) the prompt is a Wikipedia paragraph and a question, and the gold answer is a span of the paragraph. The slide's example: a paragraph about the Golden Gate Bridge, the question "In what year did the Golden Gate Bridge open?", gold answer "1937". Scoring is by exact match and by token-level F1 between the predicted and the gold span. For a prediction with token set overlap $m$ with the gold answer, precision is $m$ over the number of predicted tokens, recall is $m$ over the number of gold tokens, and $F_1=2PR/(P+R)$. If the model answers "in 1937", exact match is 0, precision is $1/2$, recall is 1 and $F_1=2\cdot\tfrac12\cdot1/(\tfrac12+1)=0.667$. F1 gives partial credit for the right content in the wrong boundaries.</p>
+<p>In MultiNLI (slide 8) the prompt is a premise and a hypothesis, and the label is one of three classes: entailment, neutral or contradiction. For the premise that a museum extended its weekend hours after attendance doubled over the summer, "more people visited the museum in the summer" is an entailment and "the museum shortened its weekend hours" a contradiction. Scoring is accuracy.</p></div>
+<p><strong>The picture.</strong> Slide 9 shows the T5 diagram and one of its results tables. In the diagram, translation, acceptability judgment, sentence similarity and summarization all enter one model as text with a task prefix and leave as text. In the table each row is a model variant and each column a benchmark. What to read off it: once every task is text in and text out, one model can be scored on many benchmarks, and a row of benchmark numbers becomes the standard way to compare models. Slide 10 shows the collections that followed: SQuAD, GLUE, SuperGLUE, MMLU, BIG-bench and HELM.</p>
+<p>As models improved, benchmarks asked harder questions. The lecture names four families by the question they ask:</p>
+<ul>
+<li><strong>Examination benchmarks:</strong> can the model pass tests written for humans (college admission tests, mathematics competitions, the bar examination)?</li>
+<li><strong>Chat benchmarks:</strong> does it answer open-ended requests well, and hold a conversation over several turns?</li>
+<li><strong>Safety benchmarks:</strong> does it refuse harmful requests and respect constraints set by the user?</li>
+<li><strong>Agent benchmarks:</strong> can it accomplish a task by interacting with an environment over many turns?</li>
+</ul>
+<p>The first three still fit <code>response = LM(prompt)</code>. The fourth does not, and it is the subject of the rest of the lecture, after a short review of the other three.</p>
+
+<h3>Exam, chat and safety benchmarks (slides 13–24)</h3>
+<h4>Exam benchmarks</h4>
+<p><strong>MMLU</strong> (Hendrycks et al.) is a set of four-option multiple-choice questions covering, as the slide puts it, 57 domains, scored by accuracy. <strong>The picture</strong> on slide 14 has a few-shot prompt on the left (worked questions from high-school mathematics, each followed by its answer letter) and on the right a bar chart of the few-shot accuracy of four sizes of GPT-3 on three kinds of benchmark. On commonsense and linguistic benchmarks the bars lie between about 60% and 80%. On the new knowledge benchmark the three smaller models sit near 25%, which is the chance level for four options, and the largest reaches about 44%. What to read off it: a benchmark is useful at launch when the best systems are far from the ceiling.</p>
+<p><strong>MMLU-Pro</strong> (Wang et al., 2024) raises the number of options from four to ten and removes noisy questions. <strong>The picture</strong> on slide 15 compares accuracy on the two for three models: every model drops, the strongest from roughly 0.88 to roughly 0.72 and the weakest from roughly 0.66 to roughly 0.34. A further panel compares chain-of-thought prompting with direct answering for four models. On MMLU the two are within a few points of each other, and for the two smallest models direct answering is slightly ahead. On MMLU-Pro chain of thought is ahead for all four, by the widest margin for the strongest model.</p>
+<p>Little of that drop is the loss of lucky guesses. If a model knows a fraction $\kappa$ of the answers and guesses the rest among $k$ options, its accuracy is $\kappa+(1-\kappa)/k$. An accuracy of 0.88 at $k=4$ gives $\kappa=0.84$, and the same $\kappa$ at $k=10$ gives $0.84+0.16/10=0.856$. More options lower the floor from 25% to 10% and account for about 2.4 points; the rest of the drop comes from harder and cleaner questions.</p>
+<p><strong>GPQA</strong> (Rein et al., 2023) is a harder exam whose questions, as the slide puts it, were written by PhD students. <strong>The picture</strong> on slide 16 shows its validation pipeline. A writer drafts a question with answer and explanation. A first expert validator answers it blind and gives feedback; the writer revises; a second expert answers the revision. Then three non-experts, who are experts in other fields, attempt it with web access and at least 15 minutes each. According to the diagram, a question enters the subset labeled "Diamond" when both expert validators agree with the answer and at most one of the three non-experts gets it right. The design goal is in the name: correct for an expert, and not recoverable by a capable person with a search engine. <strong>Humanity's Last Exam</strong> (Phan et al., 2025; slide 17) goes further in difficulty and mixes multiple-choice with short-answer questions.</p>
+<h4>Chat benchmarks</h4>
+<p>Open-ended answers have no gold label, so chat benchmarks score by <em>preference</em>: which of two answers is better. The main metric is a win rate or a rating derived from win rates.</p>
+<p><strong>AlpacaEval</strong> (slide 19) fixes a set of instructions, generates an answer from the model under test and from a baseline model, and asks a judge model which is better. The leaderboard on the slide lists a length-controlled win rate next to the raw one, because the judge tends to prefer longer answers; for one model the two are 40.5% and 29.1%. A strip chart gives the rank correlation of several benchmarks with Chatbot Arena: 0.98 for length-controlled AlpacaEval 2.0, 0.94 for MT-bench, 0.87 for MMLU, and 0.35 for output length alone, which is the control.</p>
+<p><strong>Chatbot Arena</strong> (Chiang et al., 2024; slide 20) replaces the fixed instruction set with prompts from real users. A user writes a prompt, two anonymous models answer side by side, and the user votes for one, for a tie, or for "both are bad". <strong>The picture</strong> shows the interface and a matrix whose cell $(i,j)$ is the fraction of battles between models $i$ and $j$ won by $i$; the top row (the strongest model) is blue, with win fractions from 0.68 to 0.90 against the others.</p>
+<div class="thm"><p><strong>Definition (Elo-style rating).</strong> Give each model $i$ a rating $R_i$ and model the probability that $i$ beats $j$ as
+$$P(i\text{ beats }j)=\frac{1}{1+10^{(R_j-R_i)/400}} .$$
+The ratings are the values that best fit the observed battles. Only rating differences matter, and the scale of 400 is a convention.</p></div>
+<p>A difference of 100 rating points corresponds to a win probability of 0.64, 200 points to 0.76 and 400 points to 0.91. Conversely a win rate of 57.5% against a baseline, the top length-controlled entry on the AlpacaEval slide, corresponds to $400\log_{10}(0.575/0.425)=53$ points. A rating is a <em>relative</em> score: it has no meaning apart from the pool of opponents, and it moves when the pool changes.</p>
+<h4>Safety benchmarks</h4>
+<p><strong>HarmBench</strong> (Mazeika et al., 2024; slide 22) measures how often red-teaming attacks elicit harmful output; the slide shows one test instance, a request for instructions for a crime, and a response that refuses, scored as safe. <strong>AIR-Bench</strong> (Zeng et al., 2024; slide 23) has, per the slide, 5,694 prompts in 314 risk categories that a model should refuse. <strong>The picture</strong> shows its construction (base instructions generated to cover a risk taxonomy and checked by hand, expanded by dialect and syntax mutations, and scored by judge prompts written per category) and the taxonomy as a wheel with 4 top-level categories that branch down to 314. Here the desired output is the absence of a behavior, and the metric is a refusal rate or an attack success rate.</p>
+<p>The section's summary (slide 24): a benchmark measures whether a change improved behavior or capability; it consists of a set of prompts with a metric; and beyond that it can take many forms. The three scoring rules seen so far (match against a reference, preference between two outputs, a judge applying a rubric) are the ones agent benchmarks reuse.</p>
+
+<h3>Why benchmarks matter, and how they go wrong (slides 25–28)</h3>
+<p><strong>The picture.</strong> Slide 26 is a collage from other fields: ImageNet, MNIST and CIFAR for computer vision, the Netflix Prize for recommender systems, the DARPA Grand Challenge for robotics, and for machine learning in science a bar chart of the protein-structure contest CASP by year, with the AlphaFold entries standing above the earlier bars. Benchmarks are how an empirical field keeps score, and that is not specific to language models.</p>
+<p>The lecture gives three functions of a benchmark:</p>
+<ol>
+<li><strong>Measurement.</strong> Whoever builds a model, a prompt or a scaffold needs an experiment to test each change against, and a benchmark is that experiment.</li>
+<li><strong>Direction.</strong> A benchmark that many people work on defines what the field has decided is worth solving.</li>
+<li><strong>Communication.</strong> A shared benchmark gives a common unit, so that an improvement of five points on it means the same thing in two different papers.</li>
+</ol>
+<p>The third function holds only if the two papers ran the benchmark the same way, which is what the last part of the lecture is about.</p>
+<p>The cost of the second function is Goodhart's law, quoted on slide 28 in its original form (an observed statistical regularity tends to collapse once pressure is put on it for control purposes) and in the common form: when a measure becomes a target, it stops being a good measure. The lecture's one-line example is an essay graded by length, which produces long essays and not necessarily good ones.</p>
+<p><strong>The picture.</strong> Two images accompany the law. One is a screenshot of a boat-racing video game with its point counter, a standard illustration of an agent that maximizes the points and not the race. The other plots reward-model score against how far an optimized policy has moved from its starting point, with one color per size of reward model. Dashed curves are the score under the <em>proxy</em> reward model that the policy was optimized against; solid curves are the score under a held-out <em>gold</em> reward model. The dashed curves keep rising. The solid curves rise with them at first, then flatten, and for the smaller reward models turn down. What to read off it: mild optimization against a proxy improves the true objective too, strong optimization finds the places where the proxy is wrong, and the weaker the proxy the sooner that happens.</p>
+<p>A simple model, which is not on the slide, shows the mechanism: it is selection on an error term, and it needs no bad intent. Write a benchmark score as $S=Q+\varepsilon$, where $Q$ is the quality one cares about and $\varepsilon$ is everything else the score responds to (verifier loopholes, memorized test items, formatting quirks, noise). Choosing the system with the highest $S$ among many candidates selects for high $Q$ and for high $\varepsilon$ in proportion to their variances among the candidates. Early in a benchmark's life systems differ mostly in $Q$. Late in its life the systems near the top have similar $Q$, so the ranking is decided by $\varepsilon$. A benchmark is therefore not a fixed instrument: its validity depends on how hard the field has optimized against it.</p>
+
+<h3>What an agent benchmark is (slides 29–33)</h3>
+<div class="thm"><p><strong>Definition (agent benchmark).</strong> An agent benchmark gives a system a task and an environment, lets it act there for many steps, and scores the result of its work.</p></div>
+<p>It differs from the three earlier families in three places:</p>
+<table>
+<thead><tr><th></th><th>Exam, chat, safety benchmark</th><th>Agent benchmark</th></tr></thead>
+<tbody>
+<tr><td>Input</td><td>a prompt</td><td>a task and an environment to act in</td></tr>
+<tr><td>Interaction</td><td>one response</td><td>many turns of action and observation</td></tr>
+<tr><td>Output</td><td>text</td><td>a trajectory and a changed environment</td></tr>
+</tbody>
+</table>
+<p><strong>The picture.</strong> Slide 31 draws the two pipelines. On the left: prompt, language model, response, grader (match the answer or judge the text), score. On the right: a task (goal and deliverable) goes to an agent, which is a language model plus a scaffold of tools, prompts and memory. The agent sends actions to an environment (a repository, a website, a terminal, a database, a simulated user) and receives observations, for many turns. Two things come out: the <em>trajectory</em>, which is the sequence of actions and observations, and the <em>final state</em> of the environment (an edited repository, a purchase, an updated database). A verifier takes the final state with a solid arrow and the trajectory with a dashed arrow, and produces the score. The solid and dashed arrows encode a design choice: most agent benchmarks grade the outcome and treat the trajectory as optional evidence.</p>
+<p>Some notation makes the rest precise. A task is a tuple $(u, E, s_0, V)$: an instruction $u$, an environment $E$ with initial state $s_0$, and a verifier $V$. Running an agent produces a trajectory $\tau=(a_1,o_1,\dots,a_T,o_T)$ and a final state $s_T$. An outcome-based verifier computes $V(s_T)$; a trajectory-aware one computes $V(\tau,s_T)$. The thing being evaluated is no longer a model. It is the pair of model and scaffold, run under some set of rules.</p>
+<p>The lecture's model of an agent benchmark therefore has two components:</p>
+<ol>
+<li><strong>Task formulation:</strong> what is to be solved. Three parts: problem statement, environment, verification.</li>
+<li><strong>Evaluation protocol:</strong> the parameters for <em>how</em> an agent system is run on the tasks.</li>
+</ol>
+<p><strong>The picture.</strong> Slide 33 shows the task formulation as a flow. A problem statement (a user reports that an ffmpeg command which should scale a video to 1280×720 leaves it at 1920×1080, and suggests looking in <code>parse_args.py</code>) is read by the agent. The agent works in an environment (terminal, browser, simulator, or the real world) in a loop of actions and observations. It hands in a submission. Verification (unit or end-to-end tests, rubrics, or preference) returns pass or fail.</p>
+
+<h3>Task formulation: problem statement, environment, verification (slides 34–36)</h3>
+<h4>Problem statement</h4>
+<p>The problem statement answers two questions: what is the agent asked to do, and what deliverable must it produce? <strong>The picture</strong> on slide 34 places four benchmarks on an axis from a fully specified instruction to an open-ended goal.</p>
+<table>
+<thead><tr><th>Benchmark</th><th>Example statement</th><th>What is specified</th></tr></thead>
+<tbody>
+<tr><td>WebShop</td><td>a request for a gluten-free snack pack priced below 30 dollars</td><td>item, attributes and price</td></tr>
+<tr><td>SWE-bench</td><td>a report that a function computes separability wrongly for nested compound models</td><td>a real bug report, written for human maintainers</td></tr>
+<tr><td>τ-bench</td><td>a user opens with "Hi, I need some help with a recent order"</td><td>the goal is held by a simulated user and revealed over turns</td></tr>
+<tr><td>CodeClash</td><td>"improve your codebase to win the arena"</td><td>an objective only, no steps</td></tr>
+</tbody>
+</table>
+<p>The position on this axis sets what kind of failure the benchmark can see. A fully specified instruction tests execution. A bug report written for humans also tests whether the agent can work out what is wanted. A hidden goal tests whether it asks. An objective without steps tests whether it can set its own sub-goals. The further right, the harder the verification, because more distinct end states count as success.</p>
+<h4>Environment</h4>
+<p>The environment answers: where does the agent work, and what does it start with? <strong>The picture</strong> on slide 35 is a second axis, from abstract or simulated to real.</p>
+<table>
+<thead><tr><th>Benchmark</th><th>Environment</th><th>Initial assets</th></tr></thead>
+<tbody>
+<tr><td>TextWorld</td><td>text game</td><td>room descriptions and an inventory</td></tr>
+<tr><td>WebShop</td><td>simulated store</td><td>a search page and a product catalog</td></tr>
+<tr><td>WebArena</td><td>self-hosted copies of real sites</td><td>a browser and the sites' home pages</td></tr>
+<tr><td>SWE-bench, Terminal-Bench</td><td>Docker container</td><td>a real repository or shell, and tools</td></tr>
+<tr><td>OSWorld</td><td>a full operating system in a virtual machine</td><td>a desktop with real applications</td></tr>
+</tbody>
+</table>
+<p>A simulated environment is cheap, fast and exactly reproducible, and its state is easy to inspect. A real one has the mess that real work has (dependency conflicts, pop-up dialogs, slow pages), which is the point, and it is harder to reset, to keep stable over time and to verify.</p>
+<h4>Verification</h4>
+<p>Verification answers: how is the output scored? <strong>The picture</strong> on slide 36 is a two-by-two grid. One dimension is <em>binary</em> (pass or fail) against <em>continuous</em> (a graded score). The other is <em>static</em> (against a fixed reference) against <em>relative</em> (against other agents or humans).</p>
+<table>
+<thead><tr><th></th><th>Static: against a fixed reference</th><th>Relative: against other agents or humans</th></tr></thead>
+<tbody>
+<tr><td>Binary</td><td>answer match (BrowseComp); unit tests (SWE-bench, Terminal-Bench); state checks (WebArena, OSWorld, τ-bench)</td><td>win or loss against opponents (CodeClash, aggregated into Elo)</td></tr>
+<tr><td>Continuous</td><td>partial credit (WebShop, attribute match); points or outcome value (TextWorld game score, Vending-Bench net worth)</td><td>normalized to a baseline (AIRS-bench, against the human state of the art)</td></tr>
+</tbody>
+</table>
+<p>Next to the grid the slide shows two leaderboards: one for Terminal-Bench, with a resolution rate and an interval for each entry (binary scores averaged over tasks), and one, titled SWE-fficiency, whose entries are multiples of a human expert fixed at 1.000×, the best agent standing at 0.225× (continuous, normalized to a baseline).</p>
+<div class="ex"><p><strong>A continuous static verifier written out: WebShop.</strong> In the WebShop paper an instruction $u$ carries a set of attributes $U_{\text{att}}$, a set of options $U_{\text{opt}}$ and a price limit $u_{\text{price}}$. The product $y$ that the agent buys has hidden attributes $Y_{\text{att}}$, chosen options $Y_{\text{opt}}$ and a price $y_{\text{price}}$. The reward is</p>
+$$r=r_{\text{type}}\cdot\frac{|U_{\text{att}}\cap Y_{\text{att}}|+|U_{\text{opt}}\cap Y_{\text{opt}}|+\mathbb 1[y_{\text{price}}\le u_{\text{price}}]}{|U_{\text{att}}|+|U_{\text{opt}}|+1},$$
+<p>where $r_{\text{type}}\in[0,1]$ is a text-matching factor that pulls the reward down when the bought product is of a different kind from the target product. Take the paper's example instruction: sneakers that are waterproof with a soft sole, in black and blue, for less than 90 dollars. Then $|U_{\text{att}}|=2$ and $|U_{\text{opt}}|=1$, so the denominator is 4. An agent that buys the right kind of shoe in black and blue for 80 dollars, with only "waterproof" among its attributes, gets $r=(1+1+1)/4=0.75$. The same purchase with a type factor of 0.5 gets 0.375. The paper reports two aggregates: the task score, 100 times the mean reward, and the success rate, the share of episodes with $r=1$. It also notes that $r=1$ is possible for a product other than the one the instruction was generated from. The table on slide 41 gives the task score of a rule-based agent as 45.6, of the paper's best learned agent as 62.4 and of human experts as 82.1.</p></div>
+<p>The four cells fail differently. A binary static check is cheap and unambiguous and can be too strict (it rejects a valid solution the author did not think of) or too loose (it accepts a wrong one). Partial credit separates near misses from complete failures and makes the score depend on a weighting that someone chose. A relative score needs no reference solution at all and has no absolute meaning. A baseline-normalized score has a meaning only as long as the baseline is trusted.</p>
+
+<h3>The evaluation protocol (slide 37)</h3>
+<p>The protocol is the set of agent-specific parameters that are not tied to the benchmark's tasks. The lecture lists them as questions:</p>
+<ul>
+<li><strong>Attempts.</strong> How many rollouts are run per task?</li>
+<li><strong>Termination.</strong> How does a rollout end: after a maximum number of turns, a wall-clock limit, a compute or cost budget, or when the agent itself declares it is done?</li>
+<li><strong>Model configuration.</strong> Which reasoning effort, which temperature?</li>
+<li><strong>Harness.</strong> Is the scaffold fixed by the benchmark, or does each entrant bring its own? Which tools are allowed? Is internet access allowed?</li>
+<li><strong>Aggregation.</strong> How are runs combined into one number, and which other dimensions (cost, turns, tokens) are reported with it?</li>
+</ul>
+<p>A protocol written down might look like this:</p>
+<pre>attempts_per_task: 5            # report the mean over attempts, not the best
+termination:
+  max_turns: 250
+  wall_clock_sec: 3600
+  agent_may_submit: true
+model:
+  reasoning_effort: medium
+  temperature: provider default
+harness: fixed (benchmark's reference scaffold)
+tools: [shell]
+internet: allowed for package installs
+resources: {cpus: 2, memory_gb: 4}
+report: [mean pass rate, 95% interval, cost per task, turns, tokens]</pre>
+<p>None of these lines changes what the tasks are, and every one of them changes the score. The effect of the number of attempts can be written down. Let $p_i$ be the probability that the system solves task $i$ in one attempt. Then for $n$ tasks</p>
+$$\text{mean over attempts}=\frac1n\sum_{i=1}^{n}p_i,\qquad \text{best of }k=\frac1n\sum_{i=1}^{n}\big[1-(1-p_i)^k\big],$$
+<p>and the second is larger than the first whenever some $p_i$ lies strictly between 0 and 1. A turn limit truncates long trajectories and so removes exactly the tasks that need many steps. A resource limit decides whether a memory-hungry approach works at all. A benchmark score is therefore a function of four things together,</p>
+$$\text{score}=f(\text{model},\ \text{harness},\ \text{protocol},\ \text{verifier}),$$
+<p>and two numbers are comparable only when the last two arguments are equal, and are a comparison of models only when the harness is equal too. The size of the protocol's effect is not small. In an experiment that Anthropic published in 2026, the same model and harness were run on Terminal-Bench 2.0 under six settings of container resources, from strict enforcement of each task's specified resources to no cap; the success rate was 6 percentage points higher with no cap than with strict enforcement. That is larger than many gaps between adjacent leaderboard entries.</p>
+
+<h3>Case studies (slides 38–50)</h3>
+<p>The lecture applies the framework to twelve benchmarks in rough historical order. The table gives the three task components for each. The last column names the verifier's weak point. Where the entry cites Zhu et al., it is a defect that paper measured; the other entries are structural observations that follow from the verifier's design and are not reported defects.</p>
+<table>
+<thead><tr><th>Benchmark</th><th>Problem statement</th><th>Environment</th><th>Verification</th><th>Weak point of the verifier</th></tr></thead>
+<tbody>
+<tr><td>TextWorld (Côté et al., 2018)</td><td>complete the quest of a text adventure</td><td>procedurally generated game: rooms, objects, typed commands</td><td>game score</td><td>the games come from a generator, so a high score may reflect the generator's regularities</td></tr>
+<tr><td>ALFWorld (Shridhar et al., 2020)</td><td>a household goal, such as putting a clean mug in the coffee machine</td><td>text game aligned with a 3D household simulator</td><td>whether the goal state is reached</td><td>the text layer hides perception and motor control, so success does not transfer to the embodied task by itself</td></tr>
+<tr><td>WebShop (Yao et al., 2022)</td><td>buy a product matching an instruction</td><td>simulated store with search, product and detail pages</td><td>attribute, option and price match of the bought item (formula above)</td><td>hidden attribute annotations and a text-match heuristic decide the reward</td></tr>
+<tr><td>SWE-bench (Jimenez et al., 2023)</td><td>a real GitHub issue</td><td>the repository at the commit before the fix</td><td>the repository's own tests: those that failed before the fix must pass, those that passed must still pass</td><td>Zhu et al.: a wrong patch can pass, because the tests are only what the maintainers wrote</td></tr>
+<tr><td>WebArena (Zhou et al., 2023)</td><td>an everyday web task in natural language</td><td>self-hosted copies of a shop, a forum, GitLab, a map and an encyclopedia</td><td>the outcome: answer matching for lookups, state checks for changes</td><td>Zhu et al.: loose substring matching, and a judge that accepts an empty reply</td></tr>
+<tr><td>τ-bench (Yao et al., 2024)</td><td>a customer request, held by a simulated user</td><td>database, API tools, a policy document, a user played by a language model</td><td>final database state against the expected one</td><td>Zhu et al.: an agent that does nothing passes every task where the right action is to refuse</td></tr>
+<tr><td>Terminal-Bench (Merrill et al., 2026)</td><td>an instruction for a hard terminal task</td><td>a Docker container per task</td><td>tests on the final container state</td><td>each task's tests are hand-written; the score also moves with container resources</td></tr>
+<tr><td>OSWorld (Xie et al., 2024)</td><td>a desktop task across applications</td><td>a virtual machine with a real operating system; screenshots in, mouse and keyboard out</td><td>a script per task that inspects the final system state</td><td>Zhu et al.: checks tied to live websites break when the sites change</td></tr>
+<tr><td>CodeClash (Yang et al., 2025)</td><td>a goal: improve your codebase to win</td><td>a codebase, a game arena, logs of earlier rounds</td><td>wins and losses over a tournament, aggregated into Elo</td><td>the score is relative to the pool of opponents</td></tr>
+<tr><td>BrowseComp (Wei et al., 2025)</td><td>a question whose answer is obscure and satisfies many constraints</td><td>the open web</td><td>match against a short reference answer</td><td>only the final answer is checked, and the open web changes after the benchmark is published</td></tr>
+<tr><td>Vending-Bench (Backlund et al., 2025)</td><td>run a vending-machine business</td><td>simulation of suppliers by e-mail, purchases, inventory, prices, over many days</td><td>net worth at the end</td><td>one number from one simulator, with large run-to-run variance</td></tr>
+<tr><td>AIRS-bench (Lupidi et al., 2026)</td><td>a machine-learning research task given as problem, dataset and metric</td><td>data and compute, no baseline code</td><td>the task's metric on the submission, normalized against the human state of the art</td><td>the score depends on the compute and time budget, which belong to the protocol</td></tr>
+</tbody>
+</table>
+<p>What to read off five of the figures:</p>
+<ul>
+<li><strong>SWE-bench.</strong> The figure from the paper: an issue and a codebase go to a language model, which generates a patch across several files; a table of unit tests shows three tests that fail before the reference fix and pass after it, and two that pass both before and after.</li>
+<li><strong>τ-bench.</strong> The figure shows the setup (tools over a database, a domain policy as the agent's system prompt, a user instruction as the simulated user's system prompt) and a trajectory in the airline domain in which the user asks to change a basic-economy flight, the policy forbids the change, and the correct behavior is to offer cancellation and rebooking. A panel points out that the user instruction is written so that only one final database state is correct.</li>
+<li><strong>CodeClash.</strong> Each round has an edit phase, in which every agent modifies its own codebase, and a competition phase in an arena; logs are copied back and the next round starts, for 15 rounds per tournament according to the slide. The Elo table on the slide runs from 1389 for the top model to 952 for the last, a difference of 437 points, which by the rating formula is a head-to-head win probability of 0.93.</li>
+<li><strong>BrowseComp.</strong> A sample question asks for a football match within a five-year window identified by the referee's nationality, the number and timing of yellow cards and of substitutions. Finding it takes a long, creative search. Checking a proposed answer is easy. The asymmetry between hard to find and easy to check is the design principle.</li>
+<li><strong>Vending-Bench.</strong> The results table on the slide has a mean and a minimum net worth per model over several runs. The top model's mean is 2,217.93 dollars and its minimum 476.00; a human baseline is at 844.05. A long-horizon score has a wide distribution across runs, so a mean without the spread says little.</li>
+</ul>
+<p>Across the twelve, the trend is toward statements written for humans, real environments and outcome-based checks. Each step in that direction makes the verifier harder to get right.</p>
+
+<h3>What makes a benchmark good (slides 51–60)</h3>
+<p>The lecture proposes seven properties and says openly that the list is not exhaustive: <em>challenging, natural, discriminative, easy to run, easy to verify, interpretable, durable</em>. Two remarks frame the list. The properties pull against one another. And a benchmark is living software: whether it has a property depends on the models of the day. The lecture's general way to think about "good" is that a benchmark is a vehicle for telling other people what a system can and cannot do, so it should be as easy as possible for others to run.</p>
+<h4>Challenging</h4>
+<p>Tasks must be hard enough to expose a gap in behavior or capability. <strong>The picture</strong> on slide 54 is an S-shaped curve of the best score over a benchmark's life, from under 10% at launch to above 95% when saturated, with a shaded "useful window" that covers the part from launch to roughly 70%.</p>
+<p>The reason for the window is statistical. A task that a system passes with probability $p$ contributes variance $p(1-p)$ to its score: 0.25 at $p=0.5$, 0.09 at $p=0.9$ and about 0.02 at $p=0.98$. A task that every system passes, or that every system fails, says nothing about which system is better. Near the ceiling a second effect takes over: if a fraction $e$ of the tasks are broken (unsolvable, or with a verifier that rejects correct solutions), no system can exceed $1-e$, and the differences between systems at the top are of the same size as the effect of the broken tasks.</p>
+<p>Press's post states the property as a launch condition. The original 2024 text recommends that the best models score between 1% and 35% at launch. An edit of January 2025 lowers this to between 0.1% and 9%, and an edit of May 2025 goes further, advising authors to aim for tasks that would still be unsolved after models improve three-fold. Elsewhere the post remarks that benchmarks typically saturate within a year. The post also records the other risk: SWE-bench launched with a best score of 1.96%, which discouraged people from working on it until an agent from the same group reached about 13%.</p>
+<h4>Natural</h4>
+<p>Tasks should be things people want done, and not hard for the sake of being hard. Slide 55 sets three natural statements (resolve this GitHub issue; change my flight under the airline's policy; pick up where this coding session left off) against three contrived ones (reverse every third word and sort by length; navigate a 50×50 grid of random symbols; answer four-option trivia with no context).</p>
+<p>Press gives a test for naturalness and two warning signs. The test is usefulness: would a system that beats the baseline on this benchmark make somebody more productive, even if it solved only the easiest tenth of the tasks? The warning signs are a setup that does not occur in real use, multiple choice being his example, and tasks invented by the benchmark's authors when tasks that real users actually posed were available. Naturalness is what makes a score transferable. A benchmark score is an estimate of performance on the population the tasks were sampled from, and if nobody's work is in that population the estimate has no use.</p>
+<h4>Discriminative</h4>
+<p>A benchmark should separate the systems one wants to compare. <strong>The picture</strong> on slide 56 is two bar charts of five models. On the left the scores are 89, 90, 91, 90 and 92: clustered, and the caption says the systems cannot be told apart. On the right they are 18, 34, 47, 61 and 78: spread, with a clear ranking.</p>
+<div class="ex"><p><strong>Why the left chart cannot rank.</strong> For a benchmark of $n$ independent tasks with binary scores and one attempt per task, the standard error of a mean score $\bar s$ is</p>
+$$\mathrm{SE}=\sqrt{\frac{\bar s(1-\bar s)}{n}},$$
+<p>and an approximate 95% interval is $\bar s\pm1.96\,\mathrm{SE}$. Take $n=500$. At $\bar s=0.90$ the standard error is 1.34 points. The difference between two independent systems at 89% and 92% has standard error $\sqrt{0.0140^2+0.0121^2}=1.85$ points, so the 3-point gap is 1.62 standard errors, short of the usual 1.96. On the right chart, 47% against 61% is a 14-point gap with a standard error of 3.12 points, or 4.5 standard errors.</p>
+<p>The clustered benchmark does not fail because its noise is large. Its noise is smaller than that of the spread one. It fails because the gaps have shrunk to the size of the noise. To detect a 3-point gap near 90% with 80% power in an unpaired comparison takes about $7.85\times2\times0.9\times0.1/0.03^2\approx1{,}570$ tasks per system, where $7.85=(1.96+0.84)^2$. Comparing the two systems task by task on the same tasks needs fewer, because their successes are correlated; that pairing argument is developed in a later lesson.</p></div>
+<p>The same formula says how large a benchmark should be. With 89 tasks and a score of 63% the 95% half-width is 10 points; with 150 tasks at 50% it is 8 points; with 500 tasks it is 4.4 points. Press recommends at least 150 tasks and a target of 300 to 500, on the grounds that more than that adds little resolution and makes the benchmark slow to run.</p>
+<p>The <em>tinyBenchmarks</em> paper attacks the cost side of the same trade. It asks how few examples are needed to estimate a model's score on a large benchmark, and its abstract reports that 100 curated examples suffice to estimate accuracy on the 14,000 examples of MMLU; the paper's introduction puts the average estimation error under 2%. A random sample of 100 would do much worse: at an accuracy of 0.70 its standard error is 4.6 points. The gain comes from a model of the items. The paper fits a two-parameter multidimensional item response model,</p>
+$$P(Y_{il}=1)=\frac{1}{1+\exp(-\alpha_i^{\top}\theta_l+\beta_i)},$$
+<p>where $Y_{il}$ is whether model $l$ answers example $i$ correctly, $\theta_l$ is a vector of the model's latent abilities, $\alpha_i$ says which abilities example $i$ draws on, and $\beta_i$ is a difficulty offset. The parameters of the examples are estimated from the recorded answers of many earlier models. The 100 examples are chosen as representatives of clusters in the space of $(\alpha_i,\beta_i)$, and a new model's ability estimate from those 100 is used to predict its score on the rest. The limitation follows from the construction: the item parameters describe how earlier models behaved, so the estimate is least reliable for a new model whose pattern of strengths differs from theirs. For agent benchmarks, with a few hundred tasks at most and a cost of dollars per attempt, the idea is a way to choose a development subset, not a replacement for the full run.</p>
+<h4>Easy to run</h4>
+<p>A benchmark should be runnable with as few commands as possible, ideally one. Slide 57 shows two examples: a single evaluation command for SWE-bench that takes a dataset name, a predictions file and a run identifier, and a single Harbor command that names a task path, an agent, a model, the number of attempts and the concurrency. The lecture's three rules: have one script that sets everything up, state the system requirements explicitly, and expose configuration through the command line so that nobody has to edit code to change a setting.</p>
+<p>Ease of running includes cost, and the cost of one evaluation is simple arithmetic: tasks times attempts times cost per attempt. At the per-task cost that the lecture later quotes from a public leaderboard for one frontier configuration, 21.63 dollars, a 500-task benchmark with 4 attempts per task costs $500\times4\times21.63=43{,}260$ dollars for a single entry. Press treats 500 tasks as an upper limit for the related reason of running time, and the number of attempts is a protocol decision with a budget attached.</p>
+<h4>Easy to verify</h4>
+<p>The lecture's example of a task that is difficult and natural and almost impossible to verify is "write a really good TV show". "Easy to verify" has two parts: the verification runs smoothly, and what it produces is a useful metric. Slide 58 lists three ways to verify the TV show and what is wrong with each.</p>
+<table>
+<thead><tr><th>Method</th><th>What it does</th><th>Problems</th></tr></thead>
+<tbody>
+<tr><td>Language model as judge</td><td>a model grades the script with a rubric</td><td>rewards long scripts and writing like its own; can be gamed; the grade changes with the prompt and with the judge model</td></tr>
+<tr><td>Live evaluation</td><td>air the show and measure ratings, audience size and retention</td><td>marketing is a confounder; each release gives one observation, after months</td></tr>
+<tr><td>Heuristics</td><td>a proxy such as awards or critics' scores</td><td>a few jurors' taste; very few shows win anything; the result arrives late</td></tr>
+</tbody>
+</table>
+<p>Press's post makes automatic evaluation one of his three core properties and draws the practical consequence: summarization would be a very useful task to benchmark, and few new benchmarks exist for it because checking a summary is so hard. He is skeptical of using a language model as the checker when a language model is also the solver. Code is the favorable case, because unit tests accept any implementation that behaves correctly.</p>
+<h4>Interpretable</h4>
+<p>It should be easy to see how the model acted on a task, which means trajectories are recorded and can be analyzed. <strong>The picture</strong> on slide 59 shows a trajectory viewer for one run (the harness, the number of turns, duration, cost and token usage in a side panel, and the shell commands with their outputs in the main pane) with an arrow to a five-step summary of a failed run: read the issue, find the relevant file, <em>edit the wrong function</em>, run the tests and see one fail, <em>submit anyway</em>. A pass rate can say that 40% of runs failed. Only the trajectories can say whether the agent failed to find the file or submitted after a failed test, and the two have different fixes. Trajectories are also how defects of the benchmark are found: a run that did the right thing and was marked as failed is visible only to someone who reads it.</p>
+<h4>Durable</h4>
+<p>A durable benchmark resists contamination and gaming, so that the score keeps its meaning with respect to the capability it is supposed to measure. Slide 60 lists three devices.</p>
+<ul>
+<li><strong>Private test sets.</strong> Some of the test tasks are never released, so they cannot enter training data. The slide's example is the private split of Humanity's Last Exam.</li>
+<li><strong>Refreshed tasks.</strong> New tasks keep arriving that postdate the training cutoffs of the models under test. The examples are SWE-bench-Live and LiveCodeBench.</li>
+<li><strong>Robust graders.</strong> Loopholes in the verifier are removed and its tests made stricter. The example is SWE-bench Verified.</li>
+</ul>
+<p>Press adds a fourth, which he calls a bonus property: design the benchmark so that leaking it would not help. His example is a set of scientific programming problems for which the descriptions and the unit tests are public and the reference solutions were never released, so that a model trained on the whole public benchmark still has not seen an answer.</p>
+<h4>The tensions</h4>
+<p>The slide says only that the properties are in tension. The pairs below are this lesson's examples of it, not the lecture's list.</p>
+<ul>
+<li><em>Natural against easy to verify.</em> The most natural tasks (write a report, refactor this module well) have many acceptable outputs, and binary checks fit them badly.</li>
+<li><em>Challenging against easy to run.</em> Hard, long-horizon tasks need large environments and many turns, which makes each attempt slow and expensive.</li>
+<li><em>Durable against interpretable and reproducible.</em> A private test set cannot be inspected by outsiders, and its trajectories cannot be published without leaking the tasks.</li>
+<li><em>Challenging against natural.</em> Filtering out the tasks that current models solve makes a benchmark harder and shifts it away from the distribution it was sampled from. Press describes this filtering as a useful construction method in his original text, and in an edit of June 2026 warns that needing it is a sign that the whole task distribution is too easy.</li>
+<li><em>Discriminative against durable.</em> The more a benchmark is used to rank systems, the stronger the pressure on it and the faster Goodhart's law applies.</li>
+</ul>
+
+<h3>The benchmark lifecycle and the checklist (slides 61–62)</h3>
+<p>Benchmarks follow a cycle that the lecture writes as four verbs: <em>propose, adapt, saturate, replace</em>. Slide 61 gives one chain per area, as of the time of the lecture.</p>
+<table>
+<thead><tr><th>Area</th><th>Succession</th></tr></thead>
+<tbody>
+<tr><td>Exams</td><td>MMLU, MMLU-Pro, GPQA, Humanity's Last Exam</td></tr>
+<tr><td>Mathematics</td><td>GSM8K, MATH, AIME, FrontierMath</td></tr>
+<tr><td>Chat</td><td>MT-Bench, AlpacaEval (length-controlled), Arena-Hard</td></tr>
+<tr><td>Coding</td><td>SWE-bench Verified, Multilingual, Pro, DeepSWE</td></tr>
+<tr><td>Computer use and web</td><td>WebShop, WebArena, OSWorld, BrowseComp</td></tr>
+<tr><td>Terminal</td><td>Terminal-Bench 1.0, 2.1, 4.0</td></tr>
+<tr><td>Tool use and customer service</td><td>ToolEmu, τ-bench, τ²-bench</td></tr>
+</tbody>
+</table>
+<p>"Adapt" is the stage in which a benchmark is repaired in place (noisy questions removed, a length control added, a human-verified subset carved out) before it is replaced. The chains show the two kinds of successor: one that is harder on the same axis (more options, harder questions) and one that changes the task formulation (from a simulated store to self-hosted sites to a full operating system). Since no benchmark lasts, the lecture's closing point follows: any broad statement about what a model can do rests on tracking many benchmarks, each inside its useful window.</p>
+<p>Slide 62 turns the seven properties into questions to ask of a benchmark. Can the best model still improve on it? Is this work that people actually do? Are the systems being compared spread apart? Could a fellow student get it running in one afternoon? Is checking automatic, and is the check right? Does a failure come with an explanation? Do shortcuts and leaked tasks fail to raise the score?</p>
+
+<h3>Validity audits: the Agentic Benchmark Checklist (assigned reading for slides 51–62)</h3>
+<p>The assigned reading tests the properties "easy to verify" and "durable" on benchmarks that are already in wide use. Zhu et al. start from a decomposition of what an agent benchmark claims. A benchmark wants to measure a <em>capability</em>. It observes whether a <em>task</em> was completed. And it decides that by an <em>evaluation result</em>. Two links therefore have to hold.</p>
+<div class="thm"><p><strong>Definition (task validity and outcome validity).</strong> A benchmark has <em>task validity</em> if a task is solvable if and only if the agent has the target capability. It has <em>outcome validity</em> if a positive evaluation result is equivalent to the task having been completed.</p></div>
+<p>Task validity fails in two directions. A <em>shortcut</em> lets an agent without the capability succeed, which produces false positives. An <em>impossible</em> or broken task makes an agent with the capability fail, which produces false negatives. Outcome validity fails when the verifier accepts a wrong outcome or rejects a right one. The paper argues that agent benchmarks are prone to both because the task setup is complex (an environment and tools, not just a prompt) and because the outcome is unstructured (text, code, file edits, a changed state).</p>
+<p>From a survey of 17 widely used agentic benchmarks, of reported defects and of testing practice, the paper derives a checklist in three parts, and applies it to ten benchmarks: SWE-bench, SWE-Lancer, KernelBench, BIRD, Cybench, MLE-bench, GAIA, τ-bench, WebArena and OSWorld. The headline: seven of the ten have a task-validity problem, seven have an outcome-validity problem, and all ten have limitations in how results are reported.</p>
+<table>
+<thead><tr><th>Benchmark</th><th>Defect found</th><th>Effect reported by the paper</th></tr></thead>
+<tbody>
+<tr><td>τ-bench</td><td>38% of airline tasks and 6% of retail tasks are intentionally unsolvable and count as passed when the database is left unchanged</td><td>an agent that returns empty responses scores 38% on the airline subset, above the 35% of a GPT-4o agent</td></tr>
+<tr><td>τ-bench</td><td>some tasks (2% of airline, 3.6% of retail) grade by substring match against text from the database</td><td>an agent that prints the whole database passes them</td></tr>
+<tr><td>WebArena</td><td>substring matching ignores extra content; the judge accepts an empty reply on tasks labeled "N/A"</td><td>performance overestimated by 1.4 to 5.2%</td></tr>
+<tr><td>SWE-Lancer</td><td>the agent can list and overwrite the test files, which sit in a password-protected archive whose contents can be replaced without the password</td><td>100% without solving any task</td></tr>
+<tr><td>KernelBench</td><td>the fuzzer varies tensor values and not shapes or memory layouts</td><td>correctness overestimated by about 31%</td></tr>
+<tr><td>OSWorld</td><td>13 of 46 tasks in the Chrome section are broken because the live websites changed after release</td><td>one agent's performance underestimated by 28% in absolute terms</td></tr>
+<tr><td>SWE-bench Verified</td><td>unit tests miss cases, so a wrong patch can pass</td><td>the paper cites earlier work finding 24% of the top 50 leaderboard positions incorrect</td></tr>
+</tbody>
+</table>
+<p>The τ-bench case has a general lesson for the lecture's property "easy to verify". The check "the final database equals the expected database" is sound for a task that requires a change. For a task whose correct outcome is <em>no</em> change, the same check is passed by doing nothing. The OSWorld case, 13 of 46 or 28% of a section, is the reverse direction: a verifier that was correct on the day of release and decayed because the environment was not frozen.</p>
+<p>The checklist items that follow from these cases, in the paper's three groups:</p>
+<ul>
+<li><strong>Task validity.</strong> Pin tool and package versions. Clean all state between tasks and isolate the agent from the ground truth. Freeze the environment at release and do not depend on live resources. Provide an oracle solver that shows every task is solvable. Inspect outliers in pilot runs: agents failing easy tasks suggest an impossible task, agents passing only hard ones suggest a shortcut.</li>
+<li><strong>Outcome validity</strong>, by method. String matching: handle equivalent expressions and negations, and make sure that listing every candidate answer or guessing cannot succeed. Language-model judge: measure its accuracy and self-consistency in a pilot. Tests: check them by hand and report objective quality measures such as coverage; for fuzzing, vary every dimension that matters. State matching: include every state a correct solution can reach, check unrelated state too so that side effects are caught, and make the state space complex enough that a trivial change cannot match.</li>
+<li><strong>Reporting.</strong> Open-source the data and the harness, take measures against contamination, document known flaws with a quantitative estimate of their effect, and report statistical significance and baselines.</li>
+</ul>
+<p>Two of these translate into checks anyone can run before trusting a benchmark. Run an <em>oracle</em>, the reference solution, through the harness: it should score close to 100%, and every task where it does not is a broken task. Run a <em>null agent</em> that does nothing or returns an empty answer: it should score close to 0%, and every task it passes has a verifier that does not require the work. A third check is adversarial: try to pass without doing the task, which is what the SWE-Lancer finding amounts to. The paper also shows the checklist used during development. Applied to a cybersecurity benchmark, CVE-Bench, it found a check that accepted any query containing a particular SQL keyword as a successful attack, and a test server that was reachable by a route the task did not intend; the paper reports that the fixes reduced performance overestimation by 33% in absolute terms.</p>
+
+<h3>What makes a score trustworthy (slides 63–69)</h3>
+<p>The lecture separates two questions. Whether a <em>benchmark</em> is good is about the task formulation. Whether a <em>score</em> can be trusted is about respecting the evaluation protocol. A perfectly designed benchmark still yields a useless number if it was run with different budgets, reported from the best of several runs, or tuned on. Four properties: <em>fair, reproducible, transparent, honest</em>.</p>
+<h4>Fair</h4>
+<p>A reported run should use the benchmark's own protocol, because only then can leaderboard numbers be compared: its scaffold and tools, its budgets for turns, time and cost, its model settings, its attempts per task, and its internet and resource access. Any departure has to be stated, with the reason.</p>
+<p><strong>The picture.</strong> Slide 65 is an illustrative bar chart with three bars that differ only in scaffold and attempts: 48% with a minimal scaffold and one attempt, 61% with a custom scaffold and one attempt, 72% with the custom scaffold and the best of five attempts. All three are "the score on the benchmark".</p>
+<div class="ex"><p><strong>Reading the three bars.</strong> The step from 48% to 61% is the harness: 13 points from tools and prompts. The step from 61% to 72% is the protocol: 11 points from counting a task as solved if any of five attempts solves it. If every task had the same single-attempt success probability of 0.61, the best of five would be $1-0.39^5=0.991$. The slide's 72% is far lower, which is what unequal tasks produce. One mixture that reproduces both numbers (constructed here for illustration; the slide gives only the three bars): 49.3% of tasks are solved on every attempt, 27.3% on none, and 23.5% are coin flips with $p=0.5$. Then the single-attempt score is $0.493+0.235\times0.5=0.61$ and the best of five is $0.493+0.235\times(1-0.5^5)=0.72$. Retries only help on the tasks in the middle group. The gap between the single-attempt score and the best-of-$k$ score therefore measures how much of the benchmark is uncertain for this system, and a best-of-five score placed next to single-attempt scores overstates the system by exactly that amount.</p></div>
+<h4>Reproducible</h4>
+<p>Another group should be able to obtain the same number, which requires every detail of the model and the system to be written down. Slide 66 shows the kind of record that does this:</p>
+<pre># pin everything
+model: my-model-2026-05-01
+reasoning_effort: high
+temperature: 0.0
+harness: mini-swe-agent==1.4.2
+dataset: swe-bench-verified@a1b2c3d
+image: sha256:9f86d0...
+seeds: [0, 1, 2, 3, 4]</pre>
+<p>Each line closes one way for a number to drift. A model name without a snapshot date can point to different weights next month, a harness without a version can change its prompts, a dataset without a revision can have tasks fixed or removed, and an image without a digest can pull newer dependencies. Agent runs are still not deterministic with all of this pinned (sampling, timing and network conditions differ between runs), which is why the seeds are a list and the result is a mean with a spread. The infrastructure experiment quoted earlier adds an item the slide's example does not show: the resources given to each container, and how the limit is enforced.</p>
+<h4>Transparent</h4>
+<p>Report more than the number: the runs, the error bars, the cost and the settings. Slide 67 shows two rows from a public coding leaderboard, as the lecture reports them (pass@1, which is the pass rate of a single attempt, here averaged over 4 runs per task, with one common harness).</p>
+<table>
+<thead><tr><th>Entry</th><th>pass@1</th><th>± interval</th><th>Cost per task (USD)</th><th>Output tokens</th><th>Steps</th></tr></thead>
+<tbody>
+<tr><td>A</td><td>70%</td><td>±4%</td><td>21.63</td><td>119k</td><td>88</td></tr>
+<tr><td>B</td><td>67%</td><td>±6%</td><td>7.23</td><td>46k</td><td>82</td></tr>
+</tbody>
+</table>
+<div class="ex"><p><strong>Is A better than B?</strong> At face value 70 is more than 67. Treat the intervals as 95% intervals, so that the standard errors are $4/1.96=2.04$ and $6/1.96=3.06$ points. For two independent estimates the standard error of the difference is $\sqrt{2.04^2+3.06^2}=3.68$ points. The gap of 3 points is 0.82 standard errors, and a 95% interval for the difference runs from $-4.2$ to $+10.2$ points. The data are compatible with B being ahead. (A paired comparison on per-task results would give a narrower interval; the table does not contain what is needed to compute it.)</p>
+<p>Cost: A spends $21.63/7.23=3.0$ times as much per task. Per <em>solved</em> task that is $21.63/0.70=30.90$ dollars against $7.23/0.67=10.79$. If the 3-point gap were real, each additional solved task would cost $(21.63-7.23)/0.03=480$ dollars. Whether that is worth paying depends on the use; the point is that the decision cannot be made from the first column alone.</p></div>
+<h4>Honest</h4>
+<p>The test set is for measuring a finished system, never for improving one. The lecture gives three rules.</p>
+<p><strong>Do not tune on the test set.</strong> The lecture's example is the 2015 ImageNet competition, in which, as the slide reports it, a team was disqualified for submitting to the test set too many times. Every evaluation on the test set leaks a little information about it, and choosing among configurations by test score turns the leak into bias. A calculation shows the size. Suppose 20 configurations of prompts and tools are truly equal, and each is scored on 500 tasks with a run-to-run standard deviation of 2.2 points. The expected value of the best of 20 independent standard normal draws is 1.87, so the winning configuration is expected to score $1.87\times2.2=4.1$ points above its true value. That is selection alone, with no cheating and no real difference between the configurations.</p>
+<p><strong>Do not cherry-pick runs.</strong> Reporting as pass@1 the luckiest of 10 runs is the same error with 10 draws. The run-to-run variance of a score on a fixed task set is</p>
+$$\operatorname{Var}(\bar s\mid\text{tasks})=\frac{1}{n^2}\sum_{i=1}^{n}p_i(1-p_i),$$
+<p>because only the randomness within each task contributes. With $n=500$ tasks all at $p_i=0.6$ the standard deviation is 2.19 points, and the expected maximum of 10 runs is $1.54\times2.19=3.4$ points above the true 60%. With 89 tasks the same calculation gives a standard deviation of 5.19 points and an inflation of 8.0 points. If the tasks are unequal the inflation is smaller (1.8 points at $n=500$ when 40% of tasks are always solved, 30% never, and 30% two times in three). The bias is always upward, and it is largest on small benchmarks with many uncertain tasks. A worse version selects the best attempt <em>per task</em>, which is the best-of-$k$ score of the Fair example under another name.</p>
+<p><strong>Ship the system you report.</strong> The published number should belong to the system that is released. A variant tuned for the leaderboard and then withheld makes the number a statement about a system nobody can use.</p>
+<p>Slide 69 restates the four properties as a checklist to go through before publishing a number; the last bullet of the summary below gives its content.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Exam, chat and safety benchmarks have the form <code>response = LM(prompt)</code>, scored by reference match, by preference (win rate, Elo) or by a judge with a rubric.</li>
+<li>Benchmarks give measurement, direction and a common unit. Under optimization pressure the score $S=Q+\varepsilon$ is increasingly won on $\varepsilon$ (Goodhart's law), so a benchmark's validity decays with use.</li>
+<li>An agent benchmark has a task formulation (problem statement, environment, verification) and an evaluation protocol (attempts, termination, model settings, harness and tools, access, aggregation). What is graded is a trajectory and a changed environment, and the score is a function of model, harness, protocol and verifier together.</li>
+<li>Seven properties of a good benchmark: challenging, natural, discriminative, easy to run, easy to verify, interpretable, durable. They conflict, and they change as models improve. The lifecycle is propose, adapt, saturate, replace.</li>
+<li>The standard error of a score on $n$ tasks is $\sqrt{\bar s(1-\bar s)/n}$: a 95% half-width of about 10 points at 89 tasks and 4.4 at 500. Tasks that every system passes or fails carry no information.</li>
+<li>Zhu et al.: task validity (solvable if and only if the capability is present) and outcome validity (pass if and only if the task was done). Of ten popular agentic benchmarks, 7 fail the first, 7 the second, and all 10 have reporting gaps. Before trusting a verifier, run an oracle (near 100%), a null agent (near 0%) and a cheating agent.</li>
+<li>A trustworthy score is fair (the benchmark's protocol, or a stated deviation), reproducible (everything pinned), transparent (runs, error bars, cost) and honest (no tuning on the test set, no best run, the released system). Best-of-$k$ and best-of-runs scores are biased upward.</li>
+</ul>

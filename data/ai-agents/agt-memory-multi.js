@@ -171,7 +171,7 @@ LAB.module("ai-agents", {
     {
       "term": "Success per unit of overhead",
       "formula": "E_c=\\frac{S}{1+O}",
-      "note": "S = success rate, O = coordination overhead as a fraction. The efficiency row of Kim et al.'s Table 5 matches this: 0.466 for a single agent, 0.234 independent, 0.131 decentralized, 0.120 centralized, 0.074 hybrid."
+      "note": "S = success rate, O = coordination overhead as a fraction. This formula is a reconstruction (the paper only calls efficiency a success/overhead ratio); it reproduces the efficiency row of Kim et al.'s Table 5 up to rounding: 0.466 for a single agent, 0.234 independent, 0.132 decentralized, 0.120 centralized, 0.074 hybrid."
     },
     {
       "term": "Majority vote with a common failure mode",
