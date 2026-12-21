@@ -158,7 +158,7 @@
     let cats = s.c.slice(); if (p.k === "w0" || cats.length) cats.unshift("setup");   // unfinished setup work rides along on every study day
     const rank = t => C.PHASES.findIndex(x => x.k === t.ph);
     // Unfinished tasks of earlier phases come first, so a phase that ends on the calendar does not drop them (optional ones are left out).
-    const earlier = ALL.filter(t => rank(t) < idx && cats.includes(t.c) && !isDone(t.id) && !optional(t) && t.c !== "gate");
+    const earlier = ALL.filter(t => rank(t) >= 0 && rank(t) < idx && cats.includes(t.c) && !isDone(t.id) && !optional(t) && t.c !== "gate");
     let pool = earlier.concat(ALL.filter(t => t.ph === p.k && cats.includes(t.c) && !isDone(t.id))), note = earlier.length ? `Còn ${earlier.length} việc chưa xong của giai đoạn trước, xếp lên đầu; sau đó là ${p.name}.` : `Lấy từ ${p.name}, các việc chưa xong thuộc nhóm của buổi hôm nay.`;
     if (!pool.length && s.c.length && C.PHASES[idx + 1]) { pool = ALL.filter(t => t.ph === C.PHASES[idx + 1].k && cats.includes(t.c) && !isDone(t.id)); note = `Nhóm này của ${p.name} đã xong. Gợi ý xem trước ${C.PHASES[idx + 1].name}.`; }
     if (!s.c.length) note = "Hôm nay là ngày dự phòng. Nếu còn việc tồn trong tuần, làm ở đây.";
@@ -170,6 +170,14 @@
       pool = rest.filter(t => t.c === "setup").concat(lane, rest.filter(t => t.c !== "setup"));
       if (cats.includes("math")) math = L.cur ? `Toán · ${L.cur.k} ${L.cur.name} · lý thuyết ${L.cur.thD}/${L.cur.thN}` : "Toán · đã xong lý thuyết các course";
       if (cats.includes("pp")) math = L.cur ? `Toán · chứng minh ${L.cur.k} ${L.cur.name} ${L.cur.exD}/${L.cur.exN} · sổ giấy bút ${L.moreD}/${L.moreN}` : `Toán · chứng minh và sổ giấy bút ${L.moreD}/${L.moreN}`;
+    }
+    /* The Trustville lane (content TV) is not tied to the quant phases: its day takes the lane's unfinished tasks in
+       their listed order, two lane tasks then one kid-app task, since the kid app gets about one hour every two weeks. */
+    if (cats.includes("tv")) {
+      const lane = ALL.filter(t => t.ph === "tv" && !isDone(t.id) && !optional(t)), kid = pool.filter(t => t.c === "kid"), mix = [];
+      for (let a = 0, b = 0; a < lane.length || b < kid.length;) { if (a < lane.length) mix.push(lane[a++]); if (a < lane.length) mix.push(lane[a++]); if (b < kid.length) mix.push(kid[b++]); }
+      pool = pool.filter(t => t.c !== "kid" && t.c !== "tv").concat(mix);
+      if (s.c.length) note = `Làn ${(C.TV && C.TV.name) || "Trustville"} không theo giai đoạn: lấy việc chưa xong theo thứ tự của làn, xen việc của app cho bé.`;
     }
     const kind = weekKind(w);
     if (kind.k === "rest") {   // the quarterly review comes first in a rest week
@@ -220,7 +228,10 @@
     const cur = phaseOf(weekIndex());
     const L = mathLanes(C.PHASES.indexOf(cur));
     const mathCard = L ? `<div class="card rm-mathcard"><h3>Toán theo course</h3><p class="meta">Thứ 5 học lý thuyết của course đang học, Chủ nhật chứng minh các định lý của course đó (kèm vài phép tính tay cỡ nhỏ) và sổ giấy bút. Xong lý thuyết (không tính việc Tuỳ chọn, Khi cần, Tra cứu) thì sang course sau.</p><ol class="rm-courses">${L.courses.map(c => `<li class="${c.cur ? "cur" : c.thD === c.thN && c.exD === c.exN ? "done" : ""}"><b>${esc(c.k)} ${esc(c.name)}</b>${c.cur ? ' <span class="chip on">Đang học</span>' : ""}<span class="meta">Lý thuyết ${c.thD}/${c.thN} · chứng minh ${c.exD}/${c.exN}</span></li>`).join("")}</ol><p class="meta">Sổ chứng minh ML/RL đi cùng các giai đoạn: ${L.moreD}/${L.moreN} phần lõi.</p></div>` : "";
-    return `<div class="card"><p>${C.META.phasesNote}</p></div>` + mathCard + C.PHASES.map(p => {
+    const TVL = ALL.filter(t => t.ph === "tv"), tvD = TVL.filter(t => isDone(t.id)).length;
+    const tvCard = TVL.length ? `<details class="card rm-phase" id="rmph-tv"><summary><b>Làn ${esc((C.TV && C.TV.name) || "Trustville")}</b> <span class="meta">${tvD}/${TVL.length}</span>
+        <span class="chips"><span class="chip">Thứ 6 · không theo giai đoạn</span></span>${pbar(tvD / TVL.length)}</summary><div class="rm-pbody">${C.TV && C.TV.note ? `<p class="meta">${esc(C.TV.note)}</p>` : ""}<ul class="rm-tasks">${TVL.map(t => taskLi(t)).join("")}</ul></div></details>` : "";
+    return `<div class="card"><p>${C.META.phasesNote}</p></div>` + mathCard + tvCard + C.PHASES.map(p => {
       const ts = ALL.filter(t => t.ph === p.k), dn = ts.filter(t => isDone(t.id)).length, gs = ts.filter(t => t.c === "gate"), gd = gs.filter(t => isDone(t.id)).length;
       const weeks = p.k === "w0" ? "Tuần 0" : `Tuần ${p.w0}–${p.w1}${p.k === "pm" ? "+" : ""}`;
       const body = C.ORDER.map(c => { const g = ts.filter(t => t.c === c); return g.length ? `<div><p class="rm-gh">${esc(C.CAT[c])}</p><ul class="rm-tasks">${g.map(t => taskLi(t)).join("")}</ul></div>` : ""; }).join("");
@@ -291,7 +302,10 @@
       <p><button class="btn primary" type="button" id="rmRetry">Thử lại</button></p></div>`;
     $("#rmRetry").addEventListener("click", () => view(main, tab));
   }
-  const prep = () => { ALL = C.PHASES.flatMap(p => p.tasks.map(t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", d: (C.LEAD && C.LEAD[t[0]]) || null, ph: p.k, s: studyOf(t[0], t[3] || "") }))); };
+  const prep = () => {
+    const mk = ph => t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", d: (C.LEAD && C.LEAD[t[0]]) || null, ph, s: studyOf(t[0], t[3] || "") });
+    ALL = C.PHASES.flatMap(p => p.tasks.map(mk(p.k))).concat(((C.TV && C.TV.tasks) || []).map(mk("tv")));   // ph "tv": the Trustville lane, outside the phases
+  };
   // #/roadmap/do/<id>: the workspace of one task (js/work.js), where the material is read and the work is done inside the app.
   async function doView(main, id) {
     root = null;
@@ -299,7 +313,7 @@
       prep(); const t = ALL.find(x => x.id === id);
       if (!t || !window.LAB_WORK) { main.innerHTML = `<nav class="crumbs"><a href="#/roadmap/today">Roadmap</a></nav><div class="card"><h3>Không tìm thấy việc này</h3><p>Việc “${esc(id || "")}” không có trong lộ trình hiện tại. <a href="#/roadmap/plan">Xem lộ trình</a>.</p></div>`; return; }
       const p = C.PHASES.find(x => x.k === t.ph), s = C.SLOTS[todayIdx()];
-      window.LAB_WORK.view(main, { task: t, phase: p.name, cat: C.CAT[t.c] || "", titles: Object.fromEntries(ALL.map(x => [x.id, x.t])), mats: (C.MAT && C.MAT[t.id]) || [], slot: s });
+      window.LAB_WORK.view(main, { task: t, phase: p ? p.name : "Làn " + ((C.TV && C.TV.name) || "Trustville"), cat: C.CAT[t.c] || "", titles: Object.fromEntries(ALL.map(x => [x.id, x.t])), mats: (C.MAT && C.MAT[t.id]) || [], slot: s });
     };
     const here = () => location.hash === "#/roadmap/do/" + id;
     if (C) show(); else main.innerHTML = `<p class="meta">Đang lấy lộ trình từ helper…</p>`;
