@@ -87,7 +87,16 @@
 
   /* ---------- rendering ---------- */
   const link = (u, txt) => !u ? "" : u.startsWith("#") ? `<a href="${esc(u)}">${txt}</a>` : `<a href="${esc(u)}" target="_blank" rel="noopener">${txt}</a>`;
-  const taskLi = (t, sub) => `<li class="rm-task${t.c === "gate" ? " gate" : ""}${isDone(t.id) ? " done" : ""}"><input type="checkbox" id="rmt-${t.id}" data-t="${t.id}"${isDone(t.id) ? " checked" : ""}><div class="rm-tx"><label for="rmt-${t.id}"><span>${esc(t.t)}</span>${t.n ? `<span class="n">${esc(t.n)}</span>` : ""}</label>${sub || ""}</div>${t.s ? `<a class="rm-do" href="${esc(t.s)}" title="Mở phần cần học trong app">Học ▶</a>` : ""}<a class="rm-do" href="#/roadmap/do/${esc(t.id)}" title="Mở bàn làm việc: tài liệu, ghi chép, Claude, Python">Làm ▶</a>${t.u && !inApp(t.u) ? link(t.u, "Mở ↗") : ""}</li>`;
+  /* Hour estimates (content HOURS and LANES, private): "~X giờ · khoảng N buổi" under each task, and how far each
+     weekly lane runs behind the phase calendar. A lane's hours and session length may change by phase (hp, sp). */
+  const laneOf = t => ((C && C.LANES) || []).find(L => t.ph === "tv" ? L.tv : !L.tv && (L.c || []).includes(t.c));
+  const perPh = (v, o, ph) => o && o[ph] !== undefined ? o[ph] : v;
+  function hoursTxt(t) {
+    const e = C && C.HOURS && C.HOURS[t.id]; if (!e || !e.h) return "";
+    const L = laneOf(t), s = L ? perPh(L.s, L.sp, t.ph) : 0;
+    return `~${fmtH(e.h)} giờ` + (s ? ` · khoảng ${Math.max(1, Math.round(e.h / s))} buổi` : "");
+  }
+  const taskLi = (t, sub) => `<li class="rm-task${t.c === "gate" ? " gate" : ""}${isDone(t.id) ? " done" : ""}"><input type="checkbox" id="rmt-${t.id}" data-t="${t.id}"${isDone(t.id) ? " checked" : ""}><div class="rm-tx"><label for="rmt-${t.id}"><span>${esc(t.t)}</span>${t.n ? `<span class="n">${esc(t.n)}</span>` : ""}${hoursTxt(t) ? `<span class="n rm-hrs">${hoursTxt(t)}</span>` : ""}</label>${sub || ""}</div>${t.s ? `<a class="rm-do" href="${esc(t.s)}" title="Mở phần cần học trong app">Học ▶</a>` : ""}<a class="rm-do" href="#/roadmap/do/${esc(t.id)}" title="Mở bàn làm việc: tài liệu, ghi chép, Claude, Python">Làm ▶</a>${t.u && !inApp(t.u) ? link(t.u, "Mở ↗") : ""}</li>`;
   const pbar = p => `<div class="bar-track"><span style="width:${Math.round(p * 100)}%"></span></div>`;
 
   function header() {
@@ -139,6 +148,18 @@
   /* Math as courses (content MATH): Thursday takes the theory of the first course whose required theory is unfinished,
      Sunday the exercises of the courses started so far, interleaved with the pen-and-paper books of the phases reached.
      Courses are not tied to the phase calendar: a course that runs late simply continues. */
+  const effW = (a, b) => { let n = 0; for (let w = Math.max(a, 1); w <= b; w++) { const k = weekKind(w).k; n += k === "rest" ? 0 : k === "light" ? 0.5 : 1; } return n; };
+  function laneStatus() {
+    if (!C.HOURS || !C.LANES || !C.LANES.length) return [];
+    const w = Math.max(1, weekIndex()), p = phaseOf(w), idx = C.PHASES.indexOf(p), rank = t => C.PHASES.findIndex(x => x.k === t.ph);
+    return C.LANES.map(L => {
+      const open = ALL.filter(t => laneOf(t) === L && !isDone(t.id) && !optional(t) && (L.tv || (rank(t) >= 0 && rank(t) <= idx)));
+      const rem = open.reduce((a, t) => a + ((C.HOURS[t.id] || {}).h || 0), 0), hNow = perPh(L.h, L.hp, p.k), rate = hNow * 10.5 / 13;
+      if (L.tv) return { L, late: 0, txt: `còn ~${fmtH(rem)} giờ, khoảng ${Math.ceil(rem / rate)} tuần ở ${fmtH(hNow)} giờ/tuần` };
+      const cap = hNow * effW(w, p.w1), late = rem > cap ? Math.ceil((rem - cap) / rate) : 0;
+      return { L, late, txt: late ? `trễ khoảng ${late} tuần: còn ~${fmtH(rem)} giờ tới hết ${p.name}, làn có ~${fmtH(cap)} giờ` : `kịp: còn ~${fmtH(rem)} giờ, làn có ~${fmtH(cap)} giờ tới hết ${p.name}` };
+    });
+  }
   function mathLanes(idx) {
     const M = C.MATH; if (!M || !M.courses) return null;
     const byId = id => ALL.find(t => t.id === id), req = id => { const t = byId(id); return !!t && !optional(t); };
@@ -219,7 +240,7 @@
         ${tasks.length ? `<ul class="rm-tasks">${tasks.map(li).join("")}</ul>` : `<p>${P.started ? "Hôm nay không có việc lên lịch." : "Đặt ngày bắt đầu tuần 0 ở trên để app bắt đầu lên kế hoạch từng buổi."}</p>`}
         ${extra.length && s.c.length ? `<h4>Nếu còn thời gian</h4><ul class="rm-tasks">${extra.slice(0, Math.max(2, 5 - tasks.length)).map(t => taskLi(t)).join("")}</ul>` : ""}</div>`;
     const upCard = upcoming.length ? `<div class="card rm-up"><h3>Việc đã dời</h3><p class="meta">Mỗi việc hiện lại đúng ngày hẹn. Đổi ngày, hoặc trả về hàng đợi để nó vào buổi kế tiếp cùng nhóm.</p><ul class="rm-tasks">${upcoming.map(li).join("")}</ul></div>` : "";
-    return `${kind.k !== "normal" ? `<div class="card rm-kind ${kind.k}"><b>${kindLabel(kind.k)}</b> · ${esc(kind.t)}</div>` : ""}<div class="card rm-slot"><p class="meta">${s.h ? s.h + " giờ theo khung" : "Không tính giờ"} · ${esc(s.d)} ${fmtD(new Date())}</p><h2>${esc(s.t)}</h2>${P.math ? `<p class="rm-math"><b>${esc(P.math)}</b></p>` : ""}<p>${esc(s.x)}</p>
+    return `${kind.k !== "normal" ? `<div class="card rm-kind ${kind.k}"><b>${kindLabel(kind.k)}</b> · ${esc(kind.t)}</div>` : ""}<div class="card rm-slot"><p class="meta">${s.h ? s.h + " giờ theo khung" : "Không tính giờ"} · ${esc(s.d)} ${fmtD(new Date())}</p><h2>${esc(s.t)}</h2>${P.math ? `<p class="rm-math"><b>${esc(P.math)}</b></p>` : ""}<p>${esc(s.x)}</p>${laneStatus().filter(x => x.late && (x.L.tv ? s.c.includes("tv") : x.L.c.some(c => s.c.includes(c)))).map(x => `<p class="rm-warn">${esc(x.L.name)}: ${esc(x.txt)}.</p>`).join("")}
         <div class="rm-row"><label for="rmTodayH">Giờ đã học hôm nay</label><input type="number" id="rmTodayH" min="0" max="16" step="0.5" inputmode="decimal" value="${lg && lg.h[i] ? lg.h[i] : ""}"><span class="meta">Tuần này: ${fmtH(sumH(lg))} / ${fmtH(target)} giờ</span></div></div>
       ${planCard}${upCard}
       ${gates.length ? `<div class="card"><h3>Cổng của giai đoạn hiện tại</h3><p class="meta">Tự đánh giá hằng tháng. Chỉ sang giai đoạn sau khi qua hết các cổng.</p><ul class="rm-tasks">${gates.map(t => taskLi(t)).join("")}</ul></div>` : ""}`;
@@ -231,7 +252,8 @@
     const TVL = ALL.filter(t => t.ph === "tv"), tvD = TVL.filter(t => isDone(t.id)).length;
     const tvCard = TVL.length ? `<details class="card rm-phase" id="rmph-tv"><summary><b>Làn ${esc((C.TV && C.TV.name) || "Trustville")}</b> <span class="meta">${tvD}/${TVL.length}</span>
         <span class="chips"><span class="chip">Thứ 6 · không theo giai đoạn</span></span>${pbar(tvD / TVL.length)}</summary><div class="rm-pbody">${C.TV && C.TV.note ? `<p class="meta">${esc(C.TV.note)}</p>` : ""}<ul class="rm-tasks">${TVL.map(t => taskLi(t)).join("")}</ul></div></details>` : "";
-    return `<div class="card"><p>${C.META.phasesNote}</p></div>` + mathCard + tvCard + C.PHASES.map(p => {
+    const LS = laneStatus(), laneCard = LS.length ? `<div class="card rm-lanes"><h3>Tiến độ các làn</h3><p class="meta">Ước theo số giờ của từng việc chưa xong (không tính việc tuỳ chọn), so với giờ còn lại của làn tới hết giai đoạn hiện tại. Tuần nhẹ tính nửa, tuần nghỉ không tính. Làn Trustville không theo giai đoạn.</p><ul class="rm-lanel">${LS.map(x => `<li class="${x.late ? "late" : ""}"><b>${esc(x.L.name)}</b> · ${esc(x.txt)}</li>`).join("")}</ul></div>` : "";
+    return `<div class="card"><p>${C.META.phasesNote}</p></div>` + laneCard + mathCard + tvCard + C.PHASES.map(p => {
       const ts = ALL.filter(t => t.ph === p.k), dn = ts.filter(t => isDone(t.id)).length, gs = ts.filter(t => t.c === "gate"), gd = gs.filter(t => isDone(t.id)).length;
       const weeks = p.k === "w0" ? "Tuần 0" : `Tuần ${p.w0}–${p.w1}${p.k === "pm" ? "+" : ""}`;
       const body = C.ORDER.map(c => { const g = ts.filter(t => t.c === c); return g.length ? `<div><p class="rm-gh">${esc(C.CAT[c])}</p><ul class="rm-tasks">${g.map(t => taskLi(t)).join("")}</ul></div>` : ""; }).join("");
