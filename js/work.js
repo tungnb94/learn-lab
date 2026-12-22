@@ -60,11 +60,13 @@
 
   /* ---------- timer: one at a time, keeps running while you move around the app ---------- */
   const MAX_SIT = 4 * 3600 * 1000;
+  const STALE = "Đồng hồ đã chạy quá 4 giờ, có lẽ bạn quên tắt, nên không ghi giờ nào. Nếu thật sự học, nhập số giờ ở tab Nhật ký.";
   const timer = () => { const t = load(TKEY, null); return t && t.id && t.start ? t : null; };
   function stopTimer() {
     const t = timer(); if (!t) return null;
     localStorage.removeItem(TKEY);
-    const ms = Math.min(now() - t.start, MAX_SIT); if (ms < 60000) return { h: 0, short: true };
+    const ms = now() - t.start; if (ms < 60000) return { h: 0, short: true };
+    if (ms > MAX_SIT) return { h: 0, stale: true };   // a timer left running is not study time: log nothing, the user enters real hours by hand
     const h = Math.round(ms / 36000) / 100;
     try { RM().addHours(h); } catch (e) { }
     item(t.id).mins += Math.round(ms / 60000); touch(t.id);
@@ -117,7 +119,7 @@
     $$(".wk-tabs a", main).forEach(a => a.addEventListener("click", e => { e.preventDefault(); setTab(a.dataset.tab); }));
     $("#wkTimer", main).addEventListener("click", () => {
       const t = timer();
-      if (t && t.id === id) { const r = stopTimer(); say(r && r.h ? `Đã ghi ${fmtH(r.h)} giờ vào nhật ký hôm nay.` : "Chưa đủ 1 phút nên không ghi giờ."); }
+      if (t && t.id === id) { const r = stopTimer(); say(r && r.h ? `Đã ghi ${fmtH(r.h)} giờ vào nhật ký hôm nay.` : r && r.stale ? STALE : "Chưa đủ 1 phút nên không ghi giờ."); }
       else { if (t) { const r = stopTimer(); if (r && r.h) say(`Đã dừng đồng hồ của việc trước và ghi ${fmtH(r.h)} giờ.`); } save(TKEY, { id, title: c.task.t.slice(0, 80), start: now() }); }
       paintTimer(c);
     });
@@ -145,7 +147,7 @@
   function paintTimer(c) {
     const b = $("#wkTimer", c.main); if (!b) return;
     const t = timer(), on = t && t.id === c.task.id;
-    if (on && now() - t.start > MAX_SIT) { stopTimer(); say("Đồng hồ tự dừng sau 4 giờ và đã ghi 4 giờ."); return paintTimer(c); }
+    if (on && now() - t.start > MAX_SIT) { stopTimer(); say(STALE); return paintTimer(c); }
     b.textContent = on ? `■ Dừng và ghi giờ · ${clock(now() - t.start)}` : "▶ Bắt đầu tính giờ"; b.classList.toggle("run", !!on);
     const h = RM().hours(), mins = item(c.task.id).mins;
     $("#wkTime", c.main).textContent = `${mins ? "Việc này: " + fmtH(mins / 60) + " giờ · " : ""}Hôm nay ${fmtH(h.today)}${c.slot.h ? " / " + c.slot.h : ""} giờ · tuần ${fmtH(h.week)} / 16`;
