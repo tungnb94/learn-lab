@@ -78,7 +78,50 @@
   }
   function open(on) {
     const p = $("#askPanel"); p.hidden = !on; $("#askBtn").setAttribute("aria-expanded", on ? "true" : "false");
-    if (on) { draw(); $("#askIn").focus(); }
+    if (on) { restorePos(); draw(); $("#askIn").focus(); }
+  }
+  // Movable, resizable panel (screens wider than the phone sheet): drag the header, resize from the bottom-right grip; double-click the header to reset both.
+  const PKEY = "lab-ask-pos", wide = () => window.matchMedia("(min-width: 561px)").matches;
+  function placeAt(x, y) {
+    const p = $("#askPanel");
+    x = Math.max(0, Math.min(x, window.innerWidth - p.offsetWidth)); y = Math.max(0, Math.min(y, window.innerHeight - p.offsetHeight));
+    Object.assign(p.style, { left: x + "px", top: y + "px", right: "auto", bottom: "auto" }); return { x, y };
+  }
+  const dock = () => Object.assign($("#askPanel").style, { left: "", top: "", right: "", bottom: "" });
+  const SKEY = "lab-ask-size", MINW = 320, MINH = 360;
+  const sizeTo = (w, h) => { const p = $("#askPanel"); w = Math.round(Math.max(MINW, Math.min(w, window.innerWidth))); h = Math.round(Math.max(MINH, Math.min(h, window.innerHeight))); p.style.width = w + "px"; p.style.height = h + "px"; return { w, h }; };
+  function restorePos() {
+    const p = $("#askPanel");
+    if (!wide()) { p.style.width = p.style.height = ""; return dock(); }
+    let z = null; try { z = JSON.parse(localStorage.getItem(SKEY)); } catch (e) { }
+    if (z && isFinite(z.w) && isFinite(z.h)) sizeTo(z.w, z.h); else p.style.width = p.style.height = "";
+    let s = null; try { s = JSON.parse(localStorage.getItem(PKEY)); } catch (e) { }
+    if (s && isFinite(s.x) && isFinite(s.y)) placeAt(s.x, s.y); else dock();
+  }
+  function makeMovable() {
+    const p = $("#askPanel"), hd = p.querySelector("header"); let d = null;
+    hd.title = "Drag to move. Double-click to put it back in the corner at its usual size.";
+    hd.addEventListener("pointerdown", e => {
+      if (!wide() || e.button !== 0 || e.target.closest("button")) return;
+      const r = p.getBoundingClientRect(); d = { dx: e.clientX - r.left, dy: e.clientY - r.top, pos: null };
+      hd.setPointerCapture(e.pointerId); p.classList.add("dragging"); e.preventDefault();
+    });
+    hd.addEventListener("pointermove", e => { if (d) d.pos = placeAt(e.clientX - d.dx, e.clientY - d.dy); });
+    const end = () => { if (!d) return; if (d.pos) try { localStorage.setItem(PKEY, JSON.stringify(d.pos)); } catch (e) { } d = null; p.classList.remove("dragging"); };
+    hd.addEventListener("pointerup", end); hd.addEventListener("pointercancel", end);
+    hd.addEventListener("dblclick", e => { if (e.target.closest("button")) return; try { localStorage.removeItem(PKEY); localStorage.removeItem(SKEY); } catch (x) { } p.style.width = p.style.height = ""; dock(); });
+    // Resize from the bottom-right grip; the panel switches to a left/top position first so it grows towards the grip.
+    const g = p.querySelector(".ask-grip"); let rz = null;
+    g.addEventListener("pointerdown", e => {
+      if (!wide() || e.button !== 0) return;
+      const r = p.getBoundingClientRect(), pos = placeAt(r.left, r.top);
+      rz = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, pos, size: null };
+      g.setPointerCapture(e.pointerId); p.classList.add("dragging"); e.preventDefault();
+    });
+    g.addEventListener("pointermove", e => { if (rz) rz.size = sizeTo(Math.min(rz.w + e.clientX - rz.x, window.innerWidth - rz.pos.x), Math.min(rz.h + e.clientY - rz.y, window.innerHeight - rz.pos.y)); });
+    const endR = () => { if (!rz) return; if (rz.size) try { localStorage.setItem(SKEY, JSON.stringify(rz.size)); localStorage.setItem(PKEY, JSON.stringify(rz.pos)); } catch (e) { } rz = null; p.classList.remove("dragging"); };
+    g.addEventListener("pointerup", endR); g.addEventListener("pointercancel", endR);
+    window.addEventListener("resize", () => { if (!p.hidden) restorePos(); });
   }
   const promptText = (q, c) => [c.course && `Course: ${c.course}`, c.module && `Module: ${c.module}`, c.item && `Lesson: ${c.item}`, selection && `Passage:\n"""\n${selection}\n"""`, `Question: ${q}`].filter(Boolean).join("\n");
 
@@ -132,8 +175,10 @@
           <details class="ask-set" id="askSet"><summary>Helper address</summary><p class="meta">Leave empty on the computer that runs the helper. On a phone, paste the address printed in the helper window.</p><div class="ask-row"><input id="askHelper" type="url" inputmode="url" autocomplete="off" placeholder="https://…ts.net/?key=…"><button class="btn small" type="button" id="askHelperSave">Save</button></div><p class="meta" id="askHelperMsg"></p></details>
           <div class="ask-row"><span class="meta">Runs Claude Code on your computer, read-only.</span><button class="btn primary" id="askSend" type="submit">Ask</button></div>
         </form>
+        <div class="ask-grip" title="Drag to resize" aria-hidden="true"></div>
       </aside>`);
     const grab = () => { const s = String(window.getSelection ? window.getSelection() : "").trim(); if (s && s.length > 3) selection = s.slice(0, 4000); };
+    makeMovable();
     $("#askBtn").addEventListener("pointerdown", grab);
     $("#askBtn").addEventListener("click", () => open($("#askPanel").hidden));
     $("#askClose").addEventListener("click", () => open(false));
