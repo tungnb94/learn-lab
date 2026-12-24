@@ -1026,13 +1026,13 @@
   }
 
   /* ---------- boot ---------- */
-  function loadScript(src, quiet) { return new Promise(res => { const s = document.createElement("script"); s.src = src; s.onload = () => res(true); s.onerror = () => { if (!quiet) console.info("Content file not available yet:", src); s.remove(); res(false); }; document.head.appendChild(s); }); }
+  function loadScript(src, quiet) { return new Promise(res => { const s = document.createElement("script"); s.async = false; s.src = src; s.onload = () => res(true); s.onerror = () => { if (!quiet) console.info("Content file not available yet:", src); s.remove(); res(false); }; document.head.appendChild(s); }); }
   async function boot() {
     initTheme();
     await loadScript("data/index.js");
     await loadScript("data/feed/index.js", true);
-    for (const f of (window.LAB_FILES || [])) await loadScript("data/" + f, true);
-    if (await loadScript("local/index.js", true)) for (const f of (window.LAB_LOCAL || [])) await loadScript("local/" + f, true);
+    await Promise.all((window.LAB_FILES || []).map(f => loadScript("data/" + f, true)));   // downloads in parallel; async=false keeps the run order
+    if (await loadScript("local/index.js", true)) await Promise.all((window.LAB_LOCAL || []).map(f => loadScript("local/" + f, true)));
     Object.entries(S.ext).forEach(([id, x]) => { const u = S.mods[id]; if (!u) return; u.questions = x.questions || []; if (x.problems) u.problems = x.problems; if (x.projects) u.projects = u.projects.concat(x.projects); });
     S.subjects.forEach(s => s.modules.sort((x, y) => ((S.mods[x] || {}).order || 99) - ((S.mods[y] || {}).order || 99)));
     window.addEventListener("hashchange", route);
