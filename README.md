@@ -77,6 +77,13 @@ answer back into the page.
   The key is stored outside this folder (`%LOCALAPPDATA%\\learn-lab-ask\\key.txt`); delete that file to get a new one.
 - Claude Code runs in restricted mode with only Read, Grep and Glob, confined to this folder, without your settings,
   MCP servers or skills: it cannot run commands, edit files, use the network or read files elsewhere on the disk.
+- Conversations are kept **per page** (a lesson, a problem set, a roadmap task, a discussion item) and saved by the
+  helper on this computer (`%LOCALAPPDATA%\\learn-lab-ask\\chats`, one file per conversation), so the phone and the computer
+  see the same history. **History** in the panel lists the conversations of the page (or of every page) and can delete one;
+  **New chat** starts a new one and keeps the old. A conversation whose Claude Code session has expired continues with its
+  saved messages given as context.
+- The **Model** box in the panel picks the model for the next question (Opus 5.6 by default); it is remembered per device.
+  The list is in `MODELS`, in both `js/ask.js` and `tools/ask-server.mjs`. Restart the helper after changing it.
 - Only conversations the helper itself started can be continued.
 - Without the helper (for example on a phone) the panel offers to copy the question with its context instead.
 

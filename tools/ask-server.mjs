@@ -9,6 +9,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { cleanKidEvent } from "../kids/log-schema.js";   // the same checks the kids game tests use
@@ -73,12 +74,14 @@ const DISC_KINDS = { case: id => `data/macro-flows/cases/${id}.js`, live: () => 
 function cors(req, res) {
   const o = req.headers.origin || "";
   const ok = (!o && req.method === "GET") || ORIGINS.has(o) || isLocal(o);
-  if (ok && o) { res.setHeader("Access-Control-Allow-Origin", o); res.setHeader("Vary", "Origin"); res.setHeader("Access-Control-Allow-Headers", "content-type, x-lab-key"); res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS"); res.setHeader("Access-Control-Allow-Private-Network", "true"); res.setHeader("Access-Control-Max-Age", "600"); res.setHeader("Access-Control-Expose-Headers", "X-Lab-Path"); }
+  if (ok && o) { res.setHeader("Access-Control-Allow-Origin", o); res.setHeader("Vary", "Origin"); res.setHeader("Access-Control-Allow-Headers", "content-type, x-lab-key"); res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS"); res.setHeader("Access-Control-Allow-Private-Network", "true"); res.setHeader("Access-Control-Max-Age", "600"); res.setHeader("Access-Control-Expose-Headers", "X-Lab-Path"); }
   return ok;
 }
 const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
 let running = 0;
 const SESSIONS = new Set();
+// Models the panel may choose from; anything else falls back to the first. Same keys as MODELS in js/ask.js.
+const MODELS = new Map([["opus", "claude-opus-5-6"], ["sonnet", "claude-sonnet-5-6"], ["fable", "claude-fable-5-2"]]);
 
 function ask(req, res, body) {
   let q; try { q = JSON.parse(body); } catch (e) { res.writeHead(400).end("bad json"); return; }
@@ -89,7 +92,12 @@ function ask(req, res, body) {
   const direct = !viaProxy(req) && req.headers.origin === SITE;
   if (!direct && !keyOk(q.key)) { res.writeHead(401).end("key required"); return; }
   if (running >= MAX_RUNNING) { res.writeHead(429).end("busy"); return; }
-  const c = q.context || {}, session = SESSIONS.has(q.session) ? q.session : null;   // only conversations this helper started can be continued
+  const c = q.context || {};
+  // Only sessions this helper ran can be continued: started since it was launched, or recorded by it in the saved conversation.
+  const ch = chatMeta(q.chat), qid = MSG_ID.test(q.qid || "") ? q.qid : rid(), prior = ch ? readChat(ch.id) : null;
+  let session = SESSIONS.has(q.session) ? q.session : prior && prior.session && prior.session === q.session ? prior.session : null;
+  if (session && !transcriptExists(session)) session = null;
+  const history = !session && prior && Array.isArray(prior.msgs) ? historyText(prior.msgs.map(cleanMsg).filter(Boolean)) : "";
   const idOk = s => /^[a-z0-9-]{1,60}$/.test(s || "") ? s : "";
   const where = [c.course && `Course: ${clip(c.course, 120)}`, c.module && `Module: ${clip(c.module, 160)}${idOk(c.moduleId) ? ` (id ${idOk(c.moduleId)})` : ""}`,
     c.item && `Currently open: ${clip(c.item, 200)}${idOk(c.lessonId) ? ` (lesson id ${idOk(c.lessonId)})` : ""}`].filter(Boolean).join("\n");
@@ -113,9 +121,13 @@ function ask(req, res, body) {
     prompt = idea ? `${stateLine}\n\nStudent:\n${question}` : `${session ? "" : `Discussion item file (read it first; it contains the answer key, which you must keep to yourself until unlocked): ${file}${kind === "live" ? ` — the entry with id ${did}` : ""}${kind === "question" ? ` — the question with id ${did}` : ""}\n\n`}${stateLine}\n\nStudent:\n${question}`;
   }
 
+  if (history) prompt = history + "\n\n" + prompt;
+  if (ch) addToChat(ch, { id: qid, role: "q", text: clip(q.label, 300).trim() || question, item: clip(c.item, 200), t: Date.now() });
+
   // Restricted mode: only three read-only tools exist in the session, confined to this folder; user settings, MCP servers
   // (mail, drive, ...) and skills are not loaded, so nothing a question says can run a command, edit a file or reach the network.
-  const args = ["-p", "--restricted", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands", "--allowedTools", "Read", "Grep", "Glob",
+  const model = MODELS.get(q.model) || MODELS.get("opus");
+  const args = ["-p", "--model", model, "--restricted", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands", "--allowedTools", "Read", "Grep", "Glob",
     "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--append-system-prompt", d ? (d.kind === "task" ? TASK : SOCRATIC) : SYSTEM];
   if (session) args.push("--resume", session);
   res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
@@ -123,24 +135,24 @@ function ask(req, res, body) {
   running++;
   const child = spawn(CLAUDE, args, { cwd: ROOT, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
   child.stdin.end(prompt);
-  let buf = "", err = "", done = false, gotText = false;
-  const finish = o => { if (done) return; done = true; running--; clearTimeout(timer); send(o); res.end(); };
+  let buf = "", err = "", done = false, gotText = false, full = "", used = model;
+  const finish = o => { if (done) return; done = true; if (ch && full.trim()) addToChat(ch, { id: qid + "a", role: "a", text: full, model: used, t: Date.now() }); running--; clearTimeout(timer); send(o); res.end(); };
   const timer = setTimeout(() => { child.kill(); finish({ type: "error", message: "Timed out after 10 minutes." }); }, TIMEOUT_MS);
   child.stdout.on("data", d => {
     buf += d; let i;
     while ((i = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
       let m; try { m = JSON.parse(line); } catch (e) { continue; }
-      if (m.type === "system" && m.subtype === "init") { if (/^[0-9a-f-]{36}$/i.test(m.session_id || "")) SESSIONS.add(m.session_id); }
-      if (m.type === "system" && m.subtype === "init") send({ type: "start", session: m.session_id });
+      if (m.type === "system" && m.subtype === "init") { if (/^[0-9a-f-]{36}$/i.test(m.session_id || "")) { SESSIONS.add(m.session_id); if (ch) addToChat(ch, null, m.session_id); } if (m.model) used = clip(m.model, 60); }
+      if (m.type === "system" && m.subtype === "init") send({ type: "start", session: m.session_id, model: clip(m.model, 60) });
       else if (m.type === "stream_event" && m.event) {
         const ev = m.event;
-        if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") { gotText = true; send({ type: "text", text: ev.delta.text }); }
+        if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") { gotText = true; full += ev.delta.text; send({ type: "text", text: ev.delta.text }); }
         else if (ev.type === "content_block_start" && ev.content_block && ev.content_block.type === "tool_use") send({ type: "status", text: "Reading the lesson files…" });
-        else if (ev.type === "message_start" && gotText) send({ type: "text", text: "\n\n" });
+        else if (ev.type === "message_start" && gotText) { full += "\n\n"; send({ type: "text", text: "\n\n" }); }
       } else if (m.type === "result") {
         if (m.is_error) finish({ type: "error", message: clip(m.result || m.subtype || "Claude Code reported an error.", 600) });
-        else { if (!gotText && m.result) send({ type: "text", text: m.result }); finish({ type: "done", session: m.session_id, seconds: Math.round((m.duration_ms || 0) / 1000) }); }
+        else { if (!gotText && m.result) { full = m.result; send({ type: "text", text: m.result }); } finish({ type: "done", session: m.session_id, seconds: Math.round((m.duration_ms || 0) / 1000) }); }
       }
     }
   });
@@ -148,7 +160,7 @@ function ask(req, res, body) {
   child.on("error", e => finish({ type: "error", message: "Could not start Claude Code: " + e.message }));
   child.on("close", code => finish(code === 0 ? { type: "done" } : { type: "error", message: clip(err.trim() || `Claude Code exited with code ${code}.`, 600) }));
   res.on("close", () => { if (!done) { child.kill(); finish({ type: "error", message: "cancelled" }); } });
-  console.log(new Date().toTimeString().slice(0, 8), session ? "follow-up" : "question", "·", clip(c.item || "", 60), "·", clip(question.replace(/\s+/g, " "), 70));
+  console.log(new Date().toTimeString().slice(0, 8), session ? "follow-up" : "question", "·", model, "·", clip(c.item || "", 60), "·", clip(question.replace(/\s+/g, " "), 70));
 }
 
 /* ---------- handwritten and typed notes, kept on this computer and shared with your other devices ---------- */
@@ -214,6 +226,88 @@ function notes(req, res, url, query) {
       const rec = { rev: old ? old.rev + (changed ? 1 : 0) : 1, note: merged };
       try { if (changed) writeNote(rec); } catch (e) { res.writeHead(500).end("could not save"); return; }
       json(200, rec);
+    });
+    return;
+  }
+  res.writeHead(405).end("method");
+}
+
+/* ---------- Ask Claude conversations, kept on this computer and shared with your other devices ---------- */
+// One JSON file per conversation, outside the study folder (so the read-only Claude cannot read them). The helper itself
+// writes each question and answer; a device may also send messages it already has (its older history): messages merge by id.
+const CHATS_DIR = process.env.LAB_CHATS_DIR || path.join(path.dirname(KEY_FILE), "chats");   // LAB_CHATS_DIR: only for tests
+const CHAT_ID = /^c[a-z0-9]{6,40}$/, SCOPE = /^[a-z0-9][a-z0-9:._-]{0,150}$/i, MSG_ID = /^[a-z0-9]{4,40}$/, HREF = /^#\/[\w\-\/]*$/;
+const MAX_CHAT = 4 * 1024 * 1024;
+const rid = () => crypto.randomBytes(6).toString("hex");
+const chatFile = id => path.join(CHATS_DIR, id + ".json");
+function readChat(id) { try { return JSON.parse(fs.readFileSync(chatFile(id), "utf8")); } catch (e) { return null; } }
+function writeChat(c) { fs.mkdirSync(CHATS_DIR, { recursive: true }); const tmp = chatFile(c.id) + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(c)); fs.renameSync(tmp, chatFile(c.id)); }
+function cleanMsg(m) {
+  if (!m || typeof m !== "object" || !MSG_ID.test(m.id || "") || !["q", "a"].includes(m.role)) return null;
+  const o = { id: m.id, role: m.role, text: str(m.text, 200000), t: num(m.t, 0, 1e14, 0) };
+  if (m.item) o.item = str(m.item, 200);
+  if (/^claude-[a-z0-9-]{1,50}$/.test(m.model || "")) o.model = m.model;
+  return o;
+}
+function cleanChat(id, c) {
+  c = c && typeof c === "object" ? c : {};
+  return { id, scope: SCOPE.test(c.scope || "") ? c.scope : "general", title: str(c.title, 300), href: HREF.test(c.href || "") ? c.href.slice(0, 200) : "",
+    session: /^[0-9a-f-]{36}$/i.test(c.session || "") ? c.session : "", created: num(c.created, 0, 1e14, 0), updated: num(c.updated, 0, 1e14, 0),
+    msgs: (Array.isArray(c.msgs) ? c.msgs : []).slice(0, 5000).map(cleanMsg).filter(Boolean) };
+}
+const chatMeta = x => x && typeof x === "object" && CHAT_ID.test(x.id || "") ?
+  { id: x.id, scope: SCOPE.test(x.scope || "") ? x.scope : "general", title: str(x.title, 300), href: HREF.test(x.href || "") ? x.href.slice(0, 200) : "" } : null;
+function addToChat(meta, msg, session) {
+  try {
+    const old = readChat(meta.id), c = old ? cleanChat(meta.id, old) : cleanChat(meta.id, { scope: meta.scope, created: Date.now() });
+    if (meta.title) c.title = meta.title; if (meta.href) c.href = meta.href;
+    const m = msg && cleanMsg(msg); if (m && !c.msgs.some(x => x.id === m.id)) c.msgs.push(m);
+    if (session) c.session = session;
+    c.updated = Date.now(); writeChat(c);
+  } catch (e) { console.error("Could not save the conversation:", e.message); }
+}
+// Claude Code keeps each session's transcript under its config folder and removes old ones; without it a session cannot be resumed.
+const CC_PROJECT = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects", ROOT.replace(/[^a-zA-Z0-9]/g, "-"));
+const transcriptExists = s => /^[0-9a-f-]{36}$/i.test(s || "") && fs.existsSync(path.join(CC_PROJECT, s + ".jsonl"));
+function historyText(msgs) {
+  const out = []; let n = 0;
+  for (const m of [...msgs].reverse()) { const line = (m.role === "q" ? "Student: " : "You: ") + clip(m.text, 6000); if (n + line.length > 24000) break; out.unshift(line); n += line.length; }
+  return out.length ? `Earlier in this conversation (from a session that can no longer be resumed; continue from it):\n"""\n${out.join("\n\n")}\n"""` : "";
+}
+function chats(req, res, url, query) {
+  const json = (code, o) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(o));
+  if (!notesAllowed(req)) { res.writeHead(401).end("key required"); return; }
+  if (url === "/api/chats" && req.method === "GET") {
+    const scope = query.get("scope"), out = [];
+    try {
+      for (const f of fs.readdirSync(CHATS_DIR)) {
+        if (!f.endsWith(".json")) continue;
+        const c = readChat(f.slice(0, -5)); if (!c || !Array.isArray(c.msgs) || !c.msgs.length || (scope && c.scope !== scope)) continue;
+        const q = c.msgs.find(m => m.role === "q");
+        out.push({ id: c.id, scope: c.scope, title: c.title, href: c.href, created: c.created, updated: c.updated, n: c.msgs.length, first: clip(q ? q.text : "", 160) });
+      }
+    } catch (e) { }
+    out.sort((a, b) => b.updated - a.updated);
+    return json(200, out.slice(0, 500));
+  }
+  const id = url.slice("/api/chats/".length);
+  if (!CHAT_ID.test(id)) { res.writeHead(400).end("bad id"); return; }
+  if (req.method === "GET") { const c = readChat(id); if (!c) { res.writeHead(404).end("none"); return; } return json(200, cleanChat(id, c)); }
+  if (req.method === "DELETE") { try { fs.unlinkSync(chatFile(id)); } catch (e) { } return json(200, { ok: true }); }
+  if (req.method === "POST") {
+    if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) { res.writeHead(415).end("json only"); return; }
+    const chunks = []; let size = 0, big = false;
+    req.on("data", d => { size += d.length; if (size > MAX_CHAT) { big = true; req.destroy(); } else chunks.push(d); });
+    req.on("end", () => {
+      if (big) return;
+      let inc; try { inc = cleanChat(id, JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch (e) { res.writeHead(400).end("bad json"); return; }
+      inc.session = "";   // sessions are recorded only by the helper itself, from the conversations it ran
+      const old = readChat(id), c = old ? cleanChat(id, old) : Object.assign({}, inc, { msgs: [], created: inc.created || Date.now() });
+      const by = new Map(c.msgs.map(m => [m.id, m])); let added = 0;
+      for (const m of inc.msgs) if (!by.has(m.id)) { by.set(m.id, m); added++; }
+      c.msgs = [...by.values()].sort((x, y) => x.t - y.t); if (!c.title) c.title = inc.title; if (!c.href) c.href = inc.href;
+      if (added || !old) { c.updated = Math.max(c.updated, inc.updated, Date.now() * !old); try { writeChat(c); } catch (e) { res.writeHead(500).end("could not save"); return; } }
+      json(200, { id, n: c.msgs.length, added });
     });
     return;
   }
@@ -560,6 +654,7 @@ const server = http.createServer((req, res) => {
   if (req.method === "OPTIONS") { res.writeHead(204).end(); return; }
   const [url, qs] = (req.url || "").split("?");
   if (url === "/api/notes" || url.startsWith("/api/notes/")) return notes(req, res, url, new URLSearchParams(qs || ""));
+  if (url === "/api/chats" || url.startsWith("/api/chats/")) return chats(req, res, url, new URLSearchParams(qs || ""));
   if (url === "/api/roadmap" || url === "/api/roadmap/state") return roadmap(req, res, url);
   if (url === "/api/kids/events" || url === "/api/kids/status") return kids(req, res, url);
   if (url === "/api/desk/state") return desk(req, res, url);

@@ -16,15 +16,51 @@
   window.LAB_HELPER = () => H;   // shared with the notebook (js/notes.js), which syncs through the same helper
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  let T = { session: null, msgs: [] };   // current conversation: msgs = [{role: "q"|"a"|"err", text, item}]
-  // Socratic discussion of one item (macro desk case or live question, deep question): its own thread, kept per item.
-  // disc = {kind, id, title, state(), subject?, moduleId?, anchor}; null = the ordinary Ask Claude conversation.
-  let disc = null;
-  const tkey = () => disc ? "lab-disc-" + disc.id : KEY;
-  const loadT = () => { T = { session: null, msgs: [] }; try { const s = JSON.parse(localStorage.getItem(tkey()) || "null"); if (s && Array.isArray(s.msgs)) T = s; } catch (e) { } };
-  loadT();
-  const persist = () => { try { localStorage.setItem(tkey(), JSON.stringify({ session: T.session, msgs: T.msgs.slice(-60) })); } catch (e) { } };
+  // Conversations: a list per lesson (or page, roadmap task, discussion item). The helper keeps every conversation on the computer
+  // (tools/ask-server.mjs, /api/chats), so every device sees the same history; this browser keeps a copy of the ones it opened.
+  // T = {id, scope, title, href, session, created, msgs: [{id, role: "q"|"a"|"err", text, item, model, t}]}
+  let disc = null;   // Socratic discussion of one item: {kind, id, title, state(), subject?, moduleId?, anchor}; null = ordinary Ask Claude
+  let T = null, pinned = false, showHist = false, histAll = false;   // pinned: an earlier conversation opened from History, kept until you leave the page
+  const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const cut = (v, n) => { v = String(v == null ? "" : v); return v.length > n ? v.slice(0, n) + "…" : v; };
+  const scopeNow = () => { if (disc) return "disc:" + disc.id; const c = ctx(); return c.noteId ? "ask:" + c.noteId : "ask:general"; };
+  const metaNow = () => { const c = ctx(); return disc ? { title: disc.title || disc.id, href: disc.anchor || "" } : { title: c.noteTitle || c.item || "General questions", href: c.href || "" }; };
+  const newChat = () => Object.assign({ id: "c" + rid(), scope: scopeNow(), session: null, created: Date.now(), msgs: [] }, metaNow());
+  const ls = { get(k) { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { } } };
+  const CUR = "lab-chat-cur", IDX = "lab-chat-idx", CK = id => "lab-chat-" + id, KEEP = 40;
+  function saveLocal(c) {
+    const copy = Object.assign({}, c, { msgs: c.msgs.filter(m => m.role !== "err").slice(-80) });
+    let idx = (ls.get(IDX) || []).filter(x => x !== c.id); idx.unshift(c.id);
+    idx.slice(KEEP).forEach(x => ls.del(CK(x))); idx = idx.slice(0, KEEP); ls.set(IDX, idx);
+    if (!ls.set(CK(c.id), copy)) { idx.slice(KEEP / 2).forEach(x => ls.del(CK(x))); ls.set(IDX, idx.slice(0, KEEP / 2)); ls.set(CK(c.id), copy); }   // storage full: keep fewer copies
+    const cur = ls.get(CUR) || {}; cur[c.scope] = c.id; ls.set(CUR, cur);
+  }
+  async function api(p, opt) {
+    opt = opt || {}; const headers = Object.assign({}, opt.headers); if (H.key) headers["x-lab-key"] = H.key;
+    const r = await fetch(H.url + p, Object.assign({}, opt, { headers, cache: "no-store" }));
+    if (!r.ok) throw new Error("helper " + r.status);
+    return r.json();
+  }
+  const fromServer = c => Object.assign(c, { session: c.session || null });
+  // The conversation for the page you are on: the one you used last here, else the newest one the helper has for it, else a new one.
+  function loadScope() {
+    const sc = scopeNow(), id = (ls.get(CUR) || {})[sc], c = id && ls.get(CK(id));
+    T = c && c.scope === sc ? c : newChat(); pinned = false;
+    const mine = T;
+    (async () => {
+      try {
+        let full = null;
+        if (c) full = await api("/api/chats/" + id).catch(() => null);
+        else { const list = await api("/api/chats?scope=" + encodeURIComponent(sc)); if (list.length) full = await api("/api/chats/" + list[0].id); }
+        if (full && T === mine && !busy) { T = fromServer(full); saveLocal(T); if (!$("#askPanel").hidden) draw(); }
+      } catch (e) { }
+    })();
+  }
   let busy = null, selection = "";
+  // Model for the next question (saved per device). The helper maps these keys to full model ids and refuses others.
+  const MKEY = "lab-ask-model", MODELS = [["opus", "Opus 5.6"], ["sonnet", "Sonnet 5.6 (faster)"], ["fable", "Fable 5.2 (hardest questions)"]];
+  let model = "opus"; try { const v = localStorage.getItem(MKEY); if (MODELS.some(m => m[0] === v)) model = v; } catch (e) { }
+  const modelName = id => { const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(id || ""); return m ? m[1][0].toUpperCase() + m[1].slice(1) + " " + m[2] + "." + m[3] : id; };
 
   /* ---- small Markdown renderer (maths and code are set aside first, so their symbols are left alone) ---- */
   function md(src) {
@@ -61,20 +97,74 @@
     const d = document.createElement("div"); d.className = "ask-msg " + m.role;
     if (m.role === "q") d.innerHTML = `${m.item ? `<small>${esc(m.item)}</small>` : ""}<p>${esc(m.text).replace(/\n/g, "<br>")}</p>`;
     else if (m.role === "err") d.innerHTML = m.text;
-    else { d.innerHTML = md(m.text); typeset(d); }
+    else { d.innerHTML = md(m.text); typeset(d); if (m.model) d.insertAdjacentHTML("beforeend", `<small class="ask-by">${esc(modelName(m.model))}</small>`); }
     return d;
   }
   function draw() {
-    const log = $("#askLog"); log.innerHTML = "";
+    if (!T || (!pinned && !busy && T.scope !== scopeNow())) loadScope();
+    const log = $("#askLog");
+    $("#askHist").textContent = showHist ? "Back to chat" : "History"; $("#askHist").setAttribute("aria-pressed", showHist ? "true" : "false");
+    if (showHist) { drawMeta(); drawHist(); return; }
+    log.innerHTML = "";
     if (!T.msgs.length && disc && disc.kind === "idea") log.innerHTML = `<p class="ask-empty"><b>Thinking an idea through.</b> Claude sees this idea card and will mostly ask questions: what exactly the claim is, why it might be true, what data could test it, what would kill it, and the smallest next step. Start by saying in a sentence or two why the idea caught your attention.</p>`;
     else if (!T.msgs.length && disc && disc.kind === "task") log.innerHTML = `<p class="ask-empty"><b>Học kèm việc này.</b> Claude biết bạn đang làm việc nào và đọc được tài liệu đang mở (nếu là PDF trên máy bạn). Hỏi thẳng chỗ chưa hiểu, bôi đen một đoạn rồi hỏi, nhờ lên kế hoạch cho buổi học, hoặc gõ “kiểm tra tôi” khi học xong một phần.</p>`;
     else if (!T.msgs.length && disc) log.innerHTML = `<p class="ask-empty"><b>Socratic mode.</b> Claude has the case file, answer key included, but will only ask questions and will not reveal anything you have not unlocked in the app. Start with your view in two or three sentences: what is happening, and what you would do.</p>`;
     else if (!T.msgs.length) log.innerHTML = `<p class="ask-empty">Ask anything about what you are reading. Claude Code on this computer reads the lesson files and answers here. Select text on the page first to ask about that passage.</p>`;
     T.msgs.forEach(m => log.appendChild(bubble(m)));
     log.scrollTop = log.scrollHeight;
-    const c = ctx(); $("#askCtx").textContent = disc ? `Discussing: ${disc.title}` : c.item ? `About: ${c.item}` : "No lesson open: a general question";
+    drawMeta();
+  }
+  function drawMeta() {
+    const c = ctx(); $("#askCtx").textContent = disc ? `Discussing: ${disc.title}` : pinned ? `Earlier conversation: ${T.title}` : c.item ? `About: ${c.item}` : "No lesson open: a general question";
     $("#askTitle").textContent = disc ? (disc.kind === "task" ? "Học kèm Claude" : "Socratic discussion") : "Ask Claude"; $("#askBack").hidden = !disc; $("#askSend").textContent = busy ? "Stop" : disc ? "Reply" : "Ask";
     $("#askSel").hidden = !selection; if (selection) $("#askSelT").textContent = selection.length > 90 ? selection.slice(0, 90) + "…" : selection;
+  }
+  // History: the conversations saved for this page (or for every page), newest first.
+  async function drawHist() {
+    const log = $("#askLog"), sc = scopeNow(), want = histAll;
+    log.innerHTML = `<div class="ask-hist"><div class="ask-row"><b>${want ? "All conversations" : "Conversations on this page"}</b><button class="btn small" type="button" data-hall>${want ? "Only this page" : "All pages"}</button></div><p class="meta">Loading…</p></div>`;
+    let list, offline = false;
+    try { list = await api("/api/chats" + (want ? "" : "?scope=" + encodeURIComponent(sc))); }
+    catch (e) {
+      offline = true;
+      list = (ls.get(IDX) || []).map(id => ls.get(CK(id))).filter(c => c && c.msgs && c.msgs.length && (want || c.scope === sc))
+        .map(c => ({ id: c.id, scope: c.scope, title: c.title, updated: c.msgs[c.msgs.length - 1].t || c.created, n: c.msgs.length, first: (c.msgs.find(m => m.role === "q") || {}).text || "" }));
+    }
+    if (!showHist || want !== histAll) return;
+    const when = t => t ? new Date(t).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+    log.querySelector(".ask-hist .meta").outerHTML = (offline ? `<p class="meta">The helper cannot be reached: these are the conversations saved in this browser.</p>` : "") +
+      (list.length ? `<ul class="ask-hl">${list.map(c => `<li${T && c.id === T.id ? ` class="on"` : ""}><button type="button" class="ask-ho" data-open="${esc(c.id)}"><span>${esc(cut(c.first, 140) || "(no question)")}</span><small>${want ? esc(c.title) + " · " : ""}${esc(when(c.updated))} · ${c.n} message${c.n === 1 ? "" : "s"}</small></button>${offline ? "" : `<button type="button" class="ask-hd" data-del="${esc(c.id)}" aria-label="Delete this conversation" title="Delete">✕</button>`}</li>`).join("")}</ul>`
+        : `<p class="meta">No saved conversations${want ? "" : " on this page"} yet.</p>`);
+  }
+  async function openChat(id) {
+    if (busy) return;
+    let c = null; try { c = await api("/api/chats/" + id); } catch (e) { c = ls.get(CK(id)); }
+    if (!c) return;
+    T = fromServer(c); pinned = T.scope !== scopeNow(); showHist = false; saveLocal(T); draw(); $("#askIn").focus();
+  }
+  async function delChat(id) {
+    if (!confirm("Delete this conversation? It is removed from every device.")) return;
+    try { await api("/api/chats/" + id, { method: "DELETE" }); } catch (e) { alert("The helper cannot be reached, so nothing was deleted."); return; }
+    ls.del(CK(id)); ls.set(IDX, (ls.get(IDX) || []).filter(x => x !== id));
+    if (T && T.id === id) { T = newChat(); pinned = false; }
+    drawHist();
+  }
+  // Once per browser: hand the history kept here before per-page conversations (one thread, plus one per discussion item) to the helper.
+  async function migrate() {
+    if (ls.get("lab-chat-migrated")) return;
+    const keys = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === KEY || /^lab-disc-[a-z0-9-]{1,80}$/.test(k)) keys.push(k); } } catch (e) { return; }
+    const h = k => { let x = 0; for (const ch of k) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return x.toString(36); };
+    try {
+      for (const k of keys) {
+        const s = ls.get(k); if (!s || !Array.isArray(s.msgs)) continue;
+        const now = Date.now(), msgs = s.msgs.filter(m => m && (m.role === "q" || m.role === "a") && m.text)
+          .map((m, i, all) => ({ id: "old" + String(i).padStart(4, "0"), role: m.role, text: String(m.text), item: m.item || "", t: now - (all.length - i) * 1000 }));
+        if (!msgs.length) continue;
+        const disc_ = k !== KEY, id = "cold" + (disc_ ? k.slice(9).replace(/[^a-z0-9]/g, "").slice(0, 24) : "ask") + h(k);
+        await api("/api/chats/" + id, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ scope: disc_ ? "disc:" + k.slice(9) : "ask:general", title: disc_ ? k.slice(9) : "Earlier questions (before conversations were kept per page)", created: msgs[0].t, updated: now, msgs }) });
+      }
+      ls.set("lab-chat-migrated", Date.now());
+    } catch (e) { }   // the helper is not running: try again next time
   }
   function open(on) {
     const p = $("#askPanel"); p.hidden = !on; $("#askBtn").setAttribute("aria-expanded", on ? "true" : "false");
@@ -129,14 +219,16 @@
   async function send(preset, label) {
     const input = $("#askIn"), q = String(preset || input.value).trim(); if (!q || busy) return;
     const c = ctx(), sel = selection;
-    T.msgs.push({ role: "q", text: preset ? (label || q) : q, item: c.item || "" }); if (!preset) input.value = ""; persist(); draw();
+    showHist = false; if (!T) loadScope();
+    const conv = T, qid = rid();
+    conv.msgs.push({ id: qid, role: "q", text: preset ? (label || q) : q, item: c.item || "", t: Date.now() }); if (!preset) input.value = ""; saveLocal(conv); draw();
     const log = $("#askLog"), live = document.createElement("div"); live.className = "ask-msg a live"; live.innerHTML = `<p class="ask-status">Starting Claude Code…</p>`; log.appendChild(live); log.scrollTop = log.scrollHeight;
     const ctl = new AbortController(); busy = ctl; $("#askSend").textContent = "Stop";
-    let text = "", timer = null, failed = null;
+    let text = "", timer = null, failed = null, by = "";
     const paint = () => { timer = null; const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80; live.innerHTML = md(text); typeset(live); if (near) log.scrollTop = log.scrollHeight; };
     try {
       const extra = disc ? { mode: "socratic", disc: { kind: disc.kind, id: disc.id, title: disc.title, subject: disc.subject, moduleId: disc.moduleId, state: (() => { try { return disc.state ? disc.state() : {}; } catch (e) { return {}; } })() } } : {};
-      const r = await fetch(H.url + "/api/ask", { method: "POST", headers: { "content-type": "application/json" }, signal: ctl.signal, body: JSON.stringify(Object.assign({ question: q, session: T.session, key: H.key, context: Object.assign({}, c, { selection: sel }) }, extra)) });
+      const r = await fetch(H.url + "/api/ask", { method: "POST", headers: { "content-type": "application/json" }, signal: ctl.signal, body: JSON.stringify(Object.assign({ question: q, label: preset ? (label || "") : "", qid, chat: { id: conv.id, scope: conv.scope, title: conv.title, href: conv.href }, model, session: conv.session, key: H.key, context: Object.assign({}, c, { selection: sel }) }, extra)) });
       if (!r.ok) throw new Error(r.status === 401 ? "The helper refused the key. Paste the helper address again (it is printed in the helper window)." : r.status === 429 ? "The helper is still answering another question." : `The helper answered ${r.status}.`);
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "";
       for (;;) {
@@ -145,7 +237,7 @@
         while ((i = buf.indexOf("\n")) >= 0) {
           const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
           const m = JSON.parse(line);
-          if (m.type === "start" || m.type === "done") { if (m.session) T.session = m.session; }
+          if (m.type === "start" || m.type === "done") { if (m.session) conv.session = m.session; if (m.model) by = m.model; }
           if (m.type === "status" && !text) live.innerHTML = `<p class="ask-status">${esc(m.text)}</p>`;
           else if (m.type === "text") { text += m.text; if (!timer) timer = setTimeout(paint, 120); }
           else if (m.type === "error") failed = m.message;
@@ -156,43 +248,47 @@
       else if (e instanceof TypeError) failed = "offline"; else failed = e.message;
     }
     clearTimeout(timer); busy = null; $("#askSend").textContent = disc ? "Reply" : "Ask"; selection = "";
-    if (text) T.msgs.push({ role: "a", text });
-    if (failed === "offline") T.msgs.push({ role: "err", text: `<p><b>The helper could not be reached${H.url === LOCAL ? " on this device" : " at " + esc(H.url)}.</b> On your computer, double-click <code>ask-claude.cmd</code> in the <code>learn-lab</code> folder, leave its window open, then ask again. If the browser asks whether this site may reach devices on your local network, choose Allow.</p><p>On a phone: turn Tailscale on, then set <b>Helper address</b> below to the address printed in the helper window.</p><button class="btn small" type="button" data-copy="${esc(promptText(q, c))}">Copy the question with its lesson context</button>` });
-    else if (failed && !(failed === "cancelled")) T.msgs.push({ role: "err", text: `<p>${esc(failed)}</p>` });
-    persist(); draw();
+    if (text) conv.msgs.push({ id: qid + "a", role: "a", text, model: by || undefined, t: Date.now() });
+    if (failed === "offline") conv.msgs.push({ role: "err", text: `<p><b>The helper could not be reached${H.url === LOCAL ? " on this device" : " at " + esc(H.url)}.</b> On your computer, double-click <code>ask-claude.cmd</code> in the <code>learn-lab</code> folder, leave its window open, then ask again. If the browser asks whether this site may reach devices on your local network, choose Allow.</p><p>On a phone: turn Tailscale on, then set <b>Helper address</b> below to the address printed in the helper window.</p><button class="btn small" type="button" data-copy="${esc(promptText(q, c))}">Copy the question with its lesson context</button>` });
+    else if (failed && !(failed === "cancelled")) conv.msgs.push({ role: "err", text: `<p>${esc(failed)}</p>` });
+    saveLocal(conv); draw();
   }
 
   function boot() {
     document.body.insertAdjacentHTML("beforeend", `
       <button id="askBtn" class="ask-fab" type="button" aria-controls="askPanel" aria-expanded="false">Ask Claude</button>
       <aside id="askPanel" class="ask-panel" aria-label="Ask Claude" hidden>
-        <header><b id="askTitle">Ask Claude</b><span class="ask-h-tools"><button class="btn small" id="askBack" type="button" hidden>Back to Ask</button><button class="btn small" id="askNew" type="button">New conversation</button><button class="icon-btn small" id="askClose" type="button" aria-label="Close">✕</button></span></header>
+        <header><b id="askTitle">Ask Claude</b><span class="ask-h-tools"><button class="btn small" id="askBack" type="button" hidden>Back to Ask</button><button class="btn small" id="askHist" type="button" aria-pressed="false">History</button><button class="btn small" id="askNew" type="button" title="Start a new conversation; the current one stays in History">New chat</button><button class="icon-btn small" id="askClose" type="button" aria-label="Close">✕</button></span></header>
         <div id="askLog" class="ask-log" aria-live="polite"></div>
         <form id="askForm" class="ask-form">
           <p class="meta" id="askCtx"></p>
           <p class="ask-sel" id="askSel" hidden><span>Selected: “<span id="askSelT"></span>”</span><button type="button" id="askSelX" aria-label="Drop the selected passage">✕</button></p>
           <textarea id="askIn" rows="3" placeholder="Your question…  (Ctrl+Enter to send)"></textarea>
           <details class="ask-set" id="askSet"><summary>Helper address</summary><p class="meta">Leave empty on the computer that runs the helper. On a phone, paste the address printed in the helper window.</p><div class="ask-row"><input id="askHelper" type="url" inputmode="url" autocomplete="off" placeholder="https://…ts.net/?key=…"><button class="btn small" type="button" id="askHelperSave">Save</button></div><p class="meta" id="askHelperMsg"></p></details>
-          <div class="ask-row"><span class="meta">Runs Claude Code on your computer, read-only.</span><button class="btn primary" id="askSend" type="submit">Ask</button></div>
+          <div class="ask-row"><label class="ask-model" title="Runs Claude Code on your computer, read-only. You can switch model in the middle of a conversation.">Model <select id="askModel">${MODELS.map(m => `<option value="${m[0]}"${m[0] === model ? " selected" : ""}>${m[1]}</option>`).join("")}</select></label><button class="btn primary" id="askSend" type="submit">Ask</button></div>
         </form>
         <div class="ask-grip" title="Drag to resize" aria-hidden="true"></div>
       </aside>`);
     const grab = () => { const s = String(window.getSelection ? window.getSelection() : "").trim(); if (s && s.length > 3) selection = s.slice(0, 4000); };
-    makeMovable();
+    makeMovable(); migrate();
     $("#askBtn").addEventListener("pointerdown", grab);
     $("#askBtn").addEventListener("click", () => open($("#askPanel").hidden));
     $("#askClose").addEventListener("click", () => open(false));
-    $("#askBack").addEventListener("click", () => { if (busy) busy.abort(); disc = null; loadT(); draw(); });
-    $("#askNew").addEventListener("click", () => { if (busy) busy.abort(); T = { session: null, msgs: [] }; selection = ""; persist(); draw(); $("#askIn").focus(); });
+    $("#askBack").addEventListener("click", () => { if (busy) busy.abort(); disc = null; showHist = false; loadScope(); draw(); });
+    $("#askHist").addEventListener("click", () => { showHist = !showHist; draw(); });
+    $("#askNew").addEventListener("click", () => { if (busy) busy.abort(); T = newChat(); pinned = false; showHist = false; saveLocal(T); selection = ""; draw(); $("#askIn").focus(); });
     const showH = () => { $("#askHelperMsg").textContent = H.url === LOCAL ? "Using this device (127.0.0.1)." : "Using " + H.url + (H.key ? " with a key." : " without a key."); };
     try { $("#askHelper").value = localStorage.getItem(HKEY) || ""; } catch (e) { } showH();
     $("#askHelperSave").addEventListener("click", () => { const ok = setHelper($("#askHelper").value); showH(); if (!ok) $("#askHelperMsg").textContent = "That is not a web address."; });
     $("#askHelper").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#askHelperSave").click(); } e.stopPropagation(); });
+    $("#askModel").addEventListener("change", e => { model = e.target.value; try { localStorage.setItem(MKEY, model); } catch (x) { } });
     $("#askSelX").addEventListener("click", () => { selection = ""; draw(); });
     $("#askForm").addEventListener("submit", e => { e.preventDefault(); if (busy) busy.abort(); else send(); });
     $("#askIn").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } e.stopPropagation(); });
-    $("#askLog").addEventListener("click", async e => { const b = e.target.closest("[data-copy]"); if (!b) return; try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied ✓"; } catch (x) { b.textContent = "Copy failed"; } });
-    window.addEventListener("hashchange", () => { if (disc && location.hash !== disc.anchor) { if (busy) busy.abort(); disc = null; loadT(); } if (!$("#askPanel").hidden) setTimeout(draw, 50); });
+    $("#askLog").addEventListener("click", async e => { const hb = e.target.closest("[data-hall],[data-open],[data-del]");
+      if (hb) { if (hb.hasAttribute("data-hall")) { histAll = !histAll; drawHist(); } else if (hb.dataset.open) openChat(hb.dataset.open); else delChat(hb.dataset.del); return; }
+      const b = e.target.closest("[data-copy]"); if (!b) return; try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied ✓"; } catch (x) { b.textContent = "Copy failed"; } });
+    window.addEventListener("hashchange", () => { if (disc && location.hash !== disc.anchor) { if (busy) busy.abort(); disc = null; loadScope(); } if (!busy) pinned = false; if (!$("#askPanel").hidden) setTimeout(draw, 50); });
     document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#askPanel").hidden) open(false); });
   }
   // Open the panel in Socratic mode for one item (called by js/desk.js and the deep-question pane).
@@ -201,13 +297,13 @@
     ask(text, label) {
       if (!text) return;
       if (busy) busy.abort();
-      const go = () => { disc = null; T = { session: null, msgs: [] }; selection = ""; open(true); send(text, label); };
+      const go = () => { disc = null; T = newChat(); pinned = false; showHist = false; selection = ""; open(true); send(text, label); };
       if (busy) setTimeout(go, 150); else go();
     },
     discuss(o) {
       if (!o || !/^[a-z0-9-]{1,80}$/.test(o.id || "")) return;
       if (busy) busy.abort();
-      disc = Object.assign({}, o, { anchor: location.hash }); loadT(); selection = o.selection ? String(o.selection).slice(0, 4000) : ""; open(true);
+      disc = Object.assign({}, o, { anchor: location.hash }); showHist = false; loadScope(); selection = o.selection ? String(o.selection).slice(0, 4000) : ""; open(true);
     }
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
