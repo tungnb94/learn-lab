@@ -1,0 +1,336 @@
+<p>This lesson belongs to the reading group Stanford CS329A, Self-Improving AI Agents (Autumn 2025), on verification. The course publishes no slides, so the source is four papers, taken in this order: Cobbe et al. (2021), "Training Verifiers to Solve Math Word Problems"; Lightman et al. (2023), "Let's Verify Step by Step"; Wang et al. (2023), "Math-Shepherd: Verify and Reinforce LLMs Step-by-step without Human Annotations"; and Saad-Falcon et al. (2025), "Shrinking the Generation-Verification Gap with Weak Verifiers", which introduces Weaver. They answer one question under progressively weaker supervision: given many candidate solutions, how do you pick a right one when you have final answers only, human step labels, automatic step labels, or almost no labels? Two sections add mathematics that the papers assume or skip, on best-of-$N$ with an imperfect verifier and on recovering verifier accuracies from agreement. They are marked as this lesson's own.</p>
+
+<h3>Generate, then rank (Cobbe et al. 2021, §2–4.2)</h3>
+<p>An earlier lesson showed that repeated sampling finds correct answers far more often than a majority vote can identify them. Cobbe et al. started this line of work in 2021, with a dataset built for the purpose. GSM8K has about 8,500 grade-school math word problems, 7,500 for training and 1,000 for test, each needing two to eight steps of basic arithmetic. The problems are simple, solutions are written in plain language, and fewer than 2% are estimated to have breaking errors. The models are from the GPT-3 family, with 6 and 175 billion parameters.</p>
+<p>The baseline is fine-tuning a generator on the solutions and sampling one answer at low temperature. It has an instructive weakness. During training, the test solve rate from one guess (test@1) keeps rising with epochs, even as test loss worsens. But the chance that one of 100 guesses is right (test@100) peaks within the first few epochs and then falls. The generator becomes overconfident: its samples concentrate on fewer distinct solutions, right or wrong. If you plan to sample many times, train the generator less than you would for single answers.</p>
+<p>The recipe the paper proposes, which later work inherits:</p>
+<ol>
+<li>Fine-tune a generator on the training set for two epochs.</li>
+<li>For every training problem, sample 100 solutions from it. Label each solution correct or incorrect by its final answer.</li>
+<li>Train a verifier for one epoch to predict that label, given the problem and the solution.</li>
+<li>At test time, sample 100 solutions at temperature 0.7, score each with the verifier, and return the highest-scoring one.</li>
+</ol>
+<p>The label is cheap, since it needs only the answer key. It is also noisy in one direction. A solution can reach the right number by wrong reasoning and be labeled correct. The verifier is therefore trained to predict "will match the key", which overlaps with "is sound" but is not identical.</p>
+<p><strong>Why should this work at all?</strong> The verifier is trained on the generator's own outputs, so it sees the actual errors this generator makes. And judging a completed solution can be easier than producing one: the verifier may use information from the whole solution, while the generator commits to each token without seeing what follows and cannot take a token back. The paper emphasizes this second point: a generator that makes one arithmetic slip has no mechanism to recover.</p>
+<p>The result: with the full training set, a 6B generator with a 6B verifier slightly outperforms a fine-tuned 175B generator. The authors describe this as about the same boost as a 30-fold increase in model size. On small training sets the advantage vanishes, because the verifier overfits to final answers instead of learning what wrong reasoning looks like.</p>
+
+<h3>Inside the verifier (Cobbe et al. 2021, §4.2–4.3 and App. E)</h3>
+<p>The verifier is a language model with one extra scalar output. In the paper this head is only a gain and a bias applied to the logit of a reserved token. Let $x$ be the problem, $s=(s_1,\dots,s_T)$ the tokens of a solution, and $y\in\{0,1\}$ its label. Two designs differ in where the score is read:</p>
+<ul>
+<li>A <strong>solution-level</strong> verifier makes one prediction after the whole solution.</li>
+<li>A <strong>token-level</strong> verifier predicts after every token, $v_t=v(x,s_{1:t})$, always against the same final label.</li>
+</ul>
+<p>The token-level objective, together with the usual language-modeling loss $L_{\text{LM}}$ that the paper keeps as an auxiliary task, is</p>
+$$L=L_{\text{LM}}+\sum_{t=1}^{T}\left(v_t-y\right)^2.$$
+<p>The authors use mean squared error and report that cross-entropy made little difference.</p>
+<p>What does a prediction at token $t$ mean, when the solution is unfinished? Squared error is minimized by the conditional mean, so with enough data</p>
+$$v_t^\ast=\mathbb E\left[y\mid x,s_{1:t}\right]=\Pr(\text{final answer correct}\mid x,s_{1:t}).$$
+<p>That is a value function: the probability that the generator, continuing from this prefix, ends at the right answer. (Cross-entropy has the same minimizer.) This reading will return twice, since step-level labels can be seen as measuring $v_t^\ast$ directly.</p>
+<p><strong>Which is better?</strong> The solution-level verifier learns faster at first, but overfits, and the token-level verifier ends higher and keeps improving late in training. The extra targets act as an auxiliary task that forces the model to follow the reasoning along the way. A verifier with only one label per solution can memorize solutions. Three further ablations:</p>
+<ul>
+<li>Training the verifier jointly with language modeling beats training on the verification loss alone. Understanding the distribution of solutions helps to judge them.</li>
+<li>With 20% dropout, the solution-level verifier improves until it nearly matches the token-level one. This supports overfitting as the main difference.</li>
+<li>If you can afford one large model, make it the generator. A 175B generator with a 6B verifier beats a 6B generator with a 175B verifier. The authors suggest that the verifier often relies on coarse cues that a small model can learn.</li>
+</ul>
+<p>Another finding concerns the form of the answer. When the 6B model is fine-tuned to output the final number without intermediate steps, the solve rate falls from 20.6% to 5.2%. The written steps are where the computation happens, and they give a verifier something to check.</p>
+
+<h3>More samples, then worse (Cobbe et al. 2021, §5.1)</h3>
+<p>How many samples should the verifier rank? Coverage only grows with $N$. Accuracy does not.</p>
+<p><strong>The picture.</strong> The horizontal axis is the number of completions per test problem, from 25 to 3,200 on a log scale; the vertical axis is the test solve rate of the 6B verifier. Read by eye, the curve rises from about 34.6% at 25 samples to 38.4% at 100 and a peak near 39.6% at 400, then falls to about 37.2% at 3,200. A second panel lets the top-ranked samples vote on the final answer. With 100 samples the best number of voters is around 3 to 5; with 3,200 it is around 30, and voting reaches about 43.8%, above the peak of the first panel.</p>
+<p>The authors' explanation is that searching more eventually finds adversarial solutions: wrong ones that fool the verifier. An earlier lesson described selection on a noisy score in general. Here we need the exact condition under which more samples hurt.</p>
+
+<h3>Best-of-N with an imperfect verifier: the mathematics</h3>
+<p>This section is this lesson's addition. Fix one problem. Each sample is correct with probability $p$ and receives a score $S$ from the verifier. Samples are independent, scores have a continuous distribution, and best-of-$N$ returns the sample with the highest score.</p>
+<div class="thm"><p><strong>Definition (calibration curve).</strong> $g(s)=\Pr(\text{correct}\mid S=s)$. If correct samples have score density $f_1$ and incorrect ones $f_0$, then by Bayes' rule</p>
+$$g(s)=\frac{p\,f_1(s)}{p\,f_1(s)+(1-p)\,f_0(s)}.$$</div>
+<div class="thm"><p><strong>Result (accuracy is the calibration at the maximum).</strong> Let $M_N$ be the highest of the $N$ scores. Then</p>
+$$\text{acc}(N)=\mathbb E\left[g(M_N)\right].$$
+<p>If $g$ is increasing, $\text{acc}(N)$ never decreases in $N$. As $N\to\infty$, $\text{acc}(N)$ tends to the limit of $g(s)$ as $s$ approaches the top of the score range, when this limit exists.</p>
+<p><em>Proof.</em> Condition on all scores. Samples are independent, so the correctness of the selected sample depends only on its own score, and equals 1 with probability $g(M_N)$. Take expectations. $M_{N+1}\ge M_N$ always, so $\mathbb E\,g(M_{N+1})\ge\mathbb E\,g(M_N)$ for increasing $g$. As $N\to\infty$, $M_N$ converges to the top of the range, and since $g$ is bounded the limit passes through the expectation. $\blacksquare$</p></div>
+<p>So accuracy can fall with $N$ only when $g$ turns down at high scores: when, above some level, a higher score means a <em>lower</em> chance of being right. Good average discrimination does not exclude this, because metrics on random samples say little about the top 0.1% of scores, and large $N$ looks only there.</p>
+<div class="ex"><p><strong>A rare kind of wrong answer.</strong> Let $p=0.3$. Correct samples score $\mathcal N(1.2,1)$, ordinary wrong ones $\mathcal N(0,1)$. Add a second kind of wrong answer that the verifier likes, scoring $\mathcal N(5,1)$, and let it be a fraction $\varepsilon=0.004$ of the wrong ones. Numerical integration gives:</p>
+<table>
+<thead><tr><th>$N$</th><th>1</th><th>4</th><th>16</th><th>32</th><th>64</th><th>100</th><th>256</th><th>1,024</th></tr></thead>
+<tbody>
+<tr><td>No adversarial kind</td><td>0.300</td><td>0.557</td><td>0.767</td><td>0.834</td><td>0.881</td><td>0.903</td><td>0.936</td><td>0.963</td></tr>
+<tr><td>$\varepsilon=0.004$</td><td>0.300</td><td>0.552</td><td>0.734</td><td>0.765</td><td>0.743</td><td>0.695</td><td>0.494</td><td>0.103</td></tr>
+</tbody></table>
+<p>At $N=4$ the two verifiers are almost indistinguishable. At $N=1{,}024$ one is excellent and the other useless. The calibration curve shows why. In the second case $g$ is 0.24 at the median score, 0.77 at the 95th percentile and 0.90 at the 99th, then 0.02 at the 99.9th.</p></div>
+<p>In the pure Gaussian case the log-odds are $\ln\frac{p}{1-p}+\mu s-\mu^2/2$ for a separation $\mu$, a rising line in $s$, so more samples always help. Any verifier with an exploitable blind spot adds a component that bends this line down at the top.</p>
+<p><strong>Where the peak lies.</strong> A three-tier model gives a formula. Each sample falls in one of three tiers: a wrong answer that outranks everything, with probability $h$; a correct answer that outranks ordinary wrong ones, with probability $b$; or an ordinary wrong answer. Best-of-$N$ is right when there is no sample in the top tier and at least one in the middle:</p>
+$$\text{acc}(N)=(1-h)^N-(1-h-b)^N.$$
+<p>The first term is the chance of not having met an adversarial answer; the second removes the case of having no correct one either. Treat $N$ as continuous and set the derivative to zero:</p>
+$$N^\ast=\frac{\ln\left[\dfrac{\ln(1-h-b)}{\ln(1-h)}\right]}{\ln\left[\dfrac{1-h}{1-h-b}\right]}.$$
+<div class="ex"><p><strong>Peak and collapse.</strong> With $b=0.02$ and $h=0.001$, accuracy is 0.020 at $N=1$, 0.181 at 10, 0.785 at 100, peaks at 0.819 near $N^\ast=151$, and falls to 0.670 at 400 and 0.368 at 1,000. Coverage meanwhile is 0.867 at 100 and above 0.999 at 400. Correct answers are 20 times more common than adversarial ones, and still lose, because one adversarial sample is enough.</p></div>
+<p>The remedy in the paper's second panel now makes sense. Best-of-$N$ uses only the top sample, so one bad sample decides. If the top $m$ samples vote on the final answer, an adversarial answer must supply several of the $m$ samples with the <em>same</em> wrong answer. When $N$ grows, the number of good samples near the top grows too, so $m$ can grow with it. This is why the best $m$ rises from about 3–5 at $N=100$ to about 30 at $N=3{,}200$.</p>
+
+<h3>Yes-or-no verifiers and the base rate</h3>
+<p>Many verifiers return a verdict instead of a score. Let the true-positive rate be $a$ and the false-positive rate be $b$. Return a random accepted sample, or any sample if none is accepted. With acceptance probability $q=pa+(1-p)b$,</p>
+$$\text{acc}(N)=\left[1-(1-q)^N\right]\frac{pa}{q}+(1-q)^N\,\frac{p(1-a)}{1-q}.$$
+<p>As $N\to\infty$ this converges to $pa/q$, the precision of the verifier on this problem. Such a verifier never makes accuracy fall with $N$ if $a\gt b$, but it stops helping once something has been accepted.</p>
+<div class="ex"><p><strong>Saturation.</strong> Take $p=0.2$, $a=0.9$, $b=0.2$. Accuracy is 0.200, 0.435, 0.511, 0.529 at $N=1,4,8,16$ and stays at 0.529, while coverage goes from 0.200 to 0.590, 0.832 and 0.972. Reducing $b$ from 0.2 to 0.02 raises the ceiling to 0.918. Raising $a$ to 1 with $b=0.2$ raises it only to 0.556.</p></div>
+<p>The ceiling depends on the problem's own $p$. Precision with $a=0.9$:</p>
+<table>
+<thead><tr><th>$p$ of the problem</th><th>false-positive rate 0.10</th><th>false-positive rate 0.01</th></tr></thead>
+<tbody>
+<tr><td>0.20</td><td>0.69</td><td>0.96</td></tr>
+<tr><td>0.05</td><td>0.32</td><td>0.83</td></tr>
+<tr><td>0.01</td><td>0.08</td><td>0.48</td></tr>
+</tbody></table>
+<p>The problems that need many samples are those with small $p$, and there the verifier's false-positive rate must be small compared with $p$. If success rates across problems follow the Beta(0.3, 3) distribution used in the previous lesson, the ceilings averaged over the benchmark are 0.30, 0.58 and 0.78 for false-positive rates of 0.1, 0.01 and 0.001. More samples lower the price of a missed correct answer to nothing and leave the price of a false acceptance untouched. A verifier for repeated sampling should be tuned for precision, not for balanced accuracy. The Weaver authors make the same observation in their appendix.</p>
+<div class="ex"><p><strong>Finance: extracting figures from filings.</strong> An agent reads the text of 10-K filings and returns diluted earnings per share. The verifier compares the value with the number tagged in the filing's public XBRL data and accepts if they match within a cent. Suppose it accepts correct values with probability 0.98 (tags are sometimes missing or scaled) and wrong ones with probability 0.05 (basic and diluted figures often coincide or nearly so, and prior-year numbers match for some firms). On a clean filing where the agent is right 60% of the time, an accepted value is right with probability 0.967. On a messy filing where it is right 5% of the time, 0.508. Both are "verified". Reporting one precision number for the whole panel hides that errors concentrate in the messy filings, which are often small or restating firms.</p></div>
+
+<h3>Outcome and process supervision (Lightman et al. 2023, §1–2)</h3>
+<p>Cobbe's verifier learns from one label per solution. Lightman et al. compare it with a verifier that learns from a label per step, using human labels, on the harder MATH dataset.</p>
+<div class="thm"><p><strong>Definition (outcome and process reward models).</strong> An <em>outcome reward model</em> (ORM) is trained to predict whether a solution's final answer is correct. A <em>process reward model</em> (PRM) is trained to predict whether each step of a solution is correct.</p></div>
+<p>Write a solution as steps $s_1,\dots,s_K$. The ORM gives one probability $r_s$ and has a label $y_s$; the PRM gives $r_i$ after each step and has labels $y_i$. The log-likelihoods, to be maximized, are</p>
+$$\ell_{\text{ORM}}=y_s\ln r_s+(1-y_s)\ln(1-r_s),$$
+$$\ell_{\text{PRM}}=\sum_{i=1}^{K}\left[y_i\ln r_i+(1-y_i)\ln(1-r_i)\right].$$
+<p>(This notation is that of Math-Shepherd, which prints the expressions as losses without a minus sign. The training loss is the negative.) In Lightman's implementation the ORM is Cobbe's token-level verifier, read at the final token. The PRM classifies each step as positive, negative or neutral at the last token of the step.</p>
+<p><strong>What the extra labels buy: credit assignment.</strong> A wrong solution usually has several correct steps and one mistake. The ORM is told only that something is wrong. It must work out where from comparing many solutions. The PRM is told where.</p>
+<div class="ex"><p><strong>Gradients on one wrong solution (this lesson's illustration).</strong> A four-step solution has its error in step 3. A model currently gives every step probability 0.9. Suppose an outcome model forms $P=\prod_ir_i=0.656$ and is trained with the label "wrong". Its log-likelihood is $\ln(1-P)$, and the derivative with respect to the logit $z_i$ of step $i$ is $-P(1-r_i)/(1-P)=-0.19$ for all four steps. It pushes the three good steps down as hard as the bad one. With step labels, the derivative is $1-r_i=+0.1$ for each of the good steps and $-r_3=-0.9$ for the bad one. The real ORM is not a product of step scores, but it faces the same ambiguity.</p></div>
+<p>Two details of the labeling policy:</p>
+<ul>
+<li><strong>Labels stop at the first incorrect step.</strong> After an error, whether a later step is "correct" is hard to define. Stopping also makes the comparison fair and simple. For a correct solution, the PRM learns only that every step is correct, the same as an ORM would infer. For a wrong solution, the PRM learns that there is an error <em>and where the first one is</em>. That location is the entire informational advantage, and it costs labelers little, since they must find an error anyway.</li>
+<li><strong>Neutral</strong> is for steps that are technically valid but misleading or ambiguous. It postpones the decision: at test time neutral can be counted as positive or negative.</li>
+</ul>
+<p>With labels up to the first error at step $e$, the sum in $\ell_{\text{PRM}}$ runs to $e$ and not to $K$. For step probabilities $0.95,0.9,0.3$ and an error at step 3, $\ell_{\text{PRM}}=\ln0.95+\ln0.9+\ln0.7=-0.51$.</p>
+
+<h3>From step scores to a solution score (Lightman et al. 2023, §2.6 and App. F)</h3>
+<p>To rank solutions, the PRM's step scores must become one number. There are three natural choices.</p>
+<ul>
+<li><strong>Product:</strong> $\prod_ir_i$, the probability that all steps are correct if step errors were independent given the text. This is the paper's main choice.</li>
+<li><strong>Minimum:</strong> $\min_ir_i$, the weakest link.</li>
+<li><strong>Last step:</strong> the score after the final step, sensible when step labels measure the chance of finishing correctly, as in a value function.</li>
+</ul>
+<p>Read as a chain of conditional probabilities, the product needs no independence. If $r_i$ is the probability that step $i$ is correct given that all earlier ones are, then $\Pr(\text{all correct})=\prod_ir_i$ exactly. Labeling only up to the first error estimates precisely these conditional probabilities.</p>
+<p>The product has a side effect: it penalizes length.</p>
+<div class="ex"><p><strong>Length and the product.</strong> If every step of a correct solution scores 0.98, the product is 0.904 for 5 steps, 0.817 for 10, 0.668 for 20 and 0.545 for 30. Compare a sound 20-step solution (0.668) with a 4-step solution that has one doubtful step, $0.98^3\times0.7=0.659$. The two are tied. Under the minimum they score 0.98 and 0.70. The minimum ignores length but also ignores how many doubtful steps there are, and it reacts to a single noisy score.</p></div>
+<p>With 1,860 samples per problem the paper finds little difference between them:</p>
+<table>
+<thead><tr><th></th><th>Neutral counted as positive</th><th>Neutral counted as negative</th></tr></thead>
+<tbody>
+<tr><td>Product</td><td>78.2%</td><td>77.4%</td></tr>
+<tr><td>Minimum</td><td>77.6%</td><td>77.8%</td></tr>
+</tbody></table>
+<p>On 500 problems a proportion near 0.78 has a standard error of about 1.8 points, so these four numbers do not separate the rules. Later papers made other choices: Math-Shepherd uses the minimum, and Snell et al., in the previous lesson, use the last step, which performed best with their soft labels. (Math-Shepherd says it takes the minimum "following" Lightman et al. The text of Lightman et al. gives the product as its rule and the minimum as an alternative with nearly the same score.) The right aggregation depends on what the step label means.</p>
+
+<h3>Collecting the labels: PRM800K (Lightman et al. 2023, §2.4)</h3>
+<p>The released dataset, PRM800K, has 800,000 step labels on 75,000 solutions to 12,000 problems. The solutions come from a generator fine-tuned from GPT-4, first trained to write its solution as separate lines so that steps can be labeled. Because the MATH training set is small, 4,500 of the MATH test problems were moved to training, and evaluation uses the remaining 500. Anyone comparing with results on the full test set should know this.</p>
+<p>Which solutions should humans label? If solutions are shown at random, most are obviously right or obviously wrong, and a label teaches the model little. The authors therefore show labelers <strong>convincing wrong-answer</strong> solutions: those the current PRM ranks highly but whose final answer is wrong. On such a solution the PRM must have made a mistake somewhere, so the label is sure to be informative. The PRM is retrained as data arrives, ten times in all, and each version selects the next batch.</p>
+<p>In terms of the calibration curve, this is a search for the places at the top of the score range where $g(s)$ is low, and it collects labels exactly there. It attacks the cause of the drop at large $N$.</p>
+
+<h3>Results of process supervision (Lightman et al. 2023, §3–6)</h3>
+<p>All methods select from the same samples, up to 1,860 per problem, on the 500 test problems:</p>
+<table>
+<thead><tr><th>Selector</th><th>Solved at best-of-1860</th></tr></thead>
+<tbody>
+<tr><td>Majority vote</td><td>69.6%</td></tr>
+<tr><td>ORM</td><td>72.4%</td></tr>
+<tr><td>PRM</td><td>78.2%</td></tr>
+</tbody></table>
+<p>The PRM is ahead at every $N$, and the gap to the ORM widens as $N$ grows. A comparison of the training sets is needed before crediting process supervision. The ORM was trained on 100 uniform samples per problem, about ten times more solutions than the PRM, while the PRM's data was actively selected. The two differ in more than the type of label.</p>
+<p><strong>A controlled comparison.</strong> To isolate the effect, the authors run a small-scale study in which the large PRM plays the role of the human labeler. Small models are trained on the same solutions with three kinds of label: step labels from the large PRM, a solution-level label also derived from the large PRM, and the final-answer label. Performance is in that order at every data size. The gap between the first two is the value of localizing the error. The gap between the last two is the cost of false positives in final-answer labels, that is, solutions that arrive at the right number by wrong steps.</p>
+<p><strong>Active learning.</strong> In the same small-scale setting, choosing mostly convincing wrong-answer solutions (80% of each batch, with the rest being the most convincing of the remaining samples) reaches the same performance with about 2.6 times fewer labels than uniform sampling. Retraining the selector iteratively, as in the real data collection, gave unstable results in this study, and the authors could not show that it helped.</p>
+<p><strong>Out of distribution.</strong> On recent AP and AMC exam questions, with best-of-100:</p>
+<table>
+<thead><tr><th>Exam</th><th>Problems</th><th>ORM</th><th>PRM</th><th>Majority vote</th></tr></thead>
+<tbody>
+<tr><td>AP Calculus</td><td>45</td><td>68.9</td><td>86.7</td><td>80.0</td></tr>
+<tr><td>AP Chemistry</td><td>60</td><td>68.9</td><td>80.0</td><td>71.7</td></tr>
+<tr><td>AP Physics</td><td>45</td><td>77.8</td><td>86.7</td><td>82.2</td></tr>
+<tr><td>AMC 10/12</td><td>84</td><td>49.1</td><td>53.2</td><td>32.8</td></tr>
+<tr><td>Aggregate</td><td>234</td><td>63.8</td><td>72.9</td><td>61.3</td></tr>
+</tbody></table>
+<p>The PRM leads on each. With 45 to 84 questions per exam the individual rows have standard errors of 5 points or more, so the aggregate is the row to read. Note that on the three AP exams the ORM is <em>below</em> majority vote. A learned verifier off its training distribution can be worse than counting.</p>
+<p><strong>By difficulty.</strong> An appendix splits the test problems into five groups. On the easiest group the ORM's performance drops slightly as $N$ increases, and the PRM's does not. The authors attribute the drop to adversarial examples for the ORM. On easy problems almost every sample is correct, so a larger $N$ has little to add and only brings more chances to meet the rare sample that fools the ORM. In the tier model above, $b$ is already near one and only $h$ matters.</p>
+<p><strong>Conflicting evidence.</strong> An earlier study by Uesato et al. (2022) found that outcome and process supervision led to similar final accuracy on GSM8K. Lightman et al. explain the apparent conflict by the scale of supervision. Their data-scaling curve shows a small amount of process supervision performing like a large amount of outcome supervision, which agrees with the earlier result, and process supervision pulling ahead once much more of it is collected. They also note that MATH is considerably harder than GSM8K. Math-Shepherd adds the observation that GSM8K needs fewer steps per problem, so an outcome label already carries most of the information there.</p>
+<p>Process supervision has a second benefit that accuracy does not show. A step-level verdict can be inspected. When the PRM rejects a solution, it points at a line, and a person can check that line.</p>
+
+<h3>Step labels without humans (Wang et al. 2023, Math-Shepherd, §3.1–3.3)</h3>
+<p>Human step labels are expensive and tied to the generator they were collected on. Math-Shepherd replaces the labeler with simulation, based on a different definition of a good step.</p>
+<div class="thm"><p><strong>Definition (quality of a step as potential).</strong> The quality of step $s_i$ is its potential to lead to the correct final answer: the chance that a solution continued from $s_1,\dots,s_i$ ends at the correct answer $a^\ast$.</p></div>
+<p>This is the value function met in Cobbe's token-level verifier. There it was learned from one outcome per solution; here it is measured by experiment at each step. A <em>completer</em> model continues the partial solution $N$ times, giving final answers $a_1,\dots,a_N$. Two estimates follow:</p>
+$$\textbf{hard:}\quad y_{s_i}^{\text{HE}}=\mathbf 1\{\text{some }a_j=a^\ast\},\qquad\textbf{soft:}\quad y_{s_i}^{\text{SE}}=\frac1N\sum_{j=1}^N\mathbf 1\{a_j=a^\ast\}.$$
+<pre>Problem: 3 boxes with 4 pens each, 5 pens removed. How many remain?   a* = 7
+Step 1: 3 * 4 = 12 pens in total.     completions: 7  7  7  9     HE 1   SE 0.75
+Step 2: 12 + 5 = 17 pens remain.      completions: 17 17 7  17    HE 1   SE 0.25
+Step 3: The answer is 17.             completions: 17 17 17 17    HE 0   SE 0.00</pre>
+<p>In this made-up trace step 2 is wrong, but one completion noticed the error and corrected it. The hard label calls the step good. The soft label is low but not zero.</p>
+<p><strong>The two labels as estimators (this lesson's analysis).</strong> Let $v$ be the true probability that the completer reaches $a^\ast$ from this prefix. Then $N\,y^{\text{SE}}$ is binomial, so the soft label is unbiased for $v$ with standard deviation $\sqrt{v(1-v)/N}$, at most 0.18 at $N=8$. The hard label is one with probability</p>
+$$\Pr(y^{\text{HE}}=1)=1-(1-v)^N,$$
+<p>which is the coverage formula of the previous lesson. More completions make it more likely that a bad step is rescued once and labeled good. The hard label therefore has two errors that move in opposite directions: a good step missed, with probability $(1-v_g)^N$, and a bad step passed, with probability $1-(1-v_b)^N$.</p>
+<div class="ex"><p><strong>There is a best number of completions for hard labels.</strong> Suppose 70% of steps are good with $v_g=0.6$, and 30% are bad with $v_b=0.08$. The accuracy of the hard label against the truth is</p>
+<table>
+<thead><tr><th>$N$</th><th>1</th><th>2</th><th>4</th><th>8</th><th>16</th><th>64</th></tr></thead>
+<tbody><tr><td>Label accuracy</td><td>0.696</td><td>0.842</td><td>0.897</td><td>0.854</td><td>0.779</td><td>0.701</td></tr></tbody></table>
+<p>At $N=4$ only 2.6% of good steps are missed, but 28% of bad ones pass. At $N=16$, 74% of bad steps pass. In the limit every step is labeled good and the accuracy is the share of good steps, 0.70.</p></div>
+<p>The paper observes this pattern. On 160 steps annotated by hand, hard labels from a 70B completer agree with humans on 86% at $N=4$, and agreement declines for larger $N$ because of false positives. The quality of soft labels, measured by cross-entropy, keeps improving with $N$. The verifiers trained on the two kinds of labels perform about the same, and the authors use hard labels with $N=8$, partly because a yes-or-no label fits a standard language-model training pipeline.</p>
+<p>The definition differs from Lightman's in a deeper way. "Correct step" is a property of the text. "Potential" is a property of the text <em>and the completer</em>. A strong completer rescues bad steps; a weak one fails after good ones. A true but useless step ("let us consider the problem") keeps its potential and is labeled good. The ablation confirms the dependence: labels from a completer that is weak on these problems, because it was not trained on them, are much worse.</p>
+
+<h3>Building and using the verifier (Math-Shepherd, §3.4–4)</h3>
+<p>The pipeline uses open models. Generators of 7B and 13B parameters write 15 solutions per training problem. A 7B model (LLemma) completes each step 8 times. The result is about 170,000 labeled solutions for GSM8K and 270,000 for MATH, about four times the size of PRM800K according to the authors. The cost moves from people to compute. If a solution had 6 steps on average (an assumption for scale), 270,000 solutions would need $270{,}000\times6\times8\approx13$ million completions.</p>
+<p>At test time a solution's score is the minimum over its step scores. The paper also combines the verifier with voting. For solutions $S_1,\dots,S_N$ with final answers $a_1,\dots,a_N$,</p>
+$$\hat a=\arg\max_a\sum_{i=1}^{N}\mathbf 1\{a_i=a\}\cdot\text{RM}(p,S_i).$$
+<p>This is self-consistency weighted by the reward model, the same rule that Snell et al. call best-of-$N$ weighted. It protects against the single adversarial sample, since one high score cannot beat many moderate ones, and against the popular wrong answer, since low scores discount its votes. It fails when the correct answer is too rare to compete with the total.</p>
+<p>Results with 256 samples (accuracy in %, GSM8K / MATH500):</p>
+<table>
+<thead><tr><th>Selector</th><th>LLaMA2-70B</th><th>LLemma-34B</th><th>DeepSeek-67B</th></tr></thead>
+<tbody>
+<tr><td>Self-consistency (majority)</td><td>88.0 / 39.4</td><td>82.6 / 44.2</td><td>88.2 / 45.4</td></tr>
+<tr><td>ORM</td><td>91.8 / 40.4</td><td>90.0 / 43.7</td><td>92.6 / 45.3</td></tr>
+<tr><td>Voting weighted by ORM</td><td>92.0 / 42.0</td><td>89.6 / 45.4</td><td>92.4 / 47.0</td></tr>
+<tr><td>Math-Shepherd (PRM)</td><td>93.2 / 44.5</td><td>90.9 / 46.0</td><td>93.3 / 47.0</td></tr>
+<tr><td>Voting weighted by PRM</td><td>92.4 / 45.2</td><td>89.7 / 47.3</td><td>92.5 / 48.1</td></tr>
+</tbody></table>
+<p>The step-level verifier beats the outcome-level one everywhere. The paper also reports that on MATH its automatic labels give a better verifier than the human labels of PRM800K. The authors put this down to quantity and to distribution: PRM800K was collected on GPT-4 solutions, and the generators here are open models. It does not show that automatic labels are more accurate than human ones. Combining with voting helps on MATH and hurts slightly on GSM8K. On the easier dataset the verifier is already reliable, and mixing in votes brings back the bias of the majority. On the harder one the verifier is noisier, and pooling helps. The same trade between trusting a score and trusting a count appears in each paper of this lesson.</p>
+<p>A case from the paper shows what the ORM misses. Two solutions to one problem are scored. The sound one gets step scores beginning 0.99 and 0.85 from the PRM and 0.73 from the ORM. The faulty one gets 0.99, 0.53, 0.38, 0.38 from the PRM, falling at the step where the reasoning breaks, and 0.84 from the ORM. The ORM would return the wrong solution.</p>
+
+<h3>The verifier as a training signal (Math-Shepherd, §3.5, §4.1 and §5)</h3>
+<p>The same step scores can train the generator. In <strong>step-by-step PPO</strong> the reward model gives a reward at the end of each step rather than one reward at the end of the solution. The benefit is again credit assignment: the policy update is told which step to encourage. An earlier lesson covered the policy-gradient background; here only the verification side matters. Greedy accuracy of Mistral-7B:</p>
+<table>
+<thead><tr><th>Training</th><th>GSM8K</th><th>MATH</th></tr></thead>
+<tbody>
+<tr><td>Supervised only</td><td>77.9</td><td>28.6</td></tr>
+<tr><td>+ rejection-sampling fine-tuning</td><td>79.0</td><td>29.9</td></tr>
+<tr><td>+ PPO with the ORM</td><td>81.8</td><td>31.3</td></tr>
+<tr><td>+ step-by-step PPO with Math-Shepherd</td><td>84.1</td><td>33.0</td></tr>
+</tbody></table>
+<p>There is a warning in the follow-up test. After reinforcement learning, ranking the improved generator's samples with the reward model alone falls below plain self-consistency on MATH (41.1 against 42.3). The authors' explanation is that the original reward model is no longer strong enough for the improved generator. A reading in the terms used here: training against a score raises the share $h$ of samples that please the verifier without being right, so the generator moves to where the verifier is least reliable. A verifier used as a reward must be renewed as the policy changes.</p>
+<p>Further observations from the paper's analysis:</p>
+<ul>
+<li><strong>Relative size matters.</strong> A 70B reward model keeps improving selection as the number of candidates grows; a 7B reward model shows a declining trend. A small reward model judging a large generator can do worse than self-consistency. This looks different from Cobbe's advice to put the parameters in the generator. The settings differ: grade-school arithmetic in 2021 against stronger generators on harder problems, where shallow cues no longer separate right from wrong.</li>
+<li><strong>Process labels use data better.</strong> With 10,000 training instances the PRM is about 4 points ahead of the ORM.</li>
+<li><strong>A shift test.</strong> On a Hungarian national exam with 33 questions and 100 points, the same generator scores 46 with greedy decoding, 54 with ORM selection and 63 with the PRM. One exam is one draw, so this is an indication and not a measurement.</li>
+</ul>
+
+<h3>The generation-verification gap (Saad-Falcon et al. 2025, Weaver, §1–4.1)</h3>
+<p>The last paper starts from the usual practical position: many reward models and LLM judges can be downloaded, none is reliable on your task, and there are almost no labels.</p>
+<div class="thm"><p><strong>Definition (generation-verification gap).</strong> For a generator, a selection method and $K$ samples per query, the gap is Pass@$K$ minus the success rate of the method: the fraction of queries where a correct response was generated but not returned.</p></div>
+<p><strong>Notation.</strong> There are $n$ queries, $K$ responses to each and $m$ verifiers. Verifier $k$ gives response $j$ to query $i$ a score $s_{ijk}$, and $y_{ij}\in\{0,1\}$ is the unknown correctness. A selection rule returns the response with the highest combined score $f(q_i,r_{ij})$. There is a small labeled development set, about 1% of the evaluation size, which means 5 to 10 queries.</p>
+<p>The obvious combination is the plain average, $f=\frac1m\sum_ks_{ijk}$. It assumes that verifiers are equally good. In the paper's collection of 33 verifiers, reward models and judges between 7B and 72B, success rates of individual verifiers differ by up to 37.5 points. Averaging lets the poor ones dilute the good ones.</p>
+<div class="ex"><p><strong>Averaging can lose to one member.</strong> Three verifiers have independent errors and accuracies 0.9, 0.55 and 0.55. A majority of the three is right with probability 0.748, well below 0.9. Weighted voting with log-odds weights uses $\ln(0.9/0.1)=2.20$ and $\ln(0.55/0.45)=0.20$, so the two weak ones together (0.40) can never overrule the strong one, and accuracy is 0.9. With three verifiers at 0.8 each, a majority reaches 0.896. Pooling helps when members are comparable and independent. Otherwise the weights are what matters.</p></div>
+<p>With enough labels, weights can be learned: the paper finds that keeping only the best verifiers beats the naive average by 3.6 points on average and a supervised weighted ensemble by 7.8, up to 11.2 on one dataset. These use the labels of the evaluation data and are upper references. With labels for only 1% of the data, the accuracy of the supervised weights falls by about 20% on average. The question is how to get good weights with almost no labels.</p>
+
+<h3>Weak supervision: a latent-variable model (Weaver, §4.2 and App. B)</h3>
+<p>Weak supervision is a method for combining noisy labeling sources without ground truth. Treat the true label as a hidden variable and each verifier's binary verdict as a noisy observation of it.</p>
+<p><strong>The model.</strong> For a random query-response pair, let $Y\in\{0,1\}$ be correctness with $\Pr(Y=1)=\pi$, and let $S_k\in\{0,1\}$ be the verdict of verifier $k$. Its two unknown parameters are</p>
+$$a_k=\Pr(S_k=1\mid Y=1),\qquad b_k=\Pr(S_k=1\mid Y=0),$$
+<p>the true-positive and false-positive rates. (The paper parameterizes the second by the true-negative rate $1-b_k$.) The key assumption is that verdicts are independent <em>given</em> $Y$.</p>
+<p>Without it, the joint distribution of $m$ verdicts needs $2^m-1$ numbers per class. With it, $m$ per class suffice, and Bayes' rule gives the ensemble score</p>
+$$f=\Pr(Y=1\mid S_1,\dots,S_m)=\frac{\pi\prod_k\Pr(S_k\mid Y=1)}{\pi\prod_k\Pr(S_k\mid Y=1)+(1-\pi)\prod_k\Pr(S_k\mid Y=0)}.$$
+<p>In log-odds this is a weighted vote:</p>
+$$\ln\frac{f}{1-f}=\ln\frac{\pi}{1-\pi}+\sum_{k}\left[S_k\ln\frac{a_k}{b_k}+(1-S_k)\ln\frac{1-a_k}{1-b_k}\right].$$
+<p>A "yes" counts for $\ln(a_k/b_k)$ and a "no" for $\ln\frac{1-a_k}{1-b_k}$. A verifier with $a_k=b_k$ contributes zero. The two weights differ in size, so a verifier can be informative when it rejects and nearly silent when it accepts.</p>
+<p><strong>How can $a_k,b_k$ be estimated without labels?</strong> From agreement. If two verifiers are independent given $Y$ and still agree more than chance, the agreement must come through $Y$. The observable moments are</p>
+$$\Pr(S_i=1)=\pi a_i+(1-\pi)b_i,\qquad\Pr(S_i=1,S_j=1)=\pi a_ia_j+(1-\pi)b_ib_j\quad(i\ne j).$$
+<p>The paper writes these, for all combinations of verdicts, as a matrix equation. Let $O$ be the $2m\times2m$ matrix of joint frequencies of verdict pairs, $\mu$ the $2m\times2$ matrix of conditional probabilities $\Pr(S_k=s\mid Y=y)$, and $P=\text{diag}(1-\pi,\pi)$. The model implies $O=\mu P\mu^\top$ outside the blocks that pair a verifier with itself. The parameters are fitted by gradient descent on</p>
+$$\min_\mu\ \left\|O_{\text{off-diag}}-(\mu P\mu^\top)_{\text{off-diag}}\right\|^2+\left\|\text{diag}(O)-\mu P\mathbf 1\right\|^2.$$
+<p>The first term matches pairwise agreement and the second the marginals. The class balance $\pi$ is taken from the small labeled set. Apart from that and a threshold, no labels are used.</p>
+
+<h3>Why agreement identifies accuracy: a closed form</h3>
+<p>The optimization hides a simple identity. This section derives it for three verifiers, using the triplet argument known from the weak-supervision literature; the paper itself relies on the matrix objective.</p>
+<div class="thm"><p><strong>Result (three conditionally independent verifiers).</strong> Let $\delta_k=a_k-b_k$, $\mu_k=\Pr(S_k=1)$ and $C_{ij}=\text{Cov}(S_i,S_j)$. If verdicts are independent given $Y$, then for $i\ne j$</p>
+$$C_{ij}=\pi(1-\pi)\,\delta_i\delta_j.$$
+<p>Hence, if $\delta_1,\delta_2,\delta_3$ are nonzero,</p>
+$$\delta_1^2=\frac{C_{12}\,C_{13}}{\pi(1-\pi)\,C_{23}},\qquad b_k=\mu_k-\pi\delta_k,\qquad a_k=\mu_k+(1-\pi)\delta_k,$$
+<p>and similarly for $\delta_2,\delta_3$. The solution is unique once the sign of one $\delta_k$ is known.</p>
+<p><em>Proof.</em> By the law of total covariance, $C_{ij}=\mathbb E[\text{Cov}(S_i,S_j\mid Y)]+\text{Cov}(\mathbb E[S_i\mid Y],\mathbb E[S_j\mid Y])$. The first term is zero by conditional independence. In the second, $\mathbb E[S_i\mid Y]=b_i+\delta_iY$, so the covariance is $\delta_i\delta_j\text{Var}(Y)=\pi(1-\pi)\delta_i\delta_j$. Then $C_{12}C_{13}/C_{23}=\pi(1-\pi)\delta_1^2$. The marginal $\mu_k=b_k+\pi\delta_k$ gives $b_k$, and $a_k=b_k+\delta_k$. If $(\delta_1,\delta_2,\delta_3)$ solves the covariance equations, so does its negative, and no other vector does. $\blacksquare$</p></div>
+<p>The sign ambiguity is real. A world in which all three verifiers are good and one in which all three are reliably wrong produce the same agreement. An outside fact must break the tie, and the usual one is that most verifiers are better than random. The paper notes this requirement.</p>
+<div class="ex"><p><strong>Recovering three verifiers from unlabeled verdicts.</strong> Let $\pi=0.4$ and take true rates $a=(0.9,0.8,0.7)$, $b=(0.2,0.3,0.4)$. What an observer sees without labels:</p>
+<ul>
+<li>Marginals: $\mu=(0.48,\ 0.50,\ 0.52)$.</li>
+<li>Joint acceptance rates: 0.324 for the pair (1,2), 0.300 for (1,3), 0.296 for (2,3).</li>
+<li>Covariances: $C_{12}=0.324-0.48\times0.50=0.084$, $C_{13}=0.0504$, $C_{23}=0.036$.</li>
+</ul>
+<p>With $\pi(1-\pi)=0.24$, $\delta_1^2=0.084\times0.0504/(0.24\times0.036)=0.49$, so $\delta_1=0.7$. Then $b_1=0.48-0.4\times0.7=0.2$ and $a_1=0.9$. The same steps give verifiers 2 and 3 exactly. The marginals alone suggested nothing: all three accept about half of the responses.</p>
+<p>The weights are 1.50 for a yes and −2.08 for a no from verifier 1, 0.98 and −1.25 from verifier 2, 0.56 and −0.69 from verifier 3. Posteriors for some patterns:</p>
+<table>
+<thead><tr><th>Verdicts (1, 2, 3)</th><th>Plain average</th><th>$\Pr(Y=1\mid S)$</th></tr></thead>
+<tbody>
+<tr><td>yes, yes, yes</td><td>1.00</td><td>0.93</td></tr>
+<tr><td>yes, yes, no</td><td>0.67</td><td>0.80</td></tr>
+<tr><td>yes, no, yes</td><td>0.67</td><td>0.60</td></tr>
+<tr><td>no, yes, yes</td><td>0.67</td><td>0.28</td></tr>
+<tr><td>yes, no, no</td><td>0.33</td><td>0.30</td></tr>
+<tr><td>no, no, no</td><td>0.00</td><td>0.01</td></tr>
+</tbody></table>
+<p>The plain average cannot distinguish the three middle rows. The weighted score ranks them 0.80, 0.60, 0.28, and it prefers one yes from the strong verifier to two from the weak ones.</p></div>
+<p><strong>How much data does this need?</strong> The estimate divides by $C_{23}$, the covariance of the two weakest verifiers, so it is unstable when they are near random. In a simulation of this example by this lesson, the estimate of $\delta_1$ (true value 0.7) falls between 0.53 and 0.97 in 90% of runs with 500 independent responses, and now and then is far off or undefined because the estimated $C_{23}$ comes out near zero or negative. Its standard deviation is 0.036 with 5,000 responses and 0.011 with 50,000. Responses to one query share its difficulty and are not independent, so the effective sample is smaller than the count of responses. Unlabeled data is cheap here, which is what makes the method practical.</p>
+
+<h3>When the independence assumption fails</h3>
+<p>Verifiers trained on similar data share mistakes. Two reward models that both like long answers agree on long wrong answers. The method reads agreement as evidence of accuracy, so shared error looks like skill.</p>
+<div class="ex"><p><strong>Two correlated verifiers take over (this lesson's example).</strong> Keep the rates above, but let verifiers 2 and 3 share errors, adding 0.06 to $C_{23}$, which becomes 0.096. Marginals and the other covariances are unchanged. The formulas now give $\delta=(0.43,\ 0.82,\ 0.49)$ instead of $(0.7,0.5,0.3)$: the best verifier appears the worst and the middle one nearly perfect, with an estimated true-positive rate of 0.99. The swing in log-odds between a yes and a no goes from 3.58 to 1.84 for verifier 1, and from 2.23 to 6.15 for verifier 2. The ensemble now follows the pair that agrees with itself.</p></div>
+<p>There are three defenses. Choose verifiers with different training data and methods. Drop near-duplicates before fitting. And check the fitted accuracies against the small labeled set: if a verifier is estimated at 0.99 and is right on 7 of 10 labeled responses, the model is misspecified. The paper reports low average pairwise correlations between raw scores, between 0.021 and 0.037 depending on dataset and generator size, and shows that binarizing and dropping verifiers weakens the remaining dependence further. A low average can still hide a few strongly dependent pairs, and correlation of scores is not the same as dependence given $Y$.</p>
+<p>In a finance pipeline the point is concrete. Suppose three checks validate an extracted balance-sheet figure: an accounting identity (assets equal liabilities plus equity), a match with the filing's XBRL tag, and an LLM judge that rereads the table. The first two fail for different reasons. Two LLM judges reading the same broken text conversion of a table would fail together, and counting them as two votes would be a mistake.</p>
+
+<h3>Making it work on real verifiers (Weaver, App. B.2–B.4)</h3>
+<p>The model assumes binary verdicts from verifiers that are mostly better than random. Raw reward models offer neither. The paper adds three steps.</p>
+<ul>
+<li><strong>Normalize and binarize.</strong> Reward models have different output scales. Scores are rescaled to $[0,1]$ by minimum and maximum, then cut at a threshold. The threshold is tuned on the small labeled set, and matters: with 70B generations, average accuracy is 79.0% at a fixed threshold of 0.5, 84.5% when tuned with 1% of labels and 87.5% with 5% or more. In the vocabulary above, the threshold sets each verifier's trade between $a_k$ and $b_k$.</li>
+<li><strong>Drop uninformative verifiers.</strong> A verifier that accepts nearly everything has $a_k\approx b_k\approx1$ and only adds noise to the fit. If the class balance is between 20% and 80%, verifiers with acceptance rates outside that range are removed. With fewer than 20% positives, those accepting more than 80% are removed; with more than 80% positives, those accepting fewer than 20%. Average accuracy goes from 79.4% to 85.2%, and on GPQA from 52.0% to 72.7%. This needs no labels beyond the class balance.</li>
+<li><strong>Cluster by difficulty.</strong> A verifier can be good on easy queries and bad on hard ones, so $a_k,b_k$ are not constants. Fitting a separate model for each difficulty group helps with the 8B generator (4.8 points) and hardly at all with the 70B one (about 1). In the paper the groups use the true ratio of correct responses, which is not available in deployment, so this is an indication of what could be gained.</li>
+</ul>
+<p>The last point also reveals a hidden source of dependence. If difficulty varies, two verifiers that are independent given $Y$ <em>and</em> difficulty are dependent given $Y$ alone, because both fail on the hard queries. Clustering is a way of restoring the assumption.</p>
+
+<h3>Results and scaling (Weaver, §5)</h3>
+<p>With Llama 3.3 70B Instruct as generator and 100 samples per query:</p>
+<table>
+<thead><tr><th>Method</th><th>MATH500</th><th>GPQA Diamond</th><th>MMLU College</th><th>MMLU Pro</th><th>Average</th></tr></thead>
+<tbody>
+<tr><td>First sample</td><td>78.0</td><td>42.9</td><td>82.6</td><td>69.9</td><td>68.4</td></tr>
+<tr><td>Majority vote</td><td>83.0</td><td>47.4</td><td>84.1</td><td>74.4</td><td>72.2</td></tr>
+<tr><td>Best single reward model on RewardBench</td><td>78.2</td><td>49.7</td><td>86.0</td><td>77.0</td><td>72.7</td></tr>
+<tr><td>Plain average of the top 10 reward models</td><td>75.4</td><td>41.3</td><td>88.1</td><td>71.4</td><td>69.1</td></tr>
+<tr><td>Weaver</td><td>93.4</td><td>72.1</td><td>94.9</td><td>90.2</td><td>87.7</td></tr>
+<tr><td>o3-mini, one sample</td><td>94.4</td><td>74.0</td><td>92.2</td><td>86.0</td><td>86.7</td></tr>
+<tr><td>Oracle (Pass@100)</td><td>98.6</td><td>81.0</td><td>96.0</td><td>92.0</td><td>91.9</td></tr>
+</tbody></table>
+<p>From the averages, majority vote closes $(72.2-68.4)/(91.9-68.4)=16\%$ of the gap between the first sample and the oracle, and Weaver closes 82%. The plain average of ten good reward models is worse than the best one alone and, on MATH and GPQA, worse than the first sample. With an 8B generator the averages are 47.2% for the first sample, 57.2% for majority, 70.0% for Weaver and 97.4% for the oracle. The gap there remains large: a weaker generator has more problems with small $p$, where the base-rate argument is hardest on any verifier.</p>
+<p>The paper's percentages for the improvement over majority vote differ between sections (12.3%, 13.5%, 15.5% and 16.0% appear). The table above gives $87.7-72.2=15.5$ points. The 16.0 comes from a second table whose majority-vote row for the same generator is lower (71.6% on average, 44.9% on GPQA). Quote a table and not a headline. The comparison with o3-mini is also not one of equal cost: one side uses 100 generations and dozens of verifier models per query.</p>
+<p><strong>Scaling in the number of samples.</strong> As $K$ grows (to 128 on MATH500 and MMLU Pro, to 1,024 on GPQA Diamond), majority vote, self-verification and multi-agent verification level off after a few generations. The plain average keeps improving, but more slowly than Weaver, which stays closest to the oracle curve over the range tested. The appendix describes this with a model like the one earlier in this lesson. Selection succeeds when a correct response exists and the best correct response outscores the best incorrect one, and the paper fits the product</p>
+$$\text{Selection@1}(K)\approx\exp\left(-\zeta K^{-\alpha}\right)\cdot\left[1-(1-\pi)^{K^{\gamma}}\right].$$
+<p>The first factor is coverage, rising with $K$ by the power law of the previous lesson. The second is the chance that the top-scoring response is correct given that a correct one exists; $\pi$ and $\gamma$ are fitted for each selection method, and $\gamma$ sets how quickly the verifier's part improves with $K$. In the terms of this lesson, the second factor would fall with $K$ when incorrect scores have the heavier upper tail, and a better ensemble thins that tail.</p>
+<p><strong>Scaling in the number of verifiers.</strong> Weaver improves on the best single verifier by up to 8.5 points as members are added, with diminishing returns that the authors attribute to correlated biases. It is better to add a different verifier than to ask the same one again: more models give average gains of 5.4 points for reward models and 6.1 for judges, against 0.8 and 1.1 for more scores from one model. Resampling one judge averages away its random noise. Its systematic bias stays, and that is the larger part. An earlier lesson made the same point about ensembles of judges.</p>
+
+<h3>Distilling the ensemble, and checking the savings (Weaver, §6)</h3>
+<p>Running dozens of verifiers of up to 72B parameters on 100 responses per query costs more than generating them. The paper trains a single small model, a 396-million-parameter ModernBERT cross-encoder that reads query and response together, to predict the ensemble's posterior $\Pr(Y=1\mid S)$. The targets are Weaver's own outputs, so no ground truth is needed. The split is 80% of the data for training and 20% for evaluation.</p>
+<p>The distilled model keeps nearly all of the accuracy: 98.7% of Weaver's according to the abstract, 98.2% according to the section itself. The headline saving is "up to 99.97%" of verification compute. Check it against the numbers printed in the same section. The full ensemble costs 35.35 exaFLOPs per query (100 samples), and the cross-encoder 1.01. The saving implied is</p>
+$$1-\frac{1.01}{35.35}=97.1\%,$$
+<p>a factor of 35. A saving of 99.97% would be a factor above 3,000, and the same sentence of the paper speaks of more than three orders of magnitude. The caption of the paper's Figure 5 gives 97.3%, close to the division and not to the headline. The statements cannot all be right as printed, and the paper does not say which quantity is misprinted. The ratio of parameter counts, 0.4 billion against some thirty verifiers of 7 to 72 billion each, is well over 500 to one and would fit the headline; the printed FLOP figures fit 97%. Quote the saving as "between 97% and 99.97%, depending on which of the paper's figures is right".</p>
+<p>Two conditions apply. Distillation needs many labeled-by-ensemble examples from the target domain: on GPQA the distilled model gets 42.6% when trained on 5% of the data, no better than taking the first sample, and 71.8% with 80%. And a small model that imitates the ensemble inherits its blind spots, including the shared ones, and adds its own when the generator changes. It is a fast version of the verifier for a fixed setting.</p>
+
+<h3>Choosing a verifier: what the four papers say together</h3>
+<p>The four papers form a ladder of supervision.</p>
+<table>
+<thead><tr><th>What you have</th><th>Verifier</th><th>Label meaning</th><th>Main weakness</th></tr></thead>
+<tbody>
+<tr><td>Answer key for training problems</td><td>ORM (Cobbe)</td><td>final answer matches</td><td>right answers by wrong reasoning; no location of the error</td></tr>
+<tr><td>Human step labels</td><td>PRM (Lightman)</td><td>step is correct</td><td>cost; tied to the generator it was collected on</td></tr>
+<tr><td>Answer key plus compute</td><td>automatic PRM (Math-Shepherd)</td><td>step can still lead to the answer</td><td>depends on the completer; false positives grow with $N$ for hard labels</td></tr>
+<tr><td>Many off-the-shelf verifiers, a handful of labels</td><td>weighted ensemble (Weaver)</td><td>latent, inferred from agreement</td><td>shared errors look like accuracy</td></tr>
+</tbody></table>
+<p>Whatever the rung, four measurements belong in the evaluation of a verifier.</p>
+<ol>
+<li><strong>Accuracy as a function of $N$, to beyond the $N$ you will use.</strong> A drop is the sign of a blind spot at the top of the score range. A single number at $N=8$ cannot show it.</li>
+<li><strong>Precision among the highest-scored samples, by problem difficulty.</strong> Averages over random samples describe the wrong region.</li>
+<li><strong>The gap to the oracle</strong> on a set with known answers. If coverage is the limit, improve the generator; if the gap is wide, improve the verifier.</li>
+<li><strong>Comparison with majority vote</strong> on the same samples. It is free, and several learned verifiers in these papers lose to it when off distribution.</li>
+</ol>
+<p>And one maintenance rule: a verifier is valid for the generator it was trained on. PRM800K did not transfer to PaLM 2 in the previous lesson, and Math-Shepherd's model fell behind voting after the generator was trained against it. When the generator changes, measure again.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Cobbe et al. set the recipe: fine-tune a generator briefly, sample 100 solutions per training problem, label by final answer, train a verifier, return the top-ranked sample. A 6B verifier with a 6B generator slightly beats a fine-tuned 175B model.</li>
+<li>A token-level verifier learns a value function, the chance that a prefix ends correctly. It overfits less than one with a single prediction per solution.</li>
+<li>Best-of-$N$ accuracy equals $\mathbb E[g(M_N)]$, the calibration curve at the maximum score. It falls with $N$ only if the highest scores belong disproportionately to wrong answers. A tiny rate of such answers is enough, and voting among the top $m$ samples is a remedy.</li>
+<li>For a yes-or-no verifier, accuracy converges to precision, $pa/(pa+(1-p)b)$. On hard problems the false-positive rate must be small relative to $p$.</li>
+<li>An ORM has one label per solution; a PRM has one per step, supervised up to the first error. The extra information is where the error is. At best-of-1860 on MATH the scores are 78.2% for the PRM, 72.4% for the ORM and 69.6% for majority vote, though the two training sets differ.</li>
+<li>Step scores combine by product, minimum or last step. The product penalizes length. In Lightman's test the differences are within noise.</li>
+<li>Labeling convincing wrong answers is about 2.6 times more data-efficient than uniform sampling in the small-scale study.</li>
+<li>Math-Shepherd labels a step by completing it $N$ times. The soft label is an unbiased estimate of the step's value; the hard label is one with probability $1-(1-v)^N$, so its false positives grow with $N$.</li>
+<li>Voting weighted by reward scores helps where the verifier is noisy and can hurt where it is already good. Training a generator against a verifier wears the verifier out.</li>
+<li>Weaver treats correctness as hidden and verifiers as conditionally independent noisy votes. Agreement gives accuracy: $C_{ij}=\pi(1-\pi)\delta_i\delta_j$, and three verifiers determine each $\delta_k$ up to a common sign.</li>
+<li>Shared errors break the method, because agreement is read as skill. Diversity, pruning and a check against a few labels are the safeguards.</li>
+<li>With a 70B generator Weaver averages 87.7% against 72.2% for majority vote and 91.9% for the oracle. The distilled 400M model keeps about 98% of that. The paper's printed FLOP counts (35.35 against 1.01 exaFLOPs) imply a compute saving of about 97%, which does not match its headline 99.97%; the paper does not resolve the difference.</li>
+</ul>

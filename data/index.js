@@ -104,5 +104,7 @@ window.LAB_FILES = [
   "ai-system-design/q/asd-prompt-rag-agents.js",
   "ai-system-design/q/asd-finetune-data.js",
   "ai-system-design/q/asd-inference-arch.js",
-  "ai-system-design/q/asd-cases.js"
+  "ai-system-design/q/asd-cases.js",
+  "ai-agents/r/agt-applications.js",
+  "ai-agents/r/agt-self-improving.js"
 ];

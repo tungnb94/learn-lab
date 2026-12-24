@@ -1,0 +1,311 @@
+<p>This lesson covers, in order: Boyd, Busseti, Diamond, Kahn, Koh, Nystrup &amp; Speth (2017), <em>Multi-Period Trading via Convex Optimization</em>, §4.7 (convexity and solution times), §4.8 (using single-period optimization) and §7.1–§7.3 (examples), with the timing remarks of §7.5; Boyd, Johansson, Kahn, Schiele &amp; Schmelzer (2024), <em>Markowitz Portfolio Construction at Seventy</em>, §4.4 (back-testing and parameter tuning) and §5 (numerical experiments); and the way the cvxportfolio package organizes the same work. The model, cost functions and notation are those of an earlier lesson: weights $w_t$, normalized trades $z_t$, cost $a|z|+k|z|^{3/2}$ with $k=b\sigma(V/v)^{-1/2}$, borrow fee $s$. Subsections marked "not in the source" are additions. All paper results quoted here use <em>synthetic</em> forecasts built from realized returns, so their levels say nothing about achievable performance.</p>
+
+<h3>Convexity and solution times (Boyd et al. 2017, §4.7)</h3>
+<p>The single-period problem is convex when the risk and cost functions are convex, the constraint sets are convex, and the self-financing equality is relaxed to an inequality or replaced by $\mathbf{1}^Tz_t=0$. Then general solvers find the global solution quickly and reliably. The source gives a rule for how quickly: about</p>
+$$100\,nk^2\ \text{flops}$$
+<p>for an interior-point method, with $n$ assets and $k$ factors, and with $k$ replaced by $n$ if there is no factor model. The rule is meant to hold with leverage limits, $3/2$-power costs and trading limits included.</p>
+<h4>Where $nk^2$ comes from (operation count, not in the source)</h4>
+<p>An interior-point method solves the problem in a few tens of iterations, nearly independent of size. Each iteration solves one linear system (a Newton step), and that system determines the cost. Look at its matrix term by term.</p>
+<ul>
+<li><strong>Per-asset terms.</strong> Spread, $3/2$-power cost, borrow fee, position and trade limits all involve one asset at a time. Each may need a few auxiliary variables, but these also belong to one asset and can be eliminated asset by asset in $O(1)$ operations. What remains is a positive diagonal matrix $\Lambda\in\mathbf{R}^{n\times n}$.</li>
+<li><strong>Coupling terms.</strong> Budget, leverage and turnover each couple the assets through one sum. Each adds one dense row. Let there be $p$ of them, a small number.</li>
+<li><strong>Risk.</strong> With $\tilde F=F(\Sigma^{\text f})^{1/2}$, the term $\|\tilde F^Tw\|_2^2+w^TDw$ adds a multiple of $\tilde F\tilde F^T$ (rank $k$) and a diagonal matrix, which is absorbed in $\Lambda$.</li>
+</ul>
+<p>So, up to scaling, the system matrix is $\Lambda+GG^T$ with $G\in\mathbf{R}^{n\times m}$ and $m=k+p$. By the matrix inversion lemma,</p>
+$$(\Lambda+GG^T)^{-1}g=\Lambda^{-1}g-\Lambda^{-1}G\,\big(I+G^T\Lambda^{-1}G\big)^{-1}G^T\Lambda^{-1}g.$$
+<table><thead><tr><th>Step</th><th>Structured, flops</th><th>Dense $\Sigma$, flops</th></tr></thead><tbody>
+<tr><td>Form the matrix</td><td>$nm^2$ (symmetric, $m\times m$)</td><td>$O(n^2)$</td></tr>
+<tr><td>Cholesky factorization</td><td>$\frac13m^3$</td><td>$\frac13n^3$</td></tr>
+<tr><td>Solve</td><td>$O(nm)$</td><td>$2n^2$</td></tr>
+<tr><td>Dominant term</td><td>$nk^2$</td><td>$\frac13n^3$</td></tr></tbody></table>
+<p>Per iteration the ratio is $n^2/(3k^2)$. Multiplying $nk^2$ by a few tens of iterations and a small factor for the auxiliary variables gives a coefficient of the order of 100. Most convex terms in common use are either separable or add a few dense rows, which is why "realistic" constraints do not change the order. What does change it is a dense covariance, or many overlapping group constraints. The worst-case risk over several scenario covariances is the exception named by the source: each scenario brings its own factor block.</p>
+<h4>What the rule implies</h4>
+<ul>
+<li>$n=1500$, $k=50$: $100\cdot1500\cdot2500=3.75\times10^8$ flops, under half a second at a conservative $10^9$ flops per second.</li>
+<li>$n=4500$, $k=100$: $3\times4=12$ times longer. Linear in assets, quadratic in factors.</li>
+<li>Five years of daily back-tests for 64 parameter choices means $5\times250\times64=80{,}000$ solves. On 64 threads that is under 10 minutes.</li>
+<li>If the objective is quadratic and there are only linear equality constraints, no iterations are needed. One structured solve with coefficient near 2 suffices, about 50 times faster.</li>
+</ul>
+<p>The source mentions two extremes: a GPU operator-splitting solver (POGS) handling $100{,}000$ assets and $1000$ factors in a few seconds, and generated code (CVXGEN) solving 30 assets in well under a millisecond.</p>
+<div class="ex"><p><strong>Measured times (own run, not from the papers).</strong> CVXPY 1.9.2 with Clarabel 0.11.1 on an Intel Core i5-14500 desktop that was also running other work. Problem: random factor data, spread and $3/2$-power costs, $\mathbf{1}^Tz=0$, leverage at most 3. The entries are median solver times over three random instances; compile time is excluded. "Dense" passes $\Sigma$ as a full matrix, "factor" uses $\tilde F$ and $D$. The last column replaces the $3/2$ power by a square, in the factor form (one instance).</p>
+<table><thead><tr><th>$n$</th><th>$k$</th><th>dense (s)</th><th>factor (s)</th><th>factor, quadratic cost (s)</th></tr></thead><tbody>
+<tr><td>250</td><td>20</td><td>0.20</td><td>0.035</td><td>0.010</td></tr>
+<tr><td>500</td><td>20</td><td>0.61</td><td>0.080</td><td>0.020</td></tr>
+<tr><td>1000</td><td>20</td><td>2.29</td><td>0.18</td><td>0.045</td></tr>
+<tr><td>2000</td><td>20</td><td>9.08</td><td>0.39</td><td>0.11</td></tr>
+<tr><td>4000</td><td>20</td><td>not run</td><td>0.95</td><td>0.42</td></tr>
+<tr><td>2000</td><td>40</td><td>not run</td><td>0.51</td><td>0.15</td></tr>
+<tr><td>2000</td><td>80</td><td>not run</td><td>0.84</td><td>0.29</td></tr>
+<tr><td>2000</td><td>160</td><td>not run</td><td>3.88</td><td>1.31</td></tr></tbody></table>
+<p>Iteration counts stayed between 22 and 33 at every size, as assumed above. A repeat of the whole table on the same machine gave times within about 30% of these, so read ratios, not second decimals. (For $n\ge1000$ the solver returned a "reduced accuracy" status on at least one instance. A spot check at $n=1000$ gave the same objective to nine digits in both forms.)</p>
+<p>The speedup at $n=2000$, $k=20$ is 23 times, far less than the $n^2/(3k^2)\approx3300$ of the flop count. The reason is instructive. $nk^2$ is only $8\times10^5$ flops per iteration, less than a millisecond, whereas a structured iteration took about 15 ms. At small $k$ the time goes into bookkeeping for thousands of small cones, which costs $O(n)$ with a large constant. The $k^2$ law appears only when $k$ is large: from $k=80$ to $160$ the time grew 4.6 times, from 20 to 40 only 1.3 times. Flop counts give the asymptotic law; for sizes you actually use, measure.</p></div>
+<h4>Nonconvexity</h4>
+<p>The source's advice on nonconvex constraints (minimum trade sizes, limits on the number of names, round lots) is to avoid them. In production, with one solve a day, they can be afforded. In back-tests they make the parameter searches of this lesson impractical. Usually the intention (few small trades) can be met by a convex cost. If not, solve the convex problem, fix the discrete choices it suggests, and solve again. A later lesson treats these methods.</p>
+
+<h3>Using single-period optimization (Boyd et al. 2017, §4.8)</h3>
+<h4>Multipliers as knobs</h4>
+<p>Cost and risk terms are inspired by models of real costs and real risk. The source's position is that inside the optimizer they are better seen as controls, set to whatever produces good behavior in back-tests and stress tests. This gives the working form of the problem:</p>
+<div class="thm"><p><strong>SPO with hyperparameters.</strong></p>
+$$\begin{array}{ll}\text{maximize} & \hat r_t^Tz_t-\gamma^{\text{trade}}\hat\phi_t^{\text{trade}}(z_t)-\gamma^{\text{hold}}\hat\phi_t^{\text{hold}}(w_t+z_t)-\gamma^{\text{risk}}\psi_t(w_t+z_t)\\ \text{subject to} & \mathbf{1}^Tz_t=0,\quad z_t\in\mathcal Z_t,\quad w_t+z_t\in\mathcal W_t.\end{array}\qquad(4.9)$$</div>
+<ul>
+<li>$\gamma^{\text{trade}}$ controls turnover. The source reads $1/\gamma^{\text{trade}}$ as the number of periods over which the cost of a trade is amortized.</li>
+<li>Scaling only the spread term changes <em>how often</em> each asset trades, since that term creates the no-trade region. Scaling the $3/2$ term changes <em>how large</em> trades are. A quadratic term can be added to discourage large trades further, whether or not true costs are quadratic.</li>
+<li>$\gamma^{\text{hold}}$ controls the willingness to hold shorts. A quadratic penalty on shorts discourages large ones, even if the real fee is linear.</li>
+<li>A liquidation-cost term, with its own multiplier, keeps the portfolio out of illiquid names even when no liquidation is planned.</li>
+</ul>
+<p>The source compares this with machine learning, where loss and regularizer come from a simplified model and their relative weight is chosen by validation on unseen data. The comparison also carries the warning: the weight must be judged on data <em>not</em> used to choose it.</p>
+<h4>Why the best multipliers differ from 1 (not in the source)</h4>
+<p>If the forecasts and cost estimates were right and the world lasted one period, $\gamma^{\text{trade}}=1$ would be optimal. There are three separate reasons why it is not.</p>
+<p><strong>1. The horizon is wrong.</strong> SPO compares a <em>one-period</em> gain with a cost that is paid once to enter and once to leave. Suppose the forecast for an asset today is $m$ and expected forecasts decay by a factor $\varphi$ per period, $\mathbf{E}_t\,m_{t+j}=\varphi^jm$. Buying one more dollar, holding it while the signal decays and finally selling it earns $m\sum_{j\ge0}\varphi^j=m/(1-\varphi)$ and pays the spread twice. Ignoring risk and impact, the trade is worthwhile if</p>
+$$\frac{m}{1-\varphi}\gt2a\iff m\gt2(1-\varphi)\,a.$$
+<p>SPO buys when $m\gt\gamma^{\text{trade}}a$. The two rules agree for</p>
+$$\gamma^{\text{trade}}\approx2(1-\varphi).$$
+<p>A one-day signal ($\varphi=0$) asks for $\gamma^{\text{trade}}=2$, the round-trip cost. A signal with $\varphi=0.5$ asks for 1, and a persistent one with $\varphi=0.95$ for $0.1$. So the return-forecast horizon and $\gamma^{\text{trade}}$ are two versions of one parameter. This is also the amortization reading above, with the exit included. A multi-period optimizer (a later lesson) makes the adjustment itself.</p>
+<p><strong>2. The forecasts are overstated.</strong> Dividing the objective of (4.9) by a constant $q$ does not change the solution. Therefore using forecasts that are $q$ times too large with multipliers $(\gamma^{\text{trade}},\gamma^{\text{hold}},\gamma^{\text{risk}})$ is the same as using correct forecasts with multipliers divided by $q$. If signals are twice too strong, all three tuned multipliers double. The tuned level of the multipliers therefore also measures the calibration of the alpha.</p>
+<p><strong>3. Regularization.</strong> The optimizer picks trades whose forecast net gain is large, and these are disproportionately trades whose forecast errors are positive. Exaggerated costs remove the marginal trades, where this selection effect is worst. The same mechanism returns below, one level up, when we select parameters.</p>
+<div class="ex"><p><strong>The horizon effect in a simulation (own run, not in the source).</strong> Twenty assets with a one-factor risk model and 500 days. The forecast is the <em>exact</em> conditional mean, an AR(1) process with coefficient $\varphi$, so reasons 2 and 3 are absent. The spread and impact models are also correct, except that realized volume differs randomly from its forecast. Half-spread 5 bp, $b=1$, volumes 1 to 5 times portfolio value, leverage at most 3, $\gamma^{\text{risk}}=10$, $\gamma^{\text{hold}}=1$. The entries are the annualized expected net return divided by ex-ante volatility (using conditional means instead of realized returns removes most of the noise).</p>
+<table><thead><tr><th>$\varphi$ (daily forecast s.d.)</th><th>$\gamma^{\text{trade}}=0.1$</th><th>0.25</th><th>0.5</th><th>1</th><th>2</th><th>4</th><th>$2(1-\varphi)$</th></tr></thead><tbody>
+<tr><td>0 (35 bp)</td><td>$-20.9$</td><td>$-10.9$</td><td>$-2.5$</td><td>1.30</td><td><strong>1.45</strong></td><td>0.77</td><td>2</td></tr>
+<tr><td>0.5 (25 bp)</td><td>$-7.4$</td><td>$-0.9$</td><td>2.02</td><td><strong>2.14</strong></td><td>1.32</td><td>0.59</td><td>1</td></tr>
+<tr><td>0.95 (10 bp)</td><td>2.76</td><td><strong>3.09</strong></td><td>2.66</td><td>1.59</td><td>0.40</td><td>0.05</td><td>0.1</td></tr></tbody></table>
+<p>The best multiplier falls with persistence, as the rule predicts, and the size is roughly right: 2 against 2, 1 against 1, and $0.25$ against $0.1$. This is one simulated path of 500 days per row, so differences between neighboring columns of a few tenths are not reliable. With $\gamma^{\text{risk}}=3$ or $30$ the best grid value is the same in all cases but one ($\varphi=0.5$, $\gamma^{\text{risk}}=3$, where 0.5 is slightly ahead of 1). Note the asymmetry: a multiplier that is too low can lose a great deal of money through costs, while one that is too high only forgoes profit. When unsure, err on the high side.</p></div>
+<h4>Judging forecasts</h4>
+<p>A return forecast is normally tested first by a simple Sharpe or information ratio that ignores costs and constraints. The source treats this as a necessary test only. The value of a forecast depends on what the portfolio can do with it: costs, constraints, other forecasts and portfolio size. The proper test is the full simulation with the multipliers re-tuned for each forecast. The usual result is that the forecast is worth less than the simple test suggested. The same forecast can be valuable for a small long-short portfolio and nearly worthless for a large long-only one.</p>
+
+<h3>Data for the examples (Boyd et al. 2017, §7.1)</h3>
+<p>The data are S&amp;P 500 members as of December 2016 that traded throughout January 2012 to December 2016, five years of daily data. Choosing members at the <em>end</em> of the period gives survivorship bias, which the authors accept because the examples are illustrative. Daily volatility is estimated by $|\log p^{\text{open}}-\log p^{\text{close}}|$, and cash earns the overnight rate. No free spread data were available, so $a_t=5$ bp for every asset and day. The borrow fee is 1 bp a day, and $b_t=1$, $c_t=0$.</p>
+
+<h3>Portfolio simulation: rebalancing to a target (Boyd et al. 2017, §7.2)</h3>
+<p>The first example uses no optimizer. The benchmark is equal weight, $w^b=(\mathbf{1}/n,0)$. The portfolio starts there, drifts with returns, and is reset by $z_t=w^b-w_t$ on rebalancing days. The reported annualized values are:</p>
+<table><thead><tr><th>Rebalancing</th><th>Active risk</th><th>Cost, USD 100M</th><th>Cost, USD 10B</th><th>Turnover</th></tr></thead><tbody>
+<tr><td>Daily</td><td>0.00% / 0.01%</td><td>0.07%</td><td>0.25%</td><td>220.53%</td></tr>
+<tr><td>Weekly</td><td>0.09%</td><td>0.04%</td><td>0.16%</td><td>105.67%</td></tr>
+<tr><td>Monthly</td><td>0.21%</td><td>0.02%</td><td>0.10%</td><td>52.71%</td></tr>
+<tr><td>Quarterly</td><td>0.35%</td><td>0.01%</td><td>0.07%</td><td>29.98%</td></tr>
+<tr><td>Annually</td><td>0.63%</td><td>0.01%</td><td>0.04%</td><td>12.54%</td></tr>
+<tr><td>Never</td><td>1.53%</td><td>0.00%</td><td>0.00%</td><td>0.00%</td></tr></tbody></table>
+<p>Frequent rebalancing tracks better and costs more, and size changes only the cost. At 10 billion, daily rebalancing costs 15 bp a year more than monthly and removes 20 bp of active risk; at 100 million the same improvement costs 5 bp. <strong>The picture.</strong> The source's figure plots active risk against cost, one curve per portfolio size. Both start from the same point (no trading, 1.53% risk) and fall steeply at first: a little rebalancing removes most of the tracking error.</p>
+<h4>Reading the table critically (not in the source)</h4>
+<p>The cost model lets us split each cost. Spread cost as a fraction of value does not depend on size, while impact scales with $\sqrt v$, so it is 10 times larger at 10 billion. If $L$ is the spread part and $I$ the impact part at 100 million, then for daily rebalancing $L+I=0.07\%$ and $L+10I=0.25\%$. Hence $I=0.02\%$ and $L=0.05\%$. At 100 million the spread dominates; at 10 billion, impact is four fifths of the cost.</p>
+<p>The same split exposes an inconsistency. Turnover is defined as half the amount traded, so 220.53% means 441% of value traded a year, and at 5 bp the spread alone would cost $0.22\%$, not $0.05\%$. The weekly and monthly rows show a similar factor of four or more. The numbers would fit if the simulator charged half of 5 bp and the turnover column were the full amount traded, but the text does not settle this. The qualitative conclusions are unaffected. The habit is worth copying: divide reported cost by reported turnover and compare with the assumed spread.</p>
+
+<h3>Single-period optimization example (Boyd et al. 2017, §7.3)</h3>
+<h4>Set-up</h4>
+<p>The portfolio starts at 100 million dollars in equal weights, with leverage limit 3.</p>
+<ul>
+<li><strong>Risk model.</strong> Re-estimated each month from the previous two years. Take the second-moment matrix of daily returns, with eigenvalues $\lambda_i$ in descending order and eigenvectors $q_i$. Set $F=[q_1\cdots q_k]$, $\Sigma^{\text f}=\operatorname{diag}(\lambda_1,\dots,\lambda_k)$ and $D=\sum_{i\gt k}\lambda_i\operatorname{diag}(q_i)\operatorname{diag}(q_i)$, with $k=15$. Then $F\Sigma^{\text f}F^T+D$ has the same diagonal as the sample matrix. Off the diagonal, only the first $k$ components are kept.</li>
+<li><strong>Return forecasts.</strong> Synthetic: $\hat r_t=\alpha(r_t+\epsilon_t)$ with $\epsilon_t\sim\mathcal N(0,\sigma_\epsilon^2I)$, $\sigma_\epsilon^2=0.02$.</li>
+<li><strong>Volumes and volatilities.</strong> Forecast by 10-day moving averages of realized values. The simulator charges costs with the <em>realized</em> values.</li>
+</ul>
+<p><em>Where $\alpha$ comes from.</em> Treat $r$ as zero-mean with variance $\sigma_r^2$. Minimizing $\mathbf{E}(\alpha(r+\epsilon)-r)^2=(\alpha-1)^2\sigma_r^2+\alpha^2\sigma_\epsilon^2$ over $\alpha$ gives $\alpha=\sigma_r^2/(\sigma_r^2+\sigma_\epsilon^2)$. With $\sigma_r^2=0.0005$ this is $0.024$. The correlation of forecast and return is $\sqrt\alpha\approx0.156$ (the source quotes 0.15), and forecasts have standard deviation $\sqrt\alpha\,\sigma_r\approx0.35\%$. For Gaussian variables with correlation $\rho$, signs agree with probability $\frac12+\frac1\pi\arcsin\rho$, here 55.0%. The source reports about 54% on the data.</p>
+<h4>Three grid searches</h4>
+<ol>
+<li><strong>Coarse:</strong> $\gamma^{\text{risk}}\in\{0.1,0.3,1,\dots,1000\}$ (9 values), $\gamma^{\text{trade}}\in\{1,2,5,10,20\}$, $\gamma^{\text{hold}}=1$: 45 back-tests. The choice of $\gamma^{\text{trade}}$ is critical. The curves for 1 and 2 are so poor that they fall outside the plot. Values around 5 are best.</li>
+<li><strong>Fine:</strong> $\gamma^{\text{trade}}\in\{4,5,6,7,8\}$. About 6 looks best. In the figure the curves for 6 and 7 almost coincide, and the curve for 4 is far below.</li>
+<li><strong>Joint:</strong> 17 values of $\gamma^{\text{risk}}$, $\gamma^{\text{trade}}\in\{5.5,6,6.5,7,7.5,8\}$ and $\gamma^{\text{hold}}\in\{0.1,1,10,100,1000\}$. The source reports 410 back-tests, in the text and in the figure caption. (The grid as printed has $17\times6\times5=510$ points, and the difference is not explained. The timing remarks of §7.5 agree with 410: $410\times1250\approx$ half a million solves.)</li>
+</ol>
+<h4>Pareto front</h4>
+<p>Each back-test is one point in the (excess risk, excess return) plane. A point is <strong>Pareto optimal</strong> if no other tested configuration is at least as good in both risk and return and better in one. The front is the upper-left boundary of the cloud. This is an <em>ex-post</em> front over a finite set of policies, not the ex-ante frontier of an earlier lesson: it need not be concave, and it uses realized results. A selection of the reported points, with the ratio added here:</p>
+<table><thead><tr><th>$\gamma^{\text{risk}}$</th><th>$\gamma^{\text{trade}}$</th><th>$\gamma^{\text{hold}}$</th><th>Excess return</th><th>Excess risk</th><th>Ratio</th></tr></thead><tbody>
+<tr><td>1000</td><td>8.0</td><td>100</td><td>1.33%</td><td>0.39%</td><td>3.4</td></tr>
+<tr><td>1000</td><td>7.5</td><td>10</td><td>4.64%</td><td>1.22%</td><td>3.8</td></tr>
+<tr><td>316</td><td>6.5</td><td>10</td><td>6.88%</td><td>2.61%</td><td>2.6</td></tr>
+<tr><td>100</td><td>8.0</td><td>10</td><td>8.26%</td><td>3.32%</td><td>2.5</td></tr>
+<tr><td>32</td><td>7.0</td><td>10</td><td>12.35%</td><td>5.43%</td><td>2.3</td></tr>
+<tr><td>18</td><td>6.5</td><td>0.1</td><td>14.96%</td><td>7.32%</td><td>2.0</td></tr>
+<tr><td>6</td><td>7.5</td><td>10</td><td>18.51%</td><td>10.44%</td><td>1.8</td></tr>
+<tr><td>2</td><td>6.5</td><td>10</td><td>23.40%</td><td>13.87%</td><td>1.7</td></tr>
+<tr><td>0.18</td><td>7.0</td><td>10</td><td>28.16%</td><td>19.30%</td><td>1.5</td></tr></tbody></table>
+<p>The source draws three conclusions. $\gamma^{\text{risk}}$ moves the policy along the front, as expected. A holding multiplier far above 1 is better although the true fee is 1 bp, a clear case of regularization. And, to the authors' surprise, the best $\gamma^{\text{hold}}$ varies along the front. They add that in practice one would run many more back-tests and stress tests, since the period was a single bull market.</p>
+<h4>Why these values? (not in the source)</h4>
+<p>These are inferences from the set-up, not results of the paper.</p>
+<ul>
+<li><strong>$\gamma^{\text{trade}}\approx6$–$8$.</strong> The forecast noise is independent from day to day, so the horizon rule gives 2. A second factor is calibration: one $\alpha$ based on $\sigma_r=2.2\%$ is used for every stock. For a stock with daily volatility $1.4\%$ the correct factor would be $0.000196/0.020196=0.0097$, so its forecasts are 2.5 times too strong. By the scaling argument this calls for costs scaled up by about as much again.</li>
+<li><strong>$\gamma^{\text{hold}}=10$.</strong> The forecasts shrink returns toward <em>zero</em>, not toward a positive mean. A stock drifting up by 12% a year earns about 5 bp a day, but its average forecast contains only $0.024\times5\approx0.1$ bp of this. Every short therefore carries a cost of some 5 bp a day that the optimizer does not see. A multiplier of 10 charges shorts 10 bp a day and roughly repairs the omission. The multiplier corrects a <em>forecast</em> error, in a rising market. In a falling one the same setting would look bad.</li>
+</ul>
+<p>A tuned multiplier far from its natural value is thus a symptom. It is worth asking which input is wrong before accepting the number, because the direct repair (rescale alphas by volatility, add a mean) generalizes better.</p>
+<h4>Time (§7.5)</h4>
+<p>One simulated day takes about 0.25 s, of which about 0.15 s is the solver. Five years take about 5 minutes, and 410 back-tests, about half a million solves, take roughly half an hour on 64 threads. Replacing the $3/2$-power cost by a square more than halves the time. The own-run table above shows a similar gain, a factor of two to four, at the sizes tested.</p>
+
+<h3>Back-testing and parameter tuning (Boyd et al. 2024, §4.4)</h3>
+<h4>Optimizer costs and simulator costs</h4>
+<p>A back-test runs two models side by side, and they must be kept apart.</p>
+<table><thead><tr><th></th><th>Policy (optimizer)</th><th>Simulator</th></tr></thead><tbody>
+<tr><td>Returns</td><td>forecast $\hat r_t$ or $\mu$</td><td>realized $r_t$</td></tr>
+<tr><td>Volume, volatility, spread</td><td>forecasts, e.g. trailing averages</td><td>realized values</td></tr>
+<tr><td>Cost multipliers</td><td>$\gamma^{\text{trade}},\gamma^{\text{hold}}$, tuned</td><td>none: always 1</td></tr>
+<tr><td>Form of the cost</td><td>convex, simplified</td><td>anything: fixed fees, whole shares</td></tr>
+<tr><td>Cash</td><td>$\mathbf{1}^Tz=0$</td><td>exact self-financing</td></tr></tbody></table>
+<p>Two errors are common. Putting the multiplier in the simulator makes a cautious policy look expensive and biases tuning toward low multipliers. Giving the optimizer realized volumes is look-ahead: it learns which days are liquid. Stress tests should change the simulator (double the spread, halve the volumes) and leave the policy alone.</p>
+<p>The following small back-test keeps the two models apart. It is an own example, not from the papers: 20 assets, 250 days of simulated data, run with CVXPY 1.9.2 and Clarabel.</p>
+<pre><code>import numpy as np, cvxpy as cp
+rng = np.random.default_rng(0)
+n, T, a, s = 20, 250, 5e-4, 1e-4                       # a: half-spread, s: borrow fee
+beta, idio = rng.uniform(.5, 1.5, n), rng.uniform(.01, .02, n)
+sig  = np.sqrt((.01 * beta)**2 + idio**2)              # daily vols, one-factor model
+Vbar = rng.uniform(1, 5, n)                            # volume forecast / portfolio value
+mu   = .0035 * rng.normal(size=(T, n))                 # one-day forecasts
+R    = mu + .01 * rng.normal(size=(T, 1)) * beta + idio * rng.normal(size=(T, n))
+V    = Vbar * np.exp(.3 * rng.normal(size=(T, n)) - .045)      # realized volume
+
+# policy: estimated costs, scaled by multipliers; compiled once
+w, z, w0, m = cp.Variable(n), cp.Variable(n), cp.Parameter(n), cp.Parameter(n)
+g_risk, g_trade, g_hold = (cp.Parameter(nonneg=True) for _ in range(3))
+tcost = a * cp.norm1(z) + (sig / np.sqrt(Vbar)) @ cp.power(cp.abs(z), 1.5)
+risk  = cp.square(.01 * beta @ w) + cp.sum_squares(cp.multiply(idio, w))
+prob  = cp.Problem(cp.Maximize(100 * (m @ w - g_trade * tcost
+                   - g_hold * s * cp.sum(cp.neg(w)) - g_risk * risk)),
+                   [z == w - w0, cp.norm1(w) &lt;= 3])
+
+# simulator: realized volume and returns, no multipliers
+def step(wt, target, t):
+    x = target - wt
+    cost = a * abs(x).sum() + (sig * abs(x)**1.5 / np.sqrt(V[t])).sum() \
+           + s * np.maximum(-target, 0).sum()
+    ret = R[t] @ target - cost
+    return ret, cost, target * (1 + R[t]) / (1 + ret)
+
+def backtest(gr, gt, gh):
+    g_risk.value, g_trade.value, g_hold.value = gr, gt, gh
+    wt, out = np.zeros(n), []
+    for t in range(T):
+        w0.value, m.value = wt, mu[t]
+        prob.solve(solver=cp.CLARABEL)
+        ret, cost, wt = step(wt, w.value, t)
+        out.append((ret, cost))
+    return np.array(out)
+
+for gt in (1, 2, 4):
+    o = backtest(10, gt, 1)
+    print(gt, "net return %.3f  cost %.3f" % tuple(250 * o.mean(0)))</code></pre>
+<p>This prints annual net returns of 0.173, 0.074 and 0.009 with costs of 0.569, 0.080 and 0.010. (Cash is implicit, with zero interest.) One detail matters for speed. The trade is a separate variable with the constraint <code>z == w - w0</code>. Writing <code>z = w - w0</code> as an expression multiplies the parameter <code>g_trade</code> by a function of the parameter <code>w0</code>, which breaks CVXPY's rules for parametrized problems (DPP). The answers are the same, but the problem is recompiled every day. In runs of this example on one desktop, the 750 solves took about 14 s in that form, against 4 to 9 s in the form shown, depending on what else the machine was doing. CVXPY gives a warning when this happens.</p>
+<h4>Variations of the back-test</h4>
+<p>The paper lists a <strong>stress test</strong> (historical data made worse), <strong>performance forecasting</strong> (simulated future data from today's portfolio, giving a range of outcomes), and a <strong>retrospective what-if</strong> (restart the live portfolio some months ago with changed parameters). The last is not directly actionable but shows what a choice has cost.</p>
+<h4>Tuning methods</h4>
+<p>Tuning needs one number to compare configurations: for example the Sharpe ratio, subject to bounds on turnover, leverage and drawdown. The paper then describes:</p>
+<ul>
+<li><strong>Sensitivity check</strong>, the minimum anyone should do: change each parameter up and down by about 20%. Ten parameters need 20 back-tests. If one of them is much better, the current choice must be explained.</li>
+<li><strong>Cyclic search:</strong> go through the parameters in turn, keep a change if it improves the metric, stop when a full cycle brings nothing.</li>
+<li><strong>Gridding:</strong> a crude grid with factors of about ten, then a finer one. Practical for a few parameters only.</li>
+<li><strong>Model-based search</strong>, and <strong>gradients</strong> obtained by differentiating through the convex problem.</li>
+</ul>
+<p>Precision is not needed: values to within 10% are enough. If $\gamma^{\text{trade}}=2.1$ works but $1.9$ and $2.3$ do not, the result is almost surely an accident. Look for a plateau, not a peak.</p>
+
+<h3>The multiple-testing problem in tuning (not in the source)</h3>
+<p>Both papers recommend many back-tests. Neither quantifies what the best of many is worth. This can be done in a few lines.</p>
+<h4>The noise in one Sharpe ratio</h4>
+<p>For independent returns with per-period Sharpe ratio $S$, the estimate from $T$ periods has standard error about $\sqrt{(1+S^2/2)/T}$ (exact in the limit for Gaussian returns). For daily data $S^2/2$ is negligible. Annualizing multiplies by $\sqrt P$, so with $Y=T/P$ years,</p>
+$$\operatorname{se}(\widehat{\mathrm{SR}})\approx\frac{1}{\sqrt Y}.$$
+<p>Five years give $0.45$, two years $0.71$, seventeen years $0.24$.</p>
+<h4>The expected maximum of $N$ trials</h4>
+<div class="thm"><p><strong>Expected best Sharpe ratio under the null.</strong> Let $N$ strategies have true Sharpe ratio zero and approximately Gaussian estimates with standard error $1/\sqrt Y$. If the estimates are independent,</p>
+$$\mathbf{E}\max_i\widehat{\mathrm{SR}}_i=\frac{m_N}{\sqrt Y},\qquad m_N=\mathbf{E}\max_{i\le N}\xi_i\le\sqrt{2\ln N},$$
+$$m_N\approx(1-g)\,\Phi^{-1}\!\Big(1-\frac1N\Big)+g\,\Phi^{-1}\!\Big(1-\frac1{Ne}\Big),$$
+<p>with $\xi_i$ independent standard normal and $g=0.5772$ (Euler's constant). If the estimates have common pairwise correlation $\rho\ge0$, $m_N$ is replaced by $\sqrt{1-\rho}\;m_N$.</p></div>
+<p><em>Proof.</em> For any $\lambda\gt0$, Jensen's inequality and $\max\le$ sum give</p>
+$$e^{\lambda m_N}\le\mathbf{E}\,e^{\lambda\max_i\xi_i}\le\sum_i\mathbf{E}\,e^{\lambda\xi_i}=N\,e^{\lambda^2/2},\qquad\text{so}\quad m_N\le\frac{\ln N}{\lambda}+\frac\lambda2,$$
+<p>and $\lambda=\sqrt{2\ln N}$ gives the bound. The approximation comes from extreme-value theory: $\mathbf{P}(\max\le x)=\Phi(x)^N$ is close to a Gumbel distribution with location $\Phi^{-1}(1-1/N)$ and scale $\Phi^{-1}(1-1/(Ne))-\Phi^{-1}(1-1/N)$, and a Gumbel variable has mean location plus $g$ times scale. For equal correlation write $\xi_i=\sqrt\rho\,\eta+\sqrt{1-\rho}\,\zeta_i$ with independent standard normals. The common part $\eta$ shifts all trials together and has mean zero, so $\mathbf{E}\max_i\xi_i=\sqrt{1-\rho}\;\mathbf{E}\max_i\zeta_i$. $\blacksquare$</p>
+<table><thead><tr><th>$N$</th><th>$m_N$ (exact)</th><th>approximation</th><th>$\sqrt{2\ln N}$</th><th>best SR, 2 years</th><th>best SR, 5 years</th><th>5 years, $\rho=0.9$</th></tr></thead><tbody>
+<tr><td>10</td><td>1.54</td><td>1.57</td><td>2.15</td><td>1.09</td><td>0.69</td><td>0.22</td></tr>
+<tr><td>45</td><td>2.21</td><td>2.24</td><td>2.76</td><td>1.56</td><td>0.99</td><td>0.31</td></tr>
+<tr><td>410</td><td>2.98</td><td>2.99</td><td>3.47</td><td>2.10</td><td>1.33</td><td>0.42</td></tr>
+<tr><td>1000</td><td>3.24</td><td>3.26</td><td>3.72</td><td>2.29</td><td>1.45</td><td>0.46</td></tr></tbody></table>
+<p>A direct simulation (own run: 410 series of 1,250 daily returns with zero mean, 100 repetitions) gives an average best Sharpe ratio of $1.32\pm0.02$ for independent series and $0.46\pm0.04$ for $\rho=0.9$, in line with the table. So 410 independent worthless strategies, tested on five years, produce a "winner" with a Sharpe ratio of 1.3. To claim significance at 5% (one-sided) for the best of 410, the hurdle is $\Phi^{-1}(0.95^{1/410})/\sqrt5=1.64$, against $0.74$ for a single pre-specified test.</p>
+<p>The approximation for $m_N$ above is equation (1) of Bailey and López de Prado, "The Deflated Sharpe Ratio" (<em>Journal of Portfolio Management</em>, 2014; checked here against the authors' preprint). Their statistic uses it as follows. Let $V$ be the variance of the estimated Sharpe ratios across the $N$ trials. The benchmark is $\widehat{\mathrm{SR}}_0=\sqrt V\,m_N$, the expected best estimate if every trial had true Sharpe ratio zero. The deflated Sharpe ratio is</p>
+$$\mathrm{DSR}=\Phi\!\left(\frac{(\widehat{\mathrm{SR}}-\widehat{\mathrm{SR}}_0)\sqrt{T-1}}{\sqrt{1-\hat\gamma_3\widehat{\mathrm{SR}}+\frac{\hat\gamma_4-1}{4}\widehat{\mathrm{SR}}^2}}\right),$$
+<p>where $\widehat{\mathrm{SR}}$ is the selected strategy's Sharpe ratio per period (not annualized), $T$ the number of periods, and $\hat\gamma_3,\hat\gamma_4$ the skewness and kurtosis of its returns. It is the authors' probabilistic Sharpe ratio evaluated at the threshold $\widehat{\mathrm{SR}}_0$ instead of zero: a confidence level that the selected Sharpe ratio is above what selection among worthless trials would produce. There are two differences from the calculation above. The spread $\sqrt V$ is measured from the trials themselves, not set to the theoretical $1/\sqrt Y$. And the standard error is corrected for non-Gaussian returns: for Gaussian returns $\hat\gamma_3=0$, $\hat\gamma_4=3$, and the denominator is the $\sqrt{1+S^2/2}$ used above. $N$ is the number of <em>independent</em> trials. For correlated trials the paper's appendix suggests an implied number of independent trials based on their average correlation.</p>
+<h4>Applying it to a grid of multipliers</h4>
+<p>Grid points are not independent strategies. They share forecasts and data, and neighbors hold nearly the same portfolio. The relevant null is therefore not "no strategy has skill" but "all configurations are equally good, and the differences are noise". The common part $\eta$, like the skill of the forecast, cancels in comparisons. What is left is $\sqrt{1-\rho}\,m_N/\sqrt Y$: the amount by which the winner's Sharpe ratio is expected to exceed the average configuration's <em>with no true difference at all</em>.</p>
+<ul>
+<li>With $N=410$, five years and $\rho=0.95$ (an assumed value; the papers do not report it) this is $0.30$. In the table of Pareto points, the best $\gamma^{\text{trade}}$ moves between 6.5 and 8 from row to row without pattern. Noise of that size would produce just this.</li>
+<li>A comparison of two configurations fixed in advance has standard error $\sqrt{2(1-\rho)/Y}$, or $0.14$ for $\rho=0.95$ and five years. Always test the <em>paired difference</em> of daily returns, not two separate Sharpe ratios.</li>
+<li>Large effects survive. That $\gamma^{\text{trade}}=1$ is far worse than 6 is not a selection effect: the curve falls off the plot, for a reason we can explain. That 6 beats 7 is not established. That $\gamma^{\text{hold}}=10$ beats 1 may be real on these data, but it depends on one bull market, which no adjustment for the number of trials can fix.</li>
+</ul>
+<p>A Pareto front has the same bias everywhere along it. At each risk level it shows the luckiest of the nearby configurations, so the true front can be expected to lie below it.</p>
+<h4>How much of the winner's advantage is real</h4>
+<p>Suppose the true Sharpe ratios of the configurations are spread as $\theta_i\sim\mathcal N(\bar\theta,\tau^2)$ and we observe $x_i=\theta_i+e_i$ with noise of variance $\nu^2$, everything independent across configurations (the common part having been removed). By the Gaussian conditional expectation, $\mathbf{E}(\theta_i\mid x)=\bar\theta+\frac{\tau^2}{\tau^2+\nu^2}(x_i-\bar\theta)$. This holds for every $i$, hence also for the winner:</p>
+$$\mathbf{E}(\theta_{\text{win}}-\bar\theta)=\frac{\tau^2}{\tau^2+\nu^2}\;\mathbf{E}(x_{\text{win}}-\bar\theta).$$
+<p>If true differences are as large as the noise, half of the winner's apparent advantage disappears out of sample. Choosing the winner is still right on average, since its expected true value is the highest. What is wrong is to report its in-sample number. The ratio also explains why tuning a few parameters over wide ranges (large $\tau$) works, and why refining the grid further (small $\tau$, more trials) does not.</p>
+<h4>A protocol</h4>
+<ol>
+<li>Fix the metric, the grid and the evaluation period before running. Record $N$, including abandoned runs.</li>
+<li>Tune few parameters on a wide logarithmic grid. Choose the middle of a plateau.</li>
+<li>Evaluate by walking forward: tune on the past, hold the parameters fixed for the next year, repeat, and join the untouched years. Only this joined record is out of sample.</li>
+<li>Report the chosen configuration together with the default ($\gamma=1$) and the average over the grid. If tuning adds less than $\sqrt{1-\rho}\,m_N/\sqrt Y$ in sample, say so.</li>
+<li>Do not go back and re-tune after seeing the out-of-sample result. Doing so turns it into a training period.</li>
+</ol>
+
+<h3>Numerical experiments: set-up (Boyd et al. 2024, §5.1)</h3>
+<p>The data are 74 stocks of the S&amp;P 100 with complete histories from January 2000 to September 2023 (again with survivorship bias, which the authors state), plus bid-ask spreads and the federal funds rate. After a 500-day warm-up and 1,250 days used to set the priority parameters, 4,436 days remain, about 17 years.</p>
+<ul>
+<li><strong>Means:</strong> synthetic, $\hat r_t=\alpha(r_t+\epsilon_t)$, where $r_t$ is the asset's mean return over the week starting on day $t$. The noise variance is $\sigma^2(1/\alpha-1)$, which makes the correlation with $r_t$ equal to $\sqrt\alpha=0.15$. The sign is right in 52.1% of cases. (This fits if the sign is checked against single days: a correlation of $0.15$ with a five-day mean is about $0.15/\sqrt5=0.067$ with one day's return, for which the arcsine formula gives 52.1%.)</li>
+<li><strong>Covariance:</strong> exponentially weighted, half-life 125 days.</li>
+<li><strong>Costs:</strong> the simulator uses realized spreads, the optimizer the average spread of the previous five days. For shorts, the simulator charges the funds rate plus 5% a year, while the optimizer assumes 7.5% a year. The simulated trading cost is the bid-ask spread, with no impact term, which is reasonable for the starting value of one million dollars.</li>
+</ul>
+
+<h3>Taming Markowitz, and Markowitz++ (Boyd et al. 2024, §5.2–§5.3)</h3>
+<p>The basic problem (maximize forecast return subject to 10% annualized risk) is compared with versions that add <em>one</em> element, then with all of them together:</p>
+<table><thead><tr><th>Policy</th><th>Return</th><th>Vol.</th><th>Sharpe</th><th>Turnover</th><th>Leverage</th><th>Drawdown</th></tr></thead><tbody>
+<tr><td>Equal weight</td><td>14.1%</td><td>20.1%</td><td>0.66</td><td>1.2</td><td>1.0</td><td>50.5%</td></tr>
+<tr><td>Basic Markowitz</td><td>3.7%</td><td>14.5%</td><td>0.19</td><td>1145.2</td><td>9.3</td><td>78.9%</td></tr>
+<tr><td>Weight-limited</td><td>20.2%</td><td>11.5%</td><td>1.69</td><td>638.4</td><td>5.1</td><td>30.0%</td></tr>
+<tr><td>Leverage-limited</td><td>22.9%</td><td>11.9%</td><td>1.86</td><td>383.6</td><td>1.6</td><td>14.9%</td></tr>
+<tr><td>Turnover-limited</td><td>19.0%</td><td>11.8%</td><td>1.54</td><td>26.1</td><td>6.5</td><td>25.0%</td></tr>
+<tr><td>Robust</td><td>15.7%</td><td>9.0%</td><td>1.64</td><td>458.8</td><td>3.2</td><td>24.7%</td></tr>
+<tr><td>Markowitz++</td><td>38.6%</td><td>8.7%</td><td>4.32</td><td>28.0</td><td>1.8</td><td>7.0%</td></tr>
+<tr><td>Tuned Markowitz++</td><td>41.8%</td><td>8.8%</td><td>4.65</td><td>38.6</td><td>1.6</td><td>6.4%</td></tr></tbody></table>
+<p>(Turnover is annualized, in multiples of portfolio value; leverage and drawdown are maxima.) The single additions are: weights in $[-5\%,10\%]$ with cash in $[-5\%,100\%]$; leverage at most $1.6$; annual turnover at most 25; or robust penalties, with every return uncertainty set to the 20th percentile of $|\hat r|$ and covariance uncertainty $0.02$.</p>
+<ul>
+<li>Basic Markowitz fails in the expected way: realized volatility is 14.5% against a target of 10%, leverage reaches 9.3, and turnover is above 1,100 a year.</li>
+<li>Four quite different regularizers each raise the Sharpe ratio from $0.19$ to between $1.5$ and $1.9$. The gain comes from regularizing at all more than from the particular choice. In view of the previous section, ranking the four on this evidence would be unwise. The gap to $0.19$, by contrast, is several standard errors ($0.24$ each).</li>
+<li><strong>Markowitz++</strong> combines everything, with $\gamma^{\text{hold}}=\gamma^{\text{trade}}=1$, daily trades limited to 10% of value per name, and soft targets for risk, leverage and turnover with priorities $\gamma^{\text{risk}}=5\times10^{-2}$, $\gamma^{\text{lev}}=5\times10^{-4}$, $\gamma^{\text{turn}}=2.5\times10^{-3}$. These were set from the multipliers of the hard-constrained problem over the preceding five years: the 70th percentile for risk and turnover, and 25% of the largest multiplier for leverage, which rarely binds.</li>
+</ul>
+<p>The authors repeat that the high Sharpe ratios reflect synthetic forecasts and survivorship bias, and that only the differences between methods are informative.</p>
+
+<h3>Parameter tuning and annual performance (Boyd et al. 2024, §5.4–§5.5)</h3>
+<p>Five parameters are tuned: $\gamma^{\text{hold}},\gamma^{\text{trade}},\gamma^{\text{lev}},\gamma^{\text{risk}},\gamma^{\text{turn}}$. At the start of each year they are tuned on the previous two years and then fixed for one year, so the last row of the table is a walk-forward record. The search is cyclic: raise a parameter by 25%; if that does not help, lower it by 20% from its current value instead. (The two steps are inverses, $1.25\times0.8=1$, so every value visited is the starting value times a power of $1.25$.) A change is accepted only if the in-sample Sharpe ratio rises, <em>and</em> annual turnover is at most 50, maximum leverage at most 2 and volatility at most 15%. The search stops when a full cycle changes nothing.</p>
+<p>The Sharpe ratio goes from $4.32$ to $4.65$, a modest improvement. The parameter paths make sense in stress periods. In 2008 the risk and leverage priorities rise and the turnover priority falls, which allows the trading needed to reduce risk.</p>
+<p><strong>One tuning run.</strong> For the window April 2016 to March 2018 the search used 45 back-tests and ended at</p>
+$$\gamma^{\text{risk}}=4\times10^{-2},\quad\gamma^{\text{hold}}=0.64,\quad\gamma^{\text{trade}}=0.64,\quad\gamma^{\text{lev}}=5\times10^{-4},\quad\gamma^{\text{turn}}=1.6\times10^{-3}.$$
+<p>These are one or two 20% steps down from the start ($0.8^2=0.64$), with leverage unchanged. <strong>The picture.</strong> The source's figure shows the in-sample Sharpe ratio rising from about 4.9 to about 6.0 over the search, and the out-of-sample one (the following year) from about 4.5 to about 6.0, less smoothly. Turnover rises from about 26 to about 34, mostly in one jump.</p>
+<h4>Reading it with the previous section (not in the source)</h4>
+<ul>
+<li>Forty-five trials on two years of data would yield $m_{45}/\sqrt2=1.56$ if they were independent. With $\rho=0.95$ it is $0.35$. The in-sample gain of about 1.1 is larger than that. The out-of-sample gain is the better evidence, but it comes from one year, where a single Sharpe ratio has a standard error of 1.</li>
+<li>Three design choices limit overfitting: a small step, a start at sensible defaults, and side constraints on turnover, leverage and volatility. The search cannot travel far from its start.</li>
+<li>Here $\gamma^{\text{trade}}$ is tuned <em>below</em> 1, while in the 2017 example it was 6 to 8. The horizon rule offers an explanation. The 2024 forecasts are of the mean return over the coming week, so what they predict persists for several days. The 2017 forecasts are for one day only. In addition, the turnover target in the 2024 problem already restrains trading. A multiplier is meaningful only together with the forecast and the constraints it was tuned with, and should not be carried from one system to another.</li>
+</ul>
+<p>§5.5 of the paper shows results year by year: tuned Markowitz++ is not only better on average than equal weight and basic Markowitz but varies less across market regimes. Such a breakdown is a useful check that an average is not produced by one period.</p>
+
+<h3>Scaling (Boyd et al. 2024, §5.6)</h3>
+<p><strong>Small problem.</strong> With 74 assets and no factor model, the 4,436 solves take about 104 seconds on a laptop, 23 ms a day. The solver (MOSEK) accounts for about 63% of it and CVXPY compilation for only 3%. One year takes about six seconds, so 32 threads can run around 20,000 one-year back-tests an hour. The authors conclude that there is little excuse for not running many. The multiple-testing section adds the qualification: computing is now cheap, but independent years of data are not.</p>
+<p><strong>Large problems.</strong> Average MOSEK solve times over 30 random instances of the factor form:</p>
+<table><thead><tr><th>$n$</th><th>$k$</th><th>time (s)</th></tr></thead><tbody>
+<tr><td>100</td><td>10</td><td>0.01</td></tr>
+<tr><td>500</td><td>20</td><td>0.07</td></tr>
+<tr><td>500</td><td>50</td><td>0.10</td></tr>
+<tr><td>2,000</td><td>50</td><td>0.23</td></tr>
+<tr><td>2,000</td><td>100</td><td>0.22</td></tr>
+<tr><td>10,000</td><td>50</td><td>0.65</td></tr>
+<tr><td>10,000</td><td>100</td><td>0.89</td></tr>
+<tr><td>50,000</td><td>200</td><td>9.00</td></tr>
+<tr><td>50,000</td><td>500</td><td>17.77</td></tr></tbody></table>
+<p>The paper fits $\text{time}=a\,n^bk^c$ to a larger set of runs and reports $b=0.79$, $c=1.72$, which it regards as consistent with $O(nk^2)$. The nine printed rows alone do not show the $k^{1.72}$ growth: a least-squares fit in logs to them gives exponents of about $0.75$ for $n$ and $0.67$ for $k$, and doubling $k$ at $n=2000$ changes nothing. This is the effect seen in the own-run table: at moderate $k$ the $O(n)$ overhead hides the $k^2$ term. For planning, linear growth in $n$ is a safe assumption. The cost of more factors is small up to about a hundred and grows faster beyond. For still larger problems the paper points to first-order methods such as ADMM.</p>
+
+<h3>The same structure in cvxportfolio</h3>
+<p>The cvxportfolio package, which grew out of the 2017 monograph, implements the division used in this lesson. The description below follows its public documentation and source code as of December 2026; the package was not run for this page.</p>
+<ul>
+<li><strong>Policy.</strong> <code>SinglePeriodOptimization</code> takes an objective, written as a sum of term objects (<code>ReturnsForecast</code>, <code>FullCovariance</code>, <code>StocksTransactionCost</code> and others), each with a multiplier, and a list of constraints such as <code>LeverageLimit(3)</code>. A cash-return term is added by default.</li>
+<li><strong>Simulator.</strong> <code>StockMarketSimulator</code> has its own list of costs, by default the stock transaction and holding costs, separate from the policy's multipliers. It also rounds trades to whole shares and by default limits each trade to 5% of market volume, two effects the optimizer does not see unless told.</li>
+<li><strong>Tuning.</strong> A multiplier can be a symbolic <code>Gamma()</code> object. The method <code>optimize_hyperparameters</code> then runs a greedy search: it back-tests every one-step change (by default a factor of 1.1 up or down), moves to the best, and stops when none improves the chosen metric, by default the Sharpe ratio.</li>
+</ul>
+<p>The method tunes on whatever window it is given and returns the policy. It does not reserve a test period or correct for the number of trials. Holding out data and counting back-tests remain the user's job.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A single-period problem with separable costs, a few coupling constraints and a $k$-factor risk model costs about $nk^2$ flops per interior-point iteration, against $n^3/3$ with a dense covariance. In practice the gain is smaller at small $k$, where per-asset overhead dominates, but still large.</li>
+<li>$\gamma^{\text{trade}},\gamma^{\text{hold}},\gamma^{\text{risk}}$ are controls, not physical constants. They differ from 1 because of the horizon ($\gamma^{\text{trade}}\approx2(1-\varphi)$ for a signal with persistence $\varphi$), miscalibrated forecasts, and regularization. A multiplier far from 1 points to an input worth repairing.</li>
+<li>The optimizer uses estimated costs with multipliers. The simulator uses realized costs without them.</li>
+<li>The 2017 example (hundreds of back-tests) favors $\gamma^{\text{trade}}$ of 6 to 8 and mostly $\gamma^{\text{hold}}=10$; one 2024 tuning run starts from 1 and ends at 0.64 for both. The values do not transfer between systems.</li>
+<li>The best of $N$ worthless trials over $Y$ years has expected Sharpe ratio $\sqrt{1-\rho}\,m_N/\sqrt Y$ with $m_N\le\sqrt{2\ln N}$: 1.3 for 410 independent trials over five years, about 0.4 at correlation 0.9. The winner keeps only the fraction $\tau^2/(\tau^2+\nu^2)$ of its advantage.</li>
+<li>Tune few parameters on wide grids, choose plateaus, evaluate by walking forward, and report the number of trials next to the result.</li>
+</ul>

@@ -1,0 +1,371 @@
+<p>This lesson covers the train-time scaling session of Stanford CS329A (Self-Improving AI Agents), a reading group without slides, through its three assigned papers, in order: Zelikman et al. (2022), <em>STaR: Bootstrapping Reasoning With Reasoning</em>; Shao et al. (2024), <em>DeepSeekMath</em>, section 4, which introduces GRPO; and Yu et al. (2025), <em>DAPO: An Open-Source LLM Reinforcement Learning System at Scale</em>. The steps the papers take for granted come from two background papers: Schulman et al. (2016), on generalized advantage estimation, and Schulman et al. (2017), on PPO. An earlier lesson introduced GRPO as one option among several optimization strategies. Here the whole chain is derived, from the log-derivative trick to the four DAPO changes. Results marked "toy simulation" were computed for this lesson and come from none of the papers.</p>
+
+<h3>The policy gradient for a language model (Schulman et al. 2016, §2)</h3>
+<p>All three papers do the same thing at bottom: sample outputs from the model, score them, and make the good ones more likely. The mathematics of "make the good ones more likely" is the policy gradient.</p>
+<p>Let $q$ be a question and $o=(o_1,\dots,o_{|o|})$ an output, generated token by token. The model with parameters $\theta$ gives it probability</p>
+$$\pi_\theta(o\mid q)=\prod_{t=1}^{|o|}\pi_\theta(o_t\mid q,o_{\lt t}).$$
+<p>In reinforcement-learning terms the <em>state</em> at step $t$ is the prefix $s_t=(q,o_{\lt t})$ and the <em>action</em> is the next token $o_t$. The environment adds no randomness: the next state is the prefix with the token appended. A reward $r(q,o)$ arrives at the end, for example 1 if the final answer matches the reference and 0 otherwise. The objective is the expected reward</p>
+$$J(\theta)=\mathbb{E}_{q}\,\mathbb{E}_{o\sim\pi_\theta(\cdot\mid q)}\big[r(q,o)\big].$$
+<p>The difficulty is that $\theta$ appears in the distribution being sampled, not in the quantity being averaged. The reward is a string comparison or a test suite, which has no derivative. The way around it uses only that the derivative of a logarithm is $\nabla\log\pi=\nabla\pi/\pi$.</p>
+<div class="thm"><p><strong>Result (policy gradient).</strong></p>
+$$\nabla_\theta J(\theta)=\mathbb{E}_{q}\,\mathbb{E}_{o\sim\pi_\theta(\cdot\mid q)}\Big[r(q,o)\,\nabla_\theta\log\pi_\theta(o\mid q)\Big],\qquad \nabla_\theta\log\pi_\theta(o\mid q)=\sum_{t=1}^{|o|}\nabla_\theta\log\pi_\theta(o_t\mid q,o_{\lt t}).$$
+</div>
+<p><em>Proof.</em> Fix $q$. Outputs have a maximum length, so the sum over outputs is finite and can be differentiated term by term. The reward does not depend on $\theta$, hence</p>
+$$\nabla_\theta\sum_o\pi_\theta(o\mid q)\,r(q,o)=\sum_o r(q,o)\,\nabla_\theta\pi_\theta(o\mid q)=\sum_o\pi_\theta(o\mid q)\,r(q,o)\,\nabla_\theta\log\pi_\theta(o\mid q).$$
+<p>The last sum is an expectation under $\pi_\theta$. The second identity is the logarithm of the product above. $\blacksquare$</p>
+<p>The vector $\nabla_\theta\log\pi_\theta(o\mid q)$ is called the <em>score</em> of the output. Moving $\theta$ along it raises the probability of $o$. It is also the gradient of the usual supervised log-likelihood, so a policy gradient step is a supervised step on the model's own samples, each weighted by its reward. This is why the method can be bolted onto ordinary training code, and why the differences between STaR, PPO, GRPO and DAPO can all be expressed as differences in <em>which samples</em> and <em>which weights</em>.</p>
+
+<h3>Baselines: same mean, less noise (Schulman et al. 2016, §2–3)</h3>
+<p>The estimator above is unbiased and very noisy. If all rewards are positive, every sampled output is pushed up, and an output becomes relatively less likely only because others were pushed harder. The standard repair is to subtract a reference level $b(q)$ from the reward.</p>
+<div class="thm"><p><strong>Result (a baseline does not bias the gradient).</strong> If $b(q)$ does not depend on the sampled output $o$, then $\mathbb{E}_{o\sim\pi_\theta}\big[b(q)\,\nabla_\theta\log\pi_\theta(o\mid q)\big]=0$, so $r(q,o)$ may be replaced by $r(q,o)-b(q)$ in the policy gradient. More generally, at token $t$ the baseline may depend on the whole prefix $s_t$.</p></div>
+<p><em>Proof.</em> $\mathbb{E}_o[b\,\nabla\log\pi_\theta(o\mid q)]=b\sum_o\nabla_\theta\pi_\theta(o\mid q)=b\,\nabla_\theta\sum_o\pi_\theta(o\mid q)=b\,\nabla_\theta 1=0$. For the per-token version, condition on the prefix $s_t$: then $b(s_t)$ is a constant, and the same computation applied to the distribution of the single token $o_t$ gives zero. Averaging over prefixes keeps it zero. $\blacksquare$</p>
+<p>The proof shows what the condition is for. The baseline comes out of the expectation because it does not vary with the sample that the score belongs to. If it does vary, the argument fails, and the next section meets exactly that case.</p>
+<p>The per-token version has a second use. Rewards received <em>before</em> token $t$ are functions of the prefix, so they are a legal baseline for token $t$ and can be dropped: only the reward that follows an action needs to weight it. With a single reward at the end this changes nothing. With per-step rewards it does.</p>
+<h4>How much noise it removes</h4>
+<p>Which $b$ is best? Write $g=\nabla_\theta\log\pi_\theta(o\mid q)$ for one coordinate of the score. The mean of $(r-b)g$ is the same for every $b$, so minimizing the variance means minimizing $\mathbb{E}[(r-b)^2g^2]$, a quadratic in $b$ with minimum at</p>
+$$b^\star=\frac{\mathbb{E}[r\,g^2]}{\mathbb{E}[g^2]}.$$
+<p>This is a weighted average reward, with weights given by squared scores. If the squared score is uncorrelated with the reward, it reduces to $b^\star=\mathbb{E}[r]$, the expected reward of the prompt, which reinforcement learning calls the value $V(q)$. For long outputs that is a good approximation, because most of the score is a sum over many tokens that have little to do with whether the answer is right.</p>
+<div class="ex"><p><strong>One decision plus noise.</strong> Let an output be correct with probability $p=\sigma(\theta)$, the logistic function. The score of the decision is $1-p$ for a success and $-p$ for a failure. Add an independent term $\eta$ with mean 0 and variance $s^2$ to stand for the other tokens of the output. The true gradient is $p(1-p)$. The variance of the one-sample estimate $(r-b)g$ for two baselines, and the best baseline, are:</p>
+<table>
+<thead><tr><th></th><th>variance, $b=0$</th><th>variance, $b=p$ (the value)</th><th>best baseline $b^\star$</th></tr></thead>
+<tbody>
+<tr><td>$p=0.5$, $s^2=0$</td><td>0.0625</td><td>0</td><td>0.5</td></tr>
+<tr><td>$p=0.5$, $s^2=10$</td><td>5.06</td><td>2.50</td><td>0.5</td></tr>
+<tr><td>$p=0.9$, $s^2=0$</td><td>0.0009</td><td>0.0576</td><td>0.10</td></tr>
+<tr><td>$p=0.9$, $s^2=10$</td><td>9.00</td><td>0.96</td><td>0.893</td></tr>
+</tbody>
+</table>
+<p>With realistic noise in the score the value baseline cuts the variance at $p=0.9$ by a factor of nine. The third row is a warning against treating it as optimal by theorem: with no nuisance noise and $p=0.9$ it is <em>worse</em> than no baseline. The value is a good default because of how long outputs behave, not because of an identity.</p></div>
+<p>The difference $r-b$ with $b$ equal to the value is the <strong>advantage</strong>: how much better this output did than the policy usually does on this prompt. The rest of the lesson is about three ways to estimate it. STaR does not try, PPO trains a second network, and GRPO asks the sibling samples.</p>
+
+<h3>The group mean as a baseline, when it includes the sample itself (background for Shao et al. 2024, §4.1)</h3>
+<p>Suppose $G$ outputs $o_1,\dots,o_G$ are sampled independently for the same prompt, with rewards $r_1,\dots,r_G$. The group mean $\bar r=\frac1G\sum_j r_j$ is an obvious estimate of the value. But $\bar r$ contains $r_i$, so for output $i$ it is not independent of the sample, and the proof above does not apply. What happens?</p>
+<div class="thm"><p><strong>Result (self-inclusive group mean).</strong> Let $\bar r_{-i}=\frac{1}{G-1}\sum_{j\ne i}r_j$ be the mean of the <em>other</em> rewards. Then</p>
+$$r_i-\bar r=\frac{G-1}{G}\,\big(r_i-\bar r_{-i}\big),\qquad \mathbb{E}\Big[\frac1G\sum_{i=1}^{G}(r_i-\bar r)\,\nabla_\theta\log\pi_\theta(o_i\mid q)\Big]=\frac{G-1}{G}\,\nabla_\theta J_q(\theta),$$
+<p>where $J_q$ is the expected reward on prompt $q$.</p></div>
+<p><em>Proof.</em> Substitute $\bar r=\frac{1}{G}\big(r_i+(G-1)\bar r_{-i}\big)$ to get the first identity. The leave-one-out mean $\bar r_{-i}$ is a function of the other outputs only, and these are independent of $o_i$, so conditionally on them it is a constant baseline, and $\mathbb{E}[(r_i-\bar r_{-i})\nabla\log\pi_\theta(o_i\mid q)]=\nabla J_q$. Average over $i$. $\blacksquare$</p>
+<p>So including the sample in its own baseline does introduce a bias, and the bias is the harmless kind: the direction is exactly right and the length is shortened by the known factor $(G-1)/G$, which a learning rate absorbs. For $G=4$ the factor is 0.75, for $G=16$ it is 0.94. An intuition: part of $r_i$ is being compared with itself, and that part cancels.</p>
+<p>A direct check, enumerating all $3^4=81$ groups for a softmax policy over three outputs with one correct, gives an expected gradient of exactly 0.75 times the true one in every coordinate for the group mean, and exactly 1 times for the leave-one-out mean. The next question, what happens after the centered reward is also divided by the group's standard deviation, is taken up once GRPO has been defined.</p>
+
+<h3>STaR: the loop (Zelikman et al. 2022, §3.1)</h3>
+<p>STaR starts from a practical problem of 2022. Models answer better when they write out a rationale first, but fine-tuning them to do so seemed to need a large dataset of human-written rationales. Questions with answers are plentiful, and rationales are not. STaR (Self-Taught Reasoner) uses a handful of example rationales to bootstrap the rest.</p>
+<p>Given a pretrained model $M$, a dataset $D=\{(x_i,y_i)\}$ of questions and answers, and a small set of worked examples (ten in the paper's commonsense experiments) used as a few-shot prompt:</p>
+<ol>
+<li><strong>Generate.</strong> For every question $x_i$, prompt the current model $M_{n-1}$ with the worked examples and let it write a rationale $\hat r_i$ and an answer $\hat y_i$.</li>
+<li><strong>Filter.</strong> Keep $(x_i,\hat r_i,y_i)$ only when $\hat y_i=y_i$.</li>
+<li><strong>Rationalize</strong> the failures (discussed below), and keep those that then reach the right answer.</li>
+<li><strong>Fine-tune</strong> the <em>original</em> model $M$ on the collected set to obtain $M_n$. Return to step 1.</li>
+</ol>
+<p>Two details matter. Each round restarts training from the original $M$ instead of continuing from $M_{n-1}$; the paper does this to avoid overfitting. The improved model is used only to produce a better training set. And the filter checks only the final answer, never the rationale. The assumption is that a rationale leading to the right answer is, on average, better than one that does not.</p>
+<div class="ex"><p><strong>When the assumption is weak.</strong> Suppose a model reasons validly on a fraction $v$ of the questions and is then always right, and otherwise guesses among $c$ choices. The share of kept rationales that are valid is $v/\big(v+(1-v)/c\big)$. With five choices and $v=0.4$, it is $0.4/0.52=77\%$. With five choices and $v=0.1$, it is $0.1/0.28=36\%$. With two choices and $v=0.1$, it is $0.1/0.55=18\%$. The answer check is a noisy label for reasoning quality, and it is noisiest when guessing is easy and the model is weak. The paper lists high chance-level tasks as a limitation for this reason. On an open numeric answer, guessing almost never succeeds and the filter is much cleaner.</p></div>
+
+<h3>STaR as a policy gradient with an indicator reward (Zelikman et al. 2022, §3.1)</h3>
+<p>The paper observes that this loop approximates reinforcement learning. View the model as a latent-variable model, which first draws a rationale and then an answer, $p_M(y\mid x)=\sum_r p(r\mid x)\,p(y\mid x,r)$. Take the reward to be the indicator $\mathbb{1}(\hat y_i=y_i)$. The total expected reward and its gradient, by the result of the first section with output $o=(\hat r,\hat y)$, are</p>
+$$J=\sum_i\mathbb{E}_{\hat r_i,\hat y_i\sim p_M(\cdot\mid x_i)}\,\mathbb{1}(\hat y_i=y_i),\qquad \nabla J=\sum_i\mathbb{E}_{\hat r_i,\hat y_i\sim p_M(\cdot\mid x_i)}\Big[\mathbb{1}(\hat y_i=y_i)\,\nabla\log p_M(\hat y_i,\hat r_i\mid x_i)\Big].$$
+<p>The indicator is 0 for a wrong output, so its gradient is discarded, and 1 for a right one, so its gradient is that of ordinary supervised learning. <strong>Filtering followed by fine-tuning is the policy gradient with reward in $\{0,1\}$ and no baseline.</strong> The comparison also tells us precisely where STaR departs from it:</p>
+<ul>
+<li><strong>Greedy decoding.</strong> The outputs are decoded (near-)greedily, not sampled from $p_M$. This reduces the variance of the estimate at the price of biased exploration: only the model's most confident rationale is ever seen.</li>
+<li><strong>Many steps per batch.</strong> The model is trained for many gradient steps on one collected set, while the formula's expectation is under the <em>current</em> model. After the first step the data are stale. PPO's importance ratio is the correction for this; STaR applies none.</li>
+<li><strong>No baseline.</strong> A wrong output produces no signal at all. The expected gradient is still right, since a baseline never changes it, but the information "this rationale was worse than usual" is thrown away, and the variance is that of the $b=0$ column above.</li>
+</ul>
+<div class="thm"><p><strong>Consequence (what each question contributes).</strong> Let $p_i=p_M(y_i\mid x_i)$ be the probability that the model answers question $i$ correctly. With sampled outputs, question $i$ contributes $\nabla p_i$ in expectation, and the probability that it contributes anything in a round with one sample is $p_i$.</p></div>
+<p>This is the stall. A question with $p_i=0.001$ appears in the training set once in a thousand rounds. The loop learns from the questions it can already solve, and its progress on the others depends on generalization from the easy ones. The paper sees the pattern in arithmetic: without the repair below, accuracy on $n$-digit addition stays poor until $(n-1)$-digit addition works.</p>
+
+<h3>Rationalization: learning from the failures (Zelikman et al. 2022, §3.2 and §5)</h3>
+<p>For each question the model got wrong, STaR shows it the correct answer as a hint inside the prompt and asks for a rationale. If the output now reaches the right answer, the pair is added to the training set <strong>with the hint removed</strong>, as though the model had found the rationale unaided.</p>
+<pre>generation prompt                         rationalization prompt
+Q: Where do you put your grapes           Q: Where do you put your grapes
+   just before checking out?                 just before checking out?
+   (a) mouth  (b) grocery cart  ...          (a) mouth  (b) grocery cart (CORRECT)  ...
+A:                                        A:
+
+stored training example (both cases):  the question without the mark, the rationale, "(b)"</pre>
+<p>(The question is the paper's example.) The paper describes this as an off-policy estimate of the same objective, with the hinted model as the proposal distribution. One line of algebra shows why the posterior is the right thing to imitate. Differentiating the logarithm of the marginal likelihood gives</p>
+$$\nabla\log p_M(y\mid x)=\frac{\sum_r\nabla p_M(r,y\mid x)}{p_M(y\mid x)}=\sum_r\frac{p_M(r,y\mid x)}{p_M(y\mid x)}\,\nabla\log p_M(r,y\mid x)=\mathbb{E}_{r\sim p_M(r\mid x,y)}\big[\nabla\log p_M(r,y\mid x)\big].$$
+<p>If rationales could be drawn from the model's posterior given the answer, training on them without any filter would follow the gradient of $\log p_i$. Compare $\nabla\log p_i=\nabla p_i/p_i$ with the contribution $\nabla p_i$ of plain STaR: the hard questions are weighted up by $1/p_i$. That is the sense in which rationalization reaches the problems the loop cannot. The hinted model's distribution, call it $h(r\mid x,y)$, is only a stand-in for this posterior. An exact estimate would need the importance weights $p_M(r,y\mid x)/h(r\mid x,y)$, which STaR omits. What the omission can cost is visible in the case where a hinted rationale argues from the answer backward: the unhinted model is then trained to produce steps it would have no reason to take.</p>
+<p>The obvious alternative, sampling more often at a higher temperature until a failure is solved, was worse in the paper's experiments. Higher temperature raises the chance of a right answer from wrong reasoning, and training on such rationales hurts; in arithmetic the scratchpads degenerated. The lesson is general. More exploration helps only if the verifier can tell which explored outputs were right for the right reason.</p>
+
+<h3>STaR: results and limits (Zelikman et al. 2022, §4–6)</h3>
+<p>All experiments use GPT-J, a 6-billion-parameter model.</p>
+<table>
+<thead><tr><th>Method</th><th>CommonsenseQA dev (%)</th><th>train data used (%)</th><th>GSM8K test (%)</th><th>train data used (%)</th></tr></thead>
+<tbody>
+<tr><td>Few-shot, direct answer</td><td>20.9</td><td>0</td><td>3.0</td><td>0</td></tr>
+<tr><td>Few-shot, chain of thought</td><td>36.6</td><td>0</td><td>3.1</td><td>0</td></tr>
+<tr><td>Fine-tuned to answer directly</td><td>60.0</td><td>100</td><td>5.8</td><td>100</td></tr>
+<tr><td>STaR without rationalization</td><td>68.8</td><td>69.7</td><td>10.1</td><td>25.0</td></tr>
+<tr><td>STaR with rationalization</td><td>72.5</td><td>86.7</td><td>10.7</td><td>28.7</td></tr>
+</tbody>
+</table>
+<p>A fine-tuned GPT-3, a far larger model, reaches 73.0 on the first task. The "data used" columns show the filter at work: STaR beats direct fine-tuning while training on fewer questions. On GSM8K only a quarter of the training questions ever contributed, which is the stall in numbers, and rationalization added only half a percentage point of the data there. On arithmetic with up to five digits, 16 rounds reach 89.5% overall, against 76.3% for a baseline trained on 10,000 examples without rationales. With rationalization, two-digit addition jumps from under 1% to 32% after a single round.</p>
+<p>The authors state two limits. The first round must beat chance, so the starting model must already have some reasoning ability: GPT-2 failed to bootstrap even on arithmetic. And easy guessing defeats the filter. A third limit is visible from the derivation: failures carry no negative signal. To use them we need a baseline, and to take several steps per batch safely we need to correct for stale data. Those are the two ingredients of PPO.</p>
+
+<h3>Reusing samples: the importance ratio and PPO's clip (Schulman et al. 2017, §2–3; Shao et al. 2024, §4.1.1)</h3>
+<p>Generating long outputs is the expensive part of RL for language models, so one wants several gradient steps from each batch. After the first step the samples come from an old policy $\pi_{old}$ while the gradient is needed for the current $\pi_\theta$. Importance sampling corrects expectations across distributions: for any function $f$,</p>
+$$\mathbb{E}_{o\sim\pi_\theta}[f(o)]=\sum_o\pi_{old}(o)\,\frac{\pi_\theta(o)}{\pi_{old}(o)}\,f(o)=\mathbb{E}_{o\sim\pi_{old}}\Big[\frac{\pi_\theta(o)}{\pi_{old}(o)}\,f(o)\Big].$$
+<p>For a whole output the ratio is a product of $|o|$ per-token ratios, and products of many noisy factors are useless as weights. If the log-ratios of $T$ tokens are independent and normal with standard deviation $\sigma$ and mean $-\sigma^2/2$ (so that each ratio has mean 1), the second moment of the product is $e^{T\sigma^2}$, and the effective sample size is a fraction $e^{-T\sigma^2}$ of the batch. With $\sigma=0.05$ and $T=1000$ that is $e^{-2.5}=8\%$.</p>
+<p>The practical surrogate therefore uses one ratio per token,</p>
+$$L(\theta)=\mathbb{E}_{o\sim\pi_{old}}\Big[\sum_t\rho_t(\theta)\,\hat A_t\Big],\qquad \rho_t(\theta)=\frac{\pi_\theta(o_t\mid q,o_{\lt t})}{\pi_{old}(o_t\mid q,o_{\lt t})}.$$
+<p>This corrects the probability of the action at each state but ignores that the updated policy would visit different prefixes. It is a local approximation with the right slope:</p>
+<div class="thm"><p><strong>Result (first-order agreement).</strong> $\nabla_\theta L$ at $\theta=\theta_{old}$ equals the policy gradient with per-token advantages $\hat A_t$.</p></div>
+<p><em>Proof.</em> $\nabla_\theta\rho_t=\rho_t\,\nabla_\theta\log\pi_\theta(o_t\mid q,o_{\lt t})$, and $\rho_t=1$ at $\theta_{old}$. $\blacksquare$</p>
+<p>Away from $\theta_{old}$ the agreement is lost, and nothing in $L$ says so. Maximizing it freely drives ratios of positively weighted tokens as high as possible. In the PPO paper's comparison on continuous-control tasks, the version without any restraint scored $-0.39$ on a normalized scale where a random policy is 0, and the best clipped version scored 0.82. The restraint is the clip:</p>
+$$L^{CLIP}(\theta)=\mathbb{E}\Big[\sum_t\min\big(\rho_t\hat A_t,\ \operatorname{clip}(\rho_t,1-\varepsilon,1+\varepsilon)\,\hat A_t\big)\Big].$$
+<table>
+<thead><tr><th></th><th>$\rho_t\lt1-\varepsilon$</th><th>$1-\varepsilon\le\rho_t\le1+\varepsilon$</th><th>$\rho_t\gt1+\varepsilon$</th></tr></thead>
+<tbody>
+<tr><td>$\hat A_t\gt0$ (push up)</td><td>$\rho_t\hat A_t$, gradient on</td><td>$\rho_t\hat A_t$, gradient on</td><td>constant, <strong>gradient off</strong></td></tr>
+<tr><td>$\hat A_t\lt0$ (push down)</td><td>constant, <strong>gradient off</strong></td><td>$\rho_t\hat A_t$, gradient on</td><td>$\rho_t\hat A_t$, gradient on</td></tr>
+</tbody>
+</table>
+<p>The clip removes the incentive to keep moving in the direction already rewarded, and the minimum makes sure it never removes the incentive to undo a mistake. The result is a lower bound on $L$. Two facts about the clip will matter for DAPO. It is a stop on the <em>gradient</em>, not a bound on the probability: parameters are shared, so a token's probability keeps moving when other tokens are updated. And at the first gradient step after sampling every ratio is 1, so the clip does nothing until a batch is reused.</p>
+
+<h3>The critic: advantages by GAE, and what it costs (Schulman et al. 2016, §3; Shao et al. 2024, §4.1.1)</h3>
+<p>PPO's advantage $\hat A_t$ is per token, and it comes from a second network, the <strong>critic</strong> $V_\psi(s_t)$, trained to predict the expected final reward from a prefix. Take the discount factor as 1, which is natural for a single final reward. The one-step residual</p>
+$$\delta_t=r_t+V(s_{t+1})-V(s_t)$$
+<p>measures how much the critic's forecast changed when token $t$ was appended. If $V$ is the true value function, $\mathbb{E}[\delta_t\mid s_t,o_t]=Q(s_t,o_t)-V(s_t)$ is exactly the advantage. If $V$ is wrong, summing residuals over $k$ steps helps, because the intermediate values cancel:</p>
+$$\hat A_t^{(k)}=\sum_{l=0}^{k-1}\delta_{t+l}=-V(s_t)+r_t+\dots+r_{t+k-1}+V(s_{t+k}).$$
+<p>Small $k$ leans on the critic (low variance, biased if the critic is wrong). Large $k$ leans on the observed rewards (noisy, and with $k$ reaching the end, unbiased for any critic, since $V(s_t)$ is then only a baseline). Generalized advantage estimation averages all of them with geometrically decaying weights.</p>
+<div class="thm"><p><strong>Result (GAE).</strong> $\displaystyle\hat A_t=(1-\lambda)\sum_{k\ge1}\lambda^{k-1}\hat A_t^{(k)}=\sum_{l\ge0}\lambda^{l}\,\delta_{t+l}.$</p></div>
+<p><em>Proof.</em> The residual $\delta_{t+l}$ appears in $\hat A_t^{(k)}$ for every $k\ge l+1$. Its total weight is $(1-\lambda)\sum_{k\ge l+1}\lambda^{k-1}=\lambda^l$. (After the last token residuals are zero.) $\blacksquare$</p>
+<div class="ex"><p><strong>Four tokens.</strong> The critic's values along an output are $V=(0.5,0.6,0.4,0.8)$, and the final answer is right, so the only reward is 1 at token 4. The residuals are $\delta=(0.1,-0.2,0.4,0.2)$.</p>
+<table>
+<thead><tr><th></th><th>token 1</th><th>token 2</th><th>token 3</th><th>token 4</th></tr></thead>
+<tbody>
+<tr><td>$\lambda=0$ (critic only)</td><td>0.10</td><td>$-0.20$</td><td>0.40</td><td>0.20</td></tr>
+<tr><td>$\lambda=0.95$</td><td>0.44</td><td>0.36</td><td>0.59</td><td>0.20</td></tr>
+<tr><td>$\lambda=1$ ($1-V(s_t)$)</td><td>0.50</td><td>0.40</td><td>0.60</td><td>0.20</td></tr>
+</tbody>
+</table>
+<p>With $\lambda=0$ token 2 is punished, because the critic's forecast fell from 0.6 to 0.4 after it, although the output succeeded. That is the promise of a critic, credit for individual tokens, and also the risk: the punishment is only as good as the critic.</p></div>
+<p>DeepSeekMath's case against the critic in this setting has two parts. <strong>Cost:</strong> the critic is usually a network about as large as the policy, and it must be stored and trained alongside it. <strong>Difficulty:</strong> the reward arrives only at the last token, so training a function that is accurate at every token of a long derivation is hard. With $\lambda=0.95$ and an output of thousands of tokens, the final reward reaches a token 100 positions earlier with weight $0.95^{100}=0.006$, so early tokens are trained on the critic's opinions alone. With $\lambda=1$ the residuals telescope to the final reward minus $V(s_t)$ and the critic is reduced to a baseline. If that is all it does, a cheaper baseline is available.</p>
+
+<h3>GRPO: the group replaces the critic (Shao et al. 2024, §4.1.1–4.1.2)</h3>
+<p>Set $\lambda=1$ and replace the learned value by one constant for the whole output, $V(s_t)\equiv\bar r$, the mean reward of a group of outputs to the same question. Every token of output $i$ then has advantage $r_i-\bar r$. Scale it by the group's standard deviation and the result is Group Relative Policy Optimization.</p>
+<div class="thm"><p><strong>Definition (GRPO).</strong> For each question $q$, sample $o_1,\dots,o_G$ from $\pi_{old}$, score them, and set for every token $t$ of output $i$</p>
+$$\hat A_{i,t}=\frac{r_i-\operatorname{mean}(\mathbf r)}{\operatorname{std}(\mathbf r)},\qquad \mathbf r=(r_1,\dots,r_G).$$
+<p>Maximize</p>
+$$\mathcal J_{GRPO}(\theta)=\mathbb{E}\ \frac1G\sum_{i=1}^{G}\frac{1}{|o_i|}\sum_{t=1}^{|o_i|}\Big\{\min\big[\rho_{i,t}\hat A_{i,t},\ \operatorname{clip}(\rho_{i,t},1-\varepsilon,1+\varepsilon)\hat A_{i,t}\big]-\beta\,\mathbb{D}_{KL}\big[\pi_\theta\,\|\,\pi_{ref}\big]\Big\},$$
+<p>where the divergence from a frozen reference model $\pi_{ref}$ is estimated at each token by $x-\log x-1$ with $x=\pi_{ref}(o_{i,t}\mid q,o_{i,\lt t})/\pi_\theta(o_{i,t}\mid q,o_{i,\lt t})$.</p></div>
+<p><strong>The picture</strong> (the paper's Figure 4). Two pipelines side by side. In PPO one question produces one output, which is read by a reference model, a reward model and a value model, and the three meet in a box labeled GAE that sends an advantage back to the policy; policy and value model are marked as trained. In GRPO one question fans out into a group of outputs, the reward model scores each, and a "group computation" box turns the scores into advantages. The value model has disappeared, and the reference model acts on the policy directly.</p>
+<p>What each choice does:</p>
+<ul>
+<li><strong>No critic.</strong> The price is $G$ outputs per question, and the loss of any per-token credit: a correct step inside a failed output is pushed down along with the rest. In expectation this is still the right gradient. For a single output it is crude.</li>
+<li><strong>Relative scoring.</strong> The advantage is unchanged if all rewards of a group are shifted or multiplied by a positive constant. The paper notes that this fits reward models, which are usually trained on comparisons between answers to the same question. Such a score means little across questions.</li>
+<li><strong>The KL term sits in the loss.</strong> PPO for language models subtracts a per-token KL penalty from the reward, so it passes through the advantage computation. In GRPO it is a separate term and the advantage depends only on task rewards.</li>
+</ul>
+<p>The estimator $x-\log x-1$ was shown in an earlier lesson to be non-negative and, for tokens drawn from $\pi_\theta$, unbiased. What is new here is its gradient, which the paper's appendix uses to put everything into one weight. Since $\nabla x=-x\,\nabla\log\pi_\theta$, we have $\nabla(x-\log x-1)=(1-x)\nabla\log\pi_\theta$. With a single update per batch ($\pi_{old}=\pi_\theta$, so the clip is inactive), the GRPO gradient is</p>
+$$\nabla\mathcal J=\mathbb{E}\ \frac1G\sum_i\frac{1}{|o_i|}\sum_t\Big(\hat A_{i,t}+\beta\Big(\frac{\pi_{ref}(o_{i,t}\mid\cdot)}{\pi_\theta(o_{i,t}\mid\cdot)}-1\Big)\Big)\nabla_\theta\log\pi_\theta(o_{i,t}\mid q,o_{i,\lt t}).$$
+<p>The reference model acts as a small extra advantage: positive for tokens the policy now likes less than the reference did, negative for tokens it likes more.</p>
+
+<h3>A group of four, by hand</h3>
+<div class="ex"><p><strong>Advantages.</strong> Binary rewards, $G=4$, population standard deviation.</p>
+<table>
+<thead><tr><th>rewards</th><th>mean</th><th>std</th><th>advantage of a success</th><th>advantage of a failure</th></tr></thead>
+<tbody>
+<tr><td>$(1,0,0,0)$</td><td>0.25</td><td>0.433</td><td>$+1.732$</td><td>$-0.577$</td></tr>
+<tr><td>$(1,1,0,0)$</td><td>0.50</td><td>0.500</td><td>$+1.000$</td><td>$-1.000$</td></tr>
+<tr><td>$(1,1,1,0)$</td><td>0.75</td><td>0.433</td><td>$+0.577$</td><td>$-1.732$</td></tr>
+<tr><td>$(1,1,1,1)$ or $(0,0,0,0)$</td><td>1 or 0</td><td>0</td><td colspan="2">numerator 0: no gradient</td></tr>
+</tbody>
+</table>
+<p>For the first row: $\bar r=1/4$, variance $\frac14\big(0.75^2+3\times0.25^2\big)=0.1875$, standard deviation 0.433, so $0.75/0.433=1.732$ and $-0.25/0.433=-0.577$. Rewards of $+1$ and $-1$, which DAPO uses, give identical numbers, since the map from one scale to the other is a shift and a stretch. Unlike STaR, the failures now push back.</p>
+<p><strong>The loss, a few updates later.</strong> Take the first row, and let the four outputs have 2, 4, 3 and 1 tokens. (Real outputs have thousands; the arithmetic is the same.) After some updates on this batch the ratios are as below. With $\varepsilon=0.2$, entries in bold are clipped and have zero gradient.</p>
+<table>
+<thead><tr><th>output</th><th>$\hat A$</th><th>ratios $\rho_{i,t}$</th><th>clipped terms $\min[\cdot]$</th><th>mean over tokens</th></tr></thead>
+<tbody>
+<tr><td>1 (right)</td><td>$+1.732$</td><td>1.10, 1.40</td><td>1.905, <strong>2.078</strong></td><td>1.992</td></tr>
+<tr><td>2 (wrong)</td><td>$-0.577$</td><td>0.90, 1.30, 1.00, 0.70</td><td>$-0.520$, $-0.751$, $-0.577$, <strong>$-0.462$</strong></td><td>$-0.577$</td></tr>
+<tr><td>3 (wrong)</td><td>$-0.577$</td><td>0.75, 0.95, 1.00</td><td><strong>$-0.462$</strong>, $-0.548$, $-0.577$</td><td>$-0.529$</td></tr>
+<tr><td>4 (wrong)</td><td>$-0.577$</td><td>1.20</td><td>$-0.693$</td><td>$-0.693$</td></tr>
+</tbody>
+</table>
+<p>Token 2 of output 1 rose by 40%, beyond the cap: it counts as $1.2\times1.732=2.078$ and gets no further push. Token 2 of output 2 is a token of a wrong answer whose probability <em>rose</em> by 30%, and it is not clipped: the gradient pulling it down stays on. The GRPO objective averages the last column, $(1.992-0.577-0.529-0.693)/4=0.048$. This averaging gives each token of output 2 weight $\frac14\cdot\frac14=0.0625$ and the only token of output 4 weight $\frac14=0.25$. DAPO objects to exactly that, and we return to this table below.</p></div>
+
+<h3>What dividing by the standard deviation does to the objective (derivation for this lesson)</h3>
+<p>The paper gives the standardization without analysis. The mean subtraction is harmless, as shown above. The division depends on all the rewards in the group, including the sample's own, so the leave-one-out argument no longer covers it. For binary rewards the expected update can nevertheless be computed exactly. Consider one question with success probability $p(\theta)$ under the policy, sampled at $\theta=\theta_{old}$, and leave aside the $1/|o_i|$ weights for the moment.</p>
+<div class="thm"><p><strong>Result (GRPO with binary rewards).</strong> Let $s=\sqrt{k(G-k)}/G$ be the standard deviation of a group with $k$ successes, $k\sim\text{Binomial}(G,p)$, with zero advantage when $s=0$. Then</p>
+$$\mathbb{E}\Big[\frac1G\sum_{i=1}^G\hat A_i\,\nabla_\theta\log\pi_\theta(o_i\mid q)\Big]=w_G(p)\,\nabla_\theta p,\qquad w_G(p)=\frac{\mathbb{E}[s]}{p(1-p)}.$$
+</div>
+<p><em>Proof.</em> Differentiating $p=\sum_{o\ \text{right}}\pi_\theta(o)$ gives $\nabla p=\sum_{o\ \text{right}}\pi_\theta(o)\nabla\log\pi_\theta(o)$, so the average score of a right output is $\nabla p/p$. The scores of all outputs average to zero, so the average score of a wrong output is $-\nabla p/(1-p)$. Condition on $k$. Given which outputs are right, they are independent draws from the right and from the wrong outputs. The $k$ successes have advantage $\sqrt{(G-k)/k}$ and the $G-k$ failures $-\sqrt{k/(G-k)}$, so the conditional expectation of the sum is</p>
+$$k\sqrt{\frac{G-k}{k}}\,\frac{\nabla p}{p}+(G-k)\sqrt{\frac{k}{G-k}}\,\frac{\nabla p}{1-p}=\sqrt{k(G-k)}\,\Big(\frac1p+\frac1{1-p}\Big)\nabla p=\frac{G\,s}{p(1-p)}\,\nabla p.$$
+<p>Divide by $G$ and average over $k$. $\blacksquare$</p>
+<p>So for binary rewards the direction is exactly the policy gradient of each question, and the standardization only changes how much each question counts. For large groups $s\to\sqrt{p(1-p)}$ and $w_G(p)\to1/\sqrt{p(1-p)}$. Since $\frac{d}{dp}\,2\arcsin\sqrt p=1/\sqrt{p(1-p)}$, GRPO with large groups follows the gradient of</p>
+$$\sum_q 2\arcsin\sqrt{p_q}\qquad\text{instead of}\qquad\sum_q p_q .$$
+<p>That is the variance-stabilizing transform of a proportion. Easy and hard questions are weighted up relative to those in the middle.</p>
+<table>
+<thead><tr><th>$w_G(p)$</th><th>$p=0.001$</th><th>0.01</th><th>0.1</th><th>0.3</th><th>0.5</th><th>0.9</th></tr></thead>
+<tbody>
+<tr><td>$G=4$</td><td>1.73</td><td>1.73</td><td>1.69</td><td>1.63</td><td>1.62</td><td>1.69</td></tr>
+<tr><td>$G=16$</td><td>3.86</td><td>3.73</td><td>2.85</td><td>2.09</td><td>1.93</td><td>2.85</td></tr>
+<tr><td>$G=64$</td><td>7.80</td><td>6.74</td><td>3.25</td><td>2.16</td><td>1.98</td><td>3.25</td></tr>
+<tr><td>$G\to\infty$</td><td>31.6</td><td>10.1</td><td>3.33</td><td>2.18</td><td>2.00</td><td>3.33</td></tr>
+</tbody>
+</table>
+<p>The weight at $p\to0$ is capped at $\sqrt{G-1}$: one success among $G$ gives $s=\sqrt{G-1}/G$ and happens with probability about $Gp$, so $\mathbb{E}[s]/p\to\sqrt{G-1}$. Compare the methods by the weight they put on $\nabla p_q$: plain policy gradient and STaR, 1; an ideal posterior sampler, $1/p$; GRPO, between them.</p>
+<p>Two conventions do not affect this. The paper does not say whether the standard deviation divides by $G$ or by $G-1$. The second choice multiplies every advantage, and hence $w_G$, by the constant $\sqrt{(G-1)/G}$ (0.87 for $G=4$, 0.97 for $G=16$), so the cap becomes $(G-1)/\sqrt G$ and the shape in $p$ is unchanged. And a group with identical rewards has $0/0$: implementations add a small constant to the denominator, which makes its advantages zero, the convention used in the result.</p>
+<p>The result depends on the rewards being binary. Take a softmax policy over three outputs with probabilities $(0.2,0.3,0.5)$ and rewards $(1,0.5,0)$, and $G=4$. Enumerating the 81 groups gives an expected GRPO gradient whose three logit coordinates are 1.87, 3.10 and 2.19 times those of the true gradient. The direction itself changes, so with graded rewards GRPO is no longer a reweighted policy gradient. An earlier lesson's description, a leave-one-out direction with a per-prompt step size, is right group by group. The binary case is special because the reweighting survives averaging over groups.</p>
+
+<h3>Process rewards and the iterated loop (Shao et al. 2024, §4.1.3–4.1.4)</h3>
+<p>Outcome supervision gives a wrong output's first good steps the same negative weight as its fatal one. The paper also tests <strong>process supervision</strong>. A process reward model scores the end of each reasoning step. All step rewards of the group are standardized together, and a token's advantage is the sum of the standardized rewards of the steps that finish at or after it:</p>
+$$\hat A_{i,t}=\sum_{j:\ \text{step } j \text{ of } o_i\text{ ends at or after } t}\tilde r_i^{\,(j)} .$$
+<p>This is the drop-the-past rule from the baseline section applied to step rewards. For example, if output $i$ has three steps with standardized rewards $(0.8,0.5,-1.5)$, tokens in step 1 get $-0.2$, in step 2 $-1.0$, in step 3 $-1.5$. The early steps are blamed less than the last one, though they still share in what followed.</p>
+<p>A second extension concerns a learned reward model. As the policy improves, its outputs drift away from the data on which the reward model was trained. In <strong>iterative GRPO</strong>, each round samples from the current policy to build new reward-model training data, continues training the reward model with 10% of historical data mixed in, resets the reference model to the current policy, and resumes RL. Resetting the reference also lets the policy move further, since the KL term now pulls toward a more recent point.</p>
+
+<h3>What DeepSeekMath found (Shao et al. 2024, §4.2 and §5.2)</h3>
+<p>The setup: a 7B instruction-tuned model, about 144,000 math questions, groups of 64, KL coefficient 0.04, learning rate $10^{-6}$, maximum length 1,024 tokens, and a single policy update after each sampling stage. The reward is a model trained on correctness labels, not the correctness rule itself. RL raises GSM8K from 82.9% to 88.2% and MATH from 46.8% to 51.7%, and also improves benchmarks and a tool-use format that were not in the RL data.</p>
+<p>The paper then writes supervised fine-tuning, rejection-sampling fine-tuning (RFT), DPO, PPO and GRPO in one form, a weighted sum of token scores, and compares them by three components: where the data come from, what the reward is, and what weight each token gets. (DPO, which works on pairs, is left out of the table below.)</p>
+<table>
+<thead><tr><th>Method</th><th>Outputs sampled from</th><th>Weight on a token's score</th></tr></thead>
+<tbody>
+<tr><td>SFT</td><td>a fixed dataset</td><td>1</td></tr>
+<tr><td>RFT (one round of STaR's filter, without hints)</td><td>the initial SFT model</td><td>1 if the answer is right, else 0</td></tr>
+<tr><td>Online RFT</td><td>the current policy</td><td>1 if the answer is right, else 0</td></tr>
+<tr><td>PPO</td><td>the current policy</td><td>GAE advantage $A_t$</td></tr>
+<tr><td>GRPO</td><td>the current policy, in groups</td><td>$\hat A_{i,t}+\beta(\pi_{ref}/\pi_\theta-1)$</td></tr>
+</tbody>
+</table>
+<p>The table isolates two effects, tested on a 1.3B model. <strong>Online against offline:</strong> online RFT matches RFT early in training and then pulls clearly ahead, because the initial model's samples become less and less like the policy's own. <strong>Signed weights against filtering:</strong> GRPO beats online RFT, which rewards every right answer equally and never punishes a wrong one. Process supervision beats outcome supervision.</p>
+<p>One more result should temper the reading of any RL gain. The paper compares the model before and after RL on Pass@K (at least one of $K$ samples is right) and Maj@K (the majority answer is right). RL raises Maj@K but <strong>not</strong> Pass@K. The authors read this as RL making the output distribution more reliable, moving probability to answers the model could already find, more than adding new capability. They suspect the cause is their simple exploration: the RL questions came from the instruction-tuning data and were answered by plain nucleus sampling. The derivation says why this is the default outcome. A group with no success has zero advantage everywhere, so what the model never samples, it never learns.</p>
+
+<h3>DAPO: the starting point (Yu et al. 2025, §1–2)</h3>
+<p>DAPO (Decoupled Clip and Dynamic sAmpling Policy Optimization) comes from an attempt to reproduce at scale what closed reports had only announced: RL on a 32-billion-parameter base model (Qwen2.5-32B), long chains of thought, a rule-based reward, evaluated on AIME 2024. The naive GRPO run reached 30%, against 47% reported for DeepSeek's run on the same base model. The paper is a list of what was wrong. Each repair is a change to one factor in the objective.</p>
+<p>Two decisions come before the four changes. The reward is a rule: $+1$ if the final answer is equivalent to the reference and $-1$ otherwise. By the shift invariance of the group advantage this is the same as 1 and 0, until a length penalty is added to it. And <strong>the KL term is dropped</strong>. In alignment work the policy should stay near the initial model. Here the goal is a behavior the base model hardly has, long and self-correcting reasoning, and the distribution is expected to move far away. With $\beta=0$ there is also no reference model to hold in memory. What remains to restrain the update is the clip and the learning rate.</p>
+<div class="thm"><p><strong>Definition (DAPO objective).</strong></p>
+$$\mathcal J_{DAPO}(\theta)=\mathbb{E}\Bigg[\frac{1}{\sum_{i=1}^{G}|o_i|}\sum_{i=1}^{G}\sum_{t=1}^{|o_i|}\min\Big(\rho_{i,t}\hat A_{i,t},\ \operatorname{clip}\big(\rho_{i,t},\,1-\varepsilon_{low},\,1+\varepsilon_{high}\big)\hat A_{i,t}\Big)\Bigg]$$
+<p>subject to $0\lt\#\{\text{correct outputs in the group}\}\lt G$, with $\hat A_{i,t}$ the standardized group reward as in GRPO.</p></div>
+<p>Compared with GRPO: two clipping parameters instead of one, a constraint on which groups enter, one normalizer instead of two nested averages, and a reward (inside $\hat A$) that includes a length penalty. We take them in the paper's order.</p>
+
+<h3>Clip-Higher, against entropy collapse (Yu et al. 2025, §3.1)</h3>
+<p><strong>The failure.</strong> In the initial runs the entropy of the policy's token distributions fell quickly toward zero, and the outputs in some groups became nearly identical. A policy without entropy produces groups without variance, and groups without variance produce no gradient. Exploration ends early and learning stops with it.</p>
+<p><strong>The diagnosis.</strong> The clip is symmetric in the ratio, not in probability. With $\varepsilon=0.2$ a token at $\pi_{old}=0.01$ stops being pushed at $0.012$. A token at $\pi_{old}=0.9$ has its cap at $1.08$, which no probability can reach, so it can go to 0.999 unhindered. The upper clip therefore never constrains the tokens the policy already prefers and constrains tightly the rare tokens through which it might discover something. The paper supports this with a measurement: the mean probability of the tokens that hit the upper clip is low, under about 0.2.</p>
+<p><strong>The change.</strong> Separate the two bounds and raise only the upper one: $\varepsilon_{low}=0.2$, $\varepsilon_{high}=0.28$. The lower bound stays, because a larger $\varepsilon_{low}$ would let the update push tokens of failed outputs toward probability zero, and a token at zero is never sampled again. <strong>The picture</strong> (Figure 2): without the change the entropy curve collapses early in training and stays near zero; with it the entropy remains clearly higher, and accuracy on AIME rises further.</p>
+<div class="ex"><p><strong>What the cap means over many rounds.</strong> If a token's probability can grow by at most the factor $1+\varepsilon_{high}$ per round of sampling, going from 0.01 to 0.5 takes at least $\ln50/\ln1.2=21.5$, so 22 rounds, at 0.20, and $\ln50/\ln1.28=15.8$, so 16 rounds, at 0.28. After ten rounds the caps are 0.062 and 0.118. A small change in $\varepsilon$ compounds.</p></div>
+<div class="ex"><p><strong>Toy simulation 1: the only correct token is rare.</strong> One decision, five tokens. The only correct one starts at 0.01, a wrong one at 0.90, three others share the rest. Each round samples 32 groups of 16, computes GRPO advantages, and takes 16 full-batch gradient steps of size 0.25 on the logits, on the clipped objective. The table gives the mean probability of the correct token over 200 seeds.</p>
+<table>
+<thead><tr><th>$\varepsilon_{high}$ ($\varepsilon_{low}=0.2$)</th><th>round 4</th><th>round 10</th><th>round 20</th><th>median rounds to reach 0.5</th></tr></thead>
+<tbody>
+<tr><td>0.10</td><td>0.015</td><td>0.032</td><td>0.423</td><td>21</td></tr>
+<tr><td>0.20</td><td>0.022</td><td>0.10</td><td>0.95</td><td>14 to 15</td></tr>
+<tr><td>0.28</td><td>0.028</td><td>0.276</td><td>0.976</td><td>12</td></tr>
+<tr><td>none</td><td>0.251</td><td>0.957</td><td>0.994</td><td>5</td></tr>
+</tbody>
+</table>
+<p>The upper clip does set the speed at which a rare good token is adopted, as the diagnosis says. The takeover is faster than the 22- and 16-round bounds because the clip only stops the direct push: the correct token also gains when the wrong one is pushed down. With a learning rate 16 times larger the choice between 0.20 and 0.28 no longer changed the median (5 rounds each): one gradient step then overshoots any cap.</p></div>
+<h4>Where the entropy goes even when nothing is wrong</h4>
+<p>The clip is not the only cause of collapse. Consider a softmax policy over tokens with two <em>equally correct</em> tokens $a$ and $b$. The policy gradient for the logits is $\dot\theta_j=\pi_j\,(r_j-\bar r)$, so when both have the same positive advantage $A$,</p>
+$$\frac{d}{dt}\log\frac{\pi_a}{\pi_b}=\dot\theta_a-\dot\theta_b=A\,(\pi_a-\pi_b).$$
+<p>The more probable of two equally good tokens is reinforced faster, simply because it is sampled more often. Nothing in the reward asks for this. It comes from the policy gradient itself, and it stops only when $A\to0$. The reward contains no term for diversity, so diversity is spent.</p>
+<div class="ex"><p><strong>Toy simulation 2: two equally correct tokens.</strong> Same training setup with four tokens: two correct ones starting at 0.4 and 0.2, and two wrong ones at 0.2 each. After 20 rounds the accuracy is 99.6% in every variant, and the second token's share of the correct mass has fallen from 33% to 5.2% with $\varepsilon_{high}=0.20$, 4.9% with 0.28 and 3.2% with no upper clip. The entropies are 0.233, 0.222 and 0.167, from 1.332 at the start. Here a higher cap gives slightly <em>less</em> entropy, not more. The gap between 0.20 and 0.28 is small, a few tenths of a percentage point of share, though it had the same sign at every learning rate tried.</p></div>
+<p>The two simulations together say what the argument does and does not establish. A higher upper clip speeds up the adoption of rare tokens that are good. It is not an entropy regularizer in general. DAPO's finding that it raised entropy in the full system is an empirical result about that system, where rare branching tokens inside long outputs matter; a one-decision model does not reproduce it. Anyone transferring the setting to another task should log the entropy, not assume it.</p>
+
+<h3>Dynamic sampling, against zero-gradient groups (Yu et al. 2025, §3.2)</h3>
+<p><strong>The failure.</strong> A group in which all outputs are right, or all wrong, has zero advantage for every token. An earlier lesson computed how often this happens, $p^G+(1-p)^G$ for independent samples, and described the DAPO curve in which the share of all-correct groups climbs past one half during training. The batch still costs its full sampling price and carries fewer and fewer informative prompts.</p>
+<p><strong>The change.</strong> Keep sampling prompts, discard groups whose accuracy is exactly 0 or 1, and update only when the batch is full of mixed groups. Because of the constraint in the objective, every group in the batch has a gradient.</p>
+<p><strong>What it does to the gradient.</strong> Let $m$ be the share of mixed groups and let a mixed group contribute a gradient with mean $\mu$ and variance $\sigma^2$ (per coordinate). A static batch of $N$ groups has $N(1-m)$ zeros on average.</p>
+$$\text{static: mean } m\mu,\ \ \text{variance }\tfrac1N\big(m\sigma^2+m(1-m)\mu^2\big);\qquad \text{dynamic: mean }\mu,\ \ \text{variance }\tfrac1N\sigma^2 .$$
+<p>When the noise dominates ($\sigma^2\gg\mu^2$), the ratio of mean to standard deviation is higher by the factor $1/\sqrt m$ with dynamic sampling, and the size of the mean no longer shrinks as $m$ falls. But filling the batch takes $N/m$ groups on average, and a static batch of $N/m$ groups would contain the same number of mixed ones. <strong>Per update, dynamic sampling is better. Per sampled output, it buys no additional information</strong> in this model. It pays when the number of updates, not the number of samples, is the bottleneck, or when a stable step size matters. The paper gives the first reason in its own terms: in a synchronized system the time of a sampling round is set by its longest outputs, so extra samples add little to the clock, and the run converged in fewer steps.</p>
+<div class="ex"><p><strong>Toy simulation 3.</strong> A logistic policy with 20 features must learn which of two answers is right for each random prompt. The prompt is a vector of 20 independent standard normal features, the right answer is the sign of a fixed random linear function of it, and the policy picks an answer with a logistic probability. Batches of 16 groups of 8 outputs, GRPO advantages, plain gradient steps of size 1, 20 seeds. Accuracy is the expected reward on held-out prompts, and the first two columns are medians over seeds.</p>
+<table>
+<thead><tr><th></th><th>updates to 90%</th><th>outputs sampled to 90%</th><th>accuracy after 100 updates</th><th>outputs sampled by then</th></tr></thead>
+<tbody>
+<tr><td>static batch</td><td>64</td><td>8,200</td><td>91.4%</td><td>12,800</td></tr>
+<tr><td>static, gradient divided by the share of mixed groups</td><td>46</td><td>5,800</td><td>91.8%</td><td>12,800</td></tr>
+<tr><td>dynamic sampling</td><td>32</td><td>8,500</td><td>94.7%</td><td>46,800</td></tr>
+</tbody>
+</table>
+<p>In the static run the share of zero-gradient groups grows from roughly a quarter around the tenth update to about 60% around the fiftieth and about 80% late in training. Dynamic sampling halves the number of updates and does not save samples. The middle row shows that part of the gain comes only from restoring the step size, which costs nothing. The ranking of the first two rows depends on the learning rate: with a step three times larger the rescaled run overshot and was the slowest of the three.</p></div>
+<p>The filter also hides something. A group that is all wrong because the reference answer is wrong looks the same as one that is all wrong because the question is hard. Log the discarded prompts.</p>
+
+<h3>Token-level loss, against length weighting (Yu et al. 2025, §3.3)</h3>
+<p><strong>The failure.</strong> GRPO averages over the tokens of each output, then over outputs. Every output gets the same total weight, so a token in an output of 10,000 tokens counts a hundredth as much as a token in one of 100. The paper names two consequences: good long outputs teach little per token, and bad long outputs, full of repetition or gibberish, are barely punished. Without the change, entropy and length grew in an unhealthy way.</p>
+<p><strong>The change.</strong> Divide by the total number of tokens, so that every token has the same weight. In the group of four above, each of the ten tokens now counts $1/10$. The summed terms are 3.984, $-2.309$, $-1.588$ and $-0.693$, and the objective becomes $-0.606/10=-0.061$ instead of $+0.048$. Output 1, with two tokens, loses weight, and output 2, with four, gains it.</p>
+<p>The argument can be made sharper than the paper makes it. Recall that the policy gradient of the total reward weights the <em>sum</em> of token scores by the advantage. The token-level loss keeps that sum and divides by one number for the whole group, which is a matter of step size (up to its dependence on the sampled lengths). The sample-level loss divides each output's sum by its own length, and that changes the objective.</p>
+<div class="thm"><p><strong>Result (the objective behind the per-output average).</strong> For a fixed baseline $b$,</p>
+$$\mathbb{E}_{o\sim\pi_\theta}\Big[\frac{r(o)-b}{|o|}\,\nabla_\theta\log\pi_\theta(o)\Big]=\nabla_\theta\,\mathbb{E}_{o\sim\pi_\theta}\Big[\frac{r(o)-b}{|o|}\Big]=\nabla_\theta\,\mathbb{E}\Big[\frac{r(o)}{|o|}\Big]-b\,\nabla_\theta\,\mathbb{E}\Big[\frac{1}{|o|}\Big].$$
+</div>
+<p><em>Proof.</em> Apply the policy gradient result to the reward $(r(o)-b)/|o|$, which does not depend on $\theta$ when $b$ is held fixed. $\blacksquare$</p>
+<p>The model is therefore trained on advantage <em>per token</em>. For a right answer, $(1-b)/|o|$ is largest when the output is short. For a wrong answer, $-b/|o|$ is least bad when the output is <strong>long</strong>. The baseline, which was supposed to be neutral, now has an effect: a wrong output can improve its score by going on. With rewards in $\{0,1\}$ and $b=0.5$, a wrong answer costs $-0.005$ at 100 tokens and $-0.0005$ at 1,000.</p>
+<div class="ex"><p><strong>Toy simulation 4.</strong> A policy makes two decisions, right or wrong and then short (100 tokens) or long (1,000), all starting at probability one half. Length has no effect on the reward. The baseline is the current probability of a right answer. We follow the exact expected gradient for 400 steps of size 0.27, with the sample-level gradient multiplied by the current mean length so that the average token has the same weight under both losses.</p>
+<table>
+<thead><tr><th></th><th>P(right)</th><th>P(long given wrong)</th><th>P(long given right)</th><th>mean length of wrong outputs</th></tr></thead>
+<tbody>
+<tr><td>start</td><td>0.50</td><td>0.50</td><td>0.50</td><td>550</td></tr>
+<tr><td>sample-level loss</td><td>0.987</td><td>0.87</td><td>0.13</td><td>887</td></tr>
+<tr><td>token-level loss</td><td>0.990</td><td>0.50</td><td>0.50</td><td>550</td></tr>
+</tbody>
+</table>
+<p>The sample-level loss teaches a length preference that the reward never expressed, and in wrong outputs it favors length. The token-level loss is neutral.</p></div>
+<p>The mechanism matches the paper's observation about bad long outputs. It does not by itself explain the rise in average length, since right answers are pushed the other way.</p>
+
+<h3>Overlong reward shaping, against truncation noise (Yu et al. 2025, §3.4)</h3>
+<p><strong>The failure.</strong> Generation has a maximum length. An output that hits it is cut off, contains no final answer, and is scored as wrong. The reward then mixes two things: the reasoning was bad, or the reasoning was fine and unfinished. For a policy whose correct outputs are often long, many of the negative labels are of the second kind, and the group advantage pushes down every token of a possibly sound derivation.</p>
+<p><strong>First repair: overlong filtering.</strong> Mask the loss of truncated outputs, so they contribute nothing. The paper reports a more stable run and a large gain, 30% to 36% on AIME 2024, the first step in the ablation. The result of the previous section shows a side effect, which is this lesson's remark and not the paper's. With masking, an output that runs out of room has effective reward 0 while an output that finishes with a wrong answer has $-b\lt0$. When the model is about to be wrong, never finishing is the better option, so masking removes the noise and leaves an incentive to ramble.</p>
+<p><strong>Second repair: soft overlong punishment.</strong> Add to the correctness reward a penalty that depends on the length $|y|$, zero up to a threshold and then falling linearly:</p>
+$$R_{length}(y)=\begin{cases}0 & |y|\le L_{max}-L_{cache}\\[2pt] \dfrac{(L_{max}-L_{cache})-|y|}{L_{cache}} & L_{max}-L_{cache}\lt|y|\le L_{max}\\[6pt] -1 & L_{max}\lt|y|\end{cases}$$
+<p>In the experiments $L_{max}=20{,}480$ and $L_{cache}=4{,}096$, so the penalty starts at 16,384 tokens and reaches $-1$ at the hard limit. The cliff at the limit becomes a slope, and the model receives a graded signal about length before it is cut off.</p>
+<div class="ex"><p><strong>One group.</strong> Four outputs: A right at 8,000 tokens; B right at 18,432; C wrong at 6,000; D cut off at the limit.</p>
+<table>
+<thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th></tr></thead>
+<tbody>
+<tr><td>correctness reward</td><td>$+1$</td><td>$+1$</td><td>$-1$</td><td>$-1$</td></tr>
+<tr><td>length penalty</td><td>0</td><td>$(16384-18432)/4096=-0.5$</td><td>0</td><td>$-1$</td></tr>
+<tr><td>total</td><td>1</td><td>0.5</td><td>$-1$</td><td>$-2$</td></tr>
+<tr><td>advantage, correctness only</td><td>$+1.00$</td><td>$+1.00$</td><td>$-1.00$</td><td>$-1.00$</td></tr>
+<tr><td>advantage, with penalty</td><td>$+1.15$</td><td>$+0.73$</td><td>$-0.52$</td><td>$-1.36$</td></tr>
+</tbody>
+</table>
+<p>The mean total is $-0.375$ and the standard deviation 1.192. Being right and long is still good, though less so than being right and short, and running into the wall is now the worst outcome. Under this rule the masked incentive to ramble is reversed. The rewards are no longer binary, so by the earlier derivation the update is no longer an exact reweighting of the correctness gradient. That is intended: length is now part of the objective.</p></div>
+
+<h3>Training details, results and how to read the ablation (Yu et al. 2025, §3.5 and §4)</h3>
+<p><strong>Data.</strong> A rule-based reward is only as good as its parser. The authors collected competition problems and had a language model rewrite those with awkward answers so that the answer is an integer. A problem with answer $11-2\sqrt6$ becomes one that states the form $k-m\sqrt n$ and asks for $k+m+n=19$. The resulting set has 17,000 prompts.</p>
+<p><strong>Configuration.</strong> 512 prompts with 16 outputs each per rollout step, giving 8,192 outputs; mini-batches of 512, hence 16 gradient updates per rollout step; AdamW with constant learning rate $10^{-6}$ after a warm-up of 20 rollout steps. The 16 updates per batch are why clipping matters here. With DeepSeekMath's single update it would never have been active. Evaluation runs the AIME set 32 times and reports the average.</p>
+<table>
+<thead><tr><th>Configuration (each row adds to the one above)</th><th>AIME 2024, avg@32 (%)</th><th>step</th></tr></thead>
+<tbody>
+<tr><td>Naive GRPO</td><td>30</td><td></td></tr>
+<tr><td>+ overlong filtering</td><td>36</td><td>$+6$</td></tr>
+<tr><td>+ Clip-Higher</td><td>38</td><td>$+2$</td></tr>
+<tr><td>+ soft overlong punishment</td><td>41</td><td>$+3$</td></tr>
+<tr><td>+ token-level loss</td><td>42</td><td>$+1$</td></tr>
+<tr><td>+ dynamic sampling (= DAPO)</td><td>50</td><td>$+8$</td></tr>
+<tr><td><em>DeepSeek-R1-Zero-Qwen-32B, for reference</em></td><td>47</td><td></td></tr>
+</tbody>
+</table>
+<p>DAPO reached its result in half the training steps of the reference run. Two cautions about the table. It is a <strong>path</strong>, not a set of independent effects: the 8 points of dynamic sampling were measured with everything else already in place, and with interactions a different order would give different increments. And the test is small. AIME 2024 has 30 problems, so 8 points is 2.4 problems. Averaging 32 runs removes most of the sampling noise: with 960 attempts its standard error is at most $\sqrt{0.25/960}=1.6$ points. It does not remove the noise from having only 30 problems, nor the variation between training runs, which the table does not report. The one-point step for the token-level loss should not be read as a measured effect of that size, and the authors themselves justify it by training stability.</p>
+<h4>What to watch during training</h4>
+<p>The paper recommends monitoring four curves together: mean response length, training reward, entropy and mean token probability.</p>
+<ul>
+<li><strong>Length</strong> generally grows as longer reasoning is sampled and reinforced, with periods of stagnation or decline.</li>
+<li><strong>Training reward</strong> rises smoothly in nearly all runs, whatever the settings, and the final training reward is often <strong>almost uncorrelated with validation accuracy</strong>. The model can fit the training prompts under any configuration. Checkpoints and hyperparameters must be chosen on held-out problems.</li>
+<li><strong>Entropy</strong> should stay in a band. Too low means no exploration; too high goes with gibberish and repetition. In the authors' later runs a slow upward trend went with better results.</li>
+</ul>
+<p>They also report that checking and backtracking behaviors, almost absent at the start, appeared during training. The evidence is a pair of transcripts. Because the policy gradient reinforces only what is sampled, such behavior must have been present with some small probability in the base model. What RL shows is that it can be amplified.</p>
+<h4>The chain in one table</h4>
+<table>
+<thead><tr><th>Method</th><th>Weight on output $i$'s token scores</th><th>Failure it repairs</th><th>What it costs or leaves open</th></tr></thead>
+<tbody>
+<tr><td>STaR</td><td>$\mathbb{1}(\text{right})$</td><td>no human rationales</td><td>failures ignored; stalls on hard questions; stale data</td></tr>
+<tr><td>+ rationalization</td><td>1 on hinted successes</td><td>no signal from failures</td><td>uncorrected proposal; needs a hint format</td></tr>
+<tr><td>PPO</td><td>$\operatorname{clip}(\rho_t)\cdot$ GAE</td><td>stale data; variance</td><td>a critic as large as the policy, hard to train on one final reward</td></tr>
+<tr><td>GRPO</td><td>$\frac{1}{|o_i|}\operatorname{clip}(\rho)\cdot$ group z-score</td><td>the critic</td><td>$G$ outputs per question; uniform groups; length weighting</td></tr>
+<tr><td>Clip-Higher</td><td>upper bound $1+0.28$</td><td>rare tokens capped, entropy collapse</td><td>not an entropy guarantee</td></tr>
+<tr><td>Dynamic sampling</td><td>only mixed groups</td><td>zero-gradient groups</td><td>$1/m$ times the sampling; hides broken prompts</td></tr>
+<tr><td>Token-level loss</td><td>$1/\sum|o_i|$ for all</td><td>reward per token instead of reward</td><td>long outputs dominate the batch gradient</td></tr>
+<tr><td>Overlong shaping</td><td>graded length penalty in $r_i$</td><td>truncation scored as error</td><td>length enters the objective</td></tr>
+</tbody>
+</table>
+
+<h3>Summary</h3>
+<ul>
+<li>The policy gradient is supervised learning on the model's own samples, weighted by reward: $\nabla J=\mathbb{E}[r\,\nabla\log\pi_\theta(o\mid q)]$, by the log-derivative trick. A baseline that does not depend on the sample leaves it unbiased because scores average to zero. Subtracting the expected reward is a good variance reducer for long outputs, not an optimal one by theorem.</li>
+<li>A group mean that includes the sample itself gives the leave-one-out advantage times $(G-1)/G$: same direction, known scale.</li>
+<li>STaR (generate, keep the right answers, fine-tune the original model, repeat) is a policy gradient with an indicator reward, near-greedy sampling, many steps per batch and no baseline. Questions with $p\approx0$ never contribute. Rationalization approximates sampling from the posterior given the answer, which would weight question $i$ by $1/p_i$.</li>
+<li>PPO reuses samples through the per-token ratio $\rho_t$, which agrees with the policy gradient to first order. The clip switches the gradient off once a token has moved $\varepsilon$ in the rewarded direction, and it is inactive at the first update.</li>
+<li>GAE is $\sum_l\lambda^l\delta_{t+l}$. At $\lambda=1$ the critic is only a baseline, and GRPO replaces it by the group mean: no second network, at the price of $G$ samples and no per-token credit.</li>
+<li>With binary rewards, dividing by the group standard deviation keeps the direction and weights each question by $\mathbb{E}[s]/(p(1-p))$, which tends to $1/\sqrt{p(1-p)}$ and is capped at $\sqrt{G-1}$ for rare successes. With graded rewards the direction changes too.</li>
+<li>DeepSeekMath finds online sampling better than offline, signed weights better than filtering, and that RL raised Maj@K but not Pass@K.</li>
+<li>DAPO's repairs: raise only the upper clip (0.28 against 0.2) so rare tokens can grow; fill batches with mixed groups; weight tokens equally, because averaging per output optimizes reward per token and rewards long wrong answers; replace the truncation cliff by a graded penalty. The KL term is dropped.</li>
+<li>In this lesson's toy simulations, a higher upper clip speeds up the adoption of a rare good token but does not raise entropy in general, and dynamic sampling saves updates, not samples.</li>
+<li>The DAPO ablation, 30 to 50 on AIME 2024, is a cumulative path on 30 problems. Training reward hardly predicts validation accuracy, so select on held-out problems.</li>
+</ul>

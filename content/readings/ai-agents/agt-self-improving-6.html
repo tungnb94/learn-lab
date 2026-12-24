@@ -1,0 +1,342 @@
+<p>This lesson belongs to Stanford CS329A, Self-Improving AI Agents (Autumn 2025). The course is a reading group without slides, so the text is built from the assigned papers, in this order: Measuring AI Ability to Complete Long Tasks (Kwa et al. 2025, from the evaluation organization METR), GDPval (Patwardhan et al. 2025, from OpenAI) and DeepScholar-Bench (Patel et al. 2025). Two extra sources are used where they help: Ord (2025), a short note that reinterprets the first paper's data, and METR's public file of time-horizon results, from which the regression below is recomputed. The three papers answer different questions about long tasks. How long a task can an agent finish? Is its work as good as an expert's? And how does one score a long document that has no single correct answer?</p>
+<p>A note on versions. The first paper was posted in March 2025 and revised later. This lesson uses version 4 of the arXiv paper unless it says otherwise. Version 1 reported a doubling time of 212 days and a 50% horizon of 59 minutes for Claude 3.7 Sonnet; version 4 reports 207 days and 54 minutes. Many secondary sources quote the first version.</p>
+
+<h3>The time horizon of an agent (Kwa et al. 2025, §2–3)</h3>
+<p>Benchmark scores are hard to compare over years. A benchmark is built at some level of difficulty, scores rise from near zero to near the maximum in a couple of years, and then a new benchmark with another scale replaces it. A score of 60% on one and 30% on the next says nothing about how much was gained between them. The paper proposes a unit that does not saturate and has a meaning outside machine learning: the time a skilled human needs for the task.</p>
+<h4>The data</h4>
+<p>There are 170 tasks in three groups. (The paper gives two totals. The introduction says 170, and the three suite sizes below add up to 170. The sentence on human baselines says that 148 "of the 169 tasks" have a baseline and 21 use an estimate, which makes 169. The paper does not explain the difference of one task. This lesson uses 170, the sum of the parts.)</p>
+<table>
+<thead><tr><th>Suite</th><th>Tasks</th><th>Human time</th><th>Content</th></tr></thead>
+<tbody>
+<tr><td>SWAA</td><td>66</td><td>1 to 30 seconds</td><td>single-step decisions a developer makes, such as choosing the right shell command</td></tr>
+<tr><td>HCAST (a subset)</td><td>97</td><td>1 minute to 30 hours</td><td>software, machine learning, cybersecurity and reasoning tasks done by an agent in an environment</td></tr>
+<tr><td>RE-Bench</td><td>7</td><td>8 hours each</td><td>machine-learning research engineering</td></tr>
+</tbody>
+</table>
+<p>All are scored automatically, and scores are turned into success or failure with a threshold. Human times come from more than 800 attempts, 2,529 hours in all, by professionals with about five years of relevant experience. They had not seen the task or its codebase before, a condition the paper calls low context. The length assigned to a task is the <em>geometric mean of the times of successful attempts</em>. For 21 tasks without a baseline a researcher's estimate is used. The models are twelve that were at or near the frontier at release, from GPT-2 (2019) to o3 (April 2025), plus four others, with about eight runs per task and model.</p>
+<p>The geometric mean is natural because human times are roughly lognormal: people differ by ratios. Using only successful attempts introduces a bias, which the authors point out. On a hard task the people who give up are often those who would have needed longest, so the recorded length is too short.</p>
+<p>That human time measures difficulty for models is an empirical claim, and the paper tests it. Across tasks, the average success rate of the models falls with the logarithm of human time, with $R^2=0.83$ in the figure (the running text says about 0.80). Models also tend to fail on the same tasks: the average correlation of success between two models is about 0.73.</p>
+<h4>The model</h4>
+<div class="thm"><p><strong>Definition (time horizon).</strong> For an agent, fit the probability of success on a task of length $t$ by</p>
+$$p_{\text{success}}(t)=\sigma\big(\beta\,(\log h-\log t)\big),\qquad \sigma(x)=\frac{1}{1+e^{-x}} .$$
+<p>The parameter $h$ is the length at which $p_{\text{success}}=\tfrac12$: the agent's <em>50% time horizon</em>. More generally the horizon at level $q$, written $h_q$, is the length at which the fitted probability equals $q$.</p></div>
+<p>This is a logistic regression with one explanatory variable, $\log t$. In the language of psychometrics it is a two-parameter item response model turned around. The usual model estimates each item's difficulty and each person's ability from the pattern of answers. Here difficulty is not estimated: it is set to log human time. Ability is $\log h$. And the slope $\beta$ belongs to the agent, not to the item.</p>
+<p>Tasks come in families of similar tasks, so observations are weighted. A task in a family of $n$ tasks gets weight proportional to $1/\sqrt n$, a compromise between counting tasks equally and counting families equally.</p>
+<div class="ex"><p><strong>A fit on fifty invented runs.</strong></p>
+<p>An agent attempts tasks of five lengths, ten runs each.</p>
+<table>
+<thead><tr><th>task length (min)</th><th>2</th><th>8</th><th>30</th><th>120</th><th>480</th></tr></thead>
+<tbody>
+<tr><td>successes out of 10</td><td>10</td><td>8</td><td>7</td><td>3</td><td>1</td></tr>
+<tr><td>fitted probability</td><td>0.97</td><td>0.88</td><td>0.65</td><td>0.31</td><td>0.10</td></tr>
+</tbody>
+</table>
+<p>Maximum likelihood, with $\log_2$ of the time, gives $\operatorname{logit}p=4.07-0.706\log_2t$. So $\beta=0.706$ per doubling of length, $h_{50}=2^{4.07/0.706}=55$ minutes, and setting the logit to $\ln4$ gives $h_{80}=14$ minutes.</p>
+<p>The standard error of $\log_2h_{50}$, from the information matrix and the delta method, is 0.55 doublings. The 95% interval for the horizon runs from 26 to 115 minutes. For $h_{80}$ the standard error is 0.72 doublings and the interval is 5 to 37 minutes. Fifty independent runs do not pin a horizon down to better than a factor of two either way, and the 80% horizon is less certain than the 50% one, because it lies where success is common and failures, which carry the information, are few. Real runs are clustered by task, which makes the intervals wider still.</p></div>
+<p>The time horizon is a statement about a <em>task length</em>, not about how long the agent runs. A horizon of one hour means that the agent succeeds half the time on tasks that take a skilled newcomer one hour. The agent may need five minutes or five hours. Nor does it mean that the agent can do half of what such a person does in any given hour of work.</p>
+
+<h3>What the 80% horizon says about the slope (Kwa et al. 2025, §3.2)</h3>
+<p>For many uses a coin flip is not good enough. The paper also reports horizons at 80%, and finds them 4 to 6 times shorter than at 50%. That ratio is not a second discovery about the models. Within the logistic model it is the slope, written differently.</p>
+<div class="thm"><p><strong>Result (horizon at any reliability).</strong> Under the logistic model with slope $\beta$ (per unit of $\ln t$),</p>
+$$h_q=h_{50}\,\exp\!\Big(-\frac{1}{\beta}\ln\frac{q}{1-q}\Big),\qquad \frac{h_{50}}{h_{80}}=4^{1/\beta},\qquad \beta=\frac{\ln4}{\ln(h_{50}/h_{80})} .$$
+<p>If the slope is measured per doubling, $\beta_2=\beta\ln2$, then $h_{50}/h_{80}=2^{\ln4/\beta_2}$ and $\beta_2=\ln4/\log_2(h_{50}/h_{80})$.</p></div>
+<p><em>Proof.</em> Set $\sigma(\beta(\ln h_{50}-\ln h_q))=q$ and invert: $\beta\ln(h_{50}/h_q)=\ln\frac{q}{1-q}$. For $q=0.8$ the odds are 4. One unit of $\ln t$ is $1/\ln2$ doublings, so the slope per doubling is $\beta\ln2$. $\blacksquare$</p>
+<p>A ratio of 5 therefore means $\beta=1.386/1.609=0.861$ per e-fold, or $\beta_2=1.386/2.322=0.597$ per doubling: <em>each doubling of task length lowers the log-odds of success by about 0.6</em>. The reported range of ratios, 4 to 6, corresponds to $\beta_2$ from 0.69 down to 0.54.</p>
+<table>
+<thead><tr><th>slope per doubling $\beta_2$</th><th>$h_{50}/h_{80}$</th><th>$h_{50}/h_{90}$</th><th>$h_{50}/h_{95}$</th><th>$h_{50}/h_{99}$</th></tr></thead>
+<tbody>
+<tr><td>0.5</td><td>6.8</td><td>21</td><td>59</td><td>584</td></tr>
+<tr><td>0.6</td><td>5.0</td><td>12.7</td><td>30</td><td>202</td></tr>
+<tr><td>0.7</td><td>3.9</td><td>8.8</td><td>18</td><td>95</td></tr>
+<tr><td>1.0</td><td>2.6</td><td>4.6</td><td>7.7</td><td>24</td></tr>
+</tbody>
+</table>
+<p>The table shows how much the choice of reliability matters. For $\beta_2=0.6$ and a 50% horizon of one hour, the 80% horizon is 12 minutes, the 90% horizon under 5 minutes and the 99% horizon 18 seconds. Quoting a horizon without its reliability leaves the number undefined over two orders of magnitude.</p>
+<p>The entries for 95% and 99% are extrapolations of a fitted curve into a region with very little data. The authors say that they cannot measure horizons at such levels with confidence, and that doing so would need very large task sets with almost no label noise. A small case of ours shows why noise matters. Suppose that 3% of tasks have a defect that makes them fail for any agent, such as a broken scorer or an ambiguous instruction. Then no agent exceeds 97% at any length, the 99% horizon does not exist, and a logistic curve, which must approach 100% on short tasks, accommodates the defect by flattening its slope. A measured slope mixes how the agent degrades with length and how much noise there is in the benchmark.</p>
+<p><strong>Same growth at every level.</strong> The paper finds almost the same doubling time for the 80% horizon (204 days) as for the 50% one (207). From the formula, $\log h_q=\log h_{50}-\frac1\beta\ln\frac{q}{1-q}$: if $\beta$ does not change from model to model, the second term is a constant, and the horizon at every reliability grows at the same rate. Equal doubling times are thus the statement that <em>slopes have not trended</em>. Agents have moved along the length axis without becoming more sharply reliable inside their range. A model generation with a steeper slope would show up as an 80% horizon growing faster than the 50% horizon.</p>
+<p>METR's public file allows a look at individual models. The ratios scatter much more than "about five" suggests.</p>
+<table>
+<thead><tr><th>Model</th><th>$h_{50}$ (min)</th><th>$h_{80}$ (min)</th><th>ratio</th><th>implied $\beta_2$</th></tr></thead>
+<tbody>
+<tr><td>GPT-4 (March 2023)</td><td>6.0</td><td>1.4</td><td>4.4</td><td>0.65</td></tr>
+<tr><td>o1 (December 2024)</td><td>41.6</td><td>7.6</td><td>5.4</td><td>0.57</td></tr>
+<tr><td>Claude 3.7 Sonnet (February 2025)</td><td>55.3</td><td>20.4</td><td>2.7</td><td>0.96</td></tr>
+<tr><td>o3 (April 2025)</td><td>91.4</td><td>27.3</td><td>3.3</td><td>0.79</td></tr>
+<tr><td>GPT-5 (August 2025)</td><td>130.8</td><td>33.0</td><td>4.0</td><td>0.70</td></tr>
+<tr><td>Claude Opus 4.5 (November 2025)</td><td>246.8</td><td>36.0</td><td>6.9</td><td>0.50</td></tr>
+</tbody>
+</table>
+<p>(The first three columns are from the file for version 1.0 of METR's measurement; the last two are computed from them. Horizons in the file differ somewhat from those in the paper, where o3 is at 110 minutes and Claude 3.7 Sonnet at 54, because the task set and the processing were revised.) By the 50% horizon the last model is almost twice as capable as GPT-5. By the 80% horizon the two are nearly equal. Part of this is noise, since the interval for the last model's 50% horizon runs from 104 to 822 minutes. The table still shows that "which model has the longer horizon" can depend on the point chosen.</p>
+
+<h3>A constant failure rate as an alternative (Ord 2025)</h3>
+<p>The logistic curve is a convenient choice, not a theory. Ord's note asks what the simplest mechanism would predict. Suppose that during a task the agent makes a fatal error at a constant rate per unit of (human) task time. Then the probability of getting through a task of length $t$ is exponential,</p>
+$$S(t)=2^{-t/h_{50}},\qquad \frac{h_q}{h_{50}}=\frac{\ln q}{\ln\frac12}.$$
+<p>There is one parameter in place of two, so the ratios are fixed numbers: $h_{80}=0.322\,h_{50}$ (3.1 times shorter), $h_{90}=0.152\,h_{50}$ (6.6 times), $h_{99}=0.0145\,h_{50}$ (69 times). Small failure probabilities are proportional to length: 1% failure needs a task about a tenth as long as 10% failure. Doubling the length of a task squares its probability of success.</p>
+<div class="ex"><p><strong>Two curves with a 50% horizon of one hour.</strong></p>
+<table>
+<thead><tr><th>length (min)</th><th>4</th><th>15</th><th>30</th><th>60</th><th>120</th><th>240</th><th>480</th></tr></thead>
+<tbody>
+<tr><td>logistic, $\beta_2=0.6$</td><td>0.91</td><td>0.77</td><td>0.65</td><td>0.50</td><td>0.35</td><td>0.23</td><td>0.14</td></tr>
+<tr><td>constant hazard</td><td>0.95</td><td>0.84</td><td>0.71</td><td>0.50</td><td>0.25</td><td>0.06</td><td>0.004</td></tr>
+</tbody>
+</table>
+<p>The curves are close below one hour and very different above it. The logistic curve says the agent finishes one eight-hour task in seven, the exponential one in 250.</p></div>
+<p>Ord judges by eye that the exponential fits the paper's plots about as well as the logistic overall, better for some models and worse for others, and presents the idea as suggestive. There is no formal test. An argument for the logistic's heavier tail is mixture, which Ord raises himself in a footnote. If tasks of a given length differ in how hazardous they are for an agent, then success at long lengths is dominated by the easy ones among them, and an average of exponentials decays more slowly than any single exponential with the same start. The observed ratio of 4 to 6, against 3.1 for a pure exponential, lies in the direction that such a mixture predicts; that last comparison is ours.</p>
+<p>The reading for planning is the lag between reliability levels. With a doubling time $D$, the horizon $h_q$ reaches a given length $D\log_2(h_{50}/h_q)$ later than $h_{50}$ does. For $D=207$ days:</p>
+<table>
+<thead><tr><th>reliability</th><th>lag under constant hazard</th><th>lag under the logistic with $\beta_2=0.6$</th></tr></thead>
+<tbody>
+<tr><td>80%</td><td>0.9 years</td><td>1.3 years</td></tr>
+<tr><td>90%</td><td>1.5 years</td><td>2.1 years</td></tr>
+<tr><td>99%</td><td>3.5 years</td><td>4.3 years</td></tr>
+</tbody>
+</table>
+<p>So even taking the trend at face value, "agents can do one-day tasks" at 50% and at 99% are statements about different years.</p>
+
+<h3>The doubling time (Kwa et al. 2025, §3.2 and §5)</h3>
+<p>The second stage of the analysis is an ordinary least-squares regression across models,</p>
+$$\log_2 h_i=a+b\,d_i+\varepsilon_i,\qquad D=\frac1b,$$
+<p>with $d_i$ the release date of model $i$ and $D$ the doubling time. Only models that were at the frontier when released are included. The published result is $D=207$ days with a 95% interval of 166 to 240.</p>
+<div class="ex"><p><strong>Recomputing it from METR's file.</strong></p>
+<p>The twelve frontier models up to o3, with release date and 50% horizon in minutes: GPT-2 (14 Feb 2019) 0.054; davinci-002 (28 May 2020) 0.144; GPT-3.5-turbo-instruct (15 Mar 2022) 0.599; GPT-4 (14 Mar 2023) 6.02; GPT-4 1106 (6 Nov 2023) 9.40; GPT-4o (13 May 2024) 10.2; Claude 3.5 Sonnet (20 Jun 2024) 19.8; o1-preview (12 Sep 2024) 23.3; Claude 3.5 Sonnet, new version (22 Oct 2024) 30.5; o1 (5 Dec 2024) 41.6; Claude 3.7 Sonnet (24 Feb 2025) 55.3; o3 (16 Apr 2025) 91.4.</p>
+<p>Regressing $\log_2h$ on the date gives $D=211.7$ days with $R^2=0.974$. The residual standard deviation is 0.59 doublings, so a typical model is a factor of 1.5 above or below the line. The textbook 95% interval, with ten degrees of freedom, is 190 to 239 days.</p>
+<table>
+<thead><tr><th>sample</th><th>models</th><th>doubling time (days)</th><th>s.e.</th></tr></thead>
+<tbody>
+<tr><td>2019 to o3</td><td>12</td><td>212</td><td>11</td></tr>
+<tr><td>the same, without GPT-2</td><td>11</td><td>195</td><td></td></tr>
+<tr><td>2023 to o3</td><td>9</td><td>199</td><td>27</td></tr>
+<tr><td>2024 to o3</td><td>7</td><td>122</td><td>11</td></tr>
+<tr><td>2019 to November 2025</td><td>17</td><td>201</td><td>8</td></tr>
+<tr><td>2023 to November 2025</td><td>14</td><td>176</td><td>13</td></tr>
+</tbody>
+</table>
+<p>The last two rows reproduce the values printed in the file itself (201.15 and 175.6 days), which confirms that the method here is METR's. The others are our own cuts.</p></div>
+<p><strong>What the interval covers.</strong> The paper's interval is wider than the textbook one because it is built with a hierarchical bootstrap: 10,000 times, resample task families, then tasks within families, then runs within tasks; refit every horizon; refit the line. That matters, because the horizons of different models share the same tasks. If the sample of tasks happens to be easy for machines relative to humans, all horizons are too long together. A common error moves the intercept and leaves the slope alone. The growth rate is therefore better determined than any level, and the errors are correlated across points in a way that a textbook formula ignores.</p>
+<p><strong>What the interval does not cover.</strong> Four things, in decreasing order of importance.</p>
+<ul>
+<li><em>The choice of functional form and sample.</em> The table above moves from 122 to 212 days according to the starting year, more than the interval's width. The starting date is a free parameter, and no statistical rule says which regime is "the" regime.</li>
+<li><em>Selection of models.</em> The regression uses models that set records. A record series is monotone by construction, and the statement concerns the frontier rather than the typical model.</li>
+<li><em>Early points with other methods.</em> GPT-2 could not run in the agent scaffold because of its short context, and its score on the agentic tasks was set to zero. Its horizon (about two seconds in the paper, three in the public file) is carried by the single-step tasks. The paper reports that dropping the imputed zeros has a negligible effect. Dropping the model itself is another matter, since it is the leftmost and so the most influential point: in the recomputation above the doubling time goes from 212 to 195 days.</li>
+<li><em>The scale of time itself.</em> The paper discusses biases in human times in words. The result below is this lesson's way of making that discussion exact; it is not in the paper.</li>
+</ul>
+<div class="thm"><p><strong>Result (errors in the human-time scale; our derivation).</strong> Suppose recorded lengths $t$ relate to the correct ones by $t^*=c\,t^{\gamma}$ with constants $c,\gamma\gt0$. Then the fitted 50% horizons satisfy $h^*=c\,h^\gamma$, and the doubling time measured on the correct scale is $D^*=D/\gamma$. The constant $c$ has no effect on it.</p></div>
+<p><em>Proof.</em> $\ln t=(\ln t^*-\ln c)/\gamma$, so $\beta(\ln h-\ln t)=\frac{\beta}{\gamma}\big(\ln(c\,h^\gamma)-\ln t^*\big)$: again a logistic curve, with slope $\beta/\gamma$ and horizon $c\,h^\gamma$. Taking logs, $\log_2h^*=\log_2c+\gamma\log_2h$, so the growth rate is multiplied by $\gamma$. $\blacksquare$</p>
+<p>If all human times are twice too long, because the baseliners were slow, every horizon halves and the trend is unchanged. If the error depends on length, for example if long tasks are recorded as too short because slow people gave up, then $\gamma\gt1$ and true growth is faster than measured. The authors reach the same qualitative conclusion: conditioning on success shortens the ratings of long tasks most, so the pace of improvement may be underestimated. A power law is of course only one form an error can take; it is the form for which the effect is exact. The same result explains a puzzle in the next section.</p>
+<h4>Extrapolating</h4>
+<p>The paper projects the trend to tasks of one work month, 167 hours. The arithmetic: from o3's 110 minutes to 10,020 minutes is $\log_2(10{,}020/110)=6.5$ doublings.</p>
+<table>
+<thead><tr><th>doubling time</th><th>years needed</th><th>date reached</th></tr></thead>
+<tbody>
+<tr><td>240 days</td><td>4.3</td><td>July 2029</td></tr>
+<tr><td>207 days</td><td>3.7</td><td>December 2028</td></tr>
+<tr><td>166 days</td><td>3.0</td><td>March 2028</td></tr>
+<tr><td>122 days (2024 to o3 only)</td><td>2.2</td><td>June 2027</td></tr>
+</tbody>
+</table>
+<p>These dates start from o3 itself, which was above the trend line, so they are a little earlier than the paper's central estimate of mid-2029, which starts from the line. (The paper is not consistent about its 80% interval: the discussion gives mid-2028 to mid-2030, the introduction mid-2028 to mid-2031. The extrapolation section itself says the interval is about two years wide, which fits the first.) The structure of the error is instructive, and the paper's appendix makes the same point with o1 as the starting model. An error in the <em>level</em> costs little: if o3's true horizon were half as long, one doubling is added, 0.6 years. An error in the <em>growth rate</em> is multiplied by the number of doublings to go. And 80% instead of 50% reliability adds $\log_25=2.3$ doublings, 1.3 years.</p>
+<p>The authors list reasons why real forecasts deserve wider error than this: growth in training compute may slow; AI may speed up its own development; a task a month long has demands, such as coordination and changing goals, that no task in the set has. The extrapolation goes 6.5 doublings beyond the data on a set of tasks whose longest members take 30 hours.</p>
+<p>For a quant the caution is familiar. This is a growth-rate fit on twelve overlapping observations with a high $R^2$, and a high $R^2$ in a regression of one trending series on time says little about the stability of the growth rate. An equity index in logs regressed on time over twelve chosen years would look similar.</p>
+
+<h3>Do the numbers carry over to real work? (Kwa et al. 2025, §4 and appendices)</h3>
+<p>The paper checks its own metric in three ways and reports limits.</p>
+<h4>Another benchmark</h4>
+<p>The same method was applied to SWE-bench Verified, whose tasks are real GitHub issues and whose annotators had estimated how long each fix would take. The trend is again exponential, with a much shorter doubling time of about 70 days, against 143 days for the authors' own tasks over the same period, 2024 onward. (Version 1 gave 104 days for the comparison.)</p>
+<p>The authors trace part of the difference to the time estimates. SWE-bench annotators placed tasks in buckets, imagining an engineer who has had a few hours to get to know the codebase. The authors gave six of these tasks to contractors. Four from the bucket "under 15 minutes" took a geometric mean of 32.9 minutes, where the bucket is converted to 3.9; two from the bucket "1 to 4 hours" took between two and three hours, as annotated. On this very small check, easy tasks are strongly underestimated and hard ones are not. In terms of our result above, the recorded scale is stretched at the short end: $t^*=c\,t^\gamma$ with $\gamma\lt1$, and a doubling time measured on it is too short. (The two buckets give a rough $\gamma=\ln(131.6/32.9)/\ln(120/3.9)\approx0.4$, from six tasks, so the number itself deserves no weight.) The authors state the direction of the effect without a formula. The horizons themselves show the pattern. For Claude 3 Opus the horizon on the authors' tasks is 7.8 times the SWE-bench one; for o1 it is 0.8 times.</p>
+<h4>Messiness</h4>
+<p>Benchmark tasks are cleaner than work: the goal is stated, everything needed is in the folder, success can be checked by a script. The authors listed 16 features that make a task messy, for example that the situation is novel, that a resource is limited, or that several things must be coordinated in real time. They rated each HCAST and RE-Bench task on them. The average task has 3.2 of 16 and none has more than 8, so the set is on the clean side by its own measure.</p>
+<p>After controlling for length, each additional feature goes with a success rate lower by about 8 percentage points ($R^2=0.25$). Splitting the tasks into a cleaner and a messier half, success on tasks of under an hour rose by about 40 points in <em>both</em> halves between January 2023 and May 2025. The gap in level persists and the trend is similar. This suggests that the level of the horizon does not transfer to messy work, while the growth rate may. A weakness of the test, which the authors state, is that some of the features were chosen partly with the failures of models in mind.</p>
+<h4>Internal pull requests</h4>
+<p>The third check used five real issues from the organization's own code. Outside contractors with no knowledge of the codebase needed 5 to 18 times as long as the maintainers. The success of models was consistent with their horizons when a task's length was the contractor's time, and not when it was the maintainer's. One issue that a maintainer resolves in under five minutes was failed by the models in all 30 runs.</p>
+<p>This experiment says who the "human" in the metric is. The horizon compares the agent with a competent person on the first day. An experienced employee works far faster, because knowledge of the codebase, of past decisions and of what reviewers expect is already in place. An agent with a one-hour horizon does not do the hour-long tasks of someone who has been in the job for years. Those tasks would take a newcomer a day.</p>
+<h4>How the failures look</h4>
+<p>The authors read 31 failed runs of a GPT-4 model from November 2023 and 32 failed runs of o1. Repeating the same failed action fell from 12 cases to 2. Giving a task up too early rose from 8 to 16. Errors of planning and of reasoning stayed about equal (4 and 6 against 6 and 7). A better model does not have the same failures less often; it has different ones.</p>
+<p>The limits, collected: software, security and machine-learning tasks only; automatic scoring; low-context humans; binary success; and a horizon is always relative to the domain, the distribution of tasks and the pool of baseliners. The paper adds one experiment that shows how loose the tie between human time and machine difficulty is. In one task that asks for a fact from a folder of documents, file and folder names were made meaningless and the request no longer named the document to look for. Human time doubled, from 24 to 53 minutes, while o1's success rate rose from 34% to 50%. The original wording had led o1 to search for a name that did not appear, and then to guess.</p>
+
+<h3>Expert preference as the yardstick (GDPval: Patwardhan et al. 2025, §2–3)</h3>
+<p>Most professional work has no automatic scorer. Whether a slide deck, a care plan or a due-diligence memo is good is a judgment. GDPval keeps the judgment and standardizes the setting: give a model and a professional the same request, and ask another professional in that occupation, blind, whose deliverable is better.</p>
+<h4>Which tasks</h4>
+<p>The selection is top-down. Take the nine sectors that each contribute more than 5% of US GDP. In each, take the five occupations that pay the largest total wages among those that are predominantly digital, meaning that at least 60% of their tasks in the O*NET occupational database were classified as doable on a computer. That gives 44 occupations (one sector, retail trade, has four in the paper's table), with total earnings of about 3 trillion dollars a year. Professionals with an average of 14 years of experience (at least four) wrote tasks from their own work, each a request with reference files and the deliverable they had produced. The full set has 1,320 tasks, at least 30 per occupation. A <em>gold</em> subset of 220, five per occupation, is public and is the one graded by people.</p>
+<p>The tasks are long by the standards of benchmarks. Experts report an average of about seven hours for the work in the headline description (the appendix gives a mean of 9.5 hours and a median of 5 for the gold subset). About two thirds come with at least one reference file. The deliverables are documents, spreadsheets, presentations, drawings, audio.</p>
+<h4>How they are graded</h4>
+<p>A grader from the occupation sees the request, the reference files and unlabeled deliverables, and ranks them. The human expert's deliverable is one of them. One comparison takes over an hour on average. Each model produced three samples per task, and three graders judged, so there are nine comparisons per task and model. Blinding is imperfect, as the authors note, because models have recognizable styles.</p>
+<p>The headline number is the share of comparisons in which the model's deliverable is rated better than the expert's or equal to it.</p>
+<table>
+<thead><tr><th>Model (late summer 2025)</th><th>wins plus ties (%)</th></tr></thead>
+<tbody>
+<tr><td>GPT-4o</td><td>12.4</td></tr>
+<tr><td>Grok 4</td><td>24.3</td></tr>
+<tr><td>Gemini 2.5 Pro</td><td>25.5</td></tr>
+<tr><td>o4-mini, high effort</td><td>27.9</td></tr>
+<tr><td>o3, high effort</td><td>34.1</td></tr>
+<tr><td>GPT-5, high effort</td><td>38.8</td></tr>
+<tr><td>Claude Opus 4.1</td><td>47.6</td></tr>
+</tbody>
+</table>
+<p>The figure draws a line at 50% labeled parity with the industry expert. (The text gives the same 47.6% for the best model, and its next sentence says that model deliverables outperformed or matched the experts' in just over half the tasks. That does not follow from 47.6%, unless it counts something else, such as tasks on which at least one model did so; the paper does not say. The 47.6% of the figure is used here. Note also its unit: a share of graded comparisons, not of tasks.) The strengths differ. Claude Opus 4.1 did best on appearance, such as formatting and slide layout, and GPT-5 on accuracy, such as following instructions and calculating correctly. (Claude was sampled through its consumer application, to include its file-creation feature, so scaffolds differ between models.) The most common reason for losing was, for most models, failing to follow the instructions in full. For GPT-5 it was formatting.</p>
+<p>Win rates fall with the length of the task. For GPT-5 the figure in the appendix shows 48% on tasks of up to two hours and 30% on tasks of more than eight. The pattern of the previous paper reappears under quite different grading, and in a flatter form. Two further results are reported briefly: higher reasoning effort raised the win rates of o3 and GPT-5, and the scores of successive OpenAI models rose roughly linearly with release date.</p>
+<h4>What a pairwise win rate measures</h4>
+<p>An earlier lesson covers how to fit rankings to pairwise data. GDPval needs no ranking model, because every comparison has the same opponent. That makes the win rate simple to compute and easy to over-read. It measures the probability that a grader prefers the model's deliverable to <em>one particular expert's deliverable for the same request</em>. It does not measure the following.</p>
+<ul>
+<li><strong>Whether the work is acceptable.</strong> The comparison is relative. Both deliverables may be fine, or both unusable. The authors had graders re-examine GPT-5's losses. The most common verdict was that the output was acceptable but weaker than the expert's. About 29% were rated bad or catastrophic, and about 3% catastrophic, meaning harmful if used.</li>
+<li><strong>How much worse a loss is.</strong> A missing footnote and an invented number both count as one loss. For work with asymmetric cost, the distribution of losses matters more than the win rate.</li>
+<li><strong>Superiority at 50%.</strong> The parity line refers to wins <em>plus ties</em>. A model that ties every time scores 100%. One that wins 30%, ties 20% and loses 50% scores 50% while losing more often than it wins. Reports should give wins and ties separately; the paper's figure does, and quotations of it usually do not.</li>
+<li><strong>Performance against the profession.</strong> The opponent is one deliverable by a selected, experienced person who wrote the task. Two experts would not tie each other in every case. The natural reference is the rate at which a second expert would be preferred to the first, and that was not collected.</li>
+<li><strong>A share of jobs or of GDP.</strong> The 220 tasks are fully specified, delivered in one shot, and digital. Finding out what the client wants, revising after comments and working with colleagues are absent. When the authors cut the context in the requests (to 42% of the original length), performance fell, since the model then had to work out what was missing.</li>
+</ul>
+<p>Statistical precision needs the same care. The figure shows error bars, and the calculation here is ours, with an assumed correlation. There are 1,980 comparisons per model but only 220 tasks. If the nine comparisons of a task were independent, the standard error of a rate near one half would be 1.1 points. If they were perfectly dependent it would be $\sqrt{0.476\cdot0.524/220}=3.4$ points. With a correlation of 0.2 within tasks it is $\sqrt{0.25\,(1+8\cdot0.2)/1980}=1.8$ points. Under that assumption the best model's distance from 50% is about 1.3 standard errors, and the 9-point gap to the second model is large even before using the fact that both faced the same tasks.</p>
+<h4>Noise in the grader</h4>
+<p>Graders disagree. For a pair of graders who score a comparison as $H,A\in\{0,\tfrac12,1\}$, the paper defines agreement as $\mathbb E[1-|H-A|]$. Two human experts reach 70.8%. An automated grader built on GPT-5 reaches 65.7% with humans, five points less. The scale starts at 50 and not at zero: two graders who flip independent fair coins between win and loss agree in half the cases. Measured from there (our rescaling, which ignores ties), humans have 21 points of agreement and the machine 16. The automated grader also correlates less with human experts when grading OpenAI's own models, and it could not handle 12 of the 220 tasks. The authors do not propose it as a replacement.</p>
+<div class="thm"><p><strong>Result (noise pulls win rates toward one half; our model, not the paper's).</strong> Suppose each comparison has a correct verdict, that the model truly wins a share $w$, and that a grader reports the opposite verdict with probability $\varepsilon$, independently of everything else. The observed rate is $w'=w(1-2\varepsilon)+\varepsilon$, so $w'-\tfrac12=(1-2\varepsilon)\,(w-\tfrac12)$.</p></div>
+<p><em>Proof.</em> The report is "win" if the model truly won and the grader is right, or if it lost and the grader is wrong: $w'=w(1-\varepsilon)+(1-w)\varepsilon$. Subtract $\tfrac12$. $\blacksquare$</p>
+<p>In this model, which ignores ties and is ours rather than the paper's, two graders with the same error rate agree with probability $(1-\varepsilon)^2+\varepsilon^2$. Setting this to 0.708 gives $\varepsilon\approx0.18$ and $1-2\varepsilon\approx0.64$. A true rate of 30% would then be observed as 37%, and 20% as 31%. Averaging more graders reduces the variance and does not remove this bias; a majority vote of graders reduces $\varepsilon$ itself. Models that are clearly worse than experts look closer to parity than they are, and models that have passed parity will look less superior than they are. The same shrinkage affects every benchmark graded by noisy preference.</p>
+
+<h3>When does the model save time? (GDPval, Appendix A.2)</h3>
+<p>A win rate becomes useful once it is put in a process. The paper analyzes one: ask the model, review the result, and do the work yourself if the result is not good enough.</p>
+<div class="thm"><p><strong>Result (one try, then fix).</strong> Let $H$ be the time to do the task by hand, $M$ the model's time, $R$ the time to review, and $w$ the probability that the output is accepted. The expected time is</p>
+$$\mathbb E[T_1]=M+R+(1-w)H ,$$
+<p>which is less than $H$ if and only if $w\gt\dfrac{M+R}{H}$.</p></div>
+<p>Review is paid for always, and the reward, $H$, only with probability $w$. The needed win rate is the ratio of checking time to doing time.</p>
+<p>The paper's averages are $H=404$ minutes (361 dollars at median wages), $R=109$ minutes (86 dollars), and $M$ small: GPT-5 is 90 times faster than the human, so $M=404/90=4.5$ minutes. (The 404 minutes, 6.7 hours, are given for the gold subset. The same paper's summary table lists a mean of 9.5 hours for that subset, and the two are not reconciled; the formulas below use 404, as the paper's own table of speed-ups does.) The paper writes the expected time per task, with each task's own $w_i$ and $H_i$, and then evaluates it by plugging in the averages, which is what is done here. The break-even is $113.5/404=0.28$ in time and about 0.24 in cost. GPT-5's table entry of $w=0.39$ gives</p>
+$$\mathbb E[T_1]=4.5+109+0.61\times404=359.9\ \text{minutes},\qquad H/\mathbb E[T_1]=1.12 .$$
+<p>The 90-fold speed of the model has become a 12% gain. The model's own time hardly matters: a model that answered instantly would give $404/355.4=1.14$. For GPT-4o with $w=0.125$ the factor is 0.87, so using it costs time.</p>
+<div class="thm"><p><strong>Result ($n$ tries, then fix).</strong> If each try costs $M+R$ and is accepted independently with probability $w\gt0$, and the human does the task after $n$ rejections, then</p>
+$$\mathbb E[T_n]=(M+R)\,\frac{1-(1-w)^n}{w}+(1-w)^nH .$$
+<p>Moreover $\mathbb E[T_n]-H=\big(1-(1-w)^n\big)\Big(\dfrac{M+R}{w}-H\Big)$. So more tries help exactly when one try helps, and as $n\to\infty$ the expected time tends to $(M+R)/w$.</p></div>
+<p><em>Proof.</em> Try $k$ takes place if the first $k-1$ failed, with probability $(1-w)^{k-1}$; summing the geometric series gives the first term. The human works with probability $(1-w)^n$. Subtract $H$ and write $(1-w)^nH-H=-(1-(1-w)^n)H$ to get the factored form. The first factor is positive and increasing in $n$, and the second does not depend on $n$; its sign is negative if and only if $w\gt(M+R)/H$. $\blacksquare$</p>
+<table>
+<thead><tr><th>Model</th><th>$w$</th><th>$H/M$</th><th>speed-up, one try</th><th>speed-up, unlimited tries</th></tr></thead>
+<tbody>
+<tr><td>GPT-4o</td><td>12.5%</td><td>327</td><td>0.87</td><td>0.46</td></tr>
+<tr><td>o4-mini</td><td>29.1%</td><td>186</td><td>1.02</td><td>1.06</td></tr>
+<tr><td>o3</td><td>35.2%</td><td>161</td><td>1.08</td><td>1.28</td></tr>
+<tr><td>GPT-5</td><td>39.0%</td><td>90</td><td>1.12</td><td>1.39</td></tr>
+</tbody>
+</table>
+<p>These are the paper's numbers, and the two formulas reproduce them. In cost, the entries for GPT-5 are 1.18 and 1.63. For GPT-5, two tries give 1.21 and three give 1.28, so most of the gain of unlimited tries comes early.</p>
+<p>The formula can be inverted. For a speed-up of 1.5 with one try one needs $1-w=\frac{1}{1.5}-0.281$, or $w=0.61$; for a factor of two, $w=0.78$. The alternative is to reduce $R$. With $w=0.39$ and review cut from 109 to 30 minutes, the expected time is $4.5+30+246.4=281$ minutes and the factor 1.44, about what 20 points of win rate would give. Cheap verification is a substitute for a better model.</p>
+<h4>What the model of the process leaves out</h4>
+<p>The authors list several omissions: experts reported their own times; wages at the median understate what experienced people cost; the tries would not be independent in practice, since the user would improve the request after a failure, so the estimate for repeated tries is pessimistic; and catastrophic errors are not priced. Three further points can be made with short calculations, which are ours.</p>
+<p><strong>Averages hide a covariance.</strong> The expected cost of fixing is $\mathbb E[(1-w_i)H_i]$ over tasks, as in the paper's per-task formula, not $(1-w)H$ with averages, as in its plug-in estimate. Since win rates fall with length, failures fall on the long tasks. Take two equally common types with invented lengths, 100 minutes with $w=0.48$ and 708 minutes with $w=0.30$. The averages are 404 minutes and 0.39, as before. The expected fixing time is $\frac12(0.52\cdot100+0.70\cdot708)=274$ minutes and not 246, and the speed-up is $404/387=1.04$ and not 1.12. The remedy is to route by type. For the short type, review at 113.5 minutes exceeds the 100 minutes of doing the work, so the model should not be used at all with review at that price.</p>
+<p><strong>The win rate is not the acceptance rate.</strong> $w$ is the chance that the output is better than an expert's. In use, output is accepted if it is good enough. Since many losses were rated acceptable, the acceptance rate may be well above $w$, and the calculation is then too pessimistic. (The definition in the text is "rated better"; the values in the table are close to the wins-plus-ties rates of the main figure, so ties appear to be counted as accepted.)</p>
+<p><strong>Review is fallible.</strong> Let the reviewer accept good output with probability $a=0.95$ and bad output with probability $b=0.10$. With $w=0.39$ the acceptance rate is $0.39\cdot0.95+0.61\cdot0.10=0.43$, and the expected time is $113.5+0.5685\cdot404=343$ minutes, 61 less than by hand. But bad work is passed on in $0.61\cdot0.10=6.1\%$ of cases. If each such case costs more than $61/0.061\approx1{,}000$ minutes to repair later, the saving is gone. One undetected error costing 17 hours per sixteen tasks is enough.</p>
+<p>In an investment process the same inequality decides which tasks to delegate. Take extracting fifty fields from public 10-K filings into a table. By hand it is slow, and checking is quick if every value comes with a page reference and the totals can be reconciled automatically: $R/H$ is small, and even a mediocre acceptance rate pays. A judgment on whether an accounting change signals trouble has $R/H$ near one, because the reviewer must redo the analysis to check it, and no realistic $w$ makes that profitable.</p>
+<h4>Easy gains from scaffolding</h4>
+<p>A general instruction that asked GPT-5 to check its output, including rendering files as images and looking at them, removed black-square artifacts that had appeared in over half of its PDFs, reduced serious formatting errors in presentations from 86% to 64% of files, and raised the win rate by about 5 points. The share of runs in which the model looked at its own rendered output rose from 15% to 97%. The capability had been there and was not being used, so a benchmark number for "a model" is a number for a model with a particular prompt and set of tools. The same holds for time horizons.</p>
+
+<h3>Scoring long documents (DeepScholar-Bench: Patel et al. 2025, §3–5)</h3>
+<p>Deep-research systems search the web and write reports with citations. Such a report has no reference answer to match, and an expert's grade takes long. DeepScholar-Bench finds a genre in which human experts publish thousands of examples every month: the related-work section of a paper.</p>
+<h4>The task and why it is recent</h4>
+<p>Given the description of a paper (its abstract), retrieve the relevant earlier work and write a related-work section with citations. The section that the authors actually wrote serves as the <em>exemplar</em>. The June 2025 set has 63 papers from arXiv in 18 areas of computer science, first posted between April and June 2025. Papers had to be accepted at a conference, have an explicit related-work section and a clean bibliography. The average exemplar cites 23 works, of which 63% are on arXiv. A second set from November 2025 has 200 queries in more than 75 subject areas, quantitative finance among them.</p>
+<p>The dates are part of the design. A model trained on the web up to some month has probably read the papers of that month, including their related-work sections, and could reproduce one from memory. The June set begins just after the release date of one of the evaluated models (Llama 4, 5 April 2025). A fixed set ages in two ways: later models have seen the answers, and newer literature makes the old exemplars incomplete. The construction is automatic, so new sets can be produced from new papers, and the authors plan monthly releases. The price is that scores from different months refer to different queries, and are comparable over time only if old systems are run again. Finance has the same trade-off between a benchmark that is comparable and one that is out of sample. For evaluation, only data after the training cutoff is out of sample.</p>
+<p>To make the retrieval comparable, all systems search the same corpus through the arXiv interface, and results dated after the query paper are removed.</p>
+<h4>Seven metrics</h4>
+<p>Let $S$ be the set of sources a report cites, $S^*$ those of the exemplar, and $E\subseteq S^*$ the references judged <em>important</em>, those a good section could not omit.</p>
+<p><strong>Knowledge synthesis.</strong></p>
+<ul>
+<li><em>Organization</em>: a model judge compares the report with the exemplar for structure and coherence, in both orders to cancel position bias. The score is the win rate against the exemplar. The exemplar itself is assigned 0.5.</li>
+<li><em>Nugget coverage</em>: a model extracts from the exemplar a list of essential facts, the nuggets, and the score is the share of them that the report contains.</li>
+</ul>
+<p><strong>Retrieval quality.</strong></p>
+<ul>
+<li><em>Relevance rate</em>: a judge gives every cited source a grade $\mathrm{Rel}(s)\in\{0,1,2\}$, and the score is the average as a share of the maximum. This is a graded form of precision.</li>
+<li><em>Reference coverage</em>: the share of important references that were found, a form of recall.</li>
+<li><em>Document importance</em>: the median citation count of the sources in the report relative to that of the exemplar's, capped at one.</li>
+</ul>
+$$RR=\frac{1}{2|S|}\sum_{s\in S}\mathrm{Rel}(s),\qquad RC=\frac{1}{|E|}\sum_{s\in S}\mathbf 1[s\in E],\qquad DI=\min\!\left(\frac{\operatorname{median}\{c(s):s\in S\}}{\operatorname{median}\{c(s):s\in S^*\}},\,1\right).$$
+<p>The median is used in $DI$ because citation counts are extremely skewed: one famous paper would dominate a mean. In the exemplars the mean count is 478 and the median 31.</p>
+<p><strong>Verifiability.</strong></p>
+<ul>
+<li><em>Citation precision</em>: the share of citations whose source supports at least one claim in the sentence that carries the citation.</li>
+<li><em>Claim coverage</em>: the share of sentences whose claims are fully supported by sources cited in the sentence or within a window of $w$ sentences around it. The paper uses $w=1$. The description of the query paper counts as a source cited by every sentence.</li>
+</ul>
+<p>The last two come from work on citation quality that an earlier lesson covers. The window is the change: in connected prose, a citation often supports the sentence before or after its own.</p>
+<div class="ex"><p><strong>Scoring one report (invented data).</strong></p>
+<p>A report cites ten sources; four are graded 2, three 1 and three 0. The exemplar has eight important references and the report found two. The median citation count is 30 in the report and 480 in the exemplar. Nine of twelve citations support their sentence, and five of eight sentences are fully supported. The report contains 9 of 20 nuggets and wins 60% of the comparisons for organization. Then</p>
+$$RR=\tfrac{8+3}{20}=0.55,\quad RC=\tfrac28=0.25,\quad DI=\tfrac{30}{480}=0.0625,\quad CP=0.75,\quad CC=0.625,\quad NC=0.45,\quad Org=0.60 .$$
+<p>The arithmetic mean of the seven is 0.47 and the geometric mean 0.38. Doubling the median citation count, to a value that is still small, raises the geometric mean to 0.42. Finding one more important reference ($RC=0.375$) raises it to 0.40.</p></div>
+<h4>Results</h4>
+<table>
+<thead><tr><th>System</th><th>Org.</th><th>Nugget</th><th>Relev.</th><th>Ref. cov.</th><th>Doc. imp.</th><th>Cite prec.</th><th>Claim cov.</th><th>geo. mean</th></tr></thead>
+<tbody>
+<tr><td>Human exemplar</td><td>.500</td><td>1.000</td><td>.585</td><td>1.000</td><td>1.000</td><td>.900</td><td>.850</td><td>.782</td></tr>
+<tr><td>OpenAI DeepResearch</td><td>.857</td><td>.392</td><td>.629</td><td>.187</td><td>.124</td><td>.399</td><td>.138</td><td>.309</td></tr>
+<tr><td>Search agent (o3)</td><td>.849</td><td>.348</td><td>.610</td><td>.165</td><td>.026</td><td>.425</td><td>.495</td><td>.287</td></tr>
+<tr><td>Search agent (Claude)</td><td>.698</td><td>.307</td><td>.583</td><td>.131</td><td>.008</td><td>.701</td><td>.760</td><td>.256</td></tr>
+<tr><td>DeepScholar-ref (GPT-4.1, Claude)</td><td>.698</td><td>.307</td><td>.610</td><td>.152</td><td>.009</td><td>.944</td><td>.895</td><td>.286</td></tr>
+<tr><td>DeepScholar-ref (GPT-4.1, o3)</td><td>.857</td><td>.384</td><td>.645</td><td>.167</td><td>.007</td><td>.824</td><td>.760</td><td>.285</td></tr>
+<tr><td>STORM (Llama 4)</td><td>.119</td><td>.183</td><td>.218</td><td>.003</td><td>.006</td><td>.238</td><td>.586</td><td>.073</td></tr>
+</tbody>
+</table>
+<p>DeepScholar-ref is the authors' own pipeline: generate queries, search, filter the results by relevance, rank them, and write from them. Notes on the human row: its verifiability numbers are a manual estimate on a small sample and are left out of its geometric mean, which covers five metrics.</p>
+<p>What the table says, column by column:</p>
+<ul>
+<li><strong>Writing is solved relative to finding and covering.</strong> Good systems beat the exemplar on organization in 85% of comparisons. No system covers 40% of the nuggets, and none finds a fifth of the important references. Judged by impression, these reports would look better than the human ones. An evaluation of long documents that asks only "which reads better?" would have declared victory.</li>
+<li><strong>Systems cite obscure papers.</strong> Document importance is .124 for the best and about .01 for most. Text search finds papers whose abstracts resemble the query. Experts cite those the field is built on.</li>
+<li><strong>Verifiability can be engineered.</strong> The reference pipeline writes from passages it has retrieved and reaches .8 to .9. DeepResearch, first overall, has fully supported claims in only 14% of its sentences.</li>
+</ul>
+<p><strong>Where is the bottleneck?</strong> The paper replaces the search by an oracle that hands over the exemplar's important references. For DeepScholar-ref (GPT-4.1, Claude) the geometric mean rises from .286 to .782 with all references, and .808 with those on arXiv. Most of the shortfall is retrieval. But nugget coverage rises only from .307 to .528. With the right papers in hand, the system still states half of the essential facts. Finding is the larger problem and synthesis is a separate one.</p>
+<h4>What the geometric mean does</h4>
+<p>The one-number summary is the geometric mean of the seven metrics, and it deserves a closer look than the paper gives it.</p>
+<div class="thm"><p><strong>Result (sensitivity of a geometric mean).</strong> For $G=\big(\prod_{i=1}^{7}x_i\big)^{1/7}$, multiplying one component by $c$ multiplies $G$ by $c^{1/7}$, whatever the size of the component. Equal <em>ratios</em> count equally, not equal differences.</p></div>
+<p>Raising document importance from .007 to .014 multiplies $G$ by $2^{1/7}=1.104$. Raising claim coverage by the same factor, say from .45 to .90, has the same effect. The first is a change no reader would notice, and the second turns a half-supported report into a well-supported one. The purpose of a geometric mean is to punish neglect of any one dimension. When one metric is near zero for all systems, its noise and its differences in ratio dominate the ranking.</p>
+<div class="ex"><p><strong>The ranking without document importance.</strong></p>
+<p>Recomputing the geometric mean from the table with the remaining six metrics:</p>
+<table>
+<thead><tr><th>System</th><th>seven metrics</th><th>rank</th><th>without doc. importance</th><th>rank</th></tr></thead>
+<tbody>
+<tr><td>OpenAI DeepResearch</td><td>.309</td><td>1</td><td>.360</td><td>5</td></tr>
+<tr><td>Search agent (o3)</td><td>.287</td><td>2</td><td>.429</td><td>4</td></tr>
+<tr><td>DeepScholar-ref (GPT-4.1, Claude)</td><td>.286</td><td>3</td><td>.506</td><td>2</td></tr>
+<tr><td>DeepScholar-ref (GPT-4.1, o3)</td><td>.285</td><td>4</td><td>.530</td><td>1</td></tr>
+<tr><td>Search agent (Claude)</td><td>.256</td><td>5</td><td>.454</td><td>3</td></tr>
+</tbody>
+</table>
+<p>The first system drops to last of the five. Its lead in the summary rests on the single column in which it scores .124 and the others about .01. This is our calculation and not a claim of the paper. It does not show that document importance should be dropped, since citing foundational work is a real virtue. It shows that the leaderboard position is a consequence of the aggregation rule, and that the row of seven numbers is the result.</p></div>
+<p>The same holds for any composite score. A stock ranking built as a product of factor ranks is dominated by the factor whose ranks reach closest to zero, and an average of $z$-scores by the factor with the fattest tails. Before trusting the composite, look at which component decides the order.</p>
+<h4>Checking the judges</h4>
+<p>Six of the seven metrics rely on a model's judgment; only document importance is a plain count. The paper compares these with more than 300 annotations by eleven computer-science PhD students, using the annotators' majority vote. Agreement is 71.4% for organization, 83.3% for the importance of nuggets and 65.9% for the importance of references. (An appendix table lists somewhat different agreement figures, 70% or more throughout, for a longer list of judgments.)</p>
+<p>The published confusion matrix for references allows a finer reading. In shares of all cases:</p>
+<table>
+<thead><tr><th>human / model</th><th>model: not important</th><th>model: important</th></tr></thead>
+<tbody>
+<tr><td>human: not important</td><td>.402</td><td>.098</td></tr>
+<tr><td>human: important</td><td>.242</td><td>.257</td></tr>
+</tbody>
+</table>
+<p>The model labels as important only $.257/(.242+.257)=52\%$ of the references that humans call important. When it does say important, humans agree in $.257/(.257+.098)=72\%$ of cases. The authors draw the same conclusion in words and call the resulting metric conservative. The paper reports only raw agreement. The chance-corrected figure that follows is our calculation from its confusion matrix. Cohen's kappa is $\kappa=(p_o-p_e)/(1-p_e)$, with $p_o$ the observed agreement and $p_e$ the agreement expected if the two judges labeled independently with their own frequencies. Humans say "important" in 49.9% of cases and the model in 35.5%, so $p_e=0.499\cdot0.355+0.501\cdot0.645=0.50$ and $\kappa=(0.659-0.50)/(1-0.50)\approx0.32$, a value usually described as fair agreement. The denominator $E$ of reference coverage is thus a short, mostly well-chosen but incomplete list of what matters, and scores on that metric carry this uncertainty.</p>
+<h4>Limits of the design</h4>
+<ul>
+<li>The exemplar is treated as the truth. It is one author group's choice, limited by space, by what they knew and sometimes by whom they wished to cite. A system that finds a better reference is penalized on coverage and gets no credit beyond relevance.</li>
+<li>Citation counts measure age and field size as well as importance. A good recent paper has few.</li>
+<li>Nuggets come from the exemplar as well, so nugget coverage and reference coverage share any idiosyncrasy of the exemplar, and are not independent evidence.</li>
+<li>Verifiability asks whether the cited source supports the sentence. It does not ask whether the source is right, or whether the literature as a whole says the opposite.</li>
+</ul>
+<p>The approach carries over to other documents with a published human version and checkable sources. An initiation report on a listed company, written by an agent from public filings, could be scored on nuggets drawn from the "risk factors" section of the filing, on citation precision against the filing's pages, and on claim coverage. The part that does not carry over is the ground truth: a related-work section can be checked against another, while an investment view can be checked only against later returns, with all the noise that involves.</p>
+
+<h3>Three yardsticks compared (Kwa et al.; Patwardhan et al.; Patel et al.)</h3>
+<table>
+<thead><tr><th></th><th>Time horizon</th><th>GDPval</th><th>DeepScholar-Bench</th></tr></thead>
+<tbody>
+<tr><td>Unit</td><td>human time at a chosen success rate</td><td>share of comparisons won or tied against an expert</td><td>seven rates and their geometric mean</td></tr>
+<tr><td>Who grades</td><td>a script</td><td>experts in the occupation, blind</td><td>model judges, checked against annotators</td></tr>
+<tr><td>Human reference</td><td>skilled newcomers, successful attempts</td><td>one experienced expert per task</td><td>the published section</td></tr>
+<tr><td>Saturates?</td><td>not by construction; limited by the longest tasks available</td><td>less informative once models pass parity</td><td>organization already has; coverage is far from it</td></tr>
+<tr><td>Cost of repeating it</td><td>high: human baselines</td><td>very high: over an hour per comparison</td><td>low: automatic</td></tr>
+<tr><td>Main blind spot</td><td>tasks without automatic scoring</td><td>severity of failures; interaction</td><td>truth beyond the exemplar</td></tr>
+</tbody>
+</table>
+<p>The time horizon gives trends, GDPval gives a comparison with professional quality at one date, and DeepScholar-Bench gives a diagnosis of which part of a pipeline is weak. A decision to use an agent needs a piece of each: tasks short enough for the reliability required, an acceptance rate above the ratio of checking time to doing time, and component metrics that tell where a failure arises. None of the three can be computed for a new domain without collecting some human data in that domain. The practical form is modest: a few dozen of one's own tasks, with recorded human times, review times and acceptance decisions, supports all the formulas in this lesson.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The time horizon is the task length, in time of skilled humans without prior context, at which an agent succeeds with a stated probability. It comes from a logistic regression of success on log length.</li>
+<li>The ratio of horizons is the slope: $h_{50}/h_{80}=4^{1/\beta}$. A ratio of five means that each doubling of length lowers the log-odds by 0.6. At that slope the 99% horizon is about 200 times shorter than the 50% horizon. Under a constant hazard the corresponding ratios are 3.1 and 69.</li>
+<li>Equal doubling times for the 50% and 80% horizons mean that slopes have not trended: agents reach longer tasks and are not more sharply reliable.</li>
+<li>The doubling time is 207 days with an interval of 166 to 240 (2019 to early 2025). It depends more on the starting year than on sampling error: from METR's public data it is 122 days for 2024 to April 2025. By our derivation, a constant bias in human times does not change it, and a power-law bias $t^*=c\,t^\gamma$ divides it by $\gamma$.</li>
+<li>Levels do not carry over directly to real work. Success falls by about 8 points per messiness feature, and the relevant human is a newcomer, not a maintainer, who is 5 to 18 times faster.</li>
+<li>GDPval compares deliverables with an expert's, blind, on 220 tasks from 44 occupations. The best model in the paper was as good or better in 47.6% of comparisons. The number is relative, includes ties, ignores the severity of losses, and, in our simple model of grader error, is pulled toward 50% by noise.</li>
+<li>With review time $R$, trying the model first saves time only if $w\gt(M+R)/H$, about 0.28 in the paper's data. Repeating does not change that threshold. A model 90 times faster than a person gave a 12% saving, because review and repair dominate.</li>
+<li>DeepScholar-Bench scores generated related-work sections on synthesis, retrieval and verifiability, using recent papers to avoid contamination. Systems beat human authors on organization and find under a fifth of the important references. The best geometric mean is .31, and that ranking depends on a single near-zero metric (our recomputation). The model judge of reference importance agrees with humans in 66% of cases, a kappa of about 0.32 by our calculation.</li>
+<li>Always ask which reliability, which human, which grader and which aggregation rule stand behind a reported number.</li>
+</ul>

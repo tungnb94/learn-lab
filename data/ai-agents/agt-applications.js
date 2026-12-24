@@ -140,7 +140,7 @@ LAB.module("ai-agents", {
     {
       "term": "Resolve rate and cost per resolved task",
       "formula": "\\text{cost per resolved}=\\frac{\\text{mean cost per instance}}{\\text{resolve rate}}",
-      "note": "Report both. SWE-agent on SWE-bench Lite: 18.0% at USD 1.67 gives about USD 9.28 per resolved issue; Agentless: 32.00% at USD 0.70 gives about USD 2.19. A budget cap (USD 4 per instance in SWE-agent) bounds the loss on failures."
+      "note": "Report both, with cost averaged over all attempts. SWE-agent on SWE-bench Lite: 18.0% at USD 2.51 per attempt gives about USD 13.94 per resolved issue; Agentless: 32.00% at USD 0.70 gives about USD 2.19. The USD 1.67 in the SWE-agent paper is averaged over resolved instances only, so do not divide it by the resolve rate. A budget cap (USD 4 per instance in SWE-agent) bounds the loss on failures."
     },
     {
       "term": "Compounding over a trajectory",

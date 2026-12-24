@@ -1,0 +1,398 @@
+<p>This lesson belongs to the reading group Stanford CS329A, Self-Improving AI Agents (Autumn 2025), on scaling compute at inference time. The course publishes no slides, so the source is four papers, taken in this order: Brown et al. (2024), "Large Language Monkeys: Scaling Inference Compute with Repeated Sampling"; Schaeffer et al. (2025), "How Do Large Language Monkeys Get Their Power (Laws)?"; Snell et al. (2024), "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters"; and Saad-Falcon et al. (2024), "Archon: An Architecture Search Framework for Inference-Time Techniques". The first measures what repeated sampling buys, the second explains the shape of the curve, the third asks how to divide a fixed budget, and the fourth turns the combination of techniques into a search problem. Numerical examples marked as this lesson's own were computed separately and are not in the papers.</p>
+
+<h3>Coverage and precision (Brown et al. 2024, §1–2)</h3>
+<p>Take a fixed language model and a task, draw $k$ independent candidate solutions, and use the best one you can identify. No weights change and no prompt changes; the only thing that grows is the number of samples. Brown et al. call this repeated sampling, and they separate its success into two properties.</p>
+<div class="thm"><p><strong>Definition (coverage and precision).</strong> <em>Coverage</em> at $k$ is the fraction of problems for which at least one of $k$ samples is correct. <em>Precision</em> is how often the procedure that picks the final answer picks a correct sample when one is present.</p></div>
+<p>The accuracy a user sees is governed by both. On a coding task with a trustworthy test suite, a program that passes is the answer, so precision is close to perfect and accuracy equals coverage. On a word problem with only a final number and no answer key, coverage says what is in the pile of samples and nothing about whether you can find it.</p>
+<p>Write $p_i$ for the probability that one sample on problem $i$ is correct. Given the problem, samples are independent, so</p>
+$$\text{pass}_i@k=1-(1-p_i)^k,\qquad \text{pass}_{\mathcal D}@k=\frac1n\sum_{i=1}^n\left[1-(1-p_i)^k\right].$$
+<p>The second quantity is expected coverage. An earlier lesson derived the unbiased estimator of $\text{pass}_i@k$ from $N$ samples of which $C_i$ are correct, $1-\binom{N-C_i}{k}/\binom Nk$, and Brown et al. use exactly that, averaged over problems. It lets them draw the whole curve up to $k=N$ from one batch of $N$ samples instead of resampling at every $k$.</p>
+<p>The definition has a trivial limit. A sampler at positive temperature gives every token sequence some positive probability, so $p_i\gt0$ for any problem whose answer fits in the output, and coverage tends to one. Random typing has the same property, which is where the paper's title comes from. The limit is useless in practice. The empirical question is what coverage looks like at budgets someone would pay for, and that depends on how small the small $p_i$ are.</p>
+<div class="ex"><p><strong>Four problems.</strong> Suppose a benchmark has four problems with $p=(0.5,\ 0.1,\ 0.01,\ 0.001)$. The mean is 0.153.</p>
+<table>
+<thead><tr><th>$k$</th><th>$p=0.5$</th><th>$p=0.1$</th><th>$p=0.01$</th><th>$p=0.001$</th><th>coverage</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>0.500</td><td>0.100</td><td>0.010</td><td>0.001</td><td>0.153</td></tr>
+<tr><td>10</td><td>0.999</td><td>0.651</td><td>0.096</td><td>0.010</td><td>0.439</td></tr>
+<tr><td>100</td><td>1.000</td><td>1.000</td><td>0.634</td><td>0.095</td><td>0.682</td></tr>
+<tr><td>1,000</td><td>1.000</td><td>1.000</td><td>1.000</td><td>0.632</td><td>0.908</td></tr>
+</tbody></table>
+<p>Each problem switches from "almost never" to "almost always" around $k\approx1/p_i$. Coverage climbs by roughly a quarter per decade because in each decade a different problem switches on. A single problem with the average rate 0.153 would be solved with probability 0.81 at $k=10$, far above the actual 0.439. The average success rate tells you little about the curve; the spread of rates tells you nearly everything.</p></div>
+
+<h3>Coverage across tasks and models (Brown et al. 2024, §2.1–2.2)</h3>
+<p>The experiments cover five tasks: GSM8K (grade-school word problems, 128 random test problems), MATH (competition problems, 128), MiniF2F-MATH (130 theorems to prove in Lean 4), CodeContests (140 competitive programming problems, answers in Python 3) and SWE-bench Lite (300 GitHub issues to fix). For the last three an automatic checker exists: the proof assistant, hidden tests, or the repository's unit tests. For GSM8K and MATH the authors score coverage with an oracle that compares the final answer with the key, so those curves show what a perfect selector would achieve.</p>
+<p>For the first four tasks they draw 10,000 independent samples per problem, at temperature 0.6 (0.5 on MiniF2F). For SWE-bench Lite one "sample" is a whole agent trajectory: DeepSeek-Coder-V2-Instruct inside the Moatless Tools framework, 250 attempts per issue at temperature 1.6, a value chosen in a sweep on 50 of the problems.</p>
+<p>The main results:</p>
+<ul>
+<li><strong>SWE-bench Lite:</strong> 15.9% of issues solved with one attempt, 56% with 250. The best published single-attempt system at the time of the paper scored 43% with stronger models (GPT-4o and Claude 3.5 Sonnet).</li>
+<li><strong>Small models improve most in relative terms.</strong> On CodeContests, Gemma-2B goes from 0.02% at one sample to 7.1% at 10,000, a factor of more than 300. On MATH, Pythia-160M goes from 0.27% to 57%.</li>
+<li><strong>Zero can stay zero.</strong> Every Pythia model scores zero on CodeContests even after 10,000 samples. The authors guess that these models saw little code in training. Mathematically $p_i$ is still positive, but smaller than any budget can reach.</li>
+</ul>
+<p><strong>The picture.</strong> The first results figure has one large panel for SWE-bench Lite and four small ones for the other tasks, each with the number of samples on a logarithmic horizontal axis and coverage on the vertical axis. Horizontal dashed lines mark the single-attempt score of a stronger model such as GPT-4o. The curves for weaker models start well below that line and cross it somewhere to the right; on SWE-bench Lite two such lines are drawn and the DeepSeek curve passes both.</p>
+<p>The right reading of a crossing is limited. It compares a small model with many tries and a perfect judge against a large model with one try. It says that the correct answer lies within the small model's reach. It does not say the small model is as useful, because the perfect judge may not exist.</p>
+<p>The sampling assumptions also matter. The $k$ attempts are independent given the problem: same prompt, no memory of earlier failures. That is the simplest protocol and the only one for which the formula $1-(1-p_i)^k$ holds. Temperature sets the trade between quality and spread. Raising it lowers the probability of the modal answer, which hurts pass@1, but can raise $p_i$ on problems where the mode is wrong. That is why the best temperature for $k=250$ can sit far above the one you would use for a single answer.</p>
+
+<h3>What repeated sampling costs (Brown et al. 2024, §2.3)</h3>
+<p>Comparing a small model at $k=100$ with a large model at $k=1$ needs a common currency. The paper uses two: floating-point operations and API dollars.</p>
+<p>Generating the token at position $L$ costs one pass through the parameters, about two operations per parameter, plus attention over the $L$ previous positions:</p>
+$$\text{FLOPs per token}(L)\approx2\left(\text{NumParams}+2\cdot\text{NumLayers}\cdot\text{TokenDim}\cdot L\right).$$
+<p>With a prompt of $P$ tokens and $D$ generated tokens per completion,</p>
+$$\text{Total}\approx\sum_{t=1}^{P}\text{FLOPs per token}(t)+k\sum_{t=1}^{D}\text{FLOPs per token}(t+P).$$
+<p>The prompt term has no factor $k$. All samples share one prompt, so its keys and values are computed once and reused. This is the same prefix reuse an earlier lesson described for agent loops, applied across parallel samples rather than across turns.</p>
+<div class="ex"><p><strong>One hundred samples do not cost one hundred times one sample.</strong> Take illustrative settings for an 8-billion-parameter model: 32 layers, width 4,096, a prompt of 500 tokens and completions of 300 tokens. The formula gives $8.07\times10^{12}$ operations for the prompt and $4.90\times10^{12}$ per completion. One sample costs $1.30\times10^{13}$, one hundred cost $4.98\times10^{14}$, a ratio of 38, not 100. The longer the prompt relative to the answer, the cheaper the extra samples. For agent trajectories the saving is smaller, because the shared prefix is only the opening context; after the first differing action, nothing is shared.</p></div>
+<p>With this currency, the paper compares Llama-3-8B-Instruct and Llama-3-70B-Instruct at equal operations. On MiniF2F, GSM8K and MATH the 8B model gets higher coverage for the same budget. On CodeContests the 70B model is almost always the better buy.</p>
+<p>In dollars, on SWE-bench Lite with the same agent framework:</p>
+<table>
+<thead><tr><th>Model</th><th>Cost per attempt</th><th>Attempts per issue</th><th>Issues solved</th><th>Total cost (300 issues)</th><th>Relative cost</th></tr></thead>
+<tbody>
+<tr><td>DeepSeek-Coder-V2-Instruct</td><td>USD 0.0072</td><td>5</td><td>29.62%</td><td>USD 10.8</td><td>1x</td></tr>
+<tr><td>GPT-4o</td><td>USD 0.13</td><td>1</td><td>24.00%</td><td>USD 39</td><td>3.6x</td></tr>
+<tr><td>Claude 3.5 Sonnet</td><td>USD 0.17</td><td>1</td><td>26.70%</td><td>USD 51</td><td>4.7x</td></tr>
+</tbody></table>
+<p>Dividing cost by issues solved gives about USD 0.12, USD 0.54 and USD 0.64 per solved issue. These are prices and models of 2024, so the levels are out of date. The structure is general: when a checker is available, the comparison to make is cost per solved problem at a target coverage, not accuracy per attempt. The table counts the model calls only. Running a repository's test suite five times per issue also costs machine time, and in some settings that dominates.</p>
+
+<h3>The scaling law (Brown et al. 2024, §3)</h3>
+<p>Plotted against $\log k$, coverage looks like part of an S-curve. The authors find that over most of the range the logarithm of coverage $c$ is close to a power of $k$:</p>
+$$\log c\approx a\,k^{b}\qquad\Longleftrightarrow\qquad c\approx\exp\left(a\,k^{b}\right),\qquad a,b\lt0.$$
+<p>As $k$ grows, $k^b\to0$ and $c\to1$. At $k=1$ the formula gives $c=e^{a}$, so $a$ is the log of the single-sample success rate and $|b|$ is the speed of improvement. The fits reported in the paper's Figure 5:</p>
+<table>
+<thead><tr><th>Model and task</th><th>$a$</th><th>$b$</th><th>Mean error of the fit (coverage units)</th></tr></thead>
+<tbody>
+<tr><td>Llama-3-8B-Instruct, MATH</td><td>−1.33</td><td>−0.43</td><td>0.003</td></tr>
+<tr><td>Llama-3-70B-Instruct, MATH</td><td>−0.75</td><td>−0.46</td><td>0.0056</td></tr>
+<tr><td>Llama-3-8B-Instruct, CodeContests</td><td>−3.88</td><td>−0.11</td><td>0.002</td></tr>
+<tr><td>Llama-3-70B-Instruct, CodeContests</td><td>−2.52</td><td>−0.11</td><td>0.0056</td></tr>
+<tr><td>Pythia-70M, MATH</td><td>−7.59</td><td>−0.18</td><td>0.0052</td></tr>
+<tr><td>Pythia-12B, MATH</td><td>−3.92</td><td>−0.35</td><td>0.0189</td></tr>
+<tr><td>Gemma-2B, MATH</td><td>−2.45</td><td>−0.38</td><td>0.0218</td></tr>
+<tr><td>Llama-3-8B-Instruct, MiniF2F</td><td>−1.33</td><td>−0.08</td><td>0.0297</td></tr>
+</tbody></table>
+<p>The paper flags the last row: MiniF2F does not follow the trend closely. In that panel measured coverage rises, flattens near 0.43 and then rises again, while the fitted curve climbs steadily through it. A one-exponent law cannot produce a plateau.</p>
+<div class="ex"><p><strong>Reading a fit.</strong> For Llama-3-8B-Instruct on MATH, $\exp(-1.33\,k^{-0.43})$ gives 0.264 at $k=1$, 0.832 at $k=100$ and 0.975 at $k=10{,}000$. The paper's measured coverage is 82.9% at 100 and 98.44% at 10,000. In coverage units the errors are below one point. In units of what is left unsolved, the fit says 2.5% and the data say 1.56%, which on 128 problems is exactly two problems. A small absolute error in $c$ says little about the tail, and the tail is what a larger budget is meant to attack.</p></div>
+<p><strong>The same curve, shifted.</strong> Section 3.2 of the paper compares models from one family on one task. On a logarithmic $k$ axis the curves look alike except for a horizontal offset. To test this, the authors shift each curve so that all pass through the same coverage at $k=1$, choosing the largest pass@1 in the family as the common level. After shifting, most curves in a family nearly coincide, with visible exceptions such as Pythia-70M. The consequence is that raising coverage from $c$ to $c'$ takes about the same <em>multiple</em> of the budget for every model in the family.</p>
+<p>The offset can be read from the fitted law. If model $B$ with one sample is worth $\lambda$ samples of model $A$ at every $k$, then $c_B(k)=c_A(\lambda k)=\exp(a_A\lambda^{b}k^{b})$: same exponent, and $a_B=a_A\lambda^{b}$. Solving, $\lambda=(a_A/a_B)^{1/|b|}$.</p>
+<div class="ex"><p><strong>When is the small model the better buy? (this lesson's calculation from the fits above)</strong> On MATH the two Llama exponents are $-0.43$ and $-0.46$; using their mean, one 70B sample is worth $(1.33/0.75)^{1/0.445}\approx3.6$ samples of the 8B model. On CodeContests both exponents are $-0.11$, and one 70B sample is worth $(3.88/2.52)^{1/0.11}\approx51$ samples of the 8B model. The parameter count, and roughly the cost per token, differs by a factor $70/8=8.75$. Since $3.6\lt8.75\lt51$, the small model should win on MATH and lose on CodeContests, which is what the paper's equal-FLOPs figure shows. The $1/|b|$ in the exponent makes the 51 very sensitive to rounding of $b$, so trust the ordering, not the number.</p></div>
+
+<h3>Precision without a checker (Brown et al. 2024, §4.1)</h3>
+<p>On MATH and GSM8K the oracle does not exist at deployment. The paper tests three ways to pick an answer from $k$ samples of Llama-3-8B-Instruct:</p>
+<ul>
+<li><strong>Majority vote:</strong> group samples by final answer and return the most frequent.</li>
+<li><strong>Reward model with best-of-$k$:</strong> score every sample with a learned reward model (ArmoRM-Llama3-8B) and return the top one.</li>
+<li><strong>Weighted majority vote:</strong> add up reward-model scores over samples that share a final answer and return the answer with the largest sum.</li>
+</ul>
+<p>On MATH, coverage goes from 82.9% at 100 samples to 98.44% at 10,000. Over the same range the best of the three selectors goes from 40.50% to 41.41%. All of them flatten at around 100 samples, and picking the single highest reward declines slightly at large $k$.</p>
+<p>The flattening of majority vote is a theorem, not a tuning failure.</p>
+<div class="thm"><p><strong>Result (limit of majority vote; this lesson's statement).</strong> Fix a problem and let the model's final answer be $j$ with probability $q_j$. Assume the most probable answer $j^\ast$ is unique. Then the majority answer over $k$ samples equals $j^\ast$ with probability tending to one. For any other answer $j$, the probability that $j$ collects at least as many votes as $j^\ast$ is at most $\left[1-(\sqrt{q_{j^\ast}}-\sqrt{q_j})^2\right]^k$.</p>
+<p><em>Proof.</em> Let $X_t=\mathbf 1\{\text{sample }t=j\}-\mathbf 1\{\text{sample }t=j^\ast\}$, so $j$ ties or wins when $\sum_tX_t\ge0$. By Markov's inequality, for $\lambda\gt0$ the probability is at most $\left(\mathbb E\,e^{\lambda X_1}\right)^k$, and $\mathbb E\,e^{\lambda X_1}=1-q_j-q_{j^\ast}+q_je^{\lambda}+q_{j^\ast}e^{-\lambda}$. The choice $e^{\lambda}=\sqrt{q_{j^\ast}/q_j}$ gives $1-q_j-q_{j^\ast}+2\sqrt{q_jq_{j^\ast}}=1-(\sqrt{q_{j^\ast}}-\sqrt{q_j})^2$. If $q_j=0$ the claim holds by letting $\lambda\to\infty$. For finitely many competing answers, sum the bounds; each tends to zero. If there are infinitely many possible answers, pick a finite set $F$ of answers, containing $j^\ast$, such that all answers outside $F$ together have probability $\delta\lt q_{j^\ast}$. No answer outside $F$ can get more votes than all of them together, and the same computation with $X_t=\mathbf 1\{\text{sample }t\notin F\}-\mathbf 1\{\text{sample }t=j^\ast\}$ bounds the probability that they tie or beat $j^\ast$ by $\left[1-(\sqrt{q_{j^\ast}}-\sqrt{\delta})^2\right]^k$. That leaves the finitely many competitors inside $F$. $\blacksquare$</p></div>
+<p>So as $k\to\infty$, majority-vote accuracy converges to the fraction of problems whose modal answer is correct. More samples only sharpen the estimate of the mode. Coverage converges to the fraction of problems with $p_i\gt0$. The gap between the two limits is the set of problems where the model can produce the right answer but prefers a wrong one.</p>
+<div class="ex"><p><strong>Same coverage, opposite votes (this lesson's simulation, ties broken at random).</strong></p>
+<table>
+<thead><tr><th>$k$</th><th>Vote, correct 0.40 against best wrong 0.30</th><th>Coverage</th><th>Vote, correct 0.30 against best wrong 0.40</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>0.40</td><td>0.40</td><td>0.30</td><td>0.30</td></tr>
+<tr><td>5</td><td>0.52</td><td>0.92</td><td>0.33</td><td>0.83</td></tr>
+<tr><td>25</td><td>0.72</td><td>1.00</td><td>0.27</td><td>1.00</td></tr>
+<tr><td>100</td><td>0.88</td><td>1.00</td><td>0.12</td><td>1.00</td></tr>
+</tbody></table>
+<p>The remaining 0.30 of probability is spread over three other wrong answers. On the second problem voting becomes worse than a single sample, while coverage is complete after a couple of dozen draws.</p></div>
+<p><strong>The picture.</strong> For each of the four pairs of model and dataset, the paper draws one thin bar per problem, sorted by the fraction of samples that are correct, and colors it by whether majority vote got it right. The green bars (vote correct) fill the high-fraction side and the red bars (vote wrong) sit almost entirely among problems with a low correct fraction. Many red bars have visible height: correct samples were drawn, sometimes hundreds of them, and outvoted.</p>
+<p><strong>Is there anything for a verifier to find?</strong> A correct final answer could come from nonsense that happened to land on the right number. The authors read 105 reasoning chains on GSM8K that reached the correct answer, sampled across difficulty. Over 90% had sound reasoning, including chains from problems the model solves rarely:</p>
+<table>
+<thead><tr><th>pass@1 of the problem</th><th>Problems in the range</th><th>Chains graded sound</th></tr></thead>
+<tbody>
+<tr><td>0–10%</td><td>5</td><td>11 of 15</td></tr>
+<tr><td>10–25%</td><td>10</td><td>27 of 30</td></tr>
+<tr><td>25–75%</td><td>29</td><td>28 of 30</td></tr>
+<tr><td>75–100%</td><td>84</td><td>30 of 30</td></tr>
+</tbody></table>
+<p>In the first row, three of the four failures come from one problem whose official answer is wrong; reaching the "correct" answer there required an error. The conclusion is that the rare correct samples do differ from the wrong ones in a way a reader can check. Closing the gap is a matter of building a better reader, which is the subject of the next lesson.</p>
+
+<h3>Checkers for code have errors too (Brown et al. 2024, §4.2)</h3>
+<p>Unit tests turn coverage into accuracy only if they are right. The paper examines both kinds of error.</p>
+<p><strong>Flaky tests.</strong> In 34 SWE-bench Lite problems (11.3%) the authors find tests whose result changes between runs on the same code. For 30 of the 34 the tests are flaky even on the reference solution. One source is code that depends on the iteration order of a Python set. Flakiness interacts badly with repeated sampling: a wrong patch that passes with probability $\varepsilon$ per run becomes a likely pass once $k$ is comparable to $1/\varepsilon$. The authors rerun the suite 11 times and take the majority for the final evaluation, and report that results are similar with these problems removed.</p>
+<p><strong>False negatives.</strong> Of the 122 CodeContests problems with Python 3 solutions, 35 have at least one solution labeled correct in the dataset that fails the dataset's own tests. Reasons include problems with several valid outputs, where the test accepts only one, and test inputs produced by mutation that break the problem's stated input format. Here coverage is understated, because a good sample is thrown away.</p>
+<p>The two errors scale differently with $k$. If a correct sample is wrongly rejected with probability $\beta$, the chance that one sample is both correct and accepted falls from $p_i$ to $p_i(1-\beta)$. That is a constant factor on the budget. If a wrong sample is accepted with probability $\varepsilon$, then the fraction of accepted samples that are correct is</p>
+$$\frac{p_i(1-\beta)}{p_i(1-\beta)+(1-p_i)\varepsilon},$$
+<p>which does not depend on $k$ at all, and is close to zero on problems where $p_i$ is much smaller than $\varepsilon$. Those hard problems are exactly the ones a larger $k$ is meant to reach. False positives put a ceiling on what sampling can deliver; false negatives only raise its price. (The formula is Bayes' rule applied by this lesson; the paper reports the counts.)</p>
+<div class="ex"><p><strong>A finance setting with a near-oracle checker.</strong> An agent is asked to write code that rebuilds the monthly value factor of Fama and French from CRSP and Compustat. A deterministic check compares the output with the series in Kenneth French's public data library and accepts if the correlation is at least 0.99 and the mean absolute difference is below a set tolerance. If one attempt succeeds with probability 0.04, then $k=\ln0.05/\ln0.96\approx74$ attempts reach 95% coverage. The false-positive rate is small as long as the agent cannot see the target file; if it can, copying the target passes the check, and the checker's $\varepsilon$ jumps to whatever the probability of copying is.</p></div>
+
+<h3>The puzzle: exponential per problem, power law on average (Schaeffer et al. 2025, §1–2)</h3>
+<p>Brown et al. observe a power law and do not derive it. Schaeffer et al. start from the fact that it should be surprising. For a single problem,</p>
+$$-\log\left(\text{pass}_i@k\right)=-\log\left(1-(1-p_i)^k\right)\approx(1-p_i)^k\qquad\text{for large }k,$$
+<p>since $-\log(1-x)=x+O(x^2)$. That is exponential decay, much faster than any power of $k$. Yet the average over problems satisfies</p>
+$$-\log\left(\text{pass}_{\mathcal D}@k\right)\approx a\,k^{-b},\qquad a,b\gt0.$$
+<p>(This paper writes the law with positive constants. The $a$ and $b$ of Brown et al. are their negatives.) The authors check the first claim on data: the individual curves for Pythia on MATH, and for jailbreaking attempts against several commercial models on 159 HarmBench prompts, do bend down exponentially.</p>
+<p><strong>The picture.</strong> On log-log axes, the vertical axis shows $-\log$ of the success rate and the horizontal axis shows the number of attempts. Each problem is a thin colored curve that runs flat and then plunges. The plunges happen at very different places. The thick black average runs through them as a nearly straight line, which is what a power law looks like on these axes.</p>
+<p>The second setting is Best-of-$N$ jailbreaking (Hughes et al. 2024), where a harmful request is resubmitted with random perturbations until one version gets an answer. "Success" there is the attacker's, but the mathematics is identical, and it shows that the law has nothing to do with mathematical reasoning.</p>
+<p>The resolution is that an average of exponentials with widely spread rates need not look exponential. At any $k$ the easy problems have already dropped out of the sum, and what remains is dominated by the problems with $p_i$ of order $1/k$ or less. As $k$ grows, the curve is handed from one group of problems to a harder group. Its shape reports how many problems there are at each level of difficulty near zero.</p>
+
+<h3>A distribution of success rates (Schaeffer et al. 2025, §3)</h3>
+<p>Model the benchmark as draws $p_i\sim\mathcal D$ with density $f$ on $(0,1)$. Then</p>
+$$\text{pass}_{\mathcal D}@k=\int_0^1\left[1-(1-p)^k\right]f(p)\,dp=1-I_k,\qquad I_k=\int_0^1(1-p)^kf(p)\,dp.$$
+<p>$I_k$ is the expected fraction of problems still unsolved. When $I_k$ is small, $-\log(1-I_k)\approx I_k$, so the question is how fast $I_k$ decays.</p>
+<p><strong>The Beta case can be done exactly.</strong> Let $f(p)=p^{\alpha-1}(1-p)^{\beta-1}/B(\alpha,\beta)$. The factor $(1-p)^k$ only shifts $\beta$:</p>
+$$I_k=\frac{B(\alpha,\beta+k)}{B(\alpha,\beta)}=\frac{\Gamma(\alpha+\beta)}{\Gamma(\beta)}\cdot\frac{\Gamma(\beta+k)}{\Gamma(\alpha+\beta+k)}\sim\frac{\Gamma(\alpha+\beta)}{\Gamma(\beta)}\,k^{-\alpha}.$$
+<p>The last step is the standard ratio $\Gamma(k+\beta)/\Gamma(k+\alpha+\beta)\sim k^{-\alpha}$. The exponent of the power law is $\alpha$, the parameter that controls the density near $p=0$. The other parameter $\beta$, which controls the density near $p=1$, enters only the constant.</p>
+<div class="ex"><p><strong>Beta(0.3, 3) (this lesson's numbers).</strong> The mean success rate is $0.3/3.3=0.091$ and the median is 0.027. The predicted constant is $\Gamma(3.3)/\Gamma(3)=1.342$.</p>
+<table>
+<thead><tr><th>$k$</th><th>Exact $I_k$</th><th>$1.342\,k^{-0.3}$</th><th>Coverage $1-I_k$</th><th>Failure if all problems had $p=0.091$</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>0.909</td><td>1.342</td><td>0.091</td><td>0.909</td></tr>
+<tr><td>10</td><td>0.627</td><td>0.672</td><td>0.373</td><td>0.386</td></tr>
+<tr><td>100</td><td>0.334</td><td>0.337</td><td>0.666</td><td>$7.3\times10^{-5}$</td></tr>
+<tr><td>1,000</td><td>0.169</td><td>0.169</td><td>0.831</td><td>$4\times10^{-42}$</td></tr>
+<tr><td>10,000</td><td>0.085</td><td>0.085</td><td>0.915</td><td>0</td></tr>
+</tbody></table>
+<p>The asymptotic form is accurate from about $k=100$. A homogeneous benchmark with the same mean would be finished by then; this one still misses a third of its problems.</p></div>
+<p>The paper works through other shapes. Each row gives the leading behavior of $-\log(\text{pass}_{\mathcal D}@k)$.</p>
+<table>
+<thead><tr><th>Distribution of $p$</th><th>Density near zero</th><th>Aggregate decay</th></tr></thead>
+<tbody>
+<tr><td>Single value $p$</td><td>no mass near zero</td><td>$(1-p)^k$, exponential</td></tr>
+<tr><td>Uniform$(\alpha,\beta)$ with $\alpha\gt0$</td><td>zero below $\alpha$</td><td>exponential</td></tr>
+<tr><td>Uniform$(0,\beta)$</td><td>constant $1/\beta$</td><td>$k^{-1}/\beta$</td></tr>
+<tr><td>Continuous Bernoulli$(\lambda)$, density $\propto\lambda^{p}(1-\lambda)^{1-p}$, $\lambda\lt1/2$</td><td>positive constant</td><td>$\propto k^{-1}$</td></tr>
+<tr><td>Any continuous density with $f(0)=c\gt0$</td><td>constant $c$</td><td>$c\,k^{-1}$</td></tr>
+<tr><td>Beta$(\alpha,\beta)$</td><td>$\propto p^{\alpha-1}$</td><td>$\frac{\Gamma(\alpha+\beta)}{\Gamma(\beta)}k^{-\alpha}$</td></tr>
+<tr><td>Kumaraswamy$(\alpha,\beta)$, density $\alpha\beta p^{\alpha-1}(1-p^\alpha)^{\beta-1}$</td><td>$\alpha\beta p^{\alpha-1}$</td><td>$\alpha\beta\,\Gamma(\alpha)\,k^{-\alpha}$</td></tr>
+<tr><td>Reciprocal on $(a,b)$, density $\propto1/p$, $a\gt0$</td><td>zero below $a$</td><td>of order $(1-a)^k/k$, not a power law</td></tr>
+</tbody></table>
+<p>The table shows what matters. A density that is flat at zero gives $b=1$. An exponent below one, which is what all the measured curves show, needs a density that blows up at zero: more problems per unit of $p$ the closer you get to impossible.</p>
+
+<h3>The left tail decides the law (Schaeffer et al. 2025, Theorems 3.1 and 3.2)</h3>
+<p>The Beta example generalizes, and the implication runs both ways.</p>
+<div class="thm"><p><strong>Result (sufficiency, Theorem 3.1).</strong> Suppose that on some interval $(0,\delta)$ the density satisfies $f(p)=C\,p^{b-1}+O(p^{b-1+\theta})$ with $C,b,\theta\gt0$. Then</p>
+$$-\log\left(\text{pass}_{\mathcal D}@k\right)\sim C\,\Gamma(b)\,k^{-b}\qquad(k\to\infty).$$
+<p><em>Proof (this lesson's version, by Beta integrals).</em> Split $I_k$ at $\delta$. On $(\delta,1)$ we have $(1-p)^k\le(1-\delta)^k$, so that part is at most $(1-\delta)^k$, exponentially small. For any $s\gt0$,</p>
+$$\int_0^1(1-p)^kp^{s-1}dp=B(s,k+1)=\Gamma(s)\frac{\Gamma(k+1)}{\Gamma(k+1+s)}=\Gamma(s)\,k^{-s}\left(1+O(1/k)\right),$$
+<p>and cutting the integral at $\delta$ again changes it by an exponentially small amount. Apply this with $s=b$ to the main term and with $s=b+\theta$ to bound the remainder:</p>
+$$I_k=C\,\Gamma(b)\,k^{-b}\left(1+O(1/k)\right)+O(k^{-b-\theta}).$$
+<p>So $I_k\sim C\,\Gamma(b)k^{-b}\to0$, and $-\log(1-I_k)=I_k+O(I_k^2)$ has the same leading term. $\blacksquare$</p></div>
+<p>The proof in the paper approximates $(1-p)^k$ by $e^{-kp}$ on $p\lt c/k$ and argues that the rest is negligible. The mechanism is the same: the integral lives on the scale $p\approx1/k$, so only the behavior of $f$ at zero survives.</p>
+<p>One detail matters for data. The last step adds an error of order $k^{-2b}$. With $b=0.3$ that is $k^{-0.6}$, which fades slowly. In the Beta example at $k=100$, $I_k=0.334$ but $-\log(1-I_k)=0.407$. The log form and the unsolved fraction have the same limit law, and at budgets people use they differ by 20%.</p>
+<div class="thm"><p><strong>Result (necessity, Theorem 3.2).</strong> Suppose $-\log(\text{pass}_{\mathcal D}@k)\sim A\,k^{-b}$ with $A,b\gt0$, and the density is regular near zero (no point mass at zero and no oscillation; monotone near zero is enough). Then</p>
+$$f(p)\sim\frac{A}{\Gamma(b)}\,p^{b-1}\qquad(p\to0^+).$$</div>
+<p><em>Idea of the proof.</em> Put $x=-\log(1-p)$. Then $I_k=\mathbb E[e^{-kx}]$ is the Laplace transform of the distribution of $x$ at $k$. Karamata's Tauberian theorem says that $\mathbb E[e^{-kx}]\sim A\,k^{-b}$ if and only if $\Pr(x\le t)\sim A\,t^{b}/\Gamma(1+b)$ as $t\to0$. Since $x\approx p$ near zero, the same holds for $p$. This needs no regularity condition: it is a statement about how much mass lies below $t$. Differentiating gives $A\,b\,t^{b-1}/\Gamma(1+b)=A\,t^{b-1}/\Gamma(b)$, and differentiating an asymptotic relation is legitimate only under a condition such as monotonicity, which is where the regularity assumption enters. (The Tauberian route is this lesson's; the paper argues through the integral identity $x^{-r}=\frac{1}{\Gamma(r)}\int_0^\infty p^{r-1}e^{-px}dp$.)</p>
+<p>The distribution-function form is the most useful one to remember:</p>
+$$I_k\approx\Gamma(1+b)\cdot\Pr\left(p\le1/k\right).$$
+<p>At budget $k$, the unsolved fraction is about the fraction of problems whose success rate is below $1/k$. For Beta(0.3, 3) this gives 0.335 at $k=100$ and 0.169 at $k=1{,}000$, against exact values 0.334 and 0.169. The curve of coverage against $k$ is a plot of the difficulty distribution, read from the easy end to the hard end.</p>
+
+<h3>What the exponent means for a budget</h3>
+<p>Once unsolved mass follows $k^{-b}$, cutting it in half needs a budget larger by the factor $2^{1/b}$. The table uses fits from Schaeffer et al. for Pythia models on MATH (their convention, positive constants); the last column is this lesson's arithmetic.</p>
+<table>
+<thead><tr><th>Model</th><th>$a$</th><th>$b$</th><th>Budget multiple to halve $-\log(\text{pass})$</th></tr></thead>
+<tbody>
+<tr><td>Pythia 70M</td><td>8.026</td><td>0.194</td><td>36</td></tr>
+<tr><td>Pythia 2.8B</td><td>4.104</td><td>0.336</td><td>7.9</td></tr>
+<tr><td>Pythia 12B</td><td>4.113</td><td>0.370</td><td>6.5</td></tr>
+</tbody></table>
+<p>Four consequences follow.</p>
+<ul>
+<li><strong>Diminishing returns are built in and mild.</strong> Each halving costs the same factor. There is no budget at which sampling suddenly stops working, and none at which it finishes.</li>
+<li><strong>The exponent varies within a family.</strong> Across the seven Pythia sizes the paper's $b$ rises from 0.194 to 0.370. The equal slopes seen by Brown et al. are an approximation, best between models of similar size.</li>
+<li><strong>A small $b$ looks like a straight line in $\log k$.</strong> With $b=0.11$, as on CodeContests, $k^{-b}$ changes slowly and coverage rises by a nearly constant amount per decade. The extreme case is a density $\propto1/p$ between a floor and a ceiling. With $p$ log-uniform on $(10^{-4},0.5)$, this lesson computes coverage 0.26, 0.53, 0.79 and 0.97 at $k=10,10^2,10^3,10^4$: about 27 points per decade, which is $\ln10/\ln5000$, until the floor is reached.</li>
+<li><strong>Pass@1 does not determine the curve.</strong> Two benchmarks with the same mean can have different exponents. The mean depends on the bulk of the distribution; the exponent depends on the corner near zero.</li>
+</ul>
+<p>A finite benchmark cannot follow a power law forever. With $n$ problems and $p_{\min}\gt0$ the sum of $n$ exponentials is eventually $\frac1n(1-p_{\min})^k$, plain exponential decay. If one problem has $p_i=0$, for example because its reference answer is wrong, coverage stalls at $1-1/n$. Brown et al. have such a case: the only GSM8K problem that Llama-3-70B-Instruct never solved in 10,000 tries is the one with a wrong official answer. So the power law is a statement about an intermediate range, and the extrapolation "with $100\times$ more budget we would reach $X$" rests on the assumption that the unsolved problems are hard and not impossible.</p>
+
+<h3>When the power law fails (Schaeffer et al. 2025, §4)</h3>
+<p>The theory predicts its own exceptions. Best-of-$N$ jailbreaking follows a power law for most models tested, with $b$ between 0.256 (Gemini 1.5 Pro) and 0.492 (GPT-4o mini), but not for Llama 3 8B Instruct. There, the aggregate falls faster than any power law. The paper looks at the individual prompts and finds that this model gives in to every prompt within the sampling budget. No prompt has a success rate near zero, so there is no left tail, and an average of exponentials with rates bounded away from zero is itself exponentially bounded:</p>
+$$p_i\ge p_0\ \text{for all }i\quad\Longrightarrow\quad I_k\le(1-p_0)^k.$$
+<p>The diagnostic is useful outside jailbreaking. If aggregate failures on your task set fall faster than a power law, the task set has no hard tail for this model. If they stop falling, some tasks have $p=0$ under this setup, and the fix is a different prompt, tool or checker rather than more samples.</p>
+<p><strong>Why would such tails be common?</strong> The theorem moves the question from the curve to the distribution. Schaeffer et al. offer conjectures in their discussion. Benchmark builders deliberately spread difficulty and avoid items that are too easy or too hard; and a clean pattern such as a power law attracts more attention than its absence, so the published examples are selected. These are suggestions, not tests. The theorem says what the distribution must look like and not why it looks that way.</p>
+
+<h3>A cheaper estimator of the exponent (Schaeffer et al. 2025, §5)</h3>
+<p>The usual way to get $b$ is to compute coverage at many $k$, take logs twice and run a least-squares line. This has three defects. It needs samples up to large $k$ to see the tail. The points on the curve are strongly dependent, since all come from the same samples. And at moderate $k$ the curve has not reached its asymptotic slope.</p>
+<p>The theorem suggests going around the curve: estimate the distribution of $p$, then read off $b$ or simulate the curve. The paper's procedure:</p>
+<ol>
+<li>For each problem record $n_i$ attempts and $x_i$ successes.</li>
+<li>Choose a flexible family for $p$ on $(0,c)$. They use a Beta or Kumaraswamy distribution with an extra scale $c$, because for weak models the largest $p_i$ in the benchmark is often only 0.01 to 0.1.</li>
+<li>Fit the parameters by maximum likelihood on the counts, with $p$ integrated out.</li>
+<li>Use the fitted shape as the exponent, or simulate $\text{pass}_{\mathcal D}@k$ from the fitted distribution.</li>
+</ol>
+<p>With scale $c=1$ the integrated likelihood is the beta-binomial,</p>
+$$\Pr(x_i=x)=\binom{n_i}{x}\frac{B(x+\alpha,\,n_i-x+\beta)}{B(\alpha,\beta)}.$$
+<p>The integration is important because of the zeros. A problem with no success in 1,000 attempts has an estimated $p$ of zero, which would be fatal to any method that takes $\log\hat p_i$. The likelihood instead says that the problem's $p$ is probably below about $1/1000$, and the number of such problems tells the fit how much mass lies there. The location below $1/n$ is unknown; the count is known.</p>
+<div class="ex"><p><strong>Comparing the two estimators (this lesson's simulation).</strong> Draw 128 values of $p$ from Beta(0.3, 3), so the true exponent is 0.3; draw 1,000 attempts on each; repeat 200 times. On average 17% of the problems have no success at all. Least squares on the log-log coverage curve for $k$ from 1 to 1,000 gives a mean of 0.379 with standard deviation 0.034, a mean relative error of 26%. The beta-binomial maximum likelihood estimate has mean 0.304 with standard deviation 0.035, a relative error of 9%. The noise is the same. The difference is bias: at these $k$ the curve is still steeper than its limit, because of the $k^{-2b}$ term noted above. The comparison favors the likelihood method, since the fitted family is the true one.</p></div>
+<p>The paper reports, on synthetic data, roughly an order of magnitude lower relative error than least squares at equal samples, or equivalently about two to four orders of magnitude less inference compute for the same error. The gain depends on the family being right near zero, and the tail below $1/n$ is seen only through a count. It is extrapolation with a parametric model, and should be reported as one: give the fitted family, the number of zero-success problems, and how $\hat b$ changes when you refit with half of the samples.</p>
+<p>One caution from the paper's appendix concerns the data. The jailbreaking attempts were run in minibatches until a success or a maximum of 10,000. Stopping at the first success makes the count of attempts random, and the binomial likelihood is then the wrong one; a beta-negative-binomial model would be correct. The same issue arises in any agent log where retries stop on success. The naive ratio of successes to attempts is biased upward under that stopping rule.</p>
+
+<h3>Test-time compute as an allocation problem (Snell et al. 2024, §2–3)</h3>
+<p>So far, every problem gets the same $k$. Snell et al. ask how a fixed budget should be spent, and frame every test-time method as a change to one of two parts:</p>
+<ul>
+<li><strong>The proposal distribution.</strong> Change what is sampled: ask the model to revise its earlier answers, so that sample 5 is conditioned on samples 1 to 4.</li>
+<li><strong>The verifier.</strong> Change what is done with the samples: score them, vote, or use scores of partial solutions to steer the search.</li>
+</ul>
+<p>The best choice depends on the prompt. For question $q$ with correct response $y^\ast(q)$ and a budget of $N$ generations, the compute-optimal strategy is (the paper's subscript writes $a^\ast(q)$ for the same correct response)</p>
+$$\theta^\ast_{q,a^\ast(q)}(N)=\arg\max_{\theta}\ \mathbb E_{y\sim\text{Target}(\theta,N,q)}\left[\mathbf 1\{y=y^\ast(q)\}\right],$$
+<p>where $\theta$ collects the hyperparameters (which method, how many beams, how many sequential against parallel samples) and $\text{Target}(\theta,N,q)$ is the output distribution under those choices.</p>
+<p>As written this uses the answer. To make it usable, the paper groups questions by difficulty, finds the best $\theta$ for each group on held-out questions, and applies it to new questions of the same group. Difficulty is measured from the model itself: run 2,048 samples per question, compute the pass rate, and split the test set into five equal bins. The paper finds this more informative than the hand-assigned MATH difficulty levels. Since a pass rate needs the answer key, they also build a <em>predicted</em> difficulty: the average verifier score over the same 2,048 samples, which needs no key. Strategies are chosen by two-fold cross-validation within each bin.</p>
+<p>The authors state that they do not charge the cost of estimating difficulty. At 2,048 samples per question that cost exceeds the largest budget studied (256 generations for most methods). So the reported savings are what a cheap difficulty estimator would make possible, not what the pipeline saves end to end.</p>
+
+<h3>Why allocation matters: a worked model</h3>
+<p>The simplest version of the argument needs only the coverage formula. The next result and example are this lesson's, not the paper's.</p>
+<div class="thm"><p><strong>Result (equalize marginal gains).</strong> Let problem $i$ have success rate $p_i$ and receive $k_i$ samples, with $\sum_ik_i=K$ and a perfect checker. Expected solves $\sum_i[1-(1-p_i)^{k_i}]$ are maximized by the greedy rule: give each next sample to the problem with the largest marginal gain $p_i(1-p_i)^{k_i}$.</p>
+<p><em>Proof.</em> The gain from the $(k+1)$-th sample on problem $i$ is $(1-p_i)^k-(1-p_i)^{k+1}=p_i(1-p_i)^k$, which decreases in $k$. The objective is therefore a sum of the marginal gains used, and any allocation uses, for each problem, an initial segment of its decreasing list. Hence no allocation of $K$ samples can exceed the sum of the $K$ largest gains over all lists. The greedy rule collects exactly those $K$ gains, and it uses each list in order because the lists decrease. $\blacksquare$</p></div>
+<div class="ex"><p><strong>The four problems again.</strong> With $p=(0.5,0.1,0.01,0.001)$:</p>
+<table>
+<thead><tr><th>Budget $K$</th><th>Optimal allocation</th><th>Coverage, optimal</th><th>Coverage, equal split</th></tr></thead>
+<tbody>
+<tr><td>40</td><td>6, 23, 11, 0</td><td>0.500</td><td>0.439</td></tr>
+<tr><td>400</td><td>10, 45, 240, 105</td><td>0.750</td><td>0.682</td></tr>
+</tbody></table>
+<p>At $K=40$ the hardest problem gets nothing: its first sample is worth 0.001, less than the 24th sample on the second problem. At $K=400$ it gets a share. An equal split needs $4\times180=720$ samples to reach the 0.750 that the optimal rule gets with 400. The allocation is not monotone in difficulty. Easy problems need little, hopeless ones deserve little, and the middle takes most of the money.</p></div>
+<p>With a checker that can be run after each sample, there is an even simpler policy that needs no knowledge of $p_i$: sample, check, stop at the first success or at a cap $m$. The expected number of samples on problem $i$ is $\sum_{j=0}^{m-1}(1-p_i)^j=\left(1-(1-p_i)^m\right)/p_i$. With $m=100$ the four problems cost $2+10+63+95\approx171$ samples in total, against 400 for the fixed split with the same coverage. Early stopping needs a checker at run time. Snell et al. study the harder case where only an imperfect learned verifier is available, so difficulty must be estimated and the best <em>method</em>, not only the best count, varies by bin.</p>
+
+<h3>Setup and verifiers (Snell et al. 2024, §4–5.1)</h3>
+<p>Experiments use PaLM 2-S* on MATH, with 12,000 training and 500 test questions. The verifier is a process reward model (PRM), which scores each step of a solution; the next lesson covers how these are trained. Three choices are worth recording here.</p>
+<ul>
+<li>The authors first tried the public PRM800K labels, collected on GPT-4 solutions, and found them largely ineffective for PaLM 2. They attribute this to the change in solution distribution. They then generated labels automatically: 16 solutions per question, and from each step 16 continuations, with the fraction reaching the right answer used as a soft label.</li>
+<li>A solution is scored by the PRM's prediction at its last step. On their data this beat taking the minimum or the product over steps.</li>
+<li>Selection is <strong>best-of-$N$ weighted</strong>: add the verifier scores of all solutions that share a final answer and return the answer with the largest sum. This combines frequency with quality.</li>
+</ul>
+
+<h3>Search against a process reward model (Snell et al. 2024, §5.2–5.3)</h3>
+<p>Three procedures use the same PRM with a budget of $N$:</p>
+<ul>
+<li><strong>Best-of-$N$ weighted.</strong> Sample $N$ complete solutions, score at the end.</li>
+<li><strong>Beam search.</strong> With beam count $N$ and width $M$: sample $N$ first steps, score each, keep the best $N/M$, sample $M$ next steps from each, and repeat for up to 40 rounds. The verifier acts during generation, so weak prefixes are dropped early.</li>
+<li><strong>Lookahead search.</strong> Beam search in which each candidate step is scored after rolling the solution forward up to $k$ further steps at temperature 0 and scoring where it lands. The score is less myopic, and the cost is multiplied to $N(k+1)$. Beam search is the case $k=0$.</li>
+</ul>
+<pre>beam search, N = 4, M = 2 (one round)
+  prefixes scored:   s1 0.81   s2 0.34   s3 0.77   s4 0.52
+  keep N/M = 2:      s1, s3
+  expand M = 2 each: s1a s1b s3a s3b      -> score, keep 2, continue</pre>
+<p><strong>What happens.</strong> At small budgets beam search is clearly ahead: with around 4 generations it reaches about 27% accuracy where best-of-$N$ weighted is near 21% (read from the paper's Figure 3). As the budget grows the lead disappears, and at several settings beam search is below best-of-$N$. Lookahead, the most expensive per candidate, generally does worst for its budget.</p>
+<p>The authors explain the reversal by over-optimization of the verifier. Best-of-$N$ lets the PRM act once, on complete solutions drawn from the model. Beam search applies it at every step, so the final text has been selected up to 40 times for high scores. Any error the PRM makes gets amplified. They show examples: solutions that pad with repeated, low-information steps, and solutions cut down to one or two steps, both of which score well. An earlier lesson described the same effect as selection on the error of a noisy measurement; search is a stronger selector than ranking.</p>
+<p><strong>The picture.</strong> The right-hand panel groups the test questions into five difficulty bins, with bars for budgets 4, 16, 64 and 256 in each. In bins 1 and 2, best-of-$N$ keeps improving while beam search rises and then falls back. In bins 3 and 4 beam search is mostly ahead. In bin 5 almost nothing is solved by any method.</p>
+<div class="ex"><p><strong>Per-bin choice at a budget of 256.</strong> Approximate bar heights, read by eye from that figure:</p>
+<table>
+<thead><tr><th>Bin (easy to hard)</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>Average</th></tr></thead>
+<tbody>
+<tr><td>Beam search</td><td>81</td><td>52</td><td>34</td><td>16</td><td>2</td><td>37.0</td></tr>
+<tr><td>Best-of-$N$ weighted</td><td>85</td><td>61</td><td>30</td><td>7</td><td>0</td><td>36.6</td></tr>
+<tr><td>Better of the two</td><td>85</td><td>61</td><td>34</td><td>16</td><td>2</td><td>39.6</td></tr>
+</tbody></table>
+<p>The two methods are tied on average and differ by 9 points within bins. Choosing per bin adds about 3 points at no extra compute. The averages agree with the paper's aggregate curves at 256, which show values near 37 for both methods and just over 39 for the compute-optimal strategy.</p></div>
+<p>In the paper's own headline terms, the compute-optimal policy nearly matches or beats best-of-$N$ with up to 4 times less compute, for instance 16 generations against 64. With predicted instead of oracle difficulty most of the gain remains, and at the larger budgets it shrinks: the predicted curve is close to plain best-of-$N$ at 64 and 256.</p>
+
+<h3>Sequential revision (Snell et al. 2024, §6)</h3>
+<p>The other lever is the proposal distribution. Instead of $N$ independent answers, produce a chain in which each answer sees the previous ones. The hope is that the model learns where it went wrong. Asking a model to "find your mistake" does little on hard reasoning by itself, so the paper fine-tunes a revision model.</p>
+<p>Training sequences contain zero to four incorrect answers followed by a correct one, for the same question. The incorrect answers come from parallel samples; the last one is chosen to be close in edit distance to the correct answer, so that the model learns to correct a specific error and not to ignore the context and start over. At test time the model is run in a chain, with the most recent answers in context.</p>
+<p>The single-answer accuracy rises along the chain, from about 18% at the first step to about 24% at later ones (read from the paper's Figure 6). There is a cost. The model was trained only with wrong answers in context, and at test time some earlier answers are right. About 38% of correct answers are turned into incorrect ones at the next revision. So the last element of the chain is not the one to return; the paper selects within the chain by majority vote or with a verifier.</p>
+<div class="ex"><p><strong>Why the gain flattens (this lesson's illustration).</strong> Treat the chain as a two-state process. A correct answer stays correct with probability $1-0.38=0.62$. Suppose an incorrect answer is repaired with probability $r$; the paper does not report $r$, so take $r=0.12$ as an assumption. Then $c_{t+1}=0.62\,c_t+0.12\,(1-c_t)$. From $c_0=0.18$ the sequence is 0.210, 0.225, 0.233, 0.236, and it converges to $r/(r+0.38)=0.24$. A chain with a constant repair rate and a constant damage rate settles at a balance between them. Selecting the best answer in the chain escapes this limit, because the damage is then undone by choosing the earlier answer.</p></div>
+<p><strong>Splitting a budget.</strong> With 128 generations one can run one chain of 128, 128 chains of length 1, or 16 chains of 8. The verifier first picks the best answer in each chain and then the best across chains. The paper sweeps the ratio of sequential to parallel. In aggregate there is an interior optimum at larger budgets. By difficulty, the easy bins do best with fully sequential revision, and the hard bins with a mixture.</p>
+<p>The authors' interpretation: parallel samples explore different high-level approaches, while sequential revision refines the current one. On an easy question the approach is right and details need fixing. On a hard question the first approach may be wrong, and a chain anchored on it cannot leave, so independent restarts have value. Choosing the ratio per bin again beats parallel best-of-$N$ with up to 4 times less compute, 64 generations against 256.</p>
+<p>A practical detail: the verifier for revisions had to be trained separately. The PRM trained on ordinary samples was off distribution on revision chains, the same failure that made PRM800K useless to them.</p>
+
+<h3>Test-time compute against a larger model (Snell et al. 2024, §7)</h3>
+<p>Suppose you can multiply total compute by some factor. You can train a larger model and answer greedily, or keep the small model and give it more test-time compute. The paper builds the comparison from two approximations for a model with $N$ parameters:</p>
+$$X\approx6\,N\,D_{\text{pretrain}},\qquad Y\approx2\,N\,D_{\text{inference}},$$
+<p>where $D$ counts tokens. Training costs three times as much per token as inference because of the backward pass. Scaling parameters by $M$, with the training data fixed, gives a total cost $M(X+Y)$. Let the small model instead multiply its inference by $m$, for a total cost $X+mY$. Setting the two equal:</p>
+$$m=\frac{M(X+Y)-X}{Y}=M+(M-1)\frac XY=M+3\,\frac{D_{\text{pretrain}}}{D_{\text{inference}}}\,(M-1).$$
+<p>The key quantity is $R=D_{\text{inference}}/D_{\text{pretrain}}$, how many tokens the model will serve over its life relative to its training tokens. When $R$ is small, training dominates the bill, so not training the larger model frees a great deal of compute per query. When $R$ is large, the larger model costs mostly through serving, and the small one gets little more than the factor $M$.</p>
+<div class="ex"><p><strong>The multiplier in numbers.</strong> The paper compares against a model about 14 times larger, at three ratios.</p>
+<table>
+<thead><tr><th>$R$</th><th>$m=14+39/R$</th><th>$\log_2m$</th></tr></thead>
+<tbody>
+<tr><td>0.16</td><td>258</td><td>8.0</td></tr>
+<tr><td>0.79</td><td>63</td><td>6.0</td></tr>
+<tr><td>22</td><td>15.8</td><td>4.0</td></tr>
+</tbody></table>
+<p>These land on budgets of 256, 64 and 16 generations, which are the three vertical lines in the paper's Figure 9.</p></div>
+<p>The paper reports the relative change in accuracy from using test-time compute on the small model rather than the larger model with greedy decoding:</p>
+<table>
+<thead><tr><th></th><th>Easy</th><th>Medium</th><th>Hard</th></tr></thead>
+<tbody>
+<tr><td>Revisions, $R\ll1$</td><td>+21.6%</td><td>+27.8%</td><td>+11.8%</td></tr>
+<tr><td>Revisions, $R\approx1$</td><td>+16.7%</td><td>+3.5%</td><td>−11.9%</td></tr>
+<tr><td>Revisions, $R\gg1$</td><td>+5.4%</td><td>−24.3%</td><td>−37.2%</td></tr>
+<tr><td>PRM search, $R\ll1$</td><td>+19.1%</td><td>−5.6%</td><td>0.0%</td></tr>
+<tr><td>PRM search, $R\approx1$</td><td>+2.2%</td><td>−35.6%</td><td>−35.3%</td></tr>
+<tr><td>PRM search, $R\gg1$</td><td>+2.0%</td><td>−30.6%</td><td>−52.9%</td></tr>
+</tbody></table>
+<p>So pretraining and test-time compute are not exchangeable at a fixed rate. On questions within the small model's reach, or when each model serves few tokens, test-time compute wins. On the hardest questions the small model gains almost nothing from more tries, and only the larger model helps. In the language of Schaeffer et al., more sampling moves along the difficulty distribution, and a better model moves the distribution itself. When a block of questions sits at $p\approx0$, the first does nothing and the second is required.</p>
+<p>Several limits apply. The larger model gets no test-time compute, so the comparison is against its cheapest use. Only parameters are scaled, not training data. And the accounting leaves out the cost of the verifier, of the fine-tuning and of estimating difficulty.</p>
+
+<h3>Composing techniques: Archon (Saad-Falcon et al. 2024, §3.1–3.2)</h3>
+<p>By now there is a list of separate techniques: sample more, vote, rank, critique, fuse, test. Each paper reports gains for its own on its own benchmark. Archon asks which combination to use for a given task, and treats the answer as something to search for. It defines a small set of building blocks, each of which takes text in and gives text out:</p>
+<table>
+<thead><tr><th>Component</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Generator</td><td>produces candidate answers from the prompt</td></tr>
+<tr><td>Fuser</td><td>reads the prompt and several candidates and writes one combined answer</td></tr>
+<tr><td>Critic</td><td>writes strengths and weaknesses for each candidate</td></tr>
+<tr><td>Ranker</td><td>orders candidates by pairwise comparison and keeps the top $K$</td></tr>
+<tr><td>Verifier</td><td>checks a candidate in two stages, reasoning first and then a verdict, and drops failures</td></tr>
+<tr><td>Unit-test generator and evaluator</td><td>writes 5 to 10 tests for the prompt, then scores each candidate on them</td></tr>
+</tbody></table>
+<p>Blocks are arranged in layers, like a neural network whose units are LLM calls: every block in a layer runs in parallel, and each layer passes a list of strings to the next. There are no learned weights. Rules keep the structures sensible: one kind of component per layer; generators only in the first layer; a critic must come before a ranker or fuser that uses its output; rankers, critics, verifiers and test blocks stand alone in their layer; fusers may be anywhere except the first layer, several at a time; test evaluation directly follows test generation.</p>
+<pre>layer 1   10 generators (different models, or repeated samples of one)
+layer 2   critic
+layer 3   ranker, keep top 5
+layer 4   4 fusers
+layer 5   verifier
+layer 6   1 fuser  ->  final answer</pre>
+<p>(This fragment is an illustration that obeys the rules, not a configuration from the paper.)</p>
+<p>Note that a fuser is different from a selector. Everything earlier in this lesson returned one of the samples, so accuracy could not exceed coverage. A fuser writes a new answer, which can be right when all inputs are wrong, for example by joining the first half of one solution with the second half of another. It can also be wrong when some input was right. The ablations below show both.</p>
+
+<h3>Which components help where (Saad-Falcon et al. 2024, §3.2 and App. A.3)</h3>
+<p>The paper adds components one at a time. The rows below are from the ablation where all generation comes from ten GPT-4o samples (its Table 6). MATH and CodeContests are scored as the accuracy of the one final answer.</p>
+<table>
+<thead><tr><th>Architecture</th><th>Calls</th><th>MATH</th><th>CodeContests</th></tr></thead>
+<tbody>
+<tr><td>Single generation</td><td>1</td><td>82.1</td><td>17.9</td></tr>
+<tr><td>Samples + fuser</td><td>11</td><td>81.0</td><td>16.0</td></tr>
+<tr><td>Samples + ranker</td><td>11</td><td>77.3</td><td>17.9</td></tr>
+<tr><td>Samples + verifier</td><td>11</td><td>75.5</td><td>23.0</td></tr>
+<tr><td>Samples + unit tests</td><td>21</td><td>78.9</td><td>24.0</td></tr>
+<tr><td>Samples + unit tests + fuser</td><td>22</td><td>84.3</td><td>25.4</td></tr>
+<tr><td>Samples + critic + ranker + fuser</td><td>13</td><td>87.0</td><td>18.5</td></tr>
+</tbody></table>
+<p>Three observations. First, extra calls can hurt: on MATH a ranker, a verifier or unit tests used alone are below a single generation. Ten samples with a weak selector are worse than one sample without, which is the precision problem again. Second, no row is best on both tasks. Tests carry real information for code and little for mathematics; critique and fusion do the reverse. Third, combinations are not additive. On MATH the fuser alone loses a point and the ranker alone loses five, while critic, ranker and fuser together gain five. A greedy procedure that adds one component at a time and keeps it only if it helps would never reach that row. That is the argument for searching over whole architectures.</p>
+<p>On code, the paper also raises the number of samples together with model-written tests and reports CodeContests rising from 17.9% to 29.3%. The checker here is itself written by a model, so this is accuracy with an imperfect verifier, not coverage.</p>
+
+<h3>The search over architectures (Saad-Falcon et al. 2024, §3.3, §4 and App. A.4)</h3>
+<p>The search space has six axes: how many of the top generator models to use (1–10), samples per generator (1–5, or up to 1,000 for CodeContests), number of fusion layers (1–4, the last being a single fuser), fusers per layer (2, 4, 6, 8, 10), whether a critic and ranker precede each fuser, and whether a verifier, a unit-test stage or nothing precedes the last fuser. The appendix counts $10\cdot5\cdot5^3\cdot3=18{,}750$ combinations, reduced to 9,576 after removing invalid ones, for example those with more than 24 initial candidates, which do not fit the fuser's context. (The printed product has no factor for the critic-and-ranker switch, and the paper does not explain the count further.)</p>
+<p>One evaluation of an architecture means running the whole pipeline on a development set, 20% of the benchmark; the final score uses the other 80%. Evaluations are expensive and noisy and there is no gradient, which is the usual case for Bayesian optimization. The objective is performance minus a cost penalty, $f(x)=\text{Performance}(x)-\lambda\,\text{Cost}(x)$. A Gaussian process is fitted to the architectures tried so far, giving for each untried $x$ a predictive mean $\mu(x)$ and standard deviation $\sigma(x)$. The next one to try maximizes expected improvement over the best value $f^+$ seen:</p>
+$$\text{EI}(x)=\mathbb E\left[\max(0,f(x)-f^+)\right]=(\mu-f^+)\,\Phi(z)+\sigma\,\varphi(z),\qquad z=\frac{\mu-f^+}{\sigma}.$$
+<p>The closed form is the standard one for a Gaussian $f(x)$: it is the undiscounted Bachelier value of a call on $f(x)$ struck at $f^+$. The value rises with $\sigma$, and that is what makes the rule explore.</p>
+<div class="ex"><p><strong>Expected improvement prefers the uncertain candidate.</strong> Let the best observed accuracy be 0.62. Candidate A has $\mu=0.60,\sigma=0.01$; candidate B has $\mu=0.58,\sigma=0.05$. Then $\text{EI}(A)=0.00008$ and $\text{EI}(B)=0.0060$. B has the lower mean and is worth about 70 times more to test.</p></div>
+<p>The search starts from 230 to 240 random configurations, about 2.4% of the space. The paper reports that Bayesian optimization finds the best architecture in 96.0% of searches, with 88.5% fewer evaluations than greedy search and 90.4% fewer than random search. The benefit depends on the call budget: for architectures limited to fewer than 20 calls, where few configurations exist, greedy search is comparable.</p>
+<p>The architectures found differ by task. The best general-purpose architecture starts with ten generator models, each sampled once, and passes their outputs through repeated layers of critic, ranker and fusers, with 8, then 6, then 4 fusers before the final one. For mathematics the task-specific architectures start broad and reduce quickly to one answer. For code, where one or two models are much better than the rest, they iterate generation, critique and fusion on a single response, and the large gain on CodeContests comes from adding many samples and model-written tests. For reference, the main table compares single models, o1 and the searched systems:</p>
+<table>
+<thead><tr><th>System</th><th>Calls per query</th><th>MATH</th><th>CodeContests</th></tr></thead>
+<tbody>
+<tr><td>GPT-4o</td><td>1</td><td>83.5</td><td>18.1</td></tr>
+<tr><td>o1</td><td>not public</td><td>92.7</td><td>31.5</td></tr>
+<tr><td>Archon, open-source models, task-specific</td><td>44</td><td>89.5</td><td>28.9</td></tr>
+<tr><td>Archon, all models, task-specific</td><td>39</td><td>93.5</td><td>41.4</td></tr>
+</tbody></table>
+<p>These are results of the models available to the authors at the time. The transferable part is the cost side. A 35-to-44-call system processes around 50,000 to 63,000 input tokens per query where a single call reads about 100, because each fusion and ranking layer rereads all candidates. Input tokens grow with candidates times layers, and only part of that can be cached.</p>
+<p>Two cautions apply when copying the method. The development set is used thousands of times by the search, so the best development score is optimistic; the 80% held-out split is what makes the reported numbers usable, and an earlier lesson explained this selection effect. With a hundred development questions and accuracy near 0.8 the standard error is 4 points, larger than most differences between neighboring architectures. And an architecture is tuned to its models: when a generator is replaced, the balance between sampling and checking can change, and the search should be rerun.</p>
+
+<h3>Reading the four papers together</h3>
+<p>The papers fit one decision procedure for spending compute at inference time.</p>
+<ol>
+<li><strong>Is there a checker, and what is its false-positive rate?</strong> With a near-oracle, sample until one passes and stop. Coverage is accuracy, and cost per solved problem is the metric. Without one, expect saturation at tens to a hundred samples.</li>
+<li><strong>What is the difficulty distribution?</strong> Run a moderate number of samples on a set with known answers. Look at the per-problem counts, not the mean. The share of problems with zero successes tells you what a larger budget could still reach, and a fitted left tail tells you how fast.</li>
+<li><strong>Are the remaining failures hard or impossible?</strong> If they keep falling as $k$ grows, buy more samples. If they are flat, change the model, the tools or the context.</li>
+<li><strong>Can the method depend on the problem?</strong> Use revision or light ranking where the model is usually right, step-level search and restarts where it is sometimes right, and a stronger model where it almost never is.</li>
+<li><strong>Only then search over compositions,</strong> with held-out data and an explicit cost term.</li>
+</ol>
+
+<h3>Summary</h3>
+<ul>
+<li>Coverage is the fraction of problems solved by any of $k$ samples; precision is the ability to pick the right one. With an automatic checker, coverage turns into accuracy: 15.9% to 56% on SWE-bench Lite with 250 attempts.</li>
+<li>Samples share a prompt, so $k$ samples cost less than $k$ times one sample. A small model with many samples beats a larger one per FLOP when the larger model's per-sample advantage, in equivalent samples, is below its cost ratio.</li>
+<li>Coverage follows $c\approx\exp(a\,k^b)$ over several orders of magnitude on most tasks, with MiniF2F as a flagged exception.</li>
+<li>Without a checker, selection flattens at about 100 samples: 40.50% to 41.41% on MATH while coverage goes from 82.9% to 98.44%. Majority vote converges to the modal answer, right or wrong.</li>
+<li>False negatives of a checker multiply the budget by a constant. False positives cap accuracy, and the cap is lowest on the hardest problems.</li>
+<li>Per problem, failure decays as $(1-p)^k$. The aggregate power law $k^{-b}$ holds if and only if (under mild regularity) the density of $p$ behaves like $p^{b-1}$ near zero, with constant $C\,\Gamma(b)$.</li>
+<li>The unsolved fraction at budget $k$ is about $\Gamma(1+b)\Pr(p\le1/k)$. Halving it costs a factor $2^{1/b}$ in samples, about 6.5 at $b=0.37$ and 36 at $b=0.194$.</li>
+<li>Without a left tail the decay is exponential, as for Llama 3 8B under jailbreaking. With impossible problems it stalls. Fitting a beta-binomial to counts estimates $b$ better than a line through the coverage curve.</li>
+<li>A fixed budget should go where the marginal gain is largest: little to easy problems, little to hopeless ones, most to the middle. Snell et al. choose the method by difficulty bin and match best-of-$N$ with up to 4 times less compute, not counting the cost of estimating difficulty.</li>
+<li>Beam search against a process reward model wins at small budgets and can degrade at large ones because it exploits verifier errors. Revision improves answers along a chain but breaks about 38% of correct ones, so select within the chain.</li>
+<li>Test-time compute and model size are not interchangeable: the exchange rate is $m=M+3(M-1)/R$, and on the hardest questions or at high serving volume the larger model wins.</li>
+<li>Archon composes generators, fusers, rankers, critics, verifiers and tests, and searches 9,576 configurations with Bayesian optimization. Components interact, so one-at-a-time ablation misleads.</li>
+</ul>

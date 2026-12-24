@@ -1,0 +1,324 @@
+<p>This lesson covers, in order: Boyd, Busseti, Diamond, Kahn, Koh, Nystrup &amp; Speth (2017), <em>Multi-Period Trading via Convex Optimization</em>, Chapter 2 (the model), Chapter 3 (metrics), §4.1–§4.2 (risk-return optimization, risk measures) and §4.4–§4.6 (holding, trading and soft constraints); then Boyd, Johansson, Kahn, Schiele &amp; Schmelzer (2024), <em>Markowitz Portfolio Construction at Seventy</em>, §2–§3.4 and §4.1–§4.2. Forecast error risk (§4.3 and §3.5) is in a later lesson. The monograph's notation is used in its sections: vectors have $n+1$ entries, and entry $n+1$ is cash. The 2024 paper keeps cash separate; a table gives the translation. Subsections marked "not in the source" are additions.</p>
+
+<h3>Holdings, value and weights (Boyd et al. 2017, §2.1)</h3>
+<p>Time is divided into periods $t=1,\dots,T$ (days, hours, weeks). At the start of period $t$ the portfolio is $h_t\in\mathbf{R}^{n+1}$ in dollars: $(h_t)_i$ is the position in asset $i$, negative for a short, and $(h_t)_{n+1}$ is cash, negative if money is owed. Prices are midpoints of bid and ask. The basic quantities are:</p>
+<ul>
+<li><strong>Value</strong> (NAV): $v_t=\mathbf{1}^Th_t$, assumed positive. It is slightly more than the liquidation value, because liquidating costs money.</li>
+<li><strong>Weights</strong>: $w_t=h_t/v_t$, so $\mathbf{1}^Tw_t=1$ with cash included.</li>
+<li><strong>Gross exposure</strong> $\|(h_t)_{1:n}\|_1$ and <strong>leverage</strong> $\|(h_t)_{1:n}\|_1/v_t=\|(w_t)_{1:n}\|_1$. A fully invested long-only portfolio has leverage one. Some authors use half of this number.</li>
+</ul>
+
+<h3>Trades (Boyd et al. 2017, §2.2)</h3>
+<p>All trading happens at the start of the period. $u_t\in\mathbf{R}^{n+1}$ holds the dollar trades at current prices, positive for buys. Its last entry is the amount put into the cash account. The normalized trades are $z_t=u_t/v_t$. The <strong>post-trade portfolio</strong> is</p>
+$$h_t^+=h_t+u_t,\qquad v_t^+=\mathbf{1}^Th_t^+=v_t+\mathbf{1}^Tu_t,\qquad h_t^+/v_t=w_t+z_t.\qquad(2.1)$$
+<p>Note the normalization: $w_t+z_t$ is divided by the <em>pre-trade</em> value, so its entries sum to $v_t^+/v_t$, which is a little below one once costs have been paid. The <strong>turnover</strong> is $\|(z_t)_{1:n}\|_1/2$, half of the total amount traded as a fraction of value.</p>
+
+<h3>Transaction cost (Boyd et al. 2017, §2.3)</h3>
+<p>The dollar transaction cost is a function $\phi_t^{\text{trade}}(u_t)$ with $\phi_t^{\text{trade}}(0)=0$. It does not depend on the cash entry, and it is assumed separable: a sum of one scalar function per asset. (Cross-impact between names is therefore outside the model.) The generic scalar function is</p>
+$$x\mapsto a|x|+b\,\sigma\frac{|x|^{3/2}}{V^{1/2}}+cx,\qquad(2.2)$$
+<p>where $x$ is the dollar trade and, for the given asset and period,</p>
+<ul>
+<li>$a\ge0$ is half the bid-ask spread as a fraction of price, plus any fee proportional to the amount traded;</li>
+<li>$V$ is the market volume in dollars, $\sigma$ the recent price volatility, and $b\gt0$ an impact coefficient;</li>
+<li>$c$ makes buying and selling cost different amounts. With $c\gt0$ selling is cheaper than buying. It can also stand for a predictable price move during execution.</li>
+</ul>
+<p>The impact term says that the cost <em>per dollar</em> grows as $b\sigma\sqrt{|x|/V}$, the square root of the participation rate. The rule of thumb behind $b\approx1$: trading a full day's volume, $|x|=V$, moves the price by about one day's volatility, and (2.2) then charges $b\sigma$ per dollar. In practice $b$ is fitted to one's own fills. (On units: $|x|^{3/2}/V^{1/2}$ is already in dollars, so $b\sigma$ must be a pure number. The monograph's text achieves this by giving $\sigma$ in dollars and $b$ in inverse dollars. The rule of thumb $b\approx1$ and the monograph's examples, which set $b=1$, fit the other consistent choice, used in this lesson: $\sigma$ is a return volatility, a fraction per period, and $b$ is dimensionless.)</p>
+<h4>Normalized form</h4>
+<p>Put $x=vz$ in (2.2) and divide by $v$. The linear terms keep their form. The impact term becomes</p>
+$$\frac{1}{v}\,b\sigma\frac{v^{3/2}|z|^{3/2}}{V^{1/2}}=b\sigma\frac{|z|^{3/2}}{(V/v)^{1/2}},$$
+<p>so the normalized cost is the same function with volume measured in units of portfolio value:</p>
+$$a_i|z_i|+b_i\sigma_i\frac{|z_i|^{3/2}}{(V_i/v)^{1/2}}+c_iz_i.\qquad(2.3)$$
+<p>The same symbol $\phi_t^{\text{trade}}$ is used for both versions. Portfolio size enters only through $V_i/v$: a portfolio 100 times larger pays 10 times more impact for the same weights traded. Write $k_i=b_i\sigma_i(V_i/v)^{-1/2}$ for the normalized impact coefficient, so the cost is $a_i|z_i|+k_i|z_i|^{3/2}+c_iz_i$.</p>
+<p>Common variants are piecewise linear costs and an added quadratic term. A fixed fee for any nonzero trade is not convex. That matters for the optimizer, not for a simulator, which can use any cost function.</p>
+<h4>Convexity, and what the asymmetry term changes (not in the source)</h4>
+<div class="thm"><p><strong>Convexity of the cost.</strong> Let $f(x)=a|x|+k|x|^{3/2}+cx$. Then $f$ is convex on $\mathbf{R}$ if and only if $a\ge0$ and $k\ge0$. The value of $c$ is irrelevant. Separately, for $a,k\ge0$, $f(x)\ge0$ for all $x$ if and only if $|c|\le a$.</p></div>
+<p><em>Proof.</em> Adding a linear function never changes convexity, so take $c=0$. If $a,k\ge0$, $f$ is a nonnegative combination of $|x|$ and $|x|^{3/2}$, both convex. Conversely, for $x\gt0$ we have $f''(x)=\frac34kx^{-1/2}$, so $k\ge0$ is necessary; and convexity at zero needs the right derivative $a$ to be at least the left derivative $-a$, so $a\ge0$. For the sign: if $|c|\le a$ then $cx\ge-a|x|$ and $f\ge0$. If $|c|\gt a$, take $x$ small with the sign opposite to $c$: $f(x)=-(|c|-a)|x|+k|x|^{3/2}\lt0$ for $|x|\lt((|c|-a)/k)^2$ (for all such $x$ if $k=0$). $\blacksquare$</p>
+<p>So a large asymmetry does not break the optimization; it breaks the economics. When $|c|\gt a$, small trades in one direction have <em>negative</em> cost, and the optimizer will make them with no return forecast at all. The amount follows from the one-asset formula below: with $a=5$ bp, $c=8$ bp and $k=0.0141$, it sells $0.02\%$ of the portfolio value for no reason other than the cost model. Unless $c$ is a real forecast of price drift, cap $|c|$ at $a$. The same argument covers different buy and sell rates: a cost $a^{+}x$ for $x\gt0$ and $a^{-}|x|$ for $x\lt0$ has $a=(a^++a^-)/2$ and $c=(a^+-a^-)/2$, and is convex as soon as $a^++a^-\ge0$.</p>
+<h4>Conic representation (not in the source)</h4>
+<p>Solvers need the epigraph $|x|^{3/2}\le t$ in standard cones. There are two ways.</p>
+<ul>
+<li><strong>Power cone.</strong> $|x|^{3/2}\le t$ with $t\ge0$ is $|x|\le t^{2/3}\cdot1^{1/3}$. This is membership $(t,1,x)\in\mathcal P_{2/3}$, where $\mathcal P_\alpha=\{(p,q,x)\mid p^\alpha q^{1-\alpha}\ge|x|,\ p,q\ge0\}$.</li>
+<li><strong>Second-order cones.</strong> Introduce $s$ and $y$ with
+$$|x|\le s,\qquad s^2\le t\,y,\qquad y^2\le s,\qquad t,y\ge0.$$
+If these hold and $s\gt0$, then $0\lt y\le s^{1/2}$ and $t\ge s^2/y\ge s^{3/2}\ge|x|^{3/2}$. If $s=0$ then $x=0$ and $|x|^{3/2}=0\le t$. Conversely, given $|x|^{3/2}\le t$, take $s=|x|$ and $y=s^{1/2}$. Each hyperbolic constraint is a second-order cone constraint through $s^2\le ty\iff\|(2s,\,t-y)\|_2\le t+y$, and $y^2\le s\cdot1$ is the case $\|(2y,\,s-1)\|_2\le s+1$.</li>
+</ul>
+<p>So each traded asset adds two three-dimensional second-order cones, or one three-dimensional power cone. In CVXPY the term is written <code>cp.power(cp.abs(z), 1.5)</code> and passes the DCP rules, because the power $3/2$ is convex and nondecreasing on nonnegative arguments. Inspecting the compiled problem in version 1.9.2 confirms the count: with three assets the default gives six cones of dimension three, and <code>approx=False</code> gives three power cones with exponent $2/3$. Both encodings, and the atom, return the same values on test points.</p>
+
+<h3>Holding cost (Boyd et al. 2017, §2.4)</h3>
+<p>The post-trade portfolio is held over the period and incurs a cost $\phi_t^{\text{hold}}(h_t^+)$. The basic case is a borrow fee on short positions, paid in advance:</p>
+$$\phi_t^{\text{hold}}(h_t^+)=s_t^T(h_t^+)_-,\qquad(z)_-=\max\{-z,0\},\qquad(2.4)$$
+<p>with fee rates $s_t\ge0$. The function is homogeneous of degree one, so the normalized version is identical in form: $\phi_t^{\text{hold}}(w_t+z_t)=s_t^T(w_t+z_t)_-$ (2.5). Extensions:</p>
+<ul>
+<li>$(s_t)_{n+1}\gt0$ models a premium for borrowing cash. The interest rate itself belongs to the return of the cash account, not here.</li>
+<li>ETF management fees, paid on longs and earned on shorts, add a linear term $f_t^T(w_t+z_t)$.</li>
+<li>Fees that rise when a short exceeds a threshold give a piecewise linear convex cost.</li>
+<li>Weekends can be handled by multiplying Friday's rate by three. Cash dividends not included in returns can enter as a negative holding cost.</li>
+</ul>
+<p>Holding costs are charged on what is held, transaction costs on what is traded. The first therefore depends on $w_t+z_t$, the second only on $z_t$.</p>
+
+<h3>The self-financing condition (Boyd et al. 2017, §2.5)</h3>
+<p>No outside money enters or leaves, and costs are paid from the cash account at the start of the period. The cash released by trading is $-\mathbf{1}^Tu_t$ (sales minus purchases minus what goes into the cash account). It must equal the costs:</p>
+$$\mathbf{1}^Tu_t+\phi_t^{\text{trade}}(u_t)+\phi_t^{\text{hold}}(h_t^+)=0.\qquad(2.6)$$
+<p>Two consequences. First, $v_t^+=v_t-\phi_t^{\text{trade}}(u_t)-\phi_t^{\text{hold}}(h_t^+)$: trading lowers the value by exactly the costs. Second, since the costs do not involve cash, the asset trades determine the cash trade:</p>
+$$(u_t)_{n+1}=-\Big(\mathbf{1}^T(u_t)_{1:n}+\phi_t^{\text{trade}}((u_t)_{1:n})+\phi_t^{\text{hold}}((h_t+u_t)_{1:n})\Big).\qquad(2.7)$$
+<p>(In the printed (2.7) and (2.9) the arguments of the two cost functions are interchanged. The version here follows from (2.6).) An algorithm therefore chooses only the $n$ asset trades. The cash trade is what is left once the realized costs are known.</p>
+<p>Now divide (2.6) by $v_t$, with $u_t=v_tz_t$ and $h_t^+=v_t(w_t+z_t)$. Using the normalized costs,</p>
+$$\mathbf{1}^Tz_t+\phi_t^{\text{trade}}(z_t)+\phi_t^{\text{hold}}(w_t+z_t)=0.\qquad(2.8)$$
+
+<h3>Investment, return and next weights (Boyd et al. 2017, §2.6)</h3>
+<p>After trading, positions earn the period's returns $r_t\in\mathbf{R}^{n+1}$, adjusted for dividends and splits. The entry $(r_t)_{n+1}$ is the risk-free rate, known in advance. With $\circ$ for the elementwise product,</p>
+$$h_{t+1}=(\mathbf{1}+r_t)\circ h_t^+.$$
+<div class="thm"><p><strong>Return decomposition.</strong> The portfolio return $R_t^p=(v_{t+1}-v_t)/v_t$ is</p>
+$$R_t^p=r_t^Tw_t+r_t^Tz_t-\phi_t^{\text{trade}}(z_t)-\phi_t^{\text{hold}}(w_t+z_t),\qquad(2.10)$$
+<p>and the next weights are</p>
+$$w_{t+1}=\frac{1}{1+R_t^p}(\mathbf{1}+r_t)\circ(w_t+z_t).\qquad(2.11)$$</div>
+<p><em>Proof.</em> Sum the dynamics over all entries and use $h_t^+=h_t+u_t$:</p>
+$$v_{t+1}=(\mathbf{1}+r_t)^Th_t^+=v_t+\mathbf{1}^Tu_t+r_t^Th_t+r_t^Tu_t.$$
+<p>By (2.6), $\mathbf{1}^Tu_t=-\phi_t^{\text{trade}}(u_t)-\phi_t^{\text{hold}}(h_t^+)$. Substitute, subtract $v_t$ and divide by $v_t$ to get (2.10). For the weights, $w_{t+1}=h_{t+1}/v_{t+1}=(\mathbf{1}+r_t)\circ v_t(w_t+z_t)/\big(v_t(1+R_t^p)\big)$. $\blacksquare$</p>
+<p>The four terms are the return without trading, the return on the trades, the transaction cost and the holding cost. The decomposition is exact, not a small-return approximation. If $r_t=0$ and costs are ignored, (2.11) reduces to $w_{t+1}=w_t+z_t$, a good approximation when one-period returns are small.</p>
+<div class="ex"><p><strong>One period by hand (not in the source).</strong> A portfolio worth 100 million dollars holds $h=(60,-20,60)$ million in two assets and cash. Trades: buy 4 million of asset 1, sell 6 million more of asset 2. Data: volumes 400 and 100 million, $\sigma=(1.5\%,2.5\%)$, $a=5$ bp, $b=1$, $c=0$, borrow fee 1 bp, returns $r=(1\%,-2\%,2\text{ bp})$.</p>
+<ul>
+<li>Spread: $5\text{ bp}\times(4+6)$ million $=5{,}000$.</li>
+<li>Impact: asset 1, $0.015\times4\text{m}\times\sqrt{4/400}=6{,}000$; asset 2, $0.025\times6\text{m}\times\sqrt{6/100}=36{,}742$. Asset 2 pays 61 bp per dollar because it takes 6% of the volume.</li>
+<li>Holding: $1\text{ bp}\times26$ million $=2{,}600$. Total cost $50{,}342$, i.e. $5.03$ bp of value.</li>
+<li>Cash trade from (2.7): $-(4-6)\text{m}-50{,}342=1{,}949{,}658$. Post-trade holdings $(64,\,-26,\,61.9497)$ million, summing to $99{,}949{,}658$.</li>
+</ul>
+<p>In normalized form $w=(0.6,-0.2,0.6)$ and $z=(0.04,-0.06,0.0194966)$, and (2.10) reads</p>
+$$1.01200\%+0.16039\%-0.04774\%-0.00260\%=1.12205\%.$$
+<p>Rolling the dollar holdings forward gives $v_{t+1}=101{,}122{,}048$, the same return. The next weights are $(0.6392,-0.2520,0.6127)$, which sum to one.</p></div>
+
+<h3>Aspects not modeled, and simulation (Boyd et al. 2017, §2.7–§2.8)</h3>
+<p>The model leaves out several real effects. Most have a simple patch:</p>
+<ul>
+<li><strong>External cash:</strong> put the deposit (or minus the withdrawal) on the right-hand side of (2.6).</li>
+<li><strong>Trades that take time:</strong> if trading is spread over a fraction $\theta_t$ of the period, use $h_{t+1}=(\mathbf{1}+r_t)\circ h_t+(1-\theta_t/2)(\mathbf{1}+r_t)\circ u_t$, or use the linear cost term, or use shorter periods.</li>
+<li><strong>Imperfect execution:</strong> in a simulation, fill only part of some requested trades.</li>
+<li><strong>Impact lasting several periods:</strong> not captured. The cost depends on this period's trade only. For a large book that trades the same names every day, this is the most serious omission.</li>
+<li><strong>Settlement delays, mergers, bankruptcies and trading halts:</strong> changes to the accounting or constraints of the affected periods.</li>
+</ul>
+<p>To <strong>simulate</strong> one needs the starting holdings, the asset trades, the cost parameters $(a_t,b_t,c_t,\sigma_t,V_t)$, the borrow rates, and the returns. Each period, (2.7) gives the cash trade and the dynamics give the next holdings. With past realized values this is a <strong>back-test</strong>. With altered values it is a <strong>what-if simulation</strong> or stress test. A useful sanity check is to feed in the trades a live portfolio actually made and compare simulated with true value. Another is to perturb parameters, for example realized volumes by 10%, and rerun: if results change a lot, the simulation cannot be trusted.</p>
+
+<h3>Metrics (Boyd et al. 2017, Chapter 3)</h3>
+<h4>Absolute metrics (§3.1)</h4>
+<p>The average return is $\bar R^p=\frac1T\sum_tR_t^p$. The growth rate of period $t$ is $G_t^p=\log(v_{t+1}/v_t)=\log(1+R_t^p)$. Growth rates add up over time to the log of final over initial value; returns do not. Since $\log(1+x)=x-\frac12x^2+O(x^3)$, average growth is about $\bar R^p-\frac12\cdot\frac1T\sum_t(R_t^p)^2$: volatility lowers compound growth. The volatility is</p>
+$$\sigma^p=\Big(\frac1T\sum_{t=1}^T(R_t^p-\bar R^p)^2\Big)^{1/2},\qquad(\sigma^p)^2\approx\frac1T\sum_{t=1}^T(R_t^p)^2,$$
+<p>the second form being accurate when the per-period mean is small. With $P$ periods per year (about 250 for days), returns and variances are annualized by $P$ and volatility by $\sqrt P$. The latter relies on returns being uncorrelated over time.</p>
+<h4>Relative metrics (§3.2)</h4>
+<p>A benchmark is a weight vector $w_t^b\ge0$ with $\mathbf{1}^Tw_t^b=1$ and return $R_t^b=r_t^Tw_t^b$. The <strong>active return</strong> is</p>
+$$R_t^a=R_t^p-R_t^b=r_t^T(w_t-w_t^b)+r_t^Tz_t-\phi_t^{\text{trade}}(z_t)-\phi_t^{\text{hold}}(w_t+z_t).$$
+<p>With the cash benchmark $w^b=e_{n+1}$ it is the <strong>excess return</strong> $R_t^e$. The standard deviation of $R_t^a$ is the active risk $\sigma^a$. The <strong>information ratio</strong> is $\bar R^a/\sigma^a$, and the <strong>Sharpe ratio</strong> is the special case $\bar R^e/\sigma^e$. Both are normally quoted annualized, which multiplies the per-period ratio by $\sqrt P$. The returns here are net of costs by construction.</p>
+
+<h3>Risk-return optimization (Boyd et al. 2017, §4.1)</h3>
+<p>At the start of period $t$ we know $w_t$ but not $r_t$, the volumes or the exact cost functions. A hat denotes an estimate made at that time: $\hat r_t$, $\hat\phi_t^{\text{trade}}$, $\hat\phi_t^{\text{hold}}$. The estimated return is (2.10) with hats. It is a constant plus $\hat r_t^Tz_t-\hat\phi_t^{\text{trade}}(z_t)-\hat\phi_t^{\text{hold}}(w_t+z_t)$. Whether we measure absolute, excess or active return changes only the constant, so all three lead to the same problem:</p>
+<div class="thm"><p><strong>Single-period optimization (SPO).</strong></p>
+$$\begin{array}{ll}\text{maximize} & \hat r_t^Tz_t-\hat\phi_t^{\text{trade}}(z_t)-\hat\phi_t^{\text{hold}}(w_t+z_t)-\gamma_t\psi_t(w_t+z_t)\\ \text{subject to} & z_t\in\mathcal Z_t,\quad w_t+z_t\in\mathcal W_t\\ & \mathbf{1}^Tz_t+\hat\phi_t^{\text{trade}}(z_t)+\hat\phi_t^{\text{hold}}(w_t+z_t)=0,\end{array}\qquad(4.3)$$
+<p>with variable $z_t\in\mathbf{R}^{n+1}$, risk function $\psi_t$, risk aversion $\gamma_t\gt0$, trading constraints $\mathcal Z_t$ and holding constraints $\mathcal W_t$.</p></div>
+<p>Only the asset part of the solution is sent to the market. The realized cash trade comes from (2.7) with the realized costs and differs slightly from the planned one. Constraints on assets therefore hold exactly after trading, and constraints involving cash hold only up to the cost forecast error.</p>
+<h4>The budget constraint: what the simplification costs</h4>
+<p>The self-financing equality in (4.3) is not convex, because the cost functions are nonlinear. There are two remedies: relax it to "$\le0$", or replace it by $\mathbf{1}^Tz_t=0$ while <em>keeping the costs in the objective</em>. The second gives the simplified problem</p>
+$$\begin{array}{ll}\text{maximize} & \hat r_t^Tz_t-\hat\phi_t^{\text{trade}}(z_t)-\hat\phi_t^{\text{hold}}(w_t+z_t)-\gamma_t\psi_t(w_t+z_t)\\ \text{subject to} & \mathbf{1}^Tz_t=0,\quad z_t\in\mathcal Z_t,\quad w_t+z_t\in\mathcal W_t.\end{array}\qquad(4.4)$$
+<p>The monograph argues that the difference is small because costs are small relative to value. The size can be computed exactly. <em>The derivation below is not in the source.</em></p>
+<p>Split $z=(x,q)$ into asset trades $x$ and cash trade $q$. Let $r_c$ be the cash return, $\Phi(x)$ the total estimated cost, and $\psi$ a risk that does not depend on cash. Suppose first that no constraint involves cash.</p>
+<ul>
+<li><em>Relaxed exact problem.</em> The constraint is $q\le-\mathbf{1}^Tx-\Phi(x)$ and $q$ enters the objective as $r_cq$. If $r_c\gt0$, raising $q$ to the bound improves the objective, so the relaxation is tight. Substituting,
+$$\text{maximize}\quad(\hat r-r_c\mathbf{1})^Tx-(1+r_c)\,\Phi(x)-\gamma\psi(x).$$</li>
+<li><em>Simplified problem.</em> Here $q=-\mathbf{1}^Tx$, and substituting,
+$$\text{maximize}\quad(\hat r-r_c\mathbf{1})^Tx-\Phi(x)-\gamma\psi(x).$$</li>
+</ul>
+<div class="thm"><p><strong>Size of the approximation.</strong> Without cash constraints, replacing self-financing by $\mathbf{1}^Tz=0$ is <em>exactly equivalent</em> to multiplying all cost estimates by $1/(1+r_c)$. For given asset trades, the simplified problem overstates post-trade cash by $\Phi(x)$ and the objective by $r_c\,\Phi(x)$.</p></div>
+<p>With a daily cash return of 2 bp the relative change in the cost coefficients is $0.02\%$. No one knows spreads or impact coefficients to within even 10%. If a minimum cash constraint binds with multiplier $\mu$, the same calculation gives the factor $1+r_c+\mu$ in the exact problem, and in addition the constraint is reached $\Phi(x)$ earlier, because costs use up cash. The monograph's statement that the relaxed inequality is tight at the optimum also needs the conditions made visible here: a positive value of cash and no upper limit on cash. With $r_c\lt0$ the relaxed problem would throw cash away.</p>
+<div class="ex"><p><strong>Numerical check (own run, not in the source).</strong> One random instance, solved with CVXPY 1.9.2 and Clarabel at tight tolerances. Twenty assets, three factors, equal starting weights, daily forecasts of order 30 bp, $r_c=2$ bp, spread and $3/2$-power costs, $\gamma=5$, no cash limit. The optimal trade has turnover $19.7\%$ and cost $\Phi=10.9$ bp. The multiplier of the relaxed budget constraint is $0.0002=r_c$. The exact and simplified asset trades differ by at most $0.44$ bp of portfolio value in any name, and the objectives by $2.2\times10^{-7}=r_c\Phi$. Multiplying the costs in (4.4) by $1.0002$ reproduces the exact trades to solver accuracy. With the constraint that cash be nonnegative, the largest difference rises to $2.9$ bp, because total asset purchases must shrink by the $10.9$ bp of cost.</p></div>
+<p>In (4.4) the vector $w_t+z_t$ is a genuine set of weights, summing to one. Writing $w_{t+1}=w_t+z_t$ turns it into problem (4.5), with the post-trade weights as the variable and costs evaluated at $w_{t+1}-w_t$. This is the form used in multi-period planning.</p>
+<h4>The optimal trade in one asset (not in the source)</h4>
+<p>Consider one asset, with $\alpha$ the forecast return over cash and current weight $w$. Take the cost $a|z|+k|z|^{3/2}$ and the risk $\gamma\sigma^2(w+z)^2$, and maximize</p>
+$$\alpha z-a|z|-k|z|^{3/2}-\gamma\sigma^2(w+z)^2.$$
+<p>The marginal value of the first dollar bought is $m_0=\alpha-2\gamma\sigma^2w$. The subdifferential of the cost at zero is $[-a,a]$: the $3/2$ power has zero slope there, so only the linear part creates a kink. Hence:</p>
+<div class="thm"><p><strong>No-trade region.</strong> $z^\star=0$ if and only if $|\alpha-2\gamma\sigma^2w|\le a$, that is, if $w$ lies within $a/(2\gamma\sigma^2)$ of the frictionless target $\alpha/(2\gamma\sigma^2)$. An asymmetry $c$ replaces $\alpha$ by $\alpha-c$.</p></div>
+<p>Outside the region let $m=|m_0|-a\gt0$, and let $y=|z|^{1/2}$. The optimality condition $m-\frac32k|z|^{1/2}-2\gamma\sigma^2|z|=0$ is a quadratic in $y$, so</p>
+$$|z^\star|=\left(\frac{-\frac32k+\sqrt{\frac94k^2+8\gamma\sigma^2m}}{4\gamma\sigma^2}\right)^2,\qquad\operatorname{sign}z^\star=\operatorname{sign}m_0.$$
+<p>Two limits describe how trade size responds to the forecast.</p>
+<ul>
+<li><strong>Impact dominates</strong> ($\gamma\sigma^2m\ll k^2$): $|z^\star|\approx\big(\frac{2m}{3k}\big)^2$. Trade size is <em>quadratic</em> in the alpha net of spread.</li>
+<li><strong>Risk dominates</strong> ($\gamma\sigma^2m\gg k^2$): $|z^\star|\approx m/(2\gamma\sigma^2)$, the usual linear rule with the spread deducted. It moves to the edge of the no-trade region, not to the target.</li>
+</ul>
+<p>In the impact-dominated case the split of the alpha is fixed. With $m=\alpha-a$ and $|z|=\frac49m^2/k^2$, alpha net of spread earns $m|z|=\frac{12}{27}m^3/k^2$, impact takes $k|z|^{3/2}=\frac{8}{27}m^3/k^2$, and $\frac{4}{27}m^3/k^2$ remains. <strong>At the optimum, impact consumes two thirds of the alpha net of spread.</strong> In dollars, with $k=b\sigma(V/v)^{-1/2}$,</p>
+$$v|z^\star|=\frac49\,V\Big(\frac{\alpha-a}{b\sigma}\Big)^2.$$
+<p>The portfolio value has cancelled. The dollar trade is a fraction of market volume that depends only on alpha relative to volatility. This is the capacity limit in its simplest form: a larger fund does not trade more dollars on the same one-period signal unless the risk term binds first.</p>
+<div class="ex"><p><strong>Doubling the alpha.</strong> Portfolio 100 million, daily volume 200 million, $\sigma=2\%$, $b=1$, $a=5$ bp, no risk term, so $k=0.02/\sqrt2=0.01414$.</p>
+<table><thead><tr><th>$\alpha$ (bp)</th><th>trade (USD)</th><th>share of volume</th><th>gross alpha</th><th>spread</th><th>impact</th><th>net</th></tr></thead><tbody>
+<tr><td>5</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>10</td><td>55,556</td><td>0.03%</td><td>56</td><td>28</td><td>19</td><td>9</td></tr>
+<tr><td>20</td><td>500,000</td><td>0.25%</td><td>1,000</td><td>250</td><td>500</td><td>250</td></tr>
+<tr><td>40</td><td>2,722,222</td><td>1.36%</td><td>10,889</td><td>1,361</td><td>6,352</td><td>3,176</td></tr>
+<tr><td>80</td><td>12,500,000</td><td>6.25%</td><td>100,000</td><td>6,250</td><td>62,500</td><td>31,250</td></tr></tbody></table>
+<p>Doubling $\alpha$ from 20 to 40 bp multiplies the trade by $(35/15)^2=5.4$, not by 2. With no spread the factor would be exactly 4; near the spread it is much larger (9 from 10 to 20 bp). Net profit scales with the cube of $\alpha-a$. A CVXPY solve (version 1.9.2, Clarabel, default tolerances) reproduces each nonzero trade to within 0.1%.</p>
+<p>Now add the risk term with $\gamma=5$. The no-trade half-width is $0.0005/(2\cdot5\cdot0.0004)=0.125$, so with $\alpha=20$ bp and target weight $0.5$, every current weight in $[0.375,\,0.625]$ leads to no trade. From $w=0$ the trade is $0.49\%$ of value, close to the $0.50\%$ without the risk term: impact dominates, and one-period optimization moves only a small step toward the target.</p></div>
+<p>Because trade size rises with the square of the forecast, errors in the forecast's scale matter. If alphas are overstated by a factor of 1.5, trades are more than $2.25$ times too large and impact cost more than $3.3$ times too large. This is one reason to scale cost terms up, which a later lesson studies.</p>
+
+<h3>Risk measures (Boyd et al. 2017, §4.2)</h3>
+<p>The traditional choice is the forecast variance. With covariance $\Sigma_t$ of the returns (cash row and column zero), absolute risk is $\psi_t(x)=x^T\Sigma_tx$ and <strong>active risk</strong> is</p>
+$$\psi_t(x)=(x-w_t^b)^T\Sigma_t(x-w_t^b).$$
+<p>With a cash benchmark the two coincide.</p>
+<h4>Risk aversion and Kelly</h4>
+<p>Maximizing expected growth $\mathbf{E}\log(1+R^p)$ gives the Kelly portfolio. Use $\log(1+x)\approx x-\frac12x^2$ and $\mathbf{E}(R^p)^2=w^T(\Sigma+\mu\mu^T)w$:</p>
+$$\mathbf{E}\log(1+R^p)\approx\mu^Tw-\tfrac12w^T(\Sigma+\mu\mu^T)w\approx\mu^Tw-\tfrac12w^T\Sigma w,$$
+<p>where $\mu\mu^T$ is dropped because daily means are small compared with daily volatilities. So $\gamma=\frac12$ is approximately growth-optimal. Kelly portfolios are usually found too risky, so useful values are larger than $\frac12$.</p>
+<h4>Factor model</h4>
+<p>For large $n$ the covariance is specified as</p>
+$$\Sigma=F\Sigma^{\text f}F^T+D,\qquad F\in\mathbf{R}^{n\times k},\quad\Sigma^{\text f}\in\mathbf{S}^k_+,\quad D\ \text{diagonal},\ D\succeq0,$$
+<p>with $F_{ij}$ the exposure of asset $i$ to factor $j$ and $D$ the idiosyncratic variances. An earlier lesson showed that introducing the exposures $y=F^Tx$ as variables lowers the cost of a solve from $O(n^3)$ to $O(nk^2)$. The point to remember when writing code is that this happens only if the solver <em>sees</em> the structure. Let $\Sigma^{\text f}=LL^T$ and $\tilde F=FL$. Then</p>
+$$x^T\Sigma x=\|\tilde F^Tx\|_2^2+\|D^{1/2}x\|_2^2.$$
+<p>Written this way, the data are the $nk$ entries of $\tilde F$ and the $n$ entries of $D$. If one multiplies out $\Sigma$ and passes it as a dense matrix, the solver receives $n(n+1)/2$ numbers and cannot recover the structure. For $n=3000$, $k=50$ that is 4.5 million numbers instead of 153 thousand.</p>
+<div class="ex"><p><strong>Decomposing risk (not in the source).</strong> Three assets, two factors, daily units:</p>
+$$F=\begin{pmatrix}1&0.5\\1&-0.3\\1&-0.2\end{pmatrix},\quad\Sigma^{\text f}=10^{-4}\begin{pmatrix}1&0.2\\0.2&0.4\end{pmatrix},\quad D=10^{-4}\operatorname{diag}(2,\,1,\,1.5),\quad w=(0.5,\,0.4,\,-0.3).$$
+<p>Exposures: $y=F^Tw=(0.6,\,0.19)$. Factor variance: $y^T\Sigma^{\text f}y=10^{-4}(0.36+0.0144+2\cdot0.6\cdot0.19\cdot0.2)=0.4200\times10^{-4}$. Idiosyncratic: $10^{-4}(0.25\cdot2+0.16\cdot1+0.09\cdot1.5)=0.795\times10^{-4}$. The total is $1.215\times10^{-4}$, an annual volatility of $17.4\%$ ($10.2\%$ from factors, $14.1\%$ idiosyncratic, adding in squares).</p></div>
+<h4>Less traditional measures</h4>
+<ul>
+<li><strong>Transformed risk</strong> $\varphi\big((x-w^b)^T\Sigma(x-w^b)\big)$, with $\varphi$ nondecreasing and convex. Examples: $\varphi(x)=(x-a)_+$ ignores risk up to a target $a$; $\varphi(x)=\exp(x/\eta)$ penalizes risk far above $\eta$ very strongly. By the chain rule, the optimality conditions are those of ordinary quadratic risk with risk aversion $\gamma\varphi'(q^\star)$, where $q^\star$ is the quadratic risk at the solution. So the transformation is a risk aversion that adjusts itself. At the kink of $(x-a)_+$ the slope may be anything in $[0,1]$, which is why this choice holds risk at the target over a range of $\gamma$.</li>
+<li><strong>Worst-case risk</strong> $\max_{i=1,\dots,M}(x-w^b)^T\Sigma^{(i)}(x-w^b)$ over scenario covariances, for example high- and low-volatility regimes. It is a maximum of convex functions, hence convex. Using a maximum rather than a probability-weighted average matters: an average is just another single covariance. (At the optimum the solution is also optimal for some weighted average of the $\Sigma^{(i)}$, but the weights are chosen by the problem and concentrate on the scenarios that bind.)</li>
+</ul>
+
+<h3>Holding constraints (Boyd et al. 2017, §4.4)</h3>
+<p>We would like to constrain $w_{t+1}$ but can only constrain $w_t+z_t$, since returns are unknown. The two are close, and some constraints carry over exactly. Long-only is one: if $w_t+z_t\ge0$ then $(\mathbf{1}+r_t)\circ(w_t+z_t)\ge0$, because $\mathbf{1}+r_t\ge0$. A leverage limit does not carry over. After losses on the long side, leverage can drift above the limit. Write $x=w_t+z_t$. Any of the following can also be applied to the active weights $x-w^b_t$.</p>
+<table><thead><tr><th>Constraint</th><th>Form</th><th>Type</th></tr></thead><tbody>
+<tr><td>Long-only</td><td>$x\ge0$ (or assets only)</td><td>linear</td></tr>
+<tr><td>Leverage</td><td>$\|x_{1:n}\|_1\le L^{\max}$</td><td>polyhedral</td></tr>
+<tr><td>Capitalization</td><td>$x_{1:n}\le\delta\circ C_t/v_t$</td><td>linear</td></tr>
+<tr><td>Position limits</td><td>$-w^{\min}\le x\le w^{\max}$</td><td>linear</td></tr>
+<tr><td>Minimum cash</td><td>$x_{n+1}\ge c^{\min}/v_t$</td><td>linear, met only up to cost error</td></tr>
+<tr><td>No-hold</td><td>$x_i=0$</td><td>linear</td></tr>
+<tr><td>Beta neutrality</td><td>$(w^b_t)^T\Sigma_tx=0$</td><td>linear</td></tr>
+<tr><td>Factor neutrality</td><td>$(F_t)_i^Tx=0$</td><td>linear</td></tr>
+<tr><td>Stress</td><td>$c_i^Tx\ge R^{\min}$, $c_i$ = returns in scenario $i$</td><td>linear</td></tr>
+<tr><td>Liquidation loss</td><td>$T^{\text{liq}}\hat\phi^{\text{trade}}(x/T^{\text{liq}})\le\delta$</td><td>convex (conic)</td></tr>
+<tr><td>Concentration</td><td>$\sum_{i=1}^Kx_{[i]}\le\omega$</td><td>polyhedral</td></tr></tbody></table>
+<p>Three rows deserve a derivation.</p>
+<p><strong>Liquidation loss.</strong> Selling $x$ in $T$ equal pieces costs $T\hat\phi^{\text{trade}}(x/T)$. For the cost (2.3) with $c=0$,</p>
+$$T\sum_i\Big(a_i\frac{|x_i|}{T}+k_i\frac{|x_i|^{3/2}}{T^{3/2}}\Big)=\sum_ia_i|x_i|+\frac{1}{\sqrt T}\sum_ik_i|x_i|^{3/2}.$$
+<p>The spread part does not depend on the horizon; the impact part falls as $1/\sqrt T$. The equal split is optimal for a fixed cost function because the function is convex (Jensen).</p>
+<p><strong>Concentration.</strong> The sum of the $K$ largest entries is $\max\{\sum_{i\in S}x_i\mid|S|=K\}$, a maximum of linear functions, so it is convex. There are $\binom nK$ subsets, but LP duality gives a compact form:</p>
+$$\sum_{i=1}^Kx_{[i]}\le\omega\iff\exists\,q,\,s\ge0:\quad Kq+\mathbf{1}^Ts\le\omega,\quad s\ge x-q\mathbf{1}.$$
+<p>For "$\Leftarrow$", sum $x_i\le q+s_i$ over any $K$ indices. For "$\Rightarrow$", take $q=x_{[K]}$ and $s=(x-q\mathbf{1})_+$. The case $K=20$, $\omega=0.4$ forbids more than 40% of value in any 20 names, at the price of $n+1$ extra variables.</p>
+<p><strong>Factor neutrality.</strong> The monograph defines the risk from factor $i$ as $(\sigma_i^F)^2=x^T(F)_i(\Sigma^{\text f})_{ii}(F)_i^Tx$, which is zero exactly when the <em>exposure</em> $(F)_i^Tx$ is zero. The 2024 paper instead requires zero <em>covariance</em> with the factor return, as the next sections show. The two agree when $\Sigma^{\text f}$ is diagonal but not in general.</p>
+
+<h3>Trading constraints (Boyd et al. 2017, §4.5)</h3>
+<ul>
+<li><strong>Turnover limit:</strong> $\|(z_t)_{1:n}\|_1/2\le\delta$.</li>
+<li><strong>Participation limit:</strong> $|(z_t)_{1:n}|\le\delta(\hat V_t/v_t)$, elementwise, with forecast volume.</li>
+<li><strong>No-buy, no-sell, no-trade:</strong> $(z_t)_i\le0$, $(z_t)_i\ge0$, or both.</li>
+</ul>
+<p>All are convex. Those on asset trades hold exactly under the full-execution assumption. A participation limit and the $3/2$-power cost overlap: the cost already discourages high participation smoothly, and the limit guards against the forecast being badly wrong.</p>
+
+<h3>Soft constraints (Boyd et al. 2017, §4.6)</h3>
+<p>Any constraint can be turned into a penalty. An equality $h(x)=0$ becomes the term $\gamma\|h(x)\|_1$ subtracted from the objective, or $\gamma^T|h(x)|$ with separate <em>priorities</em>. An inequality $h(x)\le0$ becomes $\gamma^T(h(x))_+$. The source's example is factor neutrality: the constraints $F_t^T(w_t+z_t)=0$ are replaced by the penalty $\gamma\|F_t^T(w_t+z_t)\|_1$, so that for large $\gamma$ the exposures are zero whenever that is possible, and for smaller $\gamma$ some of them become nonzero. The source states that for large enough priorities the constraints hold exactly, and for smaller ones they are violated only when needed. The precise statement is the exact-penalty theorem.</p>
+<div class="thm"><p><strong>Exact penalty.</strong> Let $f$ be concave, $h_1,\dots,h_m$ convex, $\mathcal X$ convex, and let $x^\star$ solve: maximize $f(x)$ subject to $h(x)\le0$, $x\in\mathcal X$. Suppose strong duality holds with an optimal multiplier $\lambda^\star\ge0$. Consider the soft problem: maximize $f(x)-\gamma^T(h(x))_+$ over $x\in\mathcal X$.</p>
+<ul><li>If $\gamma\ge\lambda^\star$, then $x^\star$ solves the soft problem.</li>
+<li>If $\gamma\gt\lambda^\star$ in every entry, every solution of the soft problem satisfies $h(x)\le0$ and solves the hard problem.</li>
+<li>With a single constraint, if $\gamma$ is below the smallest optimal multiplier, every solution of the soft problem violates the constraint.</li></ul></div>
+<p><em>Proof.</em> By strong duality, $f(x)-\lambda^{\star T}h(x)\le f(x^\star)$ for every $x\in\mathcal X$. Therefore, for $\gamma\ge\lambda^\star$,</p>
+$$f(x)-\gamma^T(h(x))_+\ \le\ f(x)-\lambda^{\star T}(h(x))_+\ \le\ f(x)-\lambda^{\star T}h(x)\ \le\ f(x^\star),$$
+<p>and $x^\star$ reaches this bound because $h(x^\star)_+=0$. If $\gamma\gt\lambda^\star$ and some $h_i(x)\gt0$, the first inequality is strict, so $x$ is not optimal; hence solutions are feasible, and their value $f(x)=f(x^\star)$ makes them optimal for the hard problem.</p>
+<p>For the last part let $p(\epsilon)=\max\{f(x)\mid h(x)\le\epsilon,\,x\in\mathcal X\}$. This function is concave and nondecreasing, and the soft problem is $\max_{\epsilon\ge0}\,p(\epsilon)-\gamma\epsilon$. The smallest multiplier is the right derivative $p'(0^+)$. If $\gamma\lt p'(0^+)$, a small $\epsilon\gt0$ gives a value above $p(0)$, which is the best any feasible point can do. So no feasible point is optimal. $\blacksquare$</p>
+<p>The multiplier is the marginal gain in objective per unit of relaxation. The soft constraint thus states a price: <em>violate the target when the gain per unit exceeds $\gamma$</em>. The kink of $(\cdot)_+$ is what makes the penalty exact. A quadratic penalty $\kappa(h(x))_+^2$ has zero slope at the boundary, so if the constraint matters it is always violated a little.</p>
+<div class="ex"><p><strong>One asset (not in the source).</strong> Maximize $\alpha w-\gamma^{\text{risk}}\sigma^2w^2$ with $\alpha=20$ bp, $\gamma^{\text{risk}}=5$, $\sigma=2\%$, subject to $w\le0.3$. Unconstrained, $w=0.5$. The multiplier is $\lambda^\star=\alpha-2\gamma^{\text{risk}}\sigma^2(0.3)=0.0020-0.0012=8$ bp.</p>
+<p>Soft version with penalty $\gamma(w-0.3)_+$: at $\gamma=4$ bp, $w=(0.0020-0.0004)/0.004=0.4$. At $\gamma=8$ bp or more, $w=0.3$ exactly. With the quadratic penalty $\kappa(w-0.3)_+^2$ the violation is $\lambda^\star/(2\gamma^{\text{risk}}\sigma^2+2\kappa)$, positive for every finite $\kappa$.</p></div>
+
+<h3>Holdings and trades in the 2024 paper (Boyd et al. 2024, §2)</h3>
+<p>The paper restates the model for one period, dropping the time index and separating cash. The correspondence is:</p>
+<table><thead><tr><th>Object</th><th>2017 monograph</th><th>2024 paper</th></tr></thead><tbody>
+<tr><td>Weights</td><td>$w_t\in\mathbf{R}^{n+1}$, before trading</td><td>$w^{\text{pre}}\in\mathbf{R}^n$ and $c^{\text{pre}}$</td></tr>
+<tr><td>Post-trade weights</td><td>$w_t+z_t$</td><td>$w\in\mathbf{R}^n$ and $c$, with $\mathbf{1}^Tw+c=1$</td></tr>
+<tr><td>Trades</td><td>$z_t$, cash included</td><td>$z=w-w^{\text{pre}}\in\mathbf{R}^n$</td></tr>
+<tr><td>Half-spread, impact</td><td>$a_i$, $\ b_i\sigma_i(V_i/v)^{-1/2}$</td><td>$\kappa^{\text{spread}}_i$, $\ \kappa^{\text{impact}}_i$</td></tr>
+<tr><td>Borrow fees</td><td>$s_t$</td><td>$\kappa^{\text{short}}$, $\kappa^{\text{borrow}}$</td></tr>
+<tr><td>Risk control</td><td>penalty $\gamma_t\psi_t$</td><td>limit $\sigma\le\sigma^{\text{tar}}$ (preferred)</td></tr></tbody></table>
+<h4>Holdings (§2.1–§2.2)</h4>
+<p>Cash is $c=1-\mathbf{1}^Tw$. If $c\gt0$ the portfolio is diluted with cash, if $c\lt0$ it is margined. A <em>cash-neutral</em> portfolio has $\mathbf{1}^Tw=0$ and $c=1$. Leverage is $L=\|w\|_1$; a fully invested 130–30 portfolio has $L=1.6$. Limits are $w^{\min}\le w\le w^{\max}$, $c^{\min}\le c\le c^{\max}$ and $L\le L^{\text{tar}}$. The holding cost is linear in the negative parts:</p>
+$$\phi^{\text{hold}}(w,c)=(\kappa^{\text{short}})^T(-w)_++\kappa^{\text{borrow}}(-c)_+.\qquad(5)$$
+<p>Concentration limits here apply to absolute weights, for example at most 30% in any five names. A minimum nonzero holding is common and not convex; a later lesson treats it.</p>
+<h4>Trades (§2.3–§2.4)</h4>
+<p>From $\mathbf{1}^Tw^{\text{pre}}+c^{\text{pre}}=1$ we get $c=c^{\text{pre}}-\mathbf{1}^Tz$ (7). This is the simplified budget $\mathbf{1}^Tz=0$ of (4.4) in different notation: costs are not deducted. The paper's advice is to treat $c$ as a slack that will differ a little from realized cash. Turnover is $T=\frac12\|z\|_1$, with limits $z^{\min}\le z\le z^{\max}$, participation limits such as $|z|\le0.05\,v$ (here $v$ is the vector of volumes in units of portfolio value), and $T\le T^{\text{tar}}$. The trading cost is</p>
+$$\phi^{\text{trade}}(z)=(\kappa^{\text{spread}})^T|z|+(\kappa^{\text{impact}})^T|z|^{3/2},\qquad\kappa_i^{\text{impact}}=as_iv_i^{-1/2},\qquad(10)$$
+<p>with $s_i$ the asset volatility and $a$ a constant of order one. For liquidation, the paper drops the impact term, since impact shrinks when the sale is spread out (the $1/\sqrt T$ factor above). The constraint is $(\kappa^{\text{spread}})^T|w|\le\phi^{\max}$ (11), a <em>liquidity-weighted leverage</em> limit. With all half-spread coefficients equal to 10 bp and $\phi^{\max}=1\%$ it is the limit $L\le10$.</p>
+
+<h3>Return and risk forecasts (Boyd et al. 2024, §3.1–§3.4)</h3>
+<p>With $r^{\text{rf}}$ the risk-free rate, the gross return is $R=r^Tw+r^{\text{rf}}c$, and the net return is $R^{\text{net}}=R-\phi^{\text{hold}}-\phi^{\text{trade}}$. The active return against a benchmark is $r^T(w-w^b)+r^{\text{rf}}c$. Modeling $r$ as random with mean $\mu$ and covariance $\Sigma$ gives</p>
+$$\bar R=\mu^Tw+r^{\text{rf}}c,\qquad\sigma^2=w^T\Sigma w,\qquad(\sigma^{\text a})^2=(w-w^b)^T\Sigma(w-w^b).$$
+<p>These are <em>ex-ante</em> quantities: they depend on the forecasts $\mu,\Sigma$. The realized standard deviation is the <em>ex-post</em> risk. Return and risk can be combined as $\bar R-\gamma\sigma^2$, or by maximizing return subject to $\sigma\le\sigma^{\text{tar}}$. The paper recommends the second, because a target such as 8% a year means something to a portfolio manager. The two forms trace the same frontier, as shown in an earlier lesson, but behave differently over time. With fixed $\gamma$ the risk taken grows when forecasts are strong; with fixed $\sigma^{\text{tar}}$ it stays put.</p>
+<h4>Factor model (§3.3)</h4>
+<p>The factor model starts from returns, $r=Ff+\epsilon$, with factor returns $f$ and idiosyncratic returns $\epsilon$ uncorrelated. Let $\bar f,\Sigma^{\text f}$ be the mean and covariance of $f$, and $\bar\epsilon,D$ those of $\epsilon$, with $D$ diagonal. Then</p>
+$$\mu=F\bar f+\bar\epsilon,\qquad\Sigma=F\Sigma^{\text f}F^T+D.$$
+<p>The covariance follows from $\operatorname{cov}(Ff)=F\Sigma^{\text f}F^T$ and the absence of cross terms. The entries of $\bar\epsilon$ are the <em>alphas</em>. Some managers forecast only factor returns ($\bar\epsilon=0$), others only alphas ($\bar f=0$). Factors may be returns of tradable portfolios (market, industries, styles) or principal components.</p>
+<p><strong>Betas and neutrality.</strong> The covariance of the portfolio return with the factors is</p>
+$$\operatorname{cov}(R,f)=\mathbf{E}\,(f-\bar f)(f-\bar f)^TF^Tw=\Sigma^{\text f}F^Tw,\qquad\beta=\operatorname{diag}(s^{\text f})^{-2}\,\Sigma^{\text f}F^Tw,$$
+<p>with $s^{\text f}=\operatorname{diag}(\Sigma^{\text f})^{1/2}$ the factor volatilities. (The paper prints the definition as $s^{\text f}=\operatorname{diag}(\Sigma^{\text f})^{-1/2}$. The minus sign must be a typo: the paper calls $s^{\text f}$ the factor volatilities and says the betas divide the covariances by the factor variances, which requires the exponent $+1/2$.) Neutrality to factor $i$ is $(\Sigma^{\text f}F^Tw)_i=0$ (15), a linear equality.</p>
+<div class="ex"><p><strong>Exposure versus beta (not in the source).</strong> In the three-asset example above, the exposures are $(0.6,\,0.19)$, while $\Sigma^{\text f}F^Tw=10^{-4}(0.638,\,0.196)$ and the betas are $(0.638,\,0.49)$. The portfolio looks nearly neutral to the second factor by exposure, but its return has a beta of $0.49$ to it, because the second factor is correlated with the first. Setting the second exposure to zero would leave a beta of $0.2\cdot0.6/0.4=0.3$. The two definitions coincide if $\Sigma^{\text f}$ is diagonal, or if neutrality to <em>all</em> factors is imposed and $\Sigma^{\text f}$ is nonsingular.</p></div>
+<p>The advantages quoted for factor models are better covariance estimates in large universes and speed: $O(nk^2)$ instead of $O(n^3)$, a ratio of $(n/k)^2$, which is $10{,}000$ for $n=10{,}000$ and $k=100$.</p>
+<h4>Forecasts (§3.4)</h4>
+<p>The means matter most and are the hardest to estimate. The paper mentions three standard regularizations: Black–Litterman (pull toward market-implied returns), winsorizing (clip extreme forecasts), and mapping the cross-section to a Gaussian distribution. For covariance it lists the exponentially weighted moving average, dynamic conditional correlation, and an iterated EWMA.</p>
+
+<h3>The Markowitz problem with everything in it (Boyd et al. 2024, §4.1)</h3>
+<p>Collecting the pieces gives one convex problem in $(w,c)$:</p>
+$$\begin{array}{ll}\text{maximize} & R^{\text{wc}}-\gamma^{\text{hold}}\phi^{\text{hold}}(w,c)-\gamma^{\text{trade}}\phi^{\text{trade}}(z)\\ \text{subject to} & \mathbf{1}^Tw+c=1,\quad z=w-w^{\text{pre}},\\ & w^{\min}\le w\le w^{\max},\quad L\le L^{\text{tar}},\quad c^{\min}\le c\le c^{\max},\\ & z^{\min}\le z\le z^{\max},\quad T\le T^{\text{tar}},\\ & \sigma^{\text{wc}}\le\sigma^{\text{tar}}.\end{array}\qquad(19)$$
+<p>$R^{\text{wc}}$ and $\sigma^{\text{wc}}$ are the robust versions of $\bar R$ and $\sigma$, derived in a later lesson. Setting their uncertainty parameters to zero gives the ordinary ones. The paper separates the constants into <strong>data</strong> (pre-trade weights, and forecasts of means, covariance, spreads, volatilities and volumes) and <strong>parameters</strong>, which we choose: target risk, the scale factors $\gamma^{\text{hold}},\gamma^{\text{trade}}$, all limits, and the uncertainty levels. Limits and the risk target can be set by judgment. The two scale factors start near one and are then tuned, the subject of a later lesson.</p>
+<p>The risk constraint uses the norm form $\sigma=\big\|\big(\|\tilde F^Tw\|_2,\ \|D^{1/2}w\|_2\big)\big\|_2\le\sigma^{\text{tar}}$, a second-order cone constraint. Together with the $3/2$-power terms this makes (19) a cone program rather than a QP.</p>
+
+<h3>Softening constraints: Markowitz++ (Boyd et al. 2024, §4.2)</h3>
+<p>Hard limits cause two practical problems.</p>
+<ul>
+<li><strong>Forced trading.</strong> Markets move, leverage or ex-ante risk ends up slightly above its limit, and the optimizer must trade that day at any cost to remove a trivial violation.</li>
+<li><strong>Infeasibility.</strong> No portfolio may satisfy all limits at once. An illustration added here: suppose two positions have drifted to a total leverage of $1.70$, the cap is $1.60$ and each name may trade at most $2\%$ of value. Leverage can fall to $1.66$ at best, so the problem has no solution. This happens mostly in stressed markets, when a missing answer is most costly.</li>
+</ul>
+<p>The remedy is to subtract $\gamma(f-f^{\max})_+$ from the objective instead of imposing $f\le f^{\max}$. Convexity is preserved because $(\cdot)_+$ is convex and nondecreasing. The number $f^{\max}$ becomes a <em>target</em>, and $\gamma$ its priority. The paper's sorting rule:</p>
+<ul>
+<li><strong>Keep hard:</strong> the accounting identities ($\mathbf{1}^Tw+c=1$, $z=w-w^{\text{pre}}$), long-only, no cash borrowing, and leverage when a law or mandate sets it.</li>
+<li><strong>Soften:</strong> risk, turnover, position and trade limits, and leverage when it is the manager's own choice. Risk becomes $\gamma^{\text{risk}}(\sigma^{\text{wc}}-\sigma^{\text{tar}})_+$, and similarly for leverage and turnover with $\gamma^{\text{lev}}$ and $\gamma^{\text{turn}}$.</li>
+</ul>
+<p>The softened problem (19) is called <strong>Markowitz++</strong>. Doing nothing, $z=0$, is then always feasible (provided the current portfolio meets the remaining hard constraints), so the policy always returns an answer and can run unattended, with exceeded targets reported.</p>
+<p>The same rule settles the case where a leverage limit and factor neutrality conflict with trading limits. If leverage comes from the mandate, soften neutrality: a small residual exposure costs a little unwanted risk, which the risk term prices anyway.</p>
+<h4>Choosing priorities from multipliers</h4>
+<p>The exact-penalty theorem gives the scale. Solve the <em>hard</em> problem over many past dates and record the multiplier of each constraint. A priority equal to the largest multiplier would keep the constraint satisfied on all those dates; a smaller one allows violations on the dates when the constraint was most expensive. The paper suggests a quantile, such as the 80th percentile, for which the constraint should hold very roughly 80% of the time. For a constraint that rarely binds it suggests a fraction of the largest multiplier. These are starting values for tuning. The percentage is only rough, because softening several constraints at once changes all multipliers, and because today's soft violation changes tomorrow's starting portfolio.</p>
+<div class="ex"><p><strong>Exact penalty at work (not in the source).</strong> A simulated problem with 200 assets and 10 factors, run with CVXPY 1.9.2. The hard version limits leverage to $1.6$ and sets the first factor exposure to zero.</p>
+<pre><code>import numpy as np, cvxpy as cp
+rng = np.random.default_rng(0)
+n, k = 200, 10                                   # assets, factors
+B  = 0.006 * rng.normal(size=(n, k))             # F times Cholesky factor of Sigma_f
+d  = rng.uniform(0.01, 0.02, n)                  # idiosyncratic daily vols
+r  = 0.003 * rng.normal(size=n)                  # return forecasts
+rf = 0.0002                                      # cash return
+a, s = 0.0005, 0.0001                            # half-spread, borrow fee
+kap = np.sqrt((B**2).sum(1) + d**2) / np.sqrt(rng.uniform(0.5, 5, n))
+w0 = np.ones(n) / n                              # current weights, no cash
+
+w, c, y = cp.Variable(n), cp.Variable(), cp.Variable(k)
+z = w - w0
+trade = a * cp.norm1(z) + kap @ cp.power(cp.abs(z), 1.5)
+hold  = s * cp.sum(cp.neg(w))
+risk  = cp.sum_squares(y) + cp.sum_squares(cp.multiply(d, w))
+lev   = cp.norm1(w)
+obj = r @ w + rf * c - trade - hold - 5 * risk
+base = [cp.sum(w) + c == 1, y == B.T @ w]
+
+hard = cp.Problem(cp.Maximize(100 * obj), base + [lev &lt;= 1.6, y[0] == 0])
+hard.solve(solver=cp.CLARABEL)
+lam_lev = hard.constraints[-2].dual_value / 100
+lam_fac = abs(hard.constraints[-1].dual_value) / 100
+
+for m in (0.5, 1.0, 2.0):
+    soft = cp.Problem(cp.Maximize(100 * (obj - m * lam_lev * cp.pos(lev - 1.6)
+                                             - m * lam_fac * cp.abs(y[0]))), base)
+    soft.solve(solver=cp.CLARABEL)
+    print(m, round(lev.value, 4), y.value[0])</code></pre>
+<p>(The objective is multiplied by 100 only to help the solver's tolerances, so the duals are divided by 100.) The multipliers are $\lambda^{\text{lev}}=0.00127$, i.e. 12.7 bp of daily objective per unit of leverage, and $\lambda^{\text{fac}}=0.0147$. With priorities at half these values, leverage goes to $2.25$ and the exposure becomes slightly nonzero ($-8\times10^{-5}$). At one and two times the multipliers, leverage is $1.6000$ and the exposure is zero to solver accuracy: the soft problem returns the hard solution.</p>
+<p>The code also shows the structure used throughout: exposures $y$ as separate variables for speed, costs on $z$, risk and holding cost on $w$.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>State: weights $w_t$ (cash included), normalized trades $z_t$. Transaction costs act on $z_t$; risk and holding costs act on $w_t+z_t$. The return decomposition $R^p=r^Tw+r^Tz-\phi^{\text{trade}}-\phi^{\text{hold}}$ is exact.</li>
+<li>The cost $a|x|+b\sigma|x|^{3/2}/V^{1/2}+cx$ is convex for $a,b\ge0$ and <em>any</em> $c$. The condition $|c|\le a$ is what keeps it nonnegative. The $3/2$ power is one power cone or two small second-order cones per asset.</li>
+<li>Replacing self-financing by $\mathbf{1}^Tz=0$ with costs kept in the objective is the same as scaling costs by $1/(1+r_c)$, a relative error of about 2 bp for daily data. It matters only when a cash limit binds, and then by the size of the costs.</li>
+<li>One asset: no trade while $|\alpha-2\gamma\sigma^2w|\le a$. Outside, size grows like $(\alpha-a)^2$ when impact dominates and linearly when risk dominates. In the first case impact takes two thirds of the alpha net of spread, and the dollar trade does not depend on fund size.</li>
+<li>Use the factor model as $\|\tilde F^Tx\|_2^2+\|D^{1/2}x\|_2^2$ with exposures as variables. Zero exposure and zero beta to a factor are different constraints unless the factors are uncorrelated.</li>
+<li>Penalties $\gamma(h(x))_+$ are exact once $\gamma$ exceeds the multiplier of the hard constraint. Below that they permit violations when these are worth more than $\gamma$ per unit. Quantiles of historical multipliers are good starting priorities.</li>
+<li>Keep accounting identities and mandate limits hard, soften the rest. The softened problem is always feasible and avoids forced trading.</li>
+</ul>

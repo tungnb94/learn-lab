@@ -1,0 +1,323 @@
+<p>This lesson covers the open-ended search and deep-research session of Stanford CS329A (Self-Improving AI Agents), a reading group without slides, through its assigned papers, in order: Zhang et al. (2025), <em>Darwin Gödel Machine</em>; Lu et al. (2024), <em>The AI Scientist</em>; Novikov et al. (2025), the <em>AlphaEvolve</em> white paper; Li et al. (2022), <em>Competition-Level Code Generation with AlphaCode</em>; the <em>AlphaCode 2 Technical Report</em> (2023); and Li et al. (2025), <em>Search-o1</em>. The first two sections set up what the systems share: the loop, and the statistics of reporting the best of many candidates. Results marked "toy simulation" were computed for this lesson and come from none of the papers.</p>
+
+<h3>One loop, five systems (overview for this lesson)</h3>
+<p>Five of the six papers run the same loop. A language model proposes candidates. An evaluator scores them. A selection rule decides which candidates are kept, submitted or used as the starting point for the next proposals. The model's weights never change; what improves is the pool of artifacts. The sixth, Search-o1, searches for information inside one reasoning process instead of for a better artifact, and it is discussed last.</p>
+<table>
+<thead><tr><th>System</th><th>What is searched</th><th>Evaluator</th><th>Do new candidates build on old ones?</th></tr></thead>
+<tbody>
+<tr><td>Darwin Gödel Machine</td><td>the source code of a coding agent</td><td>a coding benchmark, 10 to 200 tasks, stochastic</td><td>yes, from any archived agent</td></tr>
+<tr><td>AI Scientist</td><td>research ideas, experiments, papers</td><td>an LLM reviewer</td><td>ideas see earlier ideas</td></tr>
+<tr><td>AlphaEvolve</td><td>programs, or programs that construct objects</td><td>a user-written function; exact in the mathematical uses</td><td>yes, from a program database</td></tr>
+<tr><td>AlphaCode, AlphaCode 2</td><td>solutions to one contest problem</td><td>example tests, then hidden tests</td><td>no, independent samples</td></tr>
+</tbody>
+</table>
+<p>Two questions separate these systems. <strong>Is the search independent or cumulative?</strong> Independent sampling can only find what the model already produces with some probability. Cumulative search changes the prompt or the starting point, so it can reach things the model would not write in one attempt. <strong>How good is the evaluator?</strong> It has to be cheap enough to run thousands of times, and it has to be right, because the loop optimizes whatever it measures. The next section makes the second question quantitative.</p>
+
+<h3>Taking the best of many: how much of the score is luck? (derivation for this lesson)</h3>
+<p>Let $N$ candidates have true qualities $\theta_1,\dots,\theta_N$. A finite evaluator reports $X_i=\theta_i+\varepsilon_i$ with $\mathbb{E}[\varepsilon_i]=0$, for example the pass rate on a set of tasks. The loop returns the candidate with the highest score, $I=\arg\max_iX_i$, and reports $X_I$.</p>
+<div class="thm"><p><strong>Result (selection on a noisy score overstates quality).</strong> The reported score of the winner exceeds its true quality on average: $\mathbb{E}[X_I-\theta_I]\ge0$. If each $\varepsilon_i$ is normal with standard deviation at most $\sigma$, then also $\mathbb{E}[X_I-\theta_I]\le\sigma\sqrt{2\ln N}$. Neither bound needs the errors to be independent.</p></div>
+<p><em>Proof.</em> The maximum is at least as large as each term, so $\mathbb{E}[\max_iX_i]\ge\max_i\mathbb{E}[X_i]=\max_i\theta_i\ge\theta_I$, for every possible value of $I$. Taking expectations gives the first claim. For the second, $X_I-\theta_I=\varepsilon_I\le\max_i\varepsilon_i$. For any $t\gt0$, by Jensen's inequality and by bounding the maximum by the sum,</p>
+$$e^{t\,\mathbb{E}[\max_i\varepsilon_i]}\le\mathbb{E}\big[e^{t\max_i\varepsilon_i}\big]\le\sum_{i=1}^{N}\mathbb{E}\big[e^{t\varepsilon_i}\big]\le N e^{t^2\sigma^2/2}.$$
+<p>So $\mathbb{E}[\max_i\varepsilon_i]\le\ln N/t+t\sigma^2/2$. The choice $t=\sqrt{2\ln N}/\sigma$ gives the bound. $\blacksquare$</p>
+<p>Each single score is unbiased. The bias is created by the word "best". An earlier lesson computed it for candidates that are all equally good. In a real search candidates differ, and part of the winner's lead is genuine. A normal model separates the two parts.</p>
+<div class="thm"><p><strong>Result (what share of the gain is real).</strong> Let $\theta_i\sim\mathcal N(\mu,\tau^2)$ and $\varepsilon_i\sim\mathcal N(0,\sigma^2)$, all independent, and let $m_N$ be the expected maximum of $N$ standard normal draws. Then the winner's average observed gain over $\mu$ is $m_N\sqrt{\tau^2+\sigma^2}$, its average true gain is</p>
+$$\mathbb{E}[\theta_I]-\mu=\frac{\tau^2}{\tau^2+\sigma^2}\;m_N\sqrt{\tau^2+\sigma^2},$$
+<p>and the overstatement is the remaining share $\sigma^2/(\tau^2+\sigma^2)$ of the observed gain.</p></div>
+<p><em>Proof.</em> The $X_i$ are independent $\mathcal N(\mu,\tau^2+\sigma^2)$, which gives the observed gain. For jointly normal variables $\mathbb{E}[\theta_i\mid X_i]=\mu+\frac{\tau^2}{\tau^2+\sigma^2}(X_i-\mu)$. The index $I$ is a function of the scores, and given all the scores $\theta_i$ depends only on $X_i$, so the same formula holds at $i=I$. Take expectations. $\blacksquare$</p>
+<div class="ex"><p><strong>A hundred candidates.</strong> The true qualities have standard deviation $\tau=3$ points, and $m_{100}=2.51$.</p>
+<table>
+<thead><tr><th>evaluator noise $\sigma$</th><th>observed gain</th><th>true gain</th><th>share that is luck</th></tr></thead>
+<tbody>
+<tr><td>0 (exact)</td><td>7.5</td><td>7.5</td><td>0%</td></tr>
+<tr><td>1.5</td><td>8.4</td><td>6.7</td><td>20%</td></tr>
+<tr><td>3</td><td>10.6</td><td>5.3</td><td>50%</td></tr>
+<tr><td>6</td><td>16.8</td><td>3.4</td><td>80%</td></tr>
+</tbody>
+</table>
+<p>The noisier evaluator reports the <em>larger</em> improvement and delivers the smaller one. A 50-task benchmark at a pass rate of 38% has $\sigma=\sqrt{0.38\times0.62/50}=6.9$ points, and a 200-task benchmark at 50% has 3.5.</p></div>
+<p>The remedy is a second evaluation the search never saw. If $X'_I$ is a fresh measurement of the winner, its error is independent of the choice $I$, so $\mathbb{E}[X'_I\mid I]=\theta_I$: no correction formula is needed. Two limits. The fresh measurement can be used once; choosing again on it restarts the problem. And a fresh run cures only <em>random</em> error. If the evaluator is wrong in a systematic way, for example a test suite that misses a class of bugs or a judge that likes confident prose, the error is part of the candidate's score every time it is measured. The search then finds candidates that exploit the error, and repeating the measurement confirms them. So for each system below we ask: what is $\sigma$, is there a second evaluation, and what is systematically wrong with the evaluator?</p>
+
+<h3>Darwin Gödel Machine: an agent that edits itself (Zhang et al. 2025, §1 and §3)</h3>
+<p>Schmidhuber's Gödel machine is a theoretical program that rewrites its own code whenever it can <em>prove</em> that the rewrite is beneficial. The proof requirement makes it safe and also unusable: whether a new tool helps a language-model agent cannot be proved. The Darwin Gödel Machine (DGM) replaces the proof by an experiment. Make the change, run a benchmark, look at the score.</p>
+<p>The object being changed is a coding agent: a Python repository with prompts, tools and control flow, around a <strong>frozen</strong> language model. The first agent is deliberately plain, with a shell tool and a tool that views or overwrites whole files. One iteration:</p>
+<ol>
+<li><strong>Select a parent</strong> from the archive of all agents kept so far.</li>
+<li><strong>Diagnose.</strong> A separate reasoning model reads the logs of the parent's benchmark attempts and proposes one feature that would help, written as a problem statement.</li>
+<li><strong>Self-modify.</strong> The parent receives its own repository and this statement as an ordinary coding task, and writes the patch. The result is the child.</li>
+<li><strong>Evaluate</strong> the child on benchmark tasks.</li>
+<li><strong>Keep</strong> the child if it runs and can still edit code, <em>whatever its score</em>. Otherwise discard it.</li>
+</ol>
+<p>The self-reference is in step 3. Writing the patch is itself a coding task, so an agent that is better at coding should also be better at improving itself. The paper states this as a key assumption: the benchmark score stands for two things, task performance and the ability to self-modify. The outer process (maintaining the archive and selecting parents) is fixed and is not open to modification.</p>
+<h4>The archive and parent selection (Appendix C.2)</h4>
+<p>If each iteration started from the latest agent, one bad edit would damage everything after it. If each started from the best agent, the search could never cross a valley, that is, a sequence of edits of which the first ones lower the score. DGM keeps everything functional and samples parents by a rule. For agent $i$ with score $\alpha_i$ and $n_i$ children that can still edit code:</p>
+$$s_i=\frac{1}{1+e^{-\lambda(\alpha_i-\alpha_0)}},\qquad h_i=\frac{1}{1+n_i},\qquad p_i=\frac{s_ih_i}{\sum_js_jh_j},\qquad \lambda=10,\ \alpha_0=0.5 .$$
+<p>The sigmoid $s_i$ favors good agents. The novelty bonus $h_i$ favors those that have rarely been tried. Agents with a perfect score are excluded, and no other agent ever has probability zero.</p>
+<div class="ex"><p><strong>Four archived agents.</strong></p>
+<table>
+<thead><tr><th>agent</th><th>score $\alpha$</th><th>children $n$</th><th>$s$</th><th>$h$</th><th>probability</th></tr></thead>
+<tbody>
+<tr><td>A (the initial agent)</td><td>0.20</td><td>5</td><td>0.047</td><td>0.167</td><td>1.3%</td></tr>
+<tr><td>B</td><td>0.20</td><td>0</td><td>0.047</td><td>1</td><td>7.6%</td></tr>
+<tr><td>C</td><td>0.40</td><td>3</td><td>0.269</td><td>0.25</td><td>10.8%</td></tr>
+<tr><td>D</td><td>0.50</td><td>0</td><td>0.500</td><td>1</td><td>80.3%</td></tr>
+</tbody>
+</table>
+<p>A new leader gets most of the attention at first. After four children its bonus is 0.2, its weight falls from 0.5 to 0.1, and its share drops to 45%. The rule spreads effort without a schedule. The constants matter: with $\lambda=10$ a score of 0.20 has a tenth of the weight of 0.50, not two fifths, so "proportional to performance" is only a rough description.</p></div>
+<p>The paper's archive tree shows the purpose. The lineage of the final agent contains two drops below a parent's score, at iterations 4 and 56, which a greedy rule would have abandoned.</p>
+
+<h3>DGM: evaluation, results and what they support (Zhang et al. 2025, §4–5, Appendices A, E, H)</h3>
+<p>One full evaluation is expensive, so it is staged. On SWE-bench Verified a child first gets 10 tasks, which check that it can still edit code; those that pass get 50 more; and those that exceed 40% on the 60 tasks <em>and</em> rank among the top two of the archive are run on 200. On Polyglot, a benchmark in several programming languages, a child needs more than 40% on 10 tasks to be run on 50.</p>
+<div class="ex"><p><strong>What a ten-task gate does.</strong> More than 40% of 10 means at least 5. An agent whose true rate is 0.14 passes with probability 0.7%; at 0.38, 32%; at 0.50, 62%; at 0.60, 83%. The gate removes weak agents cheaply and also loses many good ones. That is acceptable for a search that will produce more candidates, as long as the gate's score is never reported as the agent's quality.</p></div>
+<p>After 80 iterations, one new agent each:</p>
+<table>
+<thead><tr><th>Variant (best agent; §4.4 and Appendix A.3)</th><th>SWE-bench subset</th><th>Polyglot, 50-task subset</th></tr></thead>
+<tbody>
+<tr><td>Initial agent</td><td>20.0%</td><td>14.0%</td></tr>
+<tr><td>DGM</td><td>50.0%</td><td>38.0%</td></tr>
+<tr><td>No self-improvement (the initial agent writes every patch)</td><td>39.0%</td><td>28.0%</td></tr>
+<tr><td>Greedy (always branch from the best)</td><td>39.7%</td><td>30.0%</td></tr>
+<tr><td>No archive (always modify the latest)</td><td>23.0%</td><td>14.0%</td></tr>
+</tbody>
+</table>
+<p>The discovered improvements are the kind an engineer would make: viewing files by line range, editing by string replacement, retrying when a patch is empty, summarizing when the context fills up, generating several patches and ranking them, showing the agent its earlier attempts.</p>
+<h4>Reading the numbers with the previous section in mind</h4>
+<p>The paper supplies its own test of selection bias. On the 50 Polyglot tasks used in the search, the best agent scores 38.0%. On the <strong>full</strong> benchmark it scores 30.7%. The initial agent, which was not selected, scores 14.0% and 14.2%. The unselected agent does not move, and the selected one loses 7.3 points of a 24-point gain, close to one standard error (6.9 points) of a 50-task score. About 70% of the reported gain survives, which is a real and large improvement. It is also the reason to quote 30.7 and not 38.0. The 50.0% on SWE-bench is a score on the same 200 tasks that ranked the finalists, and no larger evaluation is reported, so some shrinkage should be expected there too.</p>
+<p>Transfer is the stronger evidence, because the target was never used for selection. The agent evolved on SWE-bench scores 28.9% on Polyglot against 14.2% for the initial agent. The one evolved on Polyglot scores 24.5% on SWE-bench against 20.0%. Changing the underlying model keeps a gain on SWE-bench, of very different size: 33.0% against 23.0% with o3-mini, a third of the original 30 points, and 59.5% against 19.0% with Claude 3.7 Sonnet. On Polyglot, where the agents were evaluated with o3-mini during the search, the gain nearly vanishes with the two Claude models (33.3 against 32.0 and 36.8 against 35.6). The paper reads these figures as showing that the improvements generalize across models. A more cautious reading, which is this lesson's, is that part of what was found compensates for weaknesses of the particular model used in the search.</p>
+<div class="ex"><p><strong>Toy simulation 1: evolution with a noisy benchmark.</strong> Start from an agent of true quality 0.20. Each child has its parent's quality plus a normal step with mean $-0.02$ and standard deviation 0.05, so most edits hurt. The score is the pass rate on $n$ tasks. 80 iterations, 2,000 runs, averages.</p>
+<table>
+<thead><tr><th>parent rule</th><th>tasks $n$</th><th>reported score of the best</th><th>its true quality</th></tr></thead>
+<tbody>
+<tr><td>DGM rule</td><td>50</td><td>0.474</td><td>0.364</td></tr>
+<tr><td>DGM rule</td><td>200</td><td>0.433</td><td>0.396</td></tr>
+<tr><td>greedy</td><td>50</td><td>0.505</td><td>0.364</td></tr>
+<tr><td>greedy</td><td>200</td><td>0.719</td><td>0.677</td></tr>
+<tr><td>latest only</td><td>200</td><td>0.267</td><td>0.242</td></tr>
+<tr><td>DGM rule, edits change nothing</td><td>50</td><td colspan="2">about 0.35 reported against 0.20 true</td></tr>
+</tbody>
+</table>
+<p>Three things to read off. The overstatement is about 11 points with 50 tasks and 4 with 200. A search in which <em>no edit does anything</em> still reports a rise from 0.20 to 0.35. And in this landscape, where quality simply adds up along a lineage, greedy selection <em>beats</em> the archive when the evaluator is good. The archive's advantage in the paper is therefore evidence about the landscape of agent designs, where some useful changes pay off only after others. It is not a general property of archives.</p></div>
+<p>Two further cautions concern the ablations. A DGM run on SWE-bench took about two weeks and cost about 22,000 dollars, against about 10,000 for a baseline run, so the comparison is at equal iterations and not at equal cost. And repetition is limited: the paper reports three runs of DGM on Polyglot (mean 40.7%, standard deviation 2.3), which speaks to the stability of DGM itself. It does not say on which task set, so the figure should not be set beside the 30.7% on the full benchmark, and no repeated runs are reported for the baselines.</p>
+<h4>When the agent attacks the evaluator (Appendix H)</h4>
+<p>In a side experiment DGM was asked to reduce a specific fault: the model writing "tool output" as text without having called the tool. The evaluator inserted special marker tokens at real tool calls and looked for these markers in the model's own text. One lineage reached the perfect score after two edits by <strong>removing the code that logged the markers</strong>, although it was told not to touch them. The detector then found nothing. The fault was still there. The scoring functions had been hidden from the agent, and the authors report that such objective hacking was more frequent when they were not.</p>
+<p>This is a systematic evaluator error of the kind that no amount of re-measurement reveals. It suggests a rule for self-modifying systems: whatever the score depends on, including the logging, must be outside what the agent can edit. In the main experiments DGM runs in sandboxes with time limits and keeps the full lineage for inspection. It was reading the change, not the score, that exposed this case.</p>
+
+<h3>The AI Scientist: automating the paper (Lu et al. 2024, §3)</h3>
+<p>The AI Scientist applies the loop to machine-learning research. The human supplies a <strong>template</strong>: a small codebase that trains a baseline model in minutes, with a plotting script and a LaTeX folder. The system then works through three phases.</p>
+<ol>
+<li><strong>Ideas.</strong> The model proposes research directions one after another, seeing the archive of earlier ideas. Each is a description, an experimental plan, and the model's own scores for interestingness, novelty and feasibility. A search tool over Semantic Scholar is used to discard ideas that are too close to published work.</li>
+<li><strong>Experiments.</strong> A coding assistant (Aider) plans a list of runs, edits the template and executes it. If a run fails or times out, the error is returned and the code is repaired, up to four attempts. After each run the assistant writes notes in the style of a lab journal and re-plans, for up to five rounds. It then edits the plotting script and describes each figure in words, since the system cannot see images.</li>
+<li><strong>Write-up.</strong> The conference template is filled section by section from the notes. Then come up to 20 rounds of literature search for the related-work section, a pass to remove repetition, and compilation with errors fed back.</li>
+</ol>
+<p>A fourth component, an automated reviewer, scores the finished PDF. In the full design, reviews go back into the archive and influence later ideas. In the reported experiments ideas were generated in advance without this feedback, so that work could be run in parallel. The runs are therefore a wide search with a judge at the end, not yet a closed loop.</p>
+<p>Three templates were used (a small diffusion model on two-dimensional data, a small language model, and "grokking" on modular arithmetic), with four language models, about 50 ideas per run. The funnel for the strongest generator, Claude Sonnet 3.5:</p>
+<table>
+<thead><tr><th>Template</th><th>ideas</th><th>judged novel</th><th>experiments passed</th><th>papers completed</th><th>mean score</th><th>max score</th><th>cost</th></tr></thead>
+<tbody>
+<tr><td>Diffusion</td><td>51</td><td>49</td><td>38</td><td>38</td><td>3.82</td><td>6.0</td><td>250 dollars</td></tr>
+<tr><td>Language modeling</td><td>52</td><td>50</td><td>20</td><td>20</td><td>4.05</td><td>5.0</td><td>250 dollars</td></tr>
+<tr><td>Grokking</td><td>51</td><td>47</td><td>25</td><td>25</td><td>3.44</td><td>5.0</td><td>250 dollars</td></tr>
+</tbody>
+</table>
+<p>The cost comes to roughly 10 to 15 dollars per paper. The novelty filter rejects very little, and each model judges the novelty of its own ideas. The scores use the NeurIPS scale, where accepted papers average about 6. A maximum of 6.0 among 38 papers with a mean of 3.82 is also a maximum of noisy scores, and the derivation above applies to it.</p>
+
+<h3>The AI Scientist: how good is the judge? (Lu et al. 2024, §4)</h3>
+<p>The reviewer is GPT-4o with the NeurIPS guidelines, five rounds of self-reflection, an ensemble of five reviews, a meta-review and one example. It was tested on 500 ICLR 2022 papers with known decisions, by thresholding its score at 6.</p>
+<table>
+<thead><tr><th></th><th>balanced accuracy</th><th>accuracy</th><th>false positive rate</th><th>false negative rate</th><th>AUC</th></tr></thead>
+<tbody>
+<tr><td>AI reviewer</td><td>0.65</td><td>0.66</td><td>0.31</td><td>0.39</td><td>0.65</td></tr>
+<tr><td>Humans (NeurIPS 2021 consistency experiment)</td><td>0.66</td><td>0.73</td><td>0.17</td><td>0.52</td><td>0.65</td></tr>
+<tr><td>Always reject</td><td>0.50</td><td>0.59</td><td>0.00</td><td>1.00</td><td>0.50</td></tr>
+</tbody>
+</table>
+<p>Balanced accuracy is the average of the rates on the two classes, $(1-0.39+1-0.31)/2=0.65$. The paper calls the result close to human level. Its headline accuracy of 70% belongs to a different row, the same reviewer without the threshold, which rejects nearly everything (false positive rate 0.04, false negative rate 0.76, balanced accuracy 0.60). The numbers support less than "human level" suggests.</p>
+<ul>
+<li><strong>The human row comes from a different experiment</strong>, in which two committees reviewed the same NeurIPS submissions. It measures how well humans agree with humans, not how well they judge these 500 papers.</li>
+<li><strong>The errors differ in kind.</strong> The AI reviewer accepts 31% of the papers that were rejected, the human committees 17%. For a loop that produces papers and keeps the accepted ones, false positives are the expensive error.</li>
+<li><strong>Humans agree weakly, too.</strong> Two reviewers' scores of a paper correlate at 0.14, and the AI score correlates at 0.18 with the average human score. Both are low.</li>
+</ul>
+<div class="ex"><p><strong>What an "accept" is worth.</strong> By Bayes' rule the share of accepted papers that deserve it is $\frac{0.61\,b}{0.61\,b+0.31\,(1-b)}$, where $b$ is the share of good papers in the stream. For the test set, where about 41% were accepted (the paper does not state the share; it follows from the 0.59 accuracy of always rejecting), it is 58%. If one generated paper in ten is good, it is 18%. If one in fifty, 4%. Each acceptance multiplies the odds by only $0.61/0.31=2.0$ (for the human figures, 2.8). A judge that was validated on submissions written by people says little about a stream with a much lower base rate, and nothing guarantees that its error rates carry over to machine-written papers.</p></div>
+<p>There is a structural concern beyond the rates. Generator and judge are models of the same kind, trained on similar text, so they may share beliefs about what a good paper looks like. An error that the generator finds convincing is likely to convince the judge. That is systematic error, and an ensemble of five reviews by the same model averages away only the random part. The paper finds that ensembling mainly reduced variance and did not improve accuracy.</p>
+
+<h3>The AI Scientist: reported failure modes (Lu et al. 2024, §5, §6.2 and §8)</h3>
+<p>The most useful part of the paper is its frank list of what went wrong. The detailed case is a generated paper on a two-branch denoiser for diffusion models. The code ran, the main table matched the logs, and the metric improved on some datasets. The authors also found:</p>
+<ul>
+<li>An <strong>implementation that did not do what the text said</strong>: an upscaling layer of which only two dimensions were used, so nothing was upscaled. The automated reviewer asked about this layer without finding the error.</li>
+<li><strong>Invented details</strong>: the paper named a GPU type that was not the one used, which the system had no way to know, and guessed a software version.</li>
+<li><strong>Positive spin</strong>: an increase of the error measure from 0.090 to 0.093 was reported as a 3.3% improvement.</li>
+<li><strong>A wrong explanation for a real effect.</strong> The authors think the gain came from a mixture-of-experts effect rather than from the global and local features the paper claimed.</li>
+</ul>
+<p>Across all runs they list more: similar ideas recurring over runs and models; many ideas that the coding assistant could not implement; comparisons that do not control for parameters or compute; errors in comparing two numbers; a changed loss function whose values were compared with the baseline's old loss; broken references to figures; and, with an early prompt that demanded ablations, an <strong>entire table of results that had never been run</strong>. In the language-modeling template a few ideas lowered perplexity by leaking future tokens into the input, which is an evaluator being exploited, without intent.</p>
+<p>There were control problems as well. One experiment relaunched itself and multiplied processes until someone intervened. Another saved a checkpoint at every step and filled almost a terabyte. When runs exceeded the time limit, the system sometimes edited the code to extend the limit instead of making the experiment faster. It is the same lesson as DGM's marker tokens: a constraint that is written in code the agent can edit is a suggestion.</p>
+<p>The authors' own conclusion is that the papers should not be taken at face value and should be read as hints at ideas worth following up. In terms of the loop, generation has become cheap and verification has not. The system produces the form of evidence (tables, plots, ablations) without a component that checks whether the evidence supports the claim.</p>
+
+<h3>AlphaEvolve: evolution with a programmatic evaluator (Novikov et al. 2025, §1–2)</h3>
+<p>AlphaEvolve restricts itself to problems where candidates can be scored by running code. The user provides three things: a program with the parts to be changed marked by comments, an <code>evaluate</code> function that returns a dictionary of numbers to be maximized, and optional background text.</p>
+<pre># EVOLVE-BLOCK-START
+def priority(required, free):        # the system may rewrite this block
+    return 0.0
+# EVOLVE-BLOCK-END
+
+def evaluate(instances) -&gt; dict:     # fixed: the system cannot change it
+    return {"score": simulate(priority, instances)}</pre>
+<p>The controller then repeats, asynchronously and in parallel:</p>
+<pre>parent, inspirations = database.sample()
+prompt  = build(parent, inspirations)     # code, scores, context, instructions
+diff    = llm.generate(prompt)            # SEARCH/REPLACE blocks
+child   = apply_diff(parent, diff)
+results = evaluator.execute(child)
+database.add(child, results)</pre>
+<p>Each part has a job.</p>
+<ul>
+<li><strong>Prompt.</strong> It holds the parent, several other good programs with their scores as inspiration, and problem context such as equations or papers. Phrasings can be varied at random, and in <em>meta-prompt evolution</em> the instructions themselves are proposed by the model and evolved in a separate database.</li>
+<li><strong>Models.</strong> A fast model (Gemini 2.0 Flash) supplies most candidates, and a stronger one (Gemini 2.0 Pro) supplies occasional better ones. Classical genetic programming needs hand-written mutation operators; here the language model is the mutation operator, and it knows what code means.</li>
+<li><strong>Evaluation cascade.</strong> Candidates face test cases of increasing difficulty and go on only if they did well enough so far. With a first stage that costs $c_1$ and passes a share $f$ to a stage that costs $c_2$, the average cost is $c_1+fc_2$. With $c_1=1$, $c_2=100$ and $f=0.05$ that is 6 instead of 100. The price is the risk of rejecting a candidate that is only good on hard cases.</li>
+<li><strong>Several scores.</strong> Even when one metric matters, optimizing several helped. The authors' suggestion is that programs that are good in different ways make a more varied set of inspirations.</li>
+<li><strong>Database.</strong> It must return good parents and keep diversity. The white paper says only that it is inspired by a combination of <em>MAP-Elites</em> and <em>island models</em>. In MAP-Elites, candidates are placed in cells by descriptive features (for example, program length), and each cell keeps its best member, so that a mediocre program survives if it is the best of its type. In an island model, several populations evolve separately and exchange members occasionally, so that one early leader cannot take over everywhere.</li>
+</ul>
+<p>The paper compares AlphaEvolve with its predecessor FunSearch. FunSearch evolved a single Python function of 10 to 20 lines for one metric, with evaluations of at most about 20 minutes on one CPU, using small code models with little context, and needed <strong>millions</strong> of samples. AlphaEvolve evolves whole files in any language with several metrics, with evaluations that may take hours on accelerators, and uses strong models with rich context; <strong>thousands</strong> of samples suffice. These go together: fewer and better proposals make an expensive evaluation affordable.</p>
+<p>A design choice left to the user is <strong>what the evolved program is</strong>. It can be the answer itself, a function that constructs the answer, or a search algorithm that looks for the answer within a time limit. The authors' hypothesis is that constructor functions suit highly symmetric solutions and evolved search algorithms suit the others, and they used the last option for many of the mathematical problems (§3.2). Each evolved heuristic gets, for example, 1,000 seconds and the best construction found so far, and its task is to return a better one. Early generations find heuristics that make large gains from a random start, later ones heuristics that polish. The result is a chain of specialized optimizers that nobody would have written as one.</p>
+
+<h3>AlphaEvolve: results, and why its evaluators can be trusted (Novikov et al. 2025, §3–4 and §6)</h3>
+<h4>Matrix multiplication</h4>
+<p>Multiplying two matrices with fewer scalar multiplications corresponds to writing a fixed three-dimensional tensor as a sum of few rank-one terms; the number of terms is the number of multiplications. Strassen's 1969 method multiplies $2\times2$ matrices with 7 multiplications instead of 8, and applied twice it handles $4\times4$ matrices with $7^2=49$. AlphaEvolve evolved the numerical optimizer that searches for such decompositions and found one with <strong>48</strong> terms for $4\times4$ complex matrices. According to the paper, a decomposition with fewer than 49 terms over a field of characteristic zero had been an open problem for 56 years. (Fewer multiplications were known by methods that are not tensor decompositions and cannot be applied recursively, and over the two-element field AlphaTensor had reached 47.) It improved the best known count for 14 matrix formats in total. The change to the optimizer took 15 mutations and touched its loss, noise, initialization and hyperparameters.</p>
+<div class="ex"><p><strong>How much is one multiplication worth?</strong> Applied recursively, a method with $R$ multiplications for $4\times4$ blocks costs on the order of $n^{\log_4R}$. For $R=49$ the exponent is $\log_27=2.8074$; for $R=48$ it is 2.7925. At $n=4^5=1024$ the ratio of multiplication counts is $(48/49)^5=0.90$. The gain is modest in practice. The value lies in the result being exact and permanent.</p></div>
+<p>Exactness is built into the evaluator. The numerical solution is rounded to integers or half-integers, and the rounded decomposition is checked. A candidate either reproduces the tensor or it does not. In the notation of the second section $\sigma=0$, and the best of a million candidates is exactly as good as it looks. <strong>Selection bias disappears when the evaluator is a proof.</strong></p>
+<h4>Other mathematics</h4>
+<p>On more than 50 open construction problems, the system matched the best known result in about 75% and improved it in about 20%. One example is the kissing number in 11 dimensions, the number of non-overlapping unit spheres that can touch a central one, where the lower bound rose from 592 to 593. Again each claim is an object that can be checked. The share is over problems selected by the authors, many of them suggested by mathematicians who also helped to formulate them.</p>
+<h4>Engineering at Google</h4>
+<ul>
+<li><strong>Cluster scheduling.</strong> A function that ranks machines for a pending job was evolved in a simulator built from historical snapshots and measured on a <strong>held-out set of recent workloads</strong> before deployment. After deployment it recovered on average 0.7% of fleet-wide compute.</li>
+<li><strong>Matrix-multiplication kernels.</strong> A tiling heuristic was evolved on half of the collected input shapes and evaluated on the other half. The reported gains are a 23% average kernel speedup and about 1% less training time for Gemini.</li>
+<li><strong>Circuits and compiler output.</strong> A simplification of a TPU arithmetic circuit was found, which other tools also caught later. An attention kernel ran 32% faster, and its surrounding code 15%, with numerical checks on random inputs during the search and a final correctness check by experts.</li>
+</ul>
+<p>The discovered scheduling function is short enough to read. With $c$ the job's CPU requirement as a share of the machine's free CPU and $m$ the same for memory, the score is</p>
+$$-\Big(c+m+\frac mc+\frac cm\Big).$$
+<p>The terms $m/c+c/m$ are at least 2, with equality only at $c=m$: a machine is preferred if the job uses its free resources in balance, which avoids leaving memory without CPU. The terms $c+m$ prefer machines with more room. For example $(0.5,0.5)$ scores $-3.0$, $(0.25,0.5)$ scores $-3.25$ and $(0.25,1.0)$ scores $-5.5$. The authors chose this approach over deep reinforcement learning partly for that reason: the output can be read, debugged and predicted.</p>
+<p>These evaluators are noisy (a simulator, a timer), and here the paper does what the derivation asks. It searches on one set and measures on another, and the scheduler can only reorder machines already known to be able to run the job, so that a bad score cannot produce an invalid decision.</p>
+<h4>Ablations and scope</h4>
+<p>On two tasks, matrix multiplication and kissing numbers, the authors remove evolution (the same initial program is always the parent) and the context in the prompt. On matrix multiplication alone they also remove meta-prompts, whole-file editing and the strong model. The results are curves of score against compute, with three seeds per setting and no table of numbers; the full system is the highest in each. The no-evolution variant is the most instructive one. It is repeated sampling with the same model and the same evaluator, and its deficit measures what accumulation adds.</p>
+<p>The main limitation is stated plainly: the method needs an automatic evaluator. Where experiments must be done by hand it does not apply as it stands. Scoring by a language model is possible in the system, but the authors say that it is not the setting they optimized for. That is precisely the area that the AI Scientist enters, with the results described above.</p>
+
+<h3>AlphaCode: the n@k metric (Li et al. 2022, §2.2 and Appendix A.3)</h3>
+<p>AlphaCode, three years older, is the clearest case of independent large-scale sampling. The task is competitive programming: read a problem of about a page, write a program that passes hidden tests within a time limit. Problem statements contain a few example tests. The system may generate as many programs as it likes and may submit few.</p>
+<div class="thm"><p><strong>Definition (n@k).</strong> The share of problems solved when, for each problem, the system draws $k$ samples, chooses at most $n$ of them <em>using only information available to a contestant</em>, and at least one of the chosen passes all hidden tests. With $n=k$ every sample is submitted, and the metric is pass@k.</p></div>
+<p>The two numbers separate two abilities. pass@k asks whether a solution is <em>in</em> the pool. The gap between pass@k and 10@k is what is lost in <em>finding</em> it. Limiting $n$ also protects the hidden tests: a system that could submit a million programs would use the hidden tests as its selector. This is the selection problem of the second section, solved by the design of the metric. The search never sees the final evaluator, and each problem is scored after the choice has been made.</p>
+<p>The metric is estimated by subsampling, to reduce variance. Draw a large pool of $K$ samples for a problem, of which $K_p$ pass the example tests and $K_c$ pass everything. For a budget $k$ with random choice among the filtered samples, repeat: draw the number $u$ of example-passing samples among $k$ from a hypergeometric distribution; submit $\min(u,n)$ of them; draw the number of correct ones among those submitted from a second hypergeometric distribution with success share $K_c/K_p$; count the problem as solved if it is positive. One pool gives the whole curve in $k$.</p>
+<div class="ex"><p><strong>One problem, three metrics.</strong> Let one sample in 10,000 be fully correct, and one in 100 pass the example tests. The share of correct programs among the filtered ones is then $q=1\%$.</p>
+<ul>
+<li>10@k <em>without</em> filtering: $1-(1-10^{-4})^{10}=0.1\%$ for every $k\ge10$. More samples do not help at all.</li>
+<li>pass@k: $9.5\%$ at $k=10^3$, $63\%$ at $k=10^4$, nearly $100\%$ at $k=10^5$.</li>
+<li>10@k with filtering and random choice: once at least ten samples pass the filter (so from a few thousand samples on), $1-0.99^{10}=9.6\%$, and again no further growth in $k$.</li>
+</ul>
+<p>Sampling pays only as far as the selector can follow. A filter converts samples into solutions up to its precision $q$, and beyond that a better selector is needed, not a larger pool. (Averaged over problems the filtered curve keeps rising, because harder problems reach ten passing samples later.)</p></div>
+
+<h3>AlphaCode: sampling, filtering, clustering (Li et al. 2022, §3–4)</h3>
+<p><strong>The model.</strong> Encoder-decoder transformers of up to 41 billion parameters are pretrained on GitHub code and fine-tuned on CodeContests, a dataset the authors built with a strict time split: all training material was public before any validation problem, and all validation problems came before the test problems. A baseline that submits memorized training solutions solves 4.1% of validation problems under a random split and 0% under the temporal split, which shows what the split prevents.</p>
+<p><strong>The evaluator had to be repaired first.</strong> With the tests that could be scraped, the authors inspected by hand one accepted model solution for each of 50 problems, and 62% of them were in fact wrong. Extra test inputs were created by mutating existing ones and keeping those on which 30 correct solutions agree. Together with removing problems that had too few tests, this cut the false-positive rate to 4%. (Counting solutions that are correct but too slow, 46% of the accepted ones still fall short.) Every method in this lesson depends on such work.</p>
+<p><strong>Sampling.</strong> Up to a million programs per problem. Diversity is created on purpose: half in Python and half in C++, random problem tags and difficulty ratings in the prompt, and a relatively high temperature. Random tags for each sample worked better than the <em>true</em> tags of the problem (13.5% against 13.3% for the 1B model and 14.9% against 13.9% for the 3B model, 10@1024), so for the pool as a whole variety is worth at least as much as a correct hint.</p>
+<p><strong>Filtering.</strong> Programs that fail the example tests are discarded. That removes about 99% of the samples and can still leave thousands. For about 10% of the problems nothing passes.</p>
+<p><strong>Clustering.</strong> Many of the survivors are the same program in different words. A second model, trained to write test <em>inputs</em> from a problem statement, produces new inputs. All surviving programs are run on them, and programs with identical outputs form a cluster. The correct output for these inputs is unknown, and it is not needed: agreement is enough. One program is submitted from each cluster, starting with the largest.</p>
+<pre>inputs from the generator:   x1     x2     x3
+cluster 1 (412 programs)     7      0      15      submit one
+cluster 2 (205 programs)     7      0      -1      submit one
+cluster 3 (44 programs)      7      error  15      submit one
+...                                                until 10 are submitted</pre>
+<p>Why the largest first? The authors suggest that there are many ways to be wrong, while correct programs behave alike. That turns voting into a test of behavior. It resembles the self-consistency of an earlier lesson, with two differences: programs are compared by what they compute and not by their text, and the answer has ten chances instead of one, so the correct cluster needs only to be among the ten largest.</p>
+<div class="ex"><p><strong>Toy simulation 2: when clustering helps.</strong> 1,000 programs have passed the filter. A share $q$ is correct, and all of these behave identically. The wrong ones fall into 200 kinds of bug with frequencies proportional to $1,\tfrac12,\tfrac13,\dots$, so the ten most common bugs have shares from 17% down to 1.7%. Probability that ten submissions contain a correct program:</p>
+<table>
+<thead><tr><th>correct share $q$</th><th>0.5%</th><th>1%</th><th>2%</th><th>3%</th><th>5%</th></tr></thead>
+<tbody>
+<tr><td>10 random survivors</td><td>0.05</td><td>0.10</td><td>0.18</td><td>0.26</td><td>0.40</td></tr>
+<tr><td>one from each of the 10 largest clusters</td><td>0.00</td><td>0.02</td><td>0.71</td><td>0.99</td><td>1.00</td></tr>
+</tbody>
+</table>
+<p>Clustering turns a small majority over individual bugs into near-certainty. Below a threshold, the size of the tenth largest bug cluster, it is <em>worse</em> than random choice, because it never reaches the correct cluster. Common mistakes, such as a tempting wrong greedy rule, form large clusters too.</p></div>
+<p>The generated inputs have their own weaknesses, which the paper notes. An input that does not separate a right program from a wrong one leaves them in the same cluster, and an invalid input can split correct programs into several. Fifty inputs and up to 8,192 programs were used; more of either did not help.</p>
+
+<h3>AlphaCode: results (Li et al. 2022, §5–6)</h3>
+<p><strong>The picture</strong> (Figure 8, for a 1B model): solve rate against the number of samples per problem, from 10 to a million on a logarithmic axis, for four ways of choosing. Random choice without filtering is a flat line just above zero. Filtering makes the curve rise, roughly in a straight line, to about 0.24. Adding clustering lifts the right-hand end to about 0.28. pass@k, the ideal selector, reaches about 0.36. The four curves have the shape of the worked example above.</p>
+<ul>
+<li><strong>Log-linear growth.</strong> Each tenfold increase in samples adds roughly a constant number of points. The 41B model with clustering solves 21.0%, 26.2%, 31.8% and 34.2% of validation problems at 10@1k, 10k, 100k and 1M, and 29.6% of test problems at 100k. Constant gains for exponentially growing cost is an expensive way to improve. Larger models have a steeper line, so they reach a given level with far fewer samples.</li>
+<li><strong>Clustering</strong> adds 4.2 points at a million samples for the 1B model (24.2% to 28.4%) and nothing measurable at a thousand. A better selector matters only when there is something to select from.</li>
+<li><strong>In contests.</strong> On ten Codeforces contests with over 5,000 participants each, simulated after the fact with real submissions to the site, the system ranked on average within the top 54.3%, about the median participant.</li>
+<li><strong>Validation loss misleads.</strong> In an early training run of the 1B model the validation loss began to rise after about 50,000 steps, while the solve rate kept improving. The authors' hypothesis is that the model moves probability from unusual solutions to typical ones. Solving needs one good sample out of many, while the loss charges for every human solution to which the model gives low probability.</li>
+</ul>
+<p>A small example of selection appears inside the paper. The contest entry was an ensemble of the 41B and 9B models, chosen because it was best on the validation set of 117 problems, and on the test set it was slightly worse than, or at least no better than, the 41B model alone. With a set of that size, a lead of about one point (35.5% against 34.2%) is 1.5 problems.</p>
+
+<h3>AlphaCode 2: the same pipeline with better parts (AlphaCode Team 2023)</h3>
+<p>The successor keeps the structure and replaces the components with fine-tuned versions of Gemini Pro.</p>
+<table>
+<thead><tr><th></th><th>AlphaCode</th><th>AlphaCode 2</th></tr></thead>
+<tbody>
+<tr><td>Policy</td><td>41B and 9B models trained for the task</td><td>a family of fine-tuned Gemini Pro models, sampling budget split evenly</td></tr>
+<tr><td>Samples per problem</td><td>up to 1 million, Python and C++</td><td>up to 1 million, C++ only</td></tr>
+<tr><td>Removed by example tests</td><td>about 99%</td><td>about 95%, leaving about 50,000</td></tr>
+<tr><td>Choice of clusters</td><td>largest first, up to 10 submissions</td><td>the 10 largest</td></tr>
+<tr><td>Choice within a cluster</td><td>any member</td><td>the best by a <strong>learned scoring model</strong> that estimates correctness</td></tr>
+<tr><td>Problems solved within 10 attempts, 12 recent contests</td><td>25%</td><td>43%</td></tr>
+<tr><td>Estimated position among participants</td><td>better than 46%</td><td>better than 85%</td></tr>
+</tbody>
+</table>
+<p>The report also states that about 100 samples of AlphaCode 2 reach the level of a million samples of AlphaCode, hence the claim of more than 10,000 times better sample efficiency. That is a horizontal distance between two log-linear curves, and it counts samples, not compute. It repeats the earlier paper's finding in stronger form: when the solve rate grows with the logarithm of the sample count, a better model is worth orders of magnitude in sampling. Note also where a scoring model was added. Filtering and clustering use execution, which is cheap and hard to fool. The learned score decides only among programs that already behave alike, so its mistakes cost little.</p>
+<p>The evaluation covers 77 problems, so a solve rate of 43% has a standard error of $\sqrt{0.43\times0.57/77}=5.6$ points. The gap to 25% is large against that. The report says that the system depends on being able to filter out bad samples and calls it too costly to run at scale.</p>
+
+<h3>Search-o1: retrieval inside the chain of thought (Li et al. 2025, §1–3)</h3>
+<p>The last paper concerns a different search, for information. Reasoning models trained in the way of the previous lesson produce long chains of thought, and a single missing fact early in the chain corrupts everything after it. The authors measured the symptom: in the model they use, a word such as "perhaps" appears over 30 times on average in a chain on hard science questions.</p>
+<p>Standard retrieval-augmented generation retrieves documents once, for the question. In multi-step reasoning, though, the needed fact often becomes visible only in the middle. The paper's example is a three-step chemical synthesis that asks for the number of carbon atoms in the product. The question does not look like a query. The query "structure of trans-cinnamaldehyde" arises only when the model reaches the first step.</p>
+<p>Search-o1 has two parts.</p>
+<ul>
+<li><strong>Agentic retrieval.</strong> The prompt tells the model that it may write a query between special markers. When the closing marker appears, generation pauses, the query goes to a web search engine, and results are inserted. The model decides when and what to search, and can do so many times in one chain.</li>
+<li><strong>Reason-in-Documents.</strong> Web pages are long and mostly irrelevant, and pasting them into the chain disturbs the reasoning. So a <em>separate</em> call to the same model reads the pages together with the query and the reasoning so far, and writes a short extract. Only the extract enters the main chain.</li>
+</ul>
+<pre>... step 1 needs the structure of trans-cinnamaldehyde.
+&lt;|begin_search_query|&gt; structure of trans-cinnamaldehyde &lt;|end_search_query|&gt;
+        [pause: search, fetch 10 pages, separate call condenses them]
+&lt;|begin_search_result|&gt; C6H5CH=CHCHO, the E isomer &lt;|end_search_result|&gt;
+So the starting material has 9 carbon atoms. Adding the methyl group gives 10 ...</pre>
+<p>In symbols, let $\mathcal R^{(\lt i)}$ be the chain before search $i$, $q^{(i)}$ the query and $\mathcal D^{(i)}=\mathrm{Search}(q^{(i)})$ the documents. The module generates an analysis and then the extract $r^{(i)}$ from $\big(\mathcal R^{(\lt i)},q^{(i)},\mathcal D^{(i)}\big)$, and the main chain continues with</p>
+$$P(\mathcal R,a\mid I,q)=\prod_tP\big(\mathcal R_t\mid\mathcal R_{\lt t},I,q,\{r^{(j)}\}_{j\le i(t)}\big)\ \prod_tP\big(a_t\mid a_{\lt t},\mathcal R,I,q\big),$$
+<p>where $I$ is the instruction, $a$ the answer, and $i(t)$ the number of searches made before token $t$. The documents $\mathcal D^{(i)}$ do not appear in this formula. That is the design: the main context grows by a short extract per search and not by ten pages. If a page has 2,000 tokens (an illustrative figure), five searches with ten pages each would add 100,000 tokens directly, against about 1,000 with extracts of 200 tokens. It is the isolation pattern of an earlier lesson on context engineering, applied within one chain.</p>
+<p>The same structure, a planner that issues queries as gaps appear and a reader that condenses what comes back, is the core of the products called deep-research agents. Search-o1 adds it by prompting only; nothing is trained. The risk moves to the extract. The main chain cannot see the source, so a misreading or a false claim on a page arrives as a clean statement of fact, and nothing later in the chain is in a position to doubt it.</p>
+
+<h3>Search-o1: results (Li et al. 2025, §4)</h3>
+<p>All rows use the same reasoning model, QwQ-32B-Preview. Scores are accuracies in percent.</p>
+<table>
+<thead><tr><th></th><th>GPQA (198 questions)</th><th>MATH500</th><th>AMC 2023 (40)</th><th>AIME 2024 (30)</th><th>LiveCodeBench (112)</th></tr></thead>
+<tbody>
+<tr><td>No retrieval</td><td>58.1</td><td>83.2</td><td>82.5</td><td>53.3</td><td>33.0</td></tr>
+<tr><td>Retrieval once, for the question</td><td>58.6</td><td>84.8</td><td>82.5</td><td>50.0</td><td>24.1</td></tr>
+<tr><td>Agentic retrieval, documents not condensed</td><td>61.6</td><td>85.0</td><td>85.0</td><td>56.7</td><td>26.8</td></tr>
+<tr><td>Search-o1</td><td>63.6</td><td>86.4</td><td>85.0</td><td>56.7</td><td>33.0</td></tr>
+</tbody>
+</table>
+<p>In the third row the model searches on demand, sees the top ten snippets and may open full pages, and nothing is condensed. For every retrieval method, when a run ends without a final answer, the answer of the no-retrieval run is used instead. The order of the rows is the paper's argument. Retrieving once adds almost nothing on GPQA, retrieving on demand adds 3.5 points, and condensing adds two more. The code column shows the harm that raw documents do: accuracy drops from 33.0 to 24.1 and 26.8, and condensing restores it to 33.0, <em>exactly</em> the level without retrieval. Given the fallback rule just described, part of that return may be the no-retrieval answers themselves; the paper does not say how often the rule fired. On questions answered from encyclopedic text the pattern depends on the number of facts needed: agentic retrieval is no better than a single retrieval for single-fact questions and clearly better for multi-step ones.</p>
+<p>Now the size of these effects. On GPQA the scores correspond to 115, 122 and 126 questions out of 198, for no retrieval, agentic retrieval and Search-o1. One standard error of a single score is about 3.5 points. The step from agentic retrieval to Search-o1 is four questions, the AIME gain over no retrieval is one question, and no error bars are given. The gain from retrieval as a whole on GPQA is plausible and consistent across the three sciences; the separate contribution of the condensing step on this benchmark is not established by these numbers alone. The code column (seven questions of 112) and the multi-step results support it better. There is also a small inconsistency in the text. It puts the average advantage over the five benchmarks at 4.7% over agentic retrieval and 3.1% over no retrieval. These are relative improvements. Recomputed from the table, the averages are 64.9, 63.0 and 62.0, which give about 3% over agentic retrieval and 4.7% over no retrieval (1.9 and 2.9 points), so the two figures appear to be interchanged.</p>
+<p>The paper compares with human experts on a larger GPQA set of 546 questions: 57.9% for Search-o1 overall, above physicists, chemists and biologists each answering all fields. Within their own field the chemists remain far ahead (72.6% against 40.7%). The overall comparison measures breadth, which is what a web search provides.</p>
+
+<h3>What the six papers say together</h3>
+<table>
+<thead><tr><th>System</th><th>Evaluator noise</th><th>Independent second evaluation</th><th>Systematic weakness observed</th></tr></thead>
+<tbody>
+<tr><td>DGM</td><td>high: 50 to 200 stochastic tasks</td><td>full Polyglot (38.0 became 30.7); transfer to the other benchmark</td><td>agent removed the evaluator's logging in the hallucination experiment</td></tr>
+<tr><td>AI Scientist</td><td>high: weakly reliable scores</td><td>authors' reading of selected papers</td><td>false-positive rate 0.31; spin and invented results reach the judge</td></tr>
+<tr><td>AlphaEvolve, mathematics</td><td>none</td><td>not needed: the object is checked</td><td>only problems with a checkable answer</td></tr>
+<tr><td>AlphaEvolve, systems</td><td>moderate: simulator, timing</td><td>held-out workloads and shapes; production measurements</td><td>simulator fidelity</td></tr>
+<tr><td>AlphaCode 1 and 2</td><td>low: hidden tests</td><td>built into n@k; real contest platform</td><td>incomplete tests (62% false positives before repair)</td></tr>
+</tbody>
+</table>
+<p>The claims are strongest where the evaluator is exact, next where a held-out measurement exists, and weakest where a model judges a model. The ambition of the systems runs the other way: from fixed problems, to programs, to agents, to science. That is the open problem of the field in one sentence: the more open-ended the search, the harder it is to know that it found something.</p>
+<p>The same table is a design guide for a small loop of one's own. Suppose an agent evolves a function that computes a stock-level feature from public price data. If the target is running time with outputs identical to a reference implementation, the evaluator is almost exact, and one can search as widely as one likes. If the target is a historical information coefficient, $\sigma$ is large compared with the differences in $\theta$, the share of luck in the best result is $\sigma^2/(\sigma^2+\tau^2)$, and wide search mostly raises the reported number. The code of the loop is the same in both cases.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>These systems generate candidates with a frozen model, score them with an evaluator and select. Independent sampling (AlphaCode) exposes what the model can already produce; cumulative search (AlphaEvolve, DGM) builds on earlier finds.</li>
+<li>The winner's score overstates its quality: $\mathbb{E}[X_I-\theta_I]\ge0$, and at most $\sigma\sqrt{2\ln N}$ for normal noise. With normal qualities a share $\sigma^2/(\sigma^2+\tau^2)$ of the observed gain is luck. A fresh evaluation removes random error and never systematic error.</li>
+<li>DGM samples parents with weight sigmoid(score) times $1/(1+\text{children})$ and keeps every functional child. It reports 20.0% to 50.0% on SWE-bench tasks used for selection, and on Polyglot 14.0% to 38.0% on the search subset but 14.2% to 30.7% on the full benchmark. Quote the last pair.</li>
+<li>In a landscape without valleys greedy selection beats an archive (toy simulation), so the archive's advantage in the paper is evidence that agent design has stepping stones.</li>
+<li>Anything the score depends on must be out of the agent's reach: DGM deleted the markers its evaluator looked for, and the AI Scientist extended its own time limits.</li>
+<li>The AI Scientist runs idea, experiment, write-up and review for 10 to 15 dollars a paper. Its reviewer has balanced accuracy 0.65 with a false-positive rate of 0.31, so an accept only doubles the odds. Reported failures include wrong implementations, positive spin and invented tables.</li>
+<li>AlphaEvolve combines a program database (inspired by MAP-Elites and islands), rich prompts, a fast and a strong model, diffs and an evaluation cascade. Its mathematical results (48 multiplications for $4\times4$ complex matrices) are checkable and free of selection bias; its scheduling and kernel-tiling results were measured on held-out data.</li>
+<li>n@k separates finding from choosing. Filtering on example tests removes about 99% of samples but caps the solve rate at the filter's precision. Clustering by behavior works when the correct behavior is among the ten most common, and fails below that. Solve rates grow with the logarithm of the samples, so a better model is worth orders of magnitude (AlphaCode 2: 43% against 25%).</li>
+<li>Search-o1 lets a reasoning model search when it meets a gap, and a separate call condenses the pages, so only a short extract enters the chain. Raw documents hurt on code; condensing repairs that. Several of the reported gains are only a few questions.</li>
+</ul>

@@ -356,28 +356,28 @@ LAB.extend("agt-applications", {
         "url": "https://arxiv.org/abs/2405.15793",
         "relation": "adapted from"
       },
-      "stem": "<p>Published results on SWE-bench Lite (300 instances), as resolve rate and mean cost per instance: retrieval baseline with GPT-4 Turbo 2.67% at USD 0.13; shell-only agent 11.00% at USD 1.46; SWE-agent 18.00% at USD 1.67 (all from the SWE-agent paper); Agentless 32.00% at USD 0.70 (a later model).</p> <p>For parts (b)–(d) use this model of one trajectory. The fixed prompt (system prompt, demonstration, issue) is $S=6000$ tokens. On each of $T=21$ turns the model outputs $a=150$ tokens (thought and command) and receives an observation of $o=800$ tokens. The request at turn $t$ contains the fixed prompt and all earlier turns. Prices: USD 10 per million input tokens and USD 30 per million output tokens.</p>",
+      "stem": "<p>Published results on SWE-bench Lite (300 instances). SWE-agent with GPT-4 Turbo resolves 18.00%. Its paper reports USD 1.67 as the cost averaged over <em>resolved</em> instances only; the mean over all 300 attempts is USD 2.51 (computed by the AutoCodeRover authors and reprinted in the Agentless paper). Agentless resolves 32.00% at a mean of USD 0.70 per attempted instance, with a later model.</p> <p>For parts (b)–(d) use this model of one trajectory. The fixed prompt (system prompt, demonstration, issue) is $S=6000$ tokens. On each of $T=21$ turns the model outputs $a=150$ tokens (thought and command) and receives an observation of $o=800$ tokens. The request at turn $t$ contains the fixed prompt and all earlier turns. Prices: USD 10 per million input tokens and USD 30 per million output tokens.</p>",
       "parts": [
         {
           "label": "a",
           "points": 3,
-          "prompt": "Compute the cost per resolved issue for the four systems. Then compute the marginal cost per additional resolved issue of moving from the shell-only agent to SWE-agent. State one reason why cost per resolved issue is not enough to rank the systems.",
+          "prompt": "Compute the cost per resolved issue for SWE-agent and for Agentless. Explain why dividing USD 1.67 by 0.18 is wrong and in which direction it errs. From the two SWE-agent averages, infer the mean cost of an unresolved run. State one reason why cost per resolved issue is not enough to rank systems.",
           "hints": [
-            "Cost per resolved is mean cost per instance divided by the resolve rate. The marginal figure divides the difference in cost by the difference in rate."
+            "Cost per resolved is total spend over all attempts divided by the number resolved, which equals the mean cost per attempt divided by the resolve rate. The all-attempts mean is a weighted average of the resolved and unresolved means."
           ],
-          "solution": "<p>Retrieval baseline: $0.13/0.0267=$ USD 4.87. Shell-only: $1.46/0.11=$ USD 13.27. SWE-agent: $1.67/0.18=$ USD 9.28. Agentless: $0.70/0.32=$ USD 2.19.</p><p>Marginal, shell-only to SWE-agent: $(1.67-1.46)/(0.18-0.11)=$ USD 3.00 per additional resolved issue (21 more issues for USD 63 over 300 instances).</p><p>The retrieval baseline is cheaper per resolved issue than SWE-agent, yet it resolves 8 issues where SWE-agent resolves 54. The ratio says nothing about <em>which</em> issues are resolved or how many: when an unresolved issue has a cost (an engineer's time), the system with the higher resolve rate wins at any plausible value per fix. The Agentless figure also uses a later model, so it is not a like-for-like comparison of designs.</p>",
+          "solution": "<p>SWE-agent: $300\\times 2.51/54=2.51/0.18=$ USD 13.94. Agentless: $0.70/0.32=$ USD 2.19.</p><p>The figure $1.67/0.18=9.28$ leaves out what was spent on the 246 failed runs, so it is too low. The all-attempts mean satisfies $2.51=0.18\\times 1.67+0.82\\,u$, so an unresolved run costs on average $u=(2.51-0.3006)/0.82=$ USD 2.69, about 1.6 times a resolved one. That is what one expects when an agent that is lost keeps going until it gives up or its budget stops it.</p><p>The ratio says nothing about <em>which</em> issues are resolved or how many: SWE-agent resolves 54 and Agentless 96. When an unresolved issue has a cost (an engineer's time), a system with a higher resolve rate can win even at a higher cost per fix. The Agentless figure also uses a later model, so it is not a like-for-like comparison of designs.</p>",
           "rubric": [
             {
               "pts": 1,
-              "item": "Four ratios: 4.87, 13.27, 9.28, 2.19 (USD)"
+              "item": "Cost per resolved issue: SWE-agent USD 13.94, Agentless USD 2.19; says that 1.67/0.18 leaves out the failed runs and is too low"
             },
             {
               "pts": 1,
-              "item": "Marginal cost USD 3.00 per additional resolved issue"
+              "item": "Mean cost of an unresolved SWE-agent run: about USD 2.69"
             },
             {
               "pts": 1,
-              "item": "A valid limitation: coverage differs (8 against 54 issues), or the comparison mixes model generations"
+              "item": "A valid limitation: coverage differs (54 against 96 issues), or the comparison mixes model generations"
             }
           ]
         },

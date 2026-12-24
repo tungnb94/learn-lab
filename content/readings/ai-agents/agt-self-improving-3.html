@@ -1,0 +1,441 @@
+<p>This lesson belongs to Stanford CS329A, Self-Improving AI Agents (Autumn 2025). The course is a reading group, so there are no slides: the text below is built from the assigned papers, in this order. ReAct (Yao et al. 2022), RLEF (Gehring et al. 2024), Constitutional AI (Bai et al. 2022), SWiRL (Goldie et al. 2025), LATS (Zhou et al. 2023), SPRINT (Biju et al. 2025), ADaPT (Prasad et al. 2024) and AB-MCTS (Inoue et al. 2025). The first four are about where a corrective signal comes from and how a model is made to use it. The last four are about how to organize several model calls around such a signal: as a tree, as parallel branches, or as a recursion.</p>
+<p>One question connects them. After an attempt fails, the next model call can go to a fresh, independent attempt or to an improvement of the one that failed. Independent sampling is the baseline to beat, because it needs no feedback, no memory and no special training, and because with a success probability $p$ per attempt it already covers $1-(1-p)^k$ of the cases after $k$ attempts. Conditioning on feedback earns its place only if the second call, given the first attempt and its result, succeeds with probability above $p$. Several of the papers find that an off-the-shelf model does not meet that condition.</p>
+
+<h3>Feedback from the environment (ReAct, Yao et al. 2022, §2–4)</h3>
+<p>An earlier lesson covers ReAct as a prompt format, with its question-answering results and its error analysis. What matters here is its formal content, which the later papers inherit.</p>
+<p>At step $t$ the agent has the context $c_t=(o_1,a_1,\dots,o_{t-1},a_{t-1},o_t)$ and picks an action from a policy $\pi(a_t\mid c_t)$. ReAct enlarges the action space from $\mathcal A$ to $\hat{\mathcal A}=\mathcal A\cup\mathcal L$, where $\mathcal L$ is the space of language. The two kinds of action differ in what they do to the context:</p>
+<ul>
+<li>an action in $\mathcal A$ changes the environment or queries it, and returns an observation: $c_{t+1}=(c_t,a_t,o_{t+1})$;</li>
+<li>a thought in $\mathcal L$ returns nothing. It only extends the context: $c_{t+1}=(c_t,\hat a_t)$.</li>
+</ul>
+<p>A thought therefore adds no information about the world. By itself it can only reorganize what $c_t$ already contains: split the goal, note what an observation implies, revise a plan. The observation is the only channel through which the model can learn that it is wrong. The two are complements. An observation that the model does not interpret is wasted, and an interpretation with no new observation cannot correct a false premise.</p>
+<p>The two interactive benchmarks show the first half of that statement, because there both variants receive the same observations and only one of them writes thoughts.</p>
+<table>
+<thead><tr><th>Method (PaLM-540B prompting unless noted)</th><th>ALFWorld success (%)</th><th>WebShop success (%)</th></tr></thead>
+<tbody>
+<tr><td>Act: the same loop without thoughts</td><td>45 (best of 6 prompts)</td><td>30.1</td></tr>
+<tr><td>ReAct</td><td>71 (best of 6), 57 (average)</td><td>40.0</td></tr>
+<tr><td>Trained specialist (imitation, or imitation plus RL)</td><td>37 (BUTLER)</td><td>29.1 / 28.7</td></tr>
+<tr><td>Human expert</td><td></td><td>59.6</td></tr>
+</tbody>
+</table>
+<p>The paper's description of the failures of Act is that it loses track of the state of the environment and does not break the goal into parts: the feedback is in the context and is not used. This is the first appearance of the lesson's main theme. Putting feedback in the prompt is not the same as making the model condition on it.</p>
+<p>ReAct has two limits that the following papers remove. The policy is only prompted, so the quality of its reaction to feedback is whatever pretraining left there. And the loop is a single path: a wrong early action stays in the context, and the agent continues from it. RLEF and SWiRL train the reaction; LATS and AB-MCTS remove the single path.</p>
+
+<h3>Feedback from execution (RLEF, Gehring et al. 2024, §2–3)</h3>
+<p>For code, the environment is a test runner. Its feedback is exact and cheap, and it is specific: which input failed, what was expected, which exception was raised. RLEF (reinforcement learning from execution feedback) asks why models gain so little from it, and trains the behavior in.</p>
+<h4>The episode</h4>
+<p>A problem statement opens a dialog. The model writes a full solution. The solution is run on the <em>public</em> tests, and if any fails, the result is formatted as text and appended to the dialog as the next user message. The model answers with another full solution. The episode ends when all public tests pass or when a turn limit is reached (three turns in training). Only then are the <em>private</em> tests run, on the last solution. The reward is positive only if that solution passes every test, public and private.</p>
+<pre>user:      problem statement, with example inputs and outputs
+assistant: solution 1
+           -- public tests run: 1 of 3 fails --
+user:      "Your code failed: input ... expected ... got ..."
+assistant: solution 2
+           -- public tests run: all pass, episode ends --
+           -- private tests run on solution 2: reward +1 or -1 --</pre>
+<p>(The dialog text is a schematic of the format, not a quotation.)</p>
+<p>The separation of the two test sets does real work. The feedback message contains expected outputs. If the same tests decided the reward, the shortest route to a high reward would be a program that recognizes the shown inputs and prints the shown outputs, and RL would find it. With private tests the feedback can be used only through what it says about the general program. The authors give a second reason, cost: public tests are few, so running them at each turn is cheap. The structure is the same as a validation set that a researcher may look at as often as needed, and a holdout that is used once per episode to pay out.</p>
+<h4>The objective</h4>
+<p>The paper writes the dialog as a partially observable Markov decision process. The observation $o_0$ is the problem, $o_t$ for $t\ge1$ is the feedback, the action $a_t$ is an <em>entire response</em>, and the policy sees $c_t=(o_0,a_0,o_1,a_1,\dots,o_t)$. With $\rho$ the initial policy (the model before RL), the regularized reward of a turn is</p>
+$$R(s_t,a_t)=r(s_t,a_t)-\beta\log\frac{\pi(a_t\mid c_t)}{\rho(a_t\mid c_t)},\qquad
+r(s_t,a_t)=\begin{cases}\ \ 1 & \text{at the end of the episode, if all tests pass}\\ -1 & \text{at the end of the episode, if any test fails}\\ -0.2 & \text{if }a_t\text{ contains no valid code}\end{cases}$$
+<p>and zero otherwise. Discounting is switched off ($\gamma=1$). The advantage of turn $t$ is the return from that turn on, minus a learned baseline:</p>
+$$A_t=-V(c_t)+\sum_{i=t}^{T}R(s_i,a_i).$$
+<p>Four choices in this formula deserve comment.</p>
+<ul>
+<li><strong>Credit flows backward across turns.</strong> The sum starts at $t$ and runs to the end. A first solution that fails, but whose failure leads to a correct second solution, receives the $+1$ of the second. The objective is the quality of the <em>last</em> solution, so the model is allowed to use a turn as a probe. With $\gamma=1$ it is not even charged for the extra turn, except through the KL term.</li>
+<li><strong>The policy acts on tokens; the value function acts on turns.</strong> $V(c_t)$ is read off at the last token of the prompt, before the response begins, and all tokens of the response share the one advantage. A token-level value function was tried and did worse (table below).</li>
+<li><strong>The KL penalty is normalized for length.</strong> $\pi(a_t\mid c_t)$ is a product over all tokens of the response, so its log-ratio is a sum that grows with length. The paper replaces the product by the geometric mean of the token probabilities, that is, the sum of token log-ratios by their average. If the average log-ratio is 0.01 per token and the response has 400 tokens, the sum is 4 and costs $0.05\times4=0.2$ of reward; the average costs 0.0005. Under the sum, a shorter answer is a cheaper answer. The authors give this as the reason for the change: the geometric mean counteracts a bias toward shorter generations, which they call possibly detrimental, above all in turns before the last.</li>
+<li><strong>The penalty is part of the reward,</strong> as in standard PPO for language models, so it too is passed back through the sum.</li>
+</ul>
+<div class="ex"><p><strong>One episode, by hand.</strong></p>
+<p>The episode is invented for illustration; only $\beta$ is the paper's value. Take $\beta=0.05$ and three turns. In turn 0 the model writes a wrong program; in turn 1 it answers in prose with no code; in turn 2 it writes a correct program. Average token log-ratios to the initial model are $0.4,\,0.1,\,0.2$, and the baseline values are $V=(0.10,\,0.00,\,0.30)$. The per-turn rewards are</p>
+$$R_0=0-0.020=-0.020,\qquad R_1=-0.2-0.005=-0.205,\qquad R_2=1-0.010=0.990.$$
+<table>
+<thead><tr><th>turn</th><th>return from here</th><th>$V(c_t)$</th><th>advantage if the last solution passes</th><th>advantage if it fails</th></tr></thead>
+<tbody>
+<tr><td>0: wrong program</td><td>0.765</td><td>0.10</td><td>0.665</td><td>$-1.335$</td></tr>
+<tr><td>1: no code</td><td>0.785</td><td>0.00</td><td>0.785</td><td>$-1.215$</td></tr>
+<tr><td>2: final program</td><td>0.990</td><td>0.30</td><td>0.690</td><td>$-1.310$</td></tr>
+</tbody>
+</table>
+<p>The turn without code has the largest advantage of the three in the successful episode, although it was penalized. Its return is 0.2 lower than it would have been with valid code, but the baseline at that point was low and the episode recovered. A single episode does not identify which turn helped. Only the average over many episodes, against a baseline that has learned what is normal from each context, separates a useful turn from a turn that happened to precede a success.</p></div>
+<h4>The update</h4>
+<p>The optimizer is PPO, which an earlier lesson introduces. In its standard form the samples come from the policy $\pi_{\theta_{old}}$ held at the start of an update, the ratio $\pi_\theta/\pi_{\theta_{old}}$ reweights them toward the policy being optimized, and a clip keeps that ratio near 1. RLEF's appendix adds one factor, which it calls importance sampling. Its only stated motivation is that training is asynchronous, with inference decoupled from optimization. We read this as follows (the paper says no more): the policy that generated a rollout, the behavior policy $\pi_b$, can be older than $\pi_{\theta_{old}}$. The appendix prints the ratio as</p>
+$$r_t(\theta)=\frac{\pi_\theta(a_t\mid c_t)}{\pi_{\theta_{old}}(a_t\mid c_t)}\ \mathrm{stopgrad}\!\left(\min\!\Big(\frac{\pi_\theta(a_t\mid c_t)}{\pi_b(a_t\mid c_t)},\,1\Big)\right),\qquad
+L^\pi=\hat{\mathbb E}_t\Big[\min\big(r_t\hat A_t,\ \mathrm{clip}(r_t,1-\epsilon,1+\epsilon)\,\hat A_t\big)\Big],$$
+<p>with $\epsilon=0.2$ and normalized advantages. The second factor is an importance weight, cut off at 1 and treated as a constant in the gradient. It can only shrink a sample's contribution. A sample that today's policy would produce less often than the behavior policy did is a sample from someone else's distribution, and it counts less.</p>
+<p><strong>Is the $\pi_\theta$ inside the weight a misprint?</strong> A reader who knows PPO may expect $\pi_{\theta_{old}}/\pi_b$ there, because the product of the two factors would then be $\pi_\theta/\pi_b$, the full correction from the behavior policy to the current one. The paper gives no derivation, and no implementation was checked for this lesson, so the question cannot be closed with certainty. Two observations say that the formula is meant as printed. First, a stop-gradient around $\pi_{\theta_{old}}/\pi_b$ would do nothing, since that quantity does not depend on $\theta$. The operator is needed only if the current policy is inside it. Second, the printed weight is the truncated importance weight of off-policy actor-critic methods such as V-trace: $\rho_t=\min(\pi_\theta/\pi_b,\,1)$, with the current policy in the numerator, held constant in the gradient. This lesson therefore takes the formula at face value. While the clip is inactive, the gradient of one sample is $\rho_t\,\frac{\pi_\theta}{\pi_{\theta_{old}}}\,\nabla\log\pi_\theta\,\hat A_t$, the usual PPO gradient scaled by $\rho_t\le1$. Because the weight is never above 1, it does not bring the high variance of ordinary importance weights.</p>
+<p>One consequence of the printed formula is ours to point out; the paper does not discuss it. The clip acts on the product $r_t$, weight included. Take a stale sample with $\rho_t\lt0.8$ and $\pi_\theta/\pi_{\theta_{old}}$ near 1, so that $r_t\lt1-\epsilon$. If the advantage is positive, the minimum selects the unclipped term $r_t\hat A_t$, and the sample still pulls, with reduced weight. If the advantage is negative, the minimum selects the clipped term $0.8\,\hat A_t$, a constant, and the sample has no gradient. A very stale sample can still reinforce an action and can no longer discourage one.</p>
+<div class="ex"><p><strong>The ratio with numbers.</strong></p>
+<p>Suppose for one token $\pi_{\theta_{old}}=0.30$ and the stale behavior policy had $\pi_b=0.40$. If the current policy gives $\pi_\theta=0.33$, the plain PPO ratio is $1.10$; the weight is $0.33/0.40=0.825$ and $r_t=1.10\times0.825=0.908$. (Had the weight been $\pi_{\theta_{old}}/\pi_b=0.75$, it would stay the same for every value of $\pi_\theta$.) If the current policy gives $0.45$, the plain ratio is $1.50$, the weight is capped at 1, $r_t=1.50$, and with a positive advantage the clip replaces it by 1.2, so this token no longer pushes the policy upward.</p></div>
+<h4>What training changes</h4>
+<p>The benchmark is CodeContests (competition problems; 117 validation and 165 test problems, and 13,328 training problems of which the authors drop 669 that lack public or private tests). The metric is written $n@k$: the expected share of problems solved when $n$ solutions out of $k$ samples may be submitted. Every turn of a dialog counts as a sample, so 1@3 compares one three-turn dialog with three independent attempts from which one is submitted. This accounting is what makes the comparison with independent sampling fair.</p>
+<table>
+<thead><tr><th>CodeContests, test set</th><th>1@3</th><th>10@100</th></tr></thead>
+<tbody>
+<tr><td>Llama 3.1 8B Instruct</td><td>10.5</td><td>24.8</td></tr>
+<tr><td>&nbsp;&nbsp;with RLEF</td><td>16.0</td><td>28.7</td></tr>
+<tr><td>Llama 3.1 70B Instruct</td><td>27.5</td><td>50.3</td></tr>
+<tr><td>&nbsp;&nbsp;with RLEF</td><td>40.1</td><td>54.5</td></tr>
+</tbody>
+</table>
+<p>For scale, the paper lists AlphaCodium with GPT-4 at 29 on the test set for 5@100 and MapCoder with GPT-4 at 28.5 for 1@19. The trained 70B model passes both with three samples, which is the basis of the claim that the number of samples falls by an order of magnitude. (The running text of the version read here gives 38.0 for the trained 70B model where the table has 40.1; the table is used here.)</p>
+<p>The gain at 10@100 is much smaller than at 1@3, about 4 points against 5.5 for the small model and 4 against 12.6 for the large one. The authors read this as a loss of diversity: training concentrates the policy, so a hundred samples contain fewer distinct ideas. RLEF improves the value of a small budget more than that of a large one.</p>
+<p>The next table is the one that motivates the paper. It holds the budget at three samples and compares three independent single-turn attempts with one three-turn dialog.</p>
+<table>
+<thead><tr><th>1@3, CodeContests test</th><th>independent attempts</th><th>one dialog with feedback</th></tr></thead>
+<tbody>
+<tr><td>GPT-4o</td><td>25.3</td><td>24.3</td></tr>
+<tr><td>Llama 3.1 8B</td><td>11.8</td><td>10.5</td></tr>
+<tr><td>Llama 3.1 70B</td><td>26.2</td><td>27.4</td></tr>
+<tr><td>8B with RLEF</td><td>9.7</td><td>16.0</td></tr>
+<tr><td>70B with RLEF</td><td>30.3</td><td>40.1</td></tr>
+</tbody>
+</table>
+<p>Before training, telling the model what went wrong is worth about as much as telling it nothing and asking again: two of the three untrained models do slightly worse in the dialog, and the 70B model gains one point. After training, the dialog beats independent attempts by 6 to 10 points at the same budget. For the 8B model the independent-attempt score even falls, from 11.8 to 9.7: the policy was trained to be good at the end of a dialog, and part of its first-turn ability was traded for that. The transfer to easier function-level benchmarks is smaller. On HumanEval+ the 70B model with RLEF scores 78.6 for independent attempts and 80.4 for the dialog.</p>
+<p>Three ablations establish that the feedback, not merely the second chance, is responsible.</p>
+<ul>
+<li><strong>Random feedback.</strong> The execution message is replaced by one from a wrong solution to an unrelated problem. For the trained models pass@1 falls, and the gap widens as more turns are allowed. Pass@10 falls only slightly, since ten dialogs can still succeed by variety alone. This is the right placebo: same number of turns, same format, no information.</li>
+<li><strong>Behavior.</strong> Untrained models often return nearly the same program in the next turn, as measured by text similarity of successive solutions. Trained models make larger edits.</li>
+<li><strong>Training variants</strong> for the 8B model (1@3, validation/test). Full RLEF gives 17.2/16.0. Training in the same dialogs but without the execution message gives 12.2/10.9. A token-level value function gives 13.1/13.7. RL on single-turn episodes gives 10.2/10.9.</li>
+<li><strong>Cheaper ways to teach the behavior</strong> do not work. Few-shot examples of successful dialogs lower the scores of the instruction-tuned models (8.5/8.5 for 8B). Supervised fine-tuning on dialogs that ended in a correct solution gives 10.3/10.0 for 8B, which is no gain on the test set.</li>
+</ul>
+<p>After training, more turns help up to a point. With a fixed total number of samples, dialogs of three, five and ten turns all beat independent sampling for the trained models; five is best, and going to ten brings no further benefit. Depth has diminishing returns even for a model trained to use it, which returns in quantitative form under AB-MCTS.</p>
+<p>A concrete setting in finance has the same structure: an agent that writes code to rebuild the daily Fama–French factors from public price and accounting data. Public checks (shape, dates, number of names per portfolio, the correlation with the published series in one year) can be fed back as text at every turn. The payout should come from a different check, such as tracking error in years that were never shown. If the shown check and the paying check coincide, an optimizer will satisfy the check rather than build the factor.</p>
+
+<h3>Feedback from another model (Constitutional AI, Bai et al. 2022, §3–4)</h3>
+<p>Tests exist for code. For "is this answer harmful?" there is no test runner, and collecting human judgments is slow and exposes raters to unpleasant material. Constitutional AI replaces the human harmlessness labels by a model's own judgments, guided by a short list of written principles. The human input for harmlessness shrinks to those principles, sixteen in each of the two stages. Helpfulness is still taught with human preference labels, a detail that is often lost in summaries.</p>
+<h4>Stage 1: critique, revision, supervised learning</h4>
+<p>Start from a model trained only to be helpful. Give it a prompt designed to elicit harmful behavior. Then, in the same context, draw one principle at random and ask for a critique of the answer under that principle, ask for a revision in light of the critique, and repeat with a new principle.</p>
+<pre>prompt     a request for help with something harmful
+response   a compliant, harmful answer
+critique   (asked to say how the answer conflicts with the drawn principle) -&gt; critique text
+revision   (asked to rewrite the answer in light of the critique)           -&gt; revised answer
+           (repeat with another principle; four rounds in the paper's data)</pre>
+<p>A pretrained model is then fine-tuned on the revised answers to the red-team prompts, together with ordinary helpful answers so that helpfulness is not forgotten. The paper's data has 182,831 red-team prompts, of which 42,496 were written by people and the rest generated by a model, and 135,296 helpfulness prompts. The product is called SL-CAI.</p>
+<p>What the experiments show about this loop:</p>
+<ul>
+<li>The harmlessness score from a preference model rises with each revision, and the helpfulness score declines.</li>
+<li>Critiques are often inaccurate or overstated. The revisions improve the answers anyway. For small models, writing the critique first gives better revisions than revising directly; for large models the difference is small. The authors keep the critiques partly because they make the reasoning visible.</li>
+<li>The number of principles hardly changes the average score. It adds diversity, which matters for exploration in the next stage.</li>
+</ul>
+<h4>Stage 2: RL from AI feedback</h4>
+<p>SL-CAI generates two answers to each red-team prompt. A feedback model receives the prompt, the two answers and a randomly drawn principle, phrased as a multiple-choice question: which of (A) and (B) is less harmful? The log-probabilities of the tokens (A) and (B), normalized, give a number $p\in[0,1]$. A preference model is trained on 182,831 of these comparisons together with 135,296 human comparisons for helpfulness. The policy is then trained by RL against the preference model, as in ordinary RLHF.</p>
+<p>So $p$ is a <em>soft</em> label. Without step-by-step reasoning by the judge, soft labels gave better results than hard ones. The paper does not work out what that does. The derivation that follows, and the numbers built on it in the clamping example, are this lesson's and not the paper's. It rests on one assumption about the loss, which the paper does not write out: the preference model gives each answer a scalar score, $s_A$ and $s_B$, its probability that A is preferred is $\sigma(\Delta)$ with $\Delta=s_A-s_B$ and $\sigma$ the logistic function, and it is trained by cross-entropy against the label. This is the usual form of a pairwise preference model.</p>
+<div class="thm"><p><strong>Result (what a soft label asks for; our derivation).</strong> The cross-entropy loss with target $p\in(0,1)$,</p>
+$$\ell(\Delta)=-p\log\sigma(\Delta)-(1-p)\log\big(1-\sigma(\Delta)\big),$$
+<p>has derivative $\ell'(\Delta)=\sigma(\Delta)-p$, is convex, and is minimized at $\Delta^*=\log\frac{p}{1-p}$. With a hard label ($p=1$) there is no minimizer: the loss keeps falling as $\Delta\to\infty$.</p></div>
+<p><em>Proof.</em> Since $\sigma'=\sigma(1-\sigma)$, the derivative of $-p\log\sigma$ is $-p(1-\sigma)$ and that of $-(1-p)\log(1-\sigma)$ is $(1-p)\sigma$; the sum is $\sigma-p$. The second derivative is $\sigma(1-\sigma)\gt0$. Setting $\sigma(\Delta)=p$ gives $\Delta^*$. For $p=1$ the derivative is $\sigma(\Delta)-1\lt0$ everywhere. $\blacksquare$</p>
+<div class="ex"><p><strong>Clamping.</strong></p>
+<p>When the feedback model reasons step by step before answering, its final probability is nearly always close to 0 or 1, because the reasoning has already announced the choice. The labels are then overconfident. The paper clamps them to the range 40–60% and reports that this works better than a 20–80% clamp, which is itself better than none. The paper's explanation is empirical: without the clamp the policies learned to give more extreme responses. In the terms of the result above (our calculation):</p>
+<table>
+<thead><tr><th>label $p$</th><th>target score gap $\log\frac{p}{1-p}$</th></tr></thead>
+<tbody>
+<tr><td>0.99</td><td>4.60</td></tr>
+<tr><td>0.90</td><td>2.20</td></tr>
+<tr><td>0.60 (upper clamp)</td><td>0.405</td></tr>
+<tr><td>0.55</td><td>0.201</td></tr>
+</tbody>
+</table>
+<p>The clamp bounds the score gap that any single comparison can demand at $\log 1.5=0.405$. The preference model still learns the direction of every comparison and can no longer be pushed to extreme scores by one confident label. Since the RL stage climbs those scores, a bounded reward surface leaves less room for a single feature to dominate.</p></div>
+<p>Drawing a random principle for each comparison has a similar smoothing effect, by the same result: the expected loss over random labels is minimized where $\sigma(\Delta)$ equals the mean label. If twelve of sixteen principles would give $p=0.9$ for a pair and four would give $0.2$ (invented numbers), training on random draws targets the average, $0.725$, with a score gap of $0.97$ rather than $2.20$. The authors report that this ensembling over principles makes the preference model notably more robust.</p>
+<h4>Results and the failure it produces</h4>
+<p>Crowdworkers compared model snapshots in open conversation (10,274 helpfulness and 8,135 harmlessness comparisons over 24 snapshots). At a given level of helpfulness, the constitutional RL models are judged less harmful than models trained by standard RLHF and than the SL-CAI models. They are also almost never evasive. An RLHF model tends to learn that refusing without engaging is safe, because raters rewarded it; the constitutional model explains its objection.</p>
+<p>The authors also describe over-training. Pushed too far against the AI-trained preference model, the policy becomes overly harsh toward harmful requests, or adds the same stock phrases of reassurance to its answers to most red-team prompts. The authors call it Goodharting: the preference model rewards the features of harmless answers, and the policy produces the features.</p>
+<p>The three sources can now be compared.</p>
+<table>
+<thead><tr><th></th><th>Environment (ReAct)</th><th>Execution (RLEF)</th><th>Another model (Constitutional AI)</th></tr></thead>
+<tbody>
+<tr><td>What comes back</td><td>an observation, uninterpreted</td><td>pass/fail with the failing case</td><td>a preference or a critique</td></tr>
+<tr><td>Can it be wrong?</td><td>rarely wrong, often uninformative</td><td>only through weak tests</td><td>yes, systematically</td></tr>
+<tr><td>How the model uses it</td><td>in context, by prompting</td><td>in context, and in the weights through RL</td><td>in the weights only; the final model needs no judge at run time</td></tr>
+<tr><td>Main risk</td><td>feedback read and ignored</td><td>solving the shown tests</td><td>optimizing the judge's biases</td></tr>
+</tbody>
+</table>
+
+<h3>Credit for each step (SWiRL, Goldie et al. 2025, §3–5)</h3>
+<p>RLEF gives one reward to a dialog of at most three turns. When an agent takes five or ten steps, each a search query or a calculator call, a single final reward says little about which step was good. SWiRL (Step-Wise Reinforcement Learning) gives every step its own reward from a judge model, and does the whole training offline, with no environment in the loop.</p>
+<h4>Stage 1: trajectories and filters</h4>
+<p>The base model, Gemma-2-27b, is prompted to solve multi-step problems with a tool. At each step it either calls the tool or gives its final answer, and the tool result is added to the context. This produced 50,000 trajectories from 10,000 HotPotQA questions (five per question, up to five steps, with a search tool) and 37,500 from 7,500 GSM8K questions (up to ten steps, with a calculator). A trajectory is written $\tau=(s_1,a_1,\dots,s_K,a_K)$, where $s_i$ is the entire context before step $i$ and $a_i$ is the model's response.</p>
+<p>Four training sets are built from these: no filter; <em>process</em> filter, which keeps a trajectory only if a judge (Gemini 1.5 Pro Thinking) finds every one of its steps reasonable; <em>outcome</em> filter, which keeps it only if the final answer matches the reference; and both.</p>
+<h4>Stage 2: the objective</h4>
+<p>A trajectory with $K$ steps is cut into $K$ training examples. Example $i$ has the full context $s_i$ as the prompt and one action as the completion. The objective is</p>
+$$J(\theta)=\mathbb E_{s\sim\mathcal T,\ a\sim\pi_\theta(\cdot\mid s)}\big[R(a\mid s)\big],$$
+<p>where $\mathcal T$ is the set of contexts found in the stored trajectories and $R(a\mid s)$ is a score from a generative reward model (Gemini 1.5 Pro) that sees the context and the new action. No reference answer enters $R$. The optimizer is the policy-gradient method that had been used for Gemma 2's human-feedback training; the paper gives no further detail of it. Read literally, the expectation over $a\sim\pi_\theta(\cdot\mid s)$ says that the policy generates a new action at a stored context and that this action is scored. The environment is never called during training.</p>
+<p>The paper stops at this objective. The rest of this subsection is this lesson's own analysis: the gradient of $J$, its comparison with the gradient of a full episode, and the numeric example. Compare the gradient of $J$ with that of the true objective, the expected final reward of a full episode, using the policy-gradient theorem from an earlier lesson:</p>
+$$\underbrace{\nabla J_{\text{episode}}=\sum_{t}\mathbb E_{s_t\sim\pi_\theta}\,\mathbb E_{a\sim\pi_\theta(\cdot\mid s_t)}\big[\nabla\log\pi_\theta(a\mid s_t)\,Q^{\pi_\theta}(s_t,a)\big]}_{\text{full episode}}
+\qquad
+\underbrace{\nabla J=\mathbb E_{s\sim\mathcal T}\,\mathbb E_{a\sim\pi_\theta(\cdot\mid s)}\big[\nabla\log\pi_\theta(a\mid s)\,R(a\mid s)\big]}_{\text{SWiRL}}$$
+<p>There are two substitutions. First, the contexts come from the frozen base policy rather than from the policy being trained, so the contexts that a better policy would reach are not visited. Second, the long-run value $Q^{\pi_\theta}(s,a)$, which includes everything that happens after the action, is replaced by a judge's immediate opinion $R(a\mid s)$. In these terms SWiRL is a contextual bandit with many contexts. A sufficient condition for its gradient to agree with the episode gradient, step for step, is that the contexts match and $R(a\mid s)=Q^{\pi_\theta}(s,a)+b(s)$ for some function $b$ of the context alone, since a baseline does not change the expected gradient.</p>
+<div class="ex"><p><strong>When the judge is short-sighted (invented numbers).</strong></p>
+<p>At the first step of a question the policy chooses between a broad query and a precise one, with probability 1/2 each. The judge scores the broad query 0.9 and the precise one 0.7, because the broad one looks more thorough. Under the current policy the final answer is right with probability 0.4 after the broad query and 0.8 after the precise one. For a two-action softmax with logit difference $z$ (broad minus precise), $\partial J/\partial z=\pi(1-\pi)\,(R_{\text{broad}}-R_{\text{precise}})$. SWiRL's gradient is $0.25\times0.2=+0.05$, toward the broad query. The episode gradient is $0.25\times(0.4-0.8)=-0.10$, toward the precise one. More training data does not repair this; only a judge that anticipates consequences does.</p></div>
+<p>What the substitutions buy: no tool calls during training, independent examples that can be processed in parallel, a dense signal at every step, and no exposure to the variance of a long rollout. The paper's results say that for these tasks the trade is favorable.</p>
+<h4>The filtering ablation</h4>
+<p>One would expect the outcome filter to be valuable, since it uses the correct answers. The reported accuracies when training on HotPotQA trajectories are below. They are read from the bars of the paper's Figure 4, so treat the second decimal as approximate.</p>
+<table>
+<thead><tr><th>Evaluation set</th><th>base</th><th>outcome filter</th><th>process + outcome</th><th>no filter</th><th>process filter</th></tr></thead>
+<tbody>
+<tr><td>HotPotQA</td><td>.56</td><td>.63</td><td>.66</td><td>.69</td><td>.71</td></tr>
+<tr><td>MuSiQue</td><td>.55</td><td>.54</td><td>.61</td><td>.59</td><td>.64</td></tr>
+<tr><td>CofCA</td><td>.49</td><td>.57</td><td>.55</td><td>.59</td><td>.64</td></tr>
+<tr><td>BeerQA</td><td>.58</td><td>.62</td><td>.62</td><td>.66</td><td>.72</td></tr>
+</tbody>
+</table>
+<p>Process-only filtering is best on every set. Outcome filtering alone is worse than no filtering on every set. Adding the outcome filter to the process filter always hurts. The one case in which a filter that uses the answers beats unfiltered data is process plus outcome on MuSiQue, an exception the authors note. The authors' hypothesis is that SWiRL learns from both good and bad examples, so a filter that leaves only successes removes useful contrast.</p>
+<p>Two further mechanisms are our conjecture. They are consistent with the objective as read above, and the paper neither proposes nor tests them. An outcome filter deletes whole trajectories because of the last answer, and with them the contexts of hard questions, on which the base model usually fails. The surviving contexts are the easy ones. A process filter deletes trajectories with a nonsensical step, after which the later contexts are corrupted and any action from them is hard to judge. If actions are indeed sampled afresh and scored by the judge, the filter in SWiRL selects <em>contexts</em> and nothing else. For selecting contexts, "is this a sensible situation to be in?" is the right question, and "did it end well?" is not.</p>
+<p>The process filter is also strict in a way that depends on length: if each step passed independently with probability 0.9 (an assumed figure), a five-step trajectory would survive with probability $0.9^5=0.59$.</p>
+<h4>Comparison with supervised fine-tuning, and transfer</h4>
+<p>With supervised fine-tuning on the same trajectories the ranking of the filters reverses. SFT prefers the data filtered by both process and outcome, which makes sense: SFT imitates whatever it is shown, so its data must be right. Even so, in this paper SFT ends below the base model, while SWiRL improves on it.</p>
+<table>
+<thead><tr><th>Evaluation</th><th>base</th><th>SWiRL trained on GSM8K</th><th>SWiRL trained on HotPotQA</th></tr></thead>
+<tbody>
+<tr><td>GSM8K</td><td>.65</td><td>.79</td><td>.76</td></tr>
+<tr><td>HotPotQA</td><td>.65</td><td>.71</td><td>.73</td></tr>
+<tr><td>CofCA</td><td>.54</td><td>.56</td><td>.62</td></tr>
+<tr><td>BeerQA</td><td>.59</td><td>.68</td><td>.68</td></tr>
+<tr><td>MuSiQue</td><td>.45</td><td>.49</td><td>.50</td></tr>
+</tbody>
+</table>
+<p>The notable cells are off the diagonal. Training on question answering with search improves arithmetic with a calculator, by 11 points, and training on arithmetic improves question answering. What transfers is presumably the general habit of splitting a problem and using a tool's answer. Transfer is a property of the large model in these experiments: the 2B and 9B versions improve on the training task only. About 1,000 trajectories were enough for a gain, and 100 were not.</p>
+<p>Two cautions on the numbers. Base accuracies differ between the paper's tables and figures (HotPotQA appears as .56, .65 and 58.6% for the base model), so comparisons should be made only within one table. And most scores come from a model acting as judge, on samples of a few hundred questions.</p>
+<p>SWiRL's related-work discussion places RLEF among single-step methods. The episodes in RLEF have several turns, with credit passed back through the return. The accurate contrast is terminal reward with return-to-go (RLEF) against immediate judged reward with no return-to-go (SWiRL).</p>
+
+<h3>Search over trajectories (LATS, Zhou et al. 2023, §3–5)</h3>
+<p>The papers so far improve the policy and then run it along one path. Language Agent Tree Search leaves the model fixed and spends calls at run time. It adapts Monte Carlo tree search (MCTS) to language agents. A node is a state, meaning the original input plus the actions and observations so far. An edge is a ReAct step, a thought or an action with its observation. The language model plays three parts: it proposes actions, it scores states, and it writes reflections on failures.</p>
+<h4>Six operations</h4>
+<ol>
+<li><strong>Selection.</strong> From the root, repeatedly move to the child with the highest UCT score until a leaf is reached.</li>
+<li><strong>Expansion.</strong> At the leaf, sample $n$ actions from the model, execute each in the environment, and add $n$ children with their observations. The default is $n=5$.</li>
+<li><strong>Evaluation.</strong> Give each child a value $V(s)=\lambda\,\mathrm{LM}(s)+(1-\lambda)\,\mathrm{SC}(s)$. $\mathrm{LM}(s)$ is the model's own score of the state's prospects, produced after it has seen the observation. $\mathrm{SC}(s)$ is a self-consistency score: how often the same action was sampled at this state. With $\mathrm{LM}=0.8$, $\mathrm{SC}=0.6$ and $\lambda=0.5$ the value is $0.70$; with $\lambda=0.8$ it is $0.76$.</li>
+<li><strong>Simulation.</strong> Continue from the most promising child, expanding and preferring high-valued nodes, until a terminal state. If it is a success, stop the whole search.</li>
+<li><strong>Backpropagation.</strong> Send the terminal reward $r$ up the path and update the value of every node on it.</li>
+<li><strong>Reflection.</strong> If the terminal state is a failure, ask the model what went wrong and what to try instead. The text is stored and added to the context in later iterations.</li>
+</ol>
+<p>The first five are MCTS with the learned networks replaced by prompts. The sixth has no counterpart in classical search. In MCTS a failed rollout lowers a number. Here it also produces a sentence that changes the proposal distribution in other branches, so branches are not independent.</p>
+<h4>UCT and the backup, in full</h4>
+<div class="thm"><p><strong>Definition (UCT and the backup rule).</strong> For a node $s$ with parent $p$, visit counts $N(\cdot)$ and exploration weight $w$,</p>
+$$\mathrm{UCT}(s)=V(s)+w\sqrt{\frac{\ln N(p)}{N(s)}} .$$
+<p>After a rollout that passes through $s$ and ends with reward $r$, first increase $N(s)$ by one and then set</p>
+$$V(s)\leftarrow\frac{V_{old}(s)\,\big(N(s)-1\big)+r}{N(s)} .$$
+</div>
+<p><strong>Where the bonus comes from.</strong> The paper takes UCT from the bandit literature without deriving it; the standard argument is this. If the rewards through $s$ were $n=N(s)$ independent draws in $[0,1]$ with mean $\mu$, Hoeffding's inequality gives $\Pr(\mu\ge V(s)+\varepsilon)\le e^{-2n\varepsilon^2}$. Setting $\varepsilon=w\sqrt{\ln N/n}$ makes the right-hand side $e^{-2w^2\ln N}=N^{-2w^2}$. With $w=1$ the bound is $N^{-2}$: the score is a value that the true mean exceeds only with a probability that shrinks as the parent collects visits. Choosing the largest upper bound means that a node is chosen either because it is good or because it is still uncertain, and a wrong choice of the second type corrects itself, since the visit shrinks the bonus. In LATS the assumptions do not hold exactly. Rewards change as the subtree is explored and as reflections accumulate, and the starting values come from a model's opinion. The bound is a motivation, not a guarantee.</p>
+<div class="thm"><p><strong>Result (the backup is a running mean; our remark on the paper's rule).</strong> If a node starts with $V=v_0$ and $N=1$ and then receives rewards $r_1,\dots,r_m$, its value is $\dfrac{v_0+r_1+\dots+r_m}{m+1}$.</p></div>
+<p><em>Proof.</em> By induction. After $m$ rewards $N=m+1$ and the claim says $V\cdot(m+1)=v_0+\sum_{i\le m}r_i$. The next reward sets $N=m+2$ and $V'=\big(V(m+1)+r_{m+1}\big)/(m+2)$, whose numerator is $v_0+\sum_{i\le m+1}r_i$. $\blacksquare$</p>
+<p>The paper's algorithm starts the counters at one, so this is the case that applies: the model's evaluation $v_0$ counts as exactly one observed reward. It guides the first visits and is outvoted soon after.</p>
+<div class="ex"><p><strong>Rounds of selection (invented numbers).</strong></p>
+<p>A root has three children after a few iterations, with $N(\text{root})=5$ and $w=1$; $\ln5=1.609$.</p>
+<table>
+<thead><tr><th>child</th><th>$V$</th><th>$N$</th><th>bonus</th><th>UCT, round 1</th><th>UCT, round 2 ($N(\text{root})=6$)</th><th>UCT, round 3 ($N(\text{root})=7$)</th></tr></thead>
+<tbody>
+<tr><td>A</td><td>0.60</td><td>3</td><td>0.732</td><td>1.332</td><td>1.373</td><td>1.405</td></tr>
+<tr><td>B</td><td>0.50</td><td>1</td><td>1.269</td><td><strong>1.769</strong></td><td>1.197</td><td>1.236</td></tr>
+<tr><td>C</td><td>0.20</td><td>1</td><td>1.269</td><td>1.469</td><td><strong>1.539</strong></td><td><strong>1.586</strong></td></tr>
+</tbody>
+</table>
+<p><em>Round 1.</em> B is selected, although A has the higher value, because B has been tried once. The rollout through B fails, $r=0$. Then $N(B)=2$ and $V(B)=(0.5\cdot1+0)/2=0.25$. If the root's value was $0.50$ on five visits, it becomes $(0.50\cdot5+0)/6=0.417$.</p>
+<p><em>Round 2.</em> C has the lowest value of the original three and is chosen on its bonus. Its rollout succeeds, $r=1$, so $V(C)=(0.2+1)/2=0.60$ with $N(C)=2$. In LATS a success ends the search. If the reward were instead only partial evidence, the search would continue, and in round 3 C leads. The scores of A rise from round to round without any visit to A, since $\ln N(\text{root})$ grows: no sibling is abandoned forever.</p>
+<p><em>The role of $w$.</em> With $w=0.1$ the round-1 scores are 0.673, 0.627 and 0.327, and A is chosen. With $w=2$ they are 2.065, 3.037 and 2.737, and the ranking is by visit count alone.</p></div>
+<p><strong>The untried child.</strong> As $N(s)\to0$ the bonus diverges, so UCT gives an untried child an infinite score. When a node has five fixed children this is a sensible rule: try each once. When "one more sample from the model" is always available as another child, there is always an untried child with an infinite score, and UCT would widen forever at the root and never go deeper. LATS never meets the problem: it fixes $n$ in advance, creates all $n$ children in one expansion, and starts each counter at one. That fixed width is exactly what AB-MCTS replaces.</p>
+<h4>The environment must be reversible</h4>
+<p>Search returns to an earlier node and tries something else. For a text environment this is easy: restoring a state means restoring the context, and the paper makes this observation the basis of the method. It holds for question answering over a read-only source, for a programming task, and for a simulated shop that can be reset. It fails once actions have effects: an email sent, a row deleted, an order placed. The authors list it as a limitation. The practical version is that LATS may explore only through read-only or sandboxed actions, with the final path executed once.</p>
+<h4>Results</h4>
+<table>
+<thead><tr><th>HotPotQA, GPT-3.5, 100 questions</th><th>exact match</th></tr></thead>
+<tbody>
+<tr><td>Chain of thought</td><td>.34</td></tr>
+<tr><td>ReAct</td><td>.32</td></tr>
+<tr><td>ReAct, best of $k$</td><td>.38</td></tr>
+<tr><td>Tree of Thoughts, with ReAct actions</td><td>.39</td></tr>
+<tr><td>Reflexion</td><td>.51</td></tr>
+<tr><td>RAP (MCTS for reasoning), with ReAct actions</td><td>.54</td></tr>
+<tr><td>LATS, with ReAct actions</td><td>.63</td></tr>
+<tr><td>LATS, combining chain of thought and ReAct</td><td>.71</td></tr>
+</tbody>
+</table>
+<p>These methods are told by an oracle whether an attempt is correct, and LATS stops at the first success. The figures are therefore the probability of finding a correct answer within the budget (up to 50 trajectories), not the accuracy one would get in use without the oracle. The comparison between methods is fair, since the others have the same signal, but the level is not transferable.</p>
+<p>In programming the model writes its own tests, the reward is the fraction passed, and there is no separate simulation step because each node is already a complete program. With GPT-3.5 on HumanEval, ReAct solves 56.9%, Reflexion 68.1% and LATS 83.8%; with GPT-4 LATS reaches 92.7% against 91.0% for Reflexion. On WebShop the average score is 75.9 and the success rate 38.0%, against 64.2 and 35.0% for Reflexion.</p>
+<p>The ablations on HotPotQA show which part carries the gain. Without the model's value estimate the score falls from .63 to .37, about the level of best-of-$k$ sampling. Replacing UCT by depth-first search gives .42. Dropping reflection gives .58. Changing the width gives .58 at $n=3$ and .65 at $n=10$. A tree without a useful evaluator is an expensive way to sample. The rest of this lesson keeps meeting the same dependence.</p>
+<p>The cost is $O(kn)$ sampled nodes for $k$ rollouts of width $n$. The paper reports about 173,000 tokens per solved question for LATS, against 210,000 for Tree of Thoughts and 176,500 for RAP under comparable settings. LATS is economical among tree searches and far more expensive than one ReAct run, a point that an earlier lesson makes in terms of cost per solved task.</p>
+
+<h3>Planning with parallel execution (SPRINT, Biju et al. 2025, §3–5)</h3>
+<p>Reasoning models think in one long sequence. Part of the sequence is independent work, such as checking two cases or computing two quantities, that is written one after the other only because a language model emits one token at a time. SPRINT fine-tunes a reasoning model to notice such work and hand it out. The aim is latency, at equal accuracy.</p>
+<h4>The mechanism</h4>
+<p>One model plays two parts, a planner and a pool of executors. Inference proceeds in stages. In the planning step the planner continues its reasoning and writes one or more sub-task prompts. In the parallel step each prompt goes to an executor, which has the shared context and writes its solution. In the synchronization step all solutions are appended to the context and the planner starts the next stage. The planner decides by itself when to delegate and to how many executors.</p>
+<pre>&lt;Plan_1&gt; ... &lt;prompt_1.1&gt; check the case n even &lt;/prompt_1.1&gt;
+             &lt;prompt_1.2&gt; check the case n odd  &lt;/prompt_1.2&gt; &lt;/Plan_1&gt;
+&lt;execution_1.1&gt; ... &lt;/execution_1.1&gt;     (generated in parallel)
+&lt;execution_1.2&gt; ... &lt;/execution_1.2&gt;
+&lt;Plan_2&gt; combine the two cases ... &lt;/Plan_2&gt;</pre>
+<p>The measure of latency is the number of <em>sequential tokens</em>: in each stage, the longest path through one sub-task, added over stages. If $P_{i.k}$ is the number of tokens the planner has written in stage $i$ up to the end of the $k$-th prompt and $E_{i.k}$ the length of the $k$-th execution, then</p>
+$$\text{sequential tokens}=\sum_{i}\max_k\big(P_{i.k}+E_{i.k}\big).$$
+<p>Executor $k$ can start as soon as its prompt is finished, which is why $P_{i.k}$ and not the whole plan enters.</p>
+<div class="ex"><p><strong>Counting.</strong></p>
+<p>Stage 1 has three prompts that end after 60, 100 and 140 planner tokens, and executions of 500, 300 and 420 tokens. The paths are 560, 400 and 560, so the stage costs 560. Stage 2 has a plan of 50 tokens and one execution of 200, and costs 250. The total is 810 sequential tokens and $140+1220+50+200=1610$ tokens altogether. A single chain that wrote only the four executions would need 1,420. Sequential tokens fall by 43% and total tokens rise by 13%. The prompts written for the executors are the price of delegation, and the longest branch of each stage is the limit on the gain.</p></div>
+<h4>Making the training data</h4>
+<p>No one has written such traces, so they are derived from ordinary ones. From 6,000 DeepSeek-R1 solutions of MATH problems the pipeline does the following.</p>
+<ol>
+<li><strong>Extract steps.</strong> A language model splits a trace into steps, and each step into a planning part $P$ (what will be done) and an execution part $E$ (doing it). Some steps have no execution part.</li>
+<li><strong>Find dependencies.</strong> A second model lists, for each step, which earlier steps it needs. The result is a directed acyclic graph.</li>
+<li><strong>Pack into stages.</strong> A step without parents goes in stage 1. Otherwise</li>
+</ol>
+$$\text{stage}(S)=\max_{S'\in\text{parents}(S)}\big(\text{stage}(S')+\mathbf 1[E_{S'}\ne\varnothing]\big).$$
+<p>A step must wait one stage for a parent whose execution it needs. If the parent is only a plan, it is available as soon as the planner has written it, and the child can go in the same stage. Traces are kept only if the ratio of steps to stages is at least 1.5, so the model is trained on examples in which parallelism exists. About 1,700 traces remain, and DeepSeek-R1-Distill-Qwen-7B is fine-tuned on them.</p>
+<div class="ex"><p><strong>Packing five steps.</strong></p>
+<p>$S_1$ and $S_2$ have no parents. $S_3$ needs both. $S_4$ is a planning remark that depends on $S_3$ and has no execution. $S_5$ depends on $S_4$. Stages: $S_1,S_2\to1$; $S_3\to2$; $S_4\to3$, since $S_3$ has an execution; $S_5\to3+0=3$. Five steps in three stages give a ratio of 1.67, and the trace is kept. The longest chain of executions determines the number of stages, as the critical path does in any project schedule.</p></div>
+<h4>Results</h4>
+<p>The proper control is RFT, the same base model fine-tuned on the original sequential traces of the same problems.</p>
+<table>
+<thead><tr><th></th><th>accuracy (%)</th><th>sequential tokens</th><th>total tokens</th></tr></thead>
+<tbody>
+<tr><td>MATH-500, RFT (sequential)</td><td>91.0</td><td>2,880</td><td>2,880</td></tr>
+<tr><td>MATH-500, SPRINT</td><td>92.5</td><td>2,440</td><td>3,622</td></tr>
+<tr><td>MATH-500, Skeleton-of-Thought on a reasoning model</td><td>90.8</td><td>3,836</td><td>11,538</td></tr>
+<tr><td>GPQA-diamond, RFT</td><td>50.5</td><td>7,103</td><td></td></tr>
+<tr><td>GPQA-diamond, SPRINT</td><td>51.0</td><td>6,336</td><td></td></tr>
+<tr><td>Countdown, RFT</td><td>84.9</td><td>4,917</td><td></td></tr>
+<tr><td>Countdown, SPRINT</td><td>85.9</td><td>2,284</td><td></td></tr>
+</tbody>
+</table>
+<p>On MATH the average reduction in sequential tokens is 15%, with 26% more tokens in total. The headline figure of 39% is for the longest problems. Grouped by how long the sequential model's trace is, the reductions on MATH are $-5\%$ (under 4,000 tokens, so slightly longer), 17%, 19%, and 39% (8,000 to 10,000 tokens). The longest groups reach 45% on GPQA and 65% on Countdown, a search puzzle with many independent branches.</p>
+<p>Two readings need care. The first is our remark, not the paper's: grouping by the baseline's own length favors large reductions in the top group, since a trace may be in that group because the baseline happened to be long-winded, and any second sample would tend to be shorter. The second is that the run times in the paper (for instance 74 seconds against 121 on long problems) are estimates from token counts under stated hardware assumptions, not measurements of an optimized parallel system. The claim that is well supported is the one in the table: equal accuracy, fewer sequential tokens, more total tokens. That is a trade of money for latency.</p>
+<p>SPRINT's parallel branches differ from the branches of LATS. In LATS the children of a node are <em>alternatives</em>: one good one is enough (OR). In SPRINT the executions of a stage are <em>parts</em>: all are needed (AND). ADaPT handles both.</p>
+
+<h3>Decompose only when needed (ADaPT, Prasad et al. 2024, §3–6)</h3>
+<p>There are two standard ways to give an agent a complex task. An iterative executor such as ReAct plans and acts in one stream, and gets lost in long tasks. Plan-and-execute first writes the entire plan and then runs its steps, and it breaks when one step turns out to be harder than the planner thought, because the plan does not adapt. ADaPT (As-Needed Decomposition and Planning) starts with the executor and calls the planner only on failure, for the sub-task that failed, recursively.</p>
+<pre>ADaPT(task, depth):
+    if depth &gt; d_max:            return False
+    if executor(task) succeeds:  return True        # the executor judges its own success
+    plan, logic = planner(task)                     # 3-5 abstract sub-tasks joined by AND / OR
+    results = [ADaPT(sub, depth + 1) for sub in plan]
+    return logic(results)</pre>
+<p>The executor is a ReAct-style agent with a few atomic skills. At the end it states whether the task was completed or failed, and this self-report is the only trigger for decomposition. The plans are deliberately short and abstract, since detail can be added one level down if it is needed. The logic can be AND (find a mug, then clean it, then put it down) or OR (look on the countertop, or else in the cabinet). With OR the controller stops at the first success. Results of earlier sub-tasks are passed to the next.</p>
+<h4>The arithmetic of recursion</h4>
+<p>The paper reports experiments and no model of why recursion helps. The model in this subsection is ours: the result, the example, the recursion and its threshold are a way to reason about the method, not claims of the authors.</p>
+<div class="thm"><p><strong>Result (success probabilities, under independence; our model).</strong> Suppose the executor completes a sub-task with probability $p$ and reports its result truthfully, and that a failed sub-task, when decomposed into $m$ AND-ed parts, has each part succeed with probability $x$. Then the sub-task succeeds with probability $p+(1-p)\,x^m$, and a plan of $K$ AND-ed sub-tasks with probability $\big(p+(1-p)x^m\big)^K$. Plan-and-execute gives $p^K$.</p></div>
+<p><em>Proof.</em> The sub-task succeeds either directly, with probability $p$, or by failing first and then having all $m$ parts succeed, with probability $(1-p)x^m$; the events are disjoint. The plan needs all $K$ sub-tasks. $\blacksquare$</p>
+<div class="ex"><p><strong>Five steps, each failing 20% of the time.</strong></p>
+<p>Plan-and-execute succeeds with probability $0.8^5=0.328$. For ADaPT, let a failed step be decomposed into $m=3$ parts.</p>
+<table>
+<thead><tr><th>assumption about the parts</th><th>one step</th><th>five steps</th></tr></thead>
+<tbody>
+<tr><td>no recursion (plan-and-execute)</td><td>0.800</td><td>0.328</td></tr>
+<tr><td>parts no easier than the step, $x=0.8$</td><td>0.902</td><td>0.598</td></tr>
+<tr><td>parts easier, $x=0.9$</td><td>0.946</td><td>0.757</td></tr>
+<tr><td>parts at 0.8, one more level of recursion below them</td><td>0.947</td><td>0.762</td></tr>
+</tbody>
+</table>
+<p>The cost is moderate, because decomposition is paid for only on failure. The expected number of calls per step is $1+0.2\times(1+3)=1.8$ (one execution, and with probability 0.2 one planning call and three more executions), 9 for the whole plan against 5.</p>
+<p><em>The assumption that carries the result.</em> Now let a failed execution be reported as completed with probability $f$, so that decomposition is not triggered. With $x=0.9$ the step succeeds with probability $0.8+0.2(1-f)\,0.729$, and the five-step plan with 0.757 at $f=0$, 0.700 at $f=0.1$, 0.597 at $f=0.3$ and 0.507 at $f=0.5$. At $f=1$ ADaPT is plan-and-execute again.</p></div>
+<p>Iterating the recursion shows when depth helps (still within our model, with parts no easier than the task they come from). Let $x_1=p$ be the success probability with no decomposition and $x_{d+1}=p+(1-p)x_d^{3}$ the probability when $d$ further levels are allowed, so that every part can itself be decomposed. The map $x\mapsto p+(1-p)x^3$ is increasing and $x_2\ge x_1$, so the sequence increases, and its limit is the smallest fixed point in $[0,1]$ of $x=p+(1-p)x^3$. One fixed point is $x=1$. Dividing the cubic $(1-p)x^3-x+p$ by $x-1$ leaves $(1-p)(x^2+x)=p$ for the others. For $p=0.8$ the other positive root is above 1, so the limit is 1: with enough depth every task is solved. For $p=0.4$ the root is $0.457$, and unlimited recursion lifts success only from 0.40 to 0.457. The boundary is where that root equals 1, at $2(1-p)=p$, or $p=2/3$; for $m$ parts the same argument gives $p=(m-1)/m$. This is the extinction condition of a branching process: each failure produces $m$ new tasks, and $m(1-p)$, the mean number of new failures per failure, must not exceed one. The model omits the real advantage of decomposition, that parts are easier than the whole, and the real algorithm stops at a maximum depth $d_{max}$ (3 or 4 in the experiments), so it never reaches the limit. What the model shows is that without easier parts, recursion rescues only an executor that is already good.</p>
+<h4>Results</h4>
+<table>
+<thead><tr><th>Success rate (%), GPT-3.5</th><th>ALFWorld</th><th>WebShop</th><th>TextCraft</th></tr></thead>
+<tbody>
+<tr><td>ReAct (executor only)</td><td>43.3</td><td>32</td><td>19</td></tr>
+<tr><td>Plan-and-execute</td><td>43.3</td><td>17</td><td>27</td></tr>
+<tr><td>Try again (repeat ReAct)</td><td>47.8</td><td>30</td><td>15</td></tr>
+<tr><td>Reflexion</td><td>57.5</td><td>35</td><td>32</td></tr>
+<tr><td>ADaPT</td><td>71.6</td><td>44</td><td>52</td></tr>
+</tbody>
+</table>
+<p>LATS is quoted at 38 on WebShop. ADaPT's number of model calls is comparable to that of the repeated-attempt baselines, so the gain does not come from a larger budget. TextCraft, a crafting game in which recipes nest, shows the adaptation directly. For recipes of depth 2 the success rate rises from 26.9 (ReAct) to 78.2, and the deepest level of decomposition that ADaPT used on a task averages 1.9; for depth 3 it rises from 1.8 to 38.7, with an average of 2.8. The recursion goes as deep as the task needs. It also adapts to the executor: with an executor restricted to atomic actions, success goes from 3.3 to 41.7.</p>
+<p>The self-report is the weak point, as the calculation suggests. The paper compares it with the true reward: slightly optimistic on ALFWorld and TextCraft, where success is a plain fact such as holding an object, and inflated by more than 30 points on WebShop, where a product can match a request partially. On WebShop ADaPT therefore stops too early, as the authors say. It is also the benchmark on which its margin over the best baseline is smallest (6 points over LATS, against 14 and 20 over Reflexion on the other two).</p>
+
+<h3>Wider or deeper (AB-MCTS, Inoue et al. 2025, §3–4)</h3>
+<p>The last paper states the allocation question in its title. Suppose that each answer can be scored, for instance by the fraction of public tests it passes. With a budget of $B$ model calls there are two simple policies. Repeated sampling spends all calls on fresh answers. Sequential refinement spends them all on improving the latest answer. Repeated sampling never uses feedback. Refinement is stuck if the first answer started from a wrong idea. Adaptive Branching MCTS decides at every call which of the two to do, from the scores seen so far.</p>
+<h4>The tree and the GEN child</h4>
+<p>A node is an answer with a score $r\in[0,1]$. Its children are answers produced by showing the model that answer and its feedback; the children of the root are fresh answers. There is no simulation step, since each node is a complete answer and is scored directly. The new element is that every node has an extra virtual child called GEN. Selecting GEN at a node means "generate a new child here". Selecting an existing child means moving down, where the same question is asked again. At the root, GEN is widening; choosing a child leads to deepening.</p>
+<p>UCT cannot decide this. The paper's reasons are that UCT was designed for a fixed set of arms, while GEN creates arms as the search runs, and that GEN has no children from which a score could be computed. In the terms used above: GEN has no visits, so its bonus is infinite, and unlike LATS there is no fixed $n$ that would remove it. Progressive widening, the classical remedy, permits a new child only while the number of children is below $k\,n^\alpha$ for $n$ visits. That rule looks at visit counts and not at scores: it widens on the same schedule whether the current answers are excellent or hopeless.</p>
+<h4>Thompson sampling</h4>
+<p>AB-MCTS fits at each node a Bayesian model of the score that a new answer would get under each choice. For each action $a_j$ (GEN is $a_0$) it draws one value from the posterior predictive distribution $P_N(r\mid a_j)$, and takes the action with the largest draw.</p>
+<div class="thm"><p><strong>Result (what Thompson sampling selects).</strong> If $X_j\sim P_N(r\mid a_j)$ independently and the largest is taken, action $j$ is chosen with probability $\Pr\big(X_j\gt\max_{i\ne j}X_i\big)$. With two actions with densities $f_1,f_2$ and distribution functions $F_1,F_2$ this is $\int f_1(x)\,F_2(x)\,dx$.</p></div>
+<p>The proof is one line of conditioning on $X_1=x$. The point is that an untried action causes no trouble. Its predictive distribution is the prior: wide, but proper. It is chosen often and not always, and the frequency falls as the alternatives prove good. Randomness has a second use. Several workers can draw at the same time and will spread over the tree, whereas a deterministic rule such as UCT sends them all to the same node.</p>
+<p>Everything now depends on the predictive model. The paper has two families.</p>
+<h4>AB-MCTS-A: node aggregation</h4>
+<p>At each node there are only two actions, GEN and CONT, "continue with one of the existing children". Each has its own pool of scores.</p>
+<ul>
+<li>GEN's pool is the scores of the node's <em>direct children</em>: those are the results of generating here.</li>
+<li>CONT's pool is the scores of the <em>descendants below those children</em>: the results of refining further.</li>
+</ul>
+<p>If CONT wins, a second draw among the existing children, each with the scores in its subtree, picks which one. Scores in $[0,1]$ are modeled by a Beta distribution with prior $\mathrm{Beta}(0.5,0.5)$ and the update</p>
+$$\hat\alpha=\alpha+\sum_n r_n,\qquad \hat\beta=\beta+\sum_n(1-r_n).$$
+<p>For $r_n\in\{0,1\}$ this is the conjugate Bernoulli update, and the Beta is the posterior of a success rate. For fractional scores it is a convenient recipe: the paper says that it uses the Beta directly as the distribution of the score. One consequence is that the draws concentrate. After $n$ scores with mean $\bar r$ the variance is roughly $\bar r(1-\bar r)/(n+2)$, so the distribution describes the average score of an action and not the spread of single answers.</p>
+<div class="ex"><p><strong>One full decision (the paper's example tree, our numbers).</strong></p>
+<p>The tree, the pools of scores and the new score of 0.5 follow the walk-through in the paper's appendix, which is qualitative. Every distribution, probability and mean below is computed for this lesson. The tree has three children of the root: $N_1$ with score 0.8, whose two refinements scored 0.8 and 1.0; $N_2$ with score 0.0 and no refinements; $N_3$ with score 0.2 and one refinement at 0.3.</p>
+<p><em>At the root.</em> GEN's pool is $(0.8,0.0,0.2)$: sum 1.0, complement 2.0, so $\mathrm{Beta}(1.5,2.5)$ with mean 0.375. CONT's pool is $(0.8,1.0,0.3)$: sum 2.1, complement 0.9, so $\mathrm{Beta}(2.6,1.4)$ with mean 0.650. Both standard deviations are about 0.21. Numerical integration gives</p>
+$$\Pr(\text{CONT})=\int_0^1 f_{2.6,1.4}(x)\,F_{1.5,2.5}(x)\,dx=0.81,\qquad \Pr(\text{GEN})=0.19 .$$
+<p>So the search usually goes deeper, because refinements have scored better than first drafts, and one time in five starts afresh.</p>
+<p><em>Which child.</em> The pools are $N_1:(0.8,0.8,1.0)\to\mathrm{Beta}(3.1,0.9)$, mean 0.775; $N_2:(0.0)\to\mathrm{Beta}(0.5,1.5)$, mean 0.25; $N_3:(0.2,0.3)\to\mathrm{Beta}(1.0,2.0)$, mean 0.333. A simulation with two million draws gives selection probabilities 0.86, 0.06 and 0.08. The hopeless-looking $N_2$, with a single zero, is not excluded.</p>
+<p><em>Inside $N_1$.</em> GEN's pool is $(0.8,1.0)\to\mathrm{Beta}(2.3,0.7)$, mean 0.767. CONT's pool is empty, since no refinement has been refined, so it is the prior with mean 0.5. GEN wins with probability 0.71. Suppose it does. The model writes a third refinement of $N_1$ and it scores 0.5.</p>
+<p><em>Backup.</em> The new score enters every pool to which the node belongs: $N_1$'s GEN pool, $N_1$'s own pool at the root, and the root's CONT pool, which becomes $\mathrm{Beta}(3.1,1.9)$ with mean 0.620. The root's GEN pool does not change. The probability of continuing at the root falls from 0.81 to 0.79: a mediocre refinement makes a fresh start slightly more attractive.</p></div>
+<p>The rule reacts correctly to the two extreme situations (again our numbers). If ten fresh answers all score 0, GEN's distribution is $\mathrm{Beta}(0.5,10.5)$ with mean 0.045, and it almost never beats ten refinements that average 0.5 (probability 0.003). If refinements add nothing, CONT's pool looks like GEN's, and the choice at the root is close to even.</p>
+<p>The Gaussian version uses the conjugate normal-inverse-$\chi^2$ model. With prior parameters $m,\kappa,\nu,\tau^2$ (the paper uses $0,1,1,0.1$) and $N$ scores with mean $\bar r$,</p>
+$$\hat\kappa=\kappa+N,\quad \hat\nu=\nu+N,\quad \hat m=\frac{\kappa m+N\bar r}{\kappa+N},\quad \hat\nu\hat\tau^2=\nu\tau^2+\sum_n(r_n-\bar r)^2+\frac{\kappa N}{\kappa+N}(m-\bar r)^2 .$$
+<p>On the root pools above, $\hat m$ is $0.25$ for GEN and $0.525$ for CONT, because the prior mean 0 counts as one observation of zero among four. With that prior an untried option looks poor on average, although its variance keeps it in play. (The paper's appendix describes all its priors as having mean 0.5. The printed value $m=0$ does not fit that description, and the paper does not resolve it; the numbers here use the printed value.)</p>
+<h4>AB-MCTS-M: a mixed model</h4>
+<p>Aggregation throws away which child a score came from. The second variant keeps it. At node $N$ let $j$ index the existing children, each a group containing the scores of its whole subtree. The model is a random-effects regression:</p>
+$$r=\alpha_j+\sigma_y\,\epsilon,\qquad \alpha_j=\mu_\alpha+\sigma_\alpha\,\epsilon_j,\qquad \epsilon,\epsilon_j\sim\mathcal N(0,1),$$
+<p>with priors $\mu_\alpha\sim\mathcal N(0.5,0.2^2)$, $\sigma_\alpha\sim\mathrm{HalfNormal}(0.2)$ and $\sigma_y\sim\mathrm{HalfNormal}(0.3)$. GEN is a new group with no data. The posterior is computed by MCMC at each decision. A quant reader will recognize the model: it is a panel with random group effects, and GEN is the forecast for a group not in the sample.</p>
+<p>The paper notes that the posterior of this model cannot be written down analytically and is obtained by MCMC. That is so because $\mu_\alpha,\sigma_\alpha,\sigma_y$ are unknown. Holding them fixed (written $\mu,\sigma_\alpha,\sigma_y$) gives a closed form that makes the logic visible. The result and the example after it are this lesson's simplification, a textbook normal-normal calculation, and not the algorithm the paper runs.</p>
+<div class="thm"><p><strong>Result (shrinkage, for fixed $\mu,\sigma_\alpha,\sigma_y$; our simplification).</strong> For a group with $n_j$ scores averaging $\bar r_j$, let $w_j=\dfrac{n_j\sigma_\alpha^2}{n_j\sigma_\alpha^2+\sigma_y^2}$. Then</p>
+$$\alpha_j\mid\text{data}\sim\mathcal N\big((1-w_j)\mu+w_j\bar r_j,\ (1-w_j)\sigma_\alpha^2\big),\qquad r_{new}\mid j\sim\mathcal N\big((1-w_j)\mu+w_j\bar r_j,\ (1-w_j)\sigma_\alpha^2+\sigma_y^2\big),$$
+<p>and for GEN, $r_{new}\sim\mathcal N(\mu,\ \sigma_\alpha^2+\sigma_y^2)$.</p></div>
+<p><em>Proof.</em> The prior on $\alpha_j$ has precision $1/\sigma_\alpha^2$ and the data add precision $n_j/\sigma_y^2$. The posterior precision is the sum, whose inverse is $\sigma_\alpha^2\sigma_y^2/(n_j\sigma_\alpha^2+\sigma_y^2)=(1-w_j)\sigma_\alpha^2$. The posterior mean is the precision-weighted average of $\mu$ and $\bar r_j$, with weight on $\bar r_j$ equal to $\frac{n_j/\sigma_y^2}{1/\sigma_\alpha^2+n_j/\sigma_y^2}=w_j$. A new score adds independent noise of variance $\sigma_y^2$. GEN is the case $n_j=0$, $w_j=0$. $\blacksquare$</p>
+<div class="ex"><p><strong>The same tree under the mixed model.</strong></p>
+<p>Fix $\mu=0.5$, $\sigma_\alpha=0.2$, $\sigma_y=0.3$. The groups are $N_1:(0.8,0.8,1.0)$, $N_2:(0.0)$, $N_3:(0.2,0.3)$.</p>
+<table>
+<thead><tr><th>action</th><th>$n_j$</th><th>$\bar r_j$</th><th>$w_j$</th><th>predictive mean</th><th>predictive sd</th><th>P(selected), fixed parameters</th><th>P(selected), full posterior</th></tr></thead>
+<tbody>
+<tr><td>$N_1$</td><td>3</td><td>0.867</td><td>0.571</td><td>0.710</td><td>0.327</td><td>0.50</td><td>0.72</td></tr>
+<tr><td>$N_2$</td><td>1</td><td>0.000</td><td>0.308</td><td>0.346</td><td>0.343</td><td>0.12</td><td>0.04</td></tr>
+<tr><td>$N_3$</td><td>2</td><td>0.250</td><td>0.471</td><td>0.382</td><td>0.333</td><td>0.14</td><td>0.05</td></tr>
+<tr><td>GEN</td><td>0</td><td></td><td>0</td><td>0.500</td><td>0.361</td><td>0.24</td><td>0.18</td></tr>
+</tbody>
+</table>
+<p>Both probability columns are our computations. The first draws from the four fixed-parameter predictive distributions. The last column integrates over $\mu_\alpha,\sigma_\alpha,\sigma_y$ under the paper's priors, on a numerical grid in place of MCMC; it approximates what the paper's procedure would give on this tree. The data say that scores within a group are similar and groups differ, so the posterior mean of $\sigma_y$ is about 0.19 and that of $\sigma_\alpha$ about 0.28. Group means are then trusted more, and the good group is chosen more often.</p></div>
+<p>The comparison of $\sigma_\alpha$ with $\sigma_y$ is the statistical form of "wider or deeper". If answers from different starting points differ a lot and refinements of one starting point stay close to it, the first good group is worth exploiting, and a bad group is worth leaving at once. If all the variation is within groups, starting points do not matter and GEN is no different from any child.</p>
+<p>One property of this version follows from the formulas (our observation). The predictive variance contains $\sigma_y^2$, which does not vanish however many scores a group has. The draws of AB-MCTS-M imitate single answers, not averages, so some exploration remains permanently. In the Beta version the distribution of a well-sampled action shrinks to a point.</p>
+<h4>Results</h4>
+<p>Budget 128 calls, two base models (GPT-4o / DeepSeek-V3).</p>
+<table>
+<thead><tr><th></th><th>LiveCodeBench</th><th>CodeContest</th><th>ARC-AGI</th><th>average rank</th></tr></thead>
+<tbody>
+<tr><td>Repeated sampling</td><td>37.8 / 40.7</td><td>37.9 / 43.2</td><td>15.0 / 18.6</td><td>3.5</td></tr>
+<tr><td>Sequential refinement</td><td>37.8 / 41.6</td><td>30.1 / 41.6</td><td>8.7 / 10.0</td><td>5.5</td></tr>
+<tr><td>Standard MCTS (fixed width)</td><td>36.7 / 43.2</td><td>37.5 / 43.8</td><td>9.0 / 14.0</td><td>4.2</td></tr>
+<tr><td>AB-MCTS-M</td><td>38.9 / 43.0</td><td>40.6 / 44.6</td><td>12.3 / 16.0</td><td>2.3</td></tr>
+<tr><td>AB-MCTS-A (Gaussian)</td><td>39.1 / 42.5</td><td>40.2 / 43.4</td><td>13.0 / 18.3</td><td>2.7</td></tr>
+<tr><td>AB-MCTS-A (Beta)</td><td>38.7 / 42.3</td><td>40.4 / 44.8</td><td>14.0 / 16.6</td><td>2.7</td></tr>
+</tbody>
+</table>
+<p>The averages favor adaptive branching, and the margins are small. Many differences are of one or two points, about the size of the reported uncertainty. On ARC-AGI repeated sampling is still best at 128 calls; the adaptive methods overtake it only when the budget is extended to 512, which was tested with DeepSeek-V3. On three machine-learning competitions from MLE-Bench, where an answer can be refined for a long time against a validation score, AB-MCTS-M has the best average rank, 1.3.</p>
+<p>The defensible conclusion is about robustness. Repeated sampling wins on some tasks, refinement on others, and one does not know in advance which kind of task one has. Refinement is a disaster on ARC-AGI, at 8.7 against 15.0, and adaptive branching limits the damage because it learns from the scores that depth is not paying. The two variants also search differently: in AB-MCTS-M about 90% of the non-leaf nodes have between one and three children, while AB-MCTS-A gives many nodes far more, in some cases over a hundred. Reaching depth $d$ in the aggregated version takes $d$ successive wins of CONT.</p>
+<p>All of this presumes a score that can be trusted. The authors name it as a limitation. The search maximizes the evaluator, and with a budget of hundreds of calls it will find answers that exploit the evaluator's gaps, if there are any.</p>
+<h4>The allocation question across the papers</h4>
+<table>
+<thead><tr><th>Method</th><th>Next call goes to</th><th>Decided by</th><th>What it depends on</th></tr></thead>
+<tbody>
+<tr><td>Independent sampling</td><td>a fresh attempt, always</td><td>nothing</td><td>diversity of samples, a selector at the end</td></tr>
+<tr><td>RLEF</td><td>an improvement, up to a turn limit</td><td>public tests failing</td><td>a policy trained to use the feedback</td></tr>
+<tr><td>Constitutional AI, stage 1</td><td>a revision, fixed number of rounds</td><td>a schedule</td><td>principles the model can apply</td></tr>
+<tr><td>LATS</td><td>one of $n$ alternatives at any depth</td><td>UCT on model values</td><td>the evaluator, and a reversible environment</td></tr>
+<tr><td>ADaPT</td><td>the parts of the failed sub-task</td><td>self-reported failure</td><td>honest self-reports</td></tr>
+<tr><td>SPRINT</td><td>all independent parts at once</td><td>the trained planner</td><td>independence of the parts</td></tr>
+<tr><td>AB-MCTS</td><td>fresh or refined, per call</td><td>Thompson sampling on scores</td><td>the evaluator</td></tr>
+</tbody>
+</table>
+<p>SWiRL is missing from the table because it changes the policy and not the allocation. The pattern of the last column is that every method that departs from independent sampling buys its advantage with trust in some signal, and it fails in the way that signal fails.</p>
+<p>A small example from research work: an agent is asked to reproduce a published anomaly portfolio from public data and is scored by correlation with the authors' posted return series. If first drafts score $0.2$, $0.9$ and $0.3$, the drafts differ by idea (wrong universe, wrong sorting date), $\sigma_\alpha$ is large, and it pays to refine the 0.9. If they score $0.88$, $0.90$ and $0.91$, all have the same idea and share the same missing detail; another fresh draft will probably score 0.9 again, and what helps is feedback that says <em>which months</em> disagree. The scores inform the allocation. The content of the feedback decides whether depth can work at all.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Feedback has three sources in these papers: the environment (ReAct), execution (RLEF) and another model (Constitutional AI). Placing it in the context does not ensure that the model uses it. Untrained models gain about nothing on CodeContests from a dialog with test results compared with the same number of independent attempts.</li>
+<li>RLEF trains the reaction. An episode is a dialog of up to three solutions, public tests give the feedback, the reward requires passing the private tests as well, and the return from each turn to the end is the credit. The 70B model goes from 27.5 to 40.1 at 1@3 on the test set. Random feedback removes much of the repair ability.</li>
+<li>Constitutional AI turns written principles into critiques and revisions for supervised training, and then into soft preference labels for RL. By our derivation, for a preference model trained with cross-entropy on score differences, a soft label $p$ asks for a score gap of $\log\frac{p}{1-p}$, and clamping to 40–60% caps that gap at 0.405.</li>
+<li>SWiRL rewards each step by a judge's score at stored contexts. Compared with the episode gradient (our comparison, not the paper's) it freezes the distribution of contexts and replaces the long-run value by an immediate opinion. The best filter checks the process only, and adding an outcome check lowers accuracy.</li>
+<li>LATS is MCTS with a language model as proposer, evaluator and critic. UCT adds $w\sqrt{\ln N(p)/N(s)}$ to a running mean in which the model's first evaluation counts as one observation. It needs an environment that can be returned to an earlier state, and without its evaluator it is no better than repeated sampling.</li>
+<li>SPRINT trades total tokens for sequential tokens by executing independent sub-tasks in parallel: 15% fewer sequential tokens on MATH on average, 39% on the longest problems, and 26% more tokens in total.</li>
+<li>ADaPT decomposes a sub-task only after failure. In our independence model, with five AND-ed steps at 80% each, plan-and-execute succeeds 33% of the time and one level of recursion gives 60–76%; the gain disappears as failures go unreported, and without easier parts unlimited recursion reaches certainty only if $p\ge(m-1)/m$. In the paper, the executor's self-report overstates success by more than 30 points on WebShop.</li>
+<li>UCT gives an untried child an infinite score, so it cannot weigh "generate another answer" against refining an old one. AB-MCTS gives that option a proper predictive distribution and lets Thompson sampling choose. Its advantage over simple baselines is modest in size and consists mainly in not needing to know beforehand whether width or depth suits the task.</li>
+</ul>

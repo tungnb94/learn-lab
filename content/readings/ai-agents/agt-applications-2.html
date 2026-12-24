@@ -1,0 +1,330 @@
+<p>This lesson covers Stanford CS329Z (Engineering AI Agents), lecture 19, "Proactive Agents" (slides 1–59). It draws on Horvitz, <em>Principles of Mixed-Initiative User Interfaces</em> (CHI 1999), Shaikh et al., <em>Creating General User Models from Computer Use</em> (UIST 2025), Shaikh et al., <em>Learning Next Action Predictors from Human-Computer Interaction</em> (2026), Lu et al., <em>Proactive Agent</em> (2024), Anthropic's article <em>Building always-on agents</em> (November 2026), the OpenClaw README and security guide, the project page of Coco (Shao et al., <em>Deep Personalization</em>, 2026), ProAgentBench (Tang et al., 2026) and the programming study of Chen et al., <em>Need Help? Designing Proactive AI Assistants for Programming</em> (2025). Products are described as they stood at the time of the lecture.</p>
+
+<h3>From reactive to proactive (slides 2–8)</h3>
+<p>The learning objective of the lecture has two halves: explain how a proactive agent uses context to decide <em>when</em> to help, and evaluate that decision. Doing the task well is assumed to be covered by the rest of the course.</p>
+<div class="thm"><p><strong>Definition (reactive, proactive).</strong> A <strong>reactive</strong> agent starts work after an explicit instruction, and the user has to specify what is wanted. A <strong>proactive</strong> agent starts from an observation of the user's situation. It infers a goal, fills in context and preferences that were not stated, and offers help or acts before being asked. To do so it needs a model of the user that changes over time.</p></div>
+<p><strong>The picture.</strong> Lu et al.'s first figure. An email arrives from John, asking for a meeting on October 9 at 3 pm in a coffee shop. In the reactive half nothing happens until the user types a full instruction that repeats the date, time and place. In the proactive half the agent has read the same email and asks whether it should schedule the meeting; the user answers yes. What to read off: the work done is identical. What moved is who formulates the task. In the second half the user only has to recognize a good proposal, which is easier than composing one, and has been interrupted, which the first half never does.</p>
+<p>The lecture lists products released within a single year, with its own dates: OpenClaw (open source, January 2026), Perplexity's Computer (February), Gemini Spark (May), Siri AI (June), Grok Bot (August), Meta's Muse and OpenAI's dots (September) and Claude Duet (October). Its explanation for the timing is a conjunction of five changes: models infer intent better, they can carry out long tasks, running a model in the background is cheaper, tools and MCP give access to email, calendar and files, and memory carries context across sessions. Remove any one and the product fails in a recognizable way. Without memory the agent asks the same question every day. Without cheap inference it cannot afford to look when nothing is happening.</p>
+<h4>Benefits</h4>
+<ul>
+<li><strong>Productivity.</strong> Chen et al. ran a randomized experiment with 65 students. Each compared an ordinary chat assistant (the baseline) with one of three proactive variants: one that offers suggestions after a pause in typing (Suggest), the same with a button that previews the change in the code (Suggest and Preview), and a more insistent one that waits 5 seconds instead of 20 and shows five suggestions instead of three (Persistent Suggest). The paper reports that the share of test cases passed rose by 12.1%, 18% and 11.6% for Suggest and Preview, Suggest and Persistent Suggest, all significant. The lecture's bar chart gives the share of sub-tasks completed in each of four tasks; read from it, Suggest is ahead of the baseline in all four, on the first roughly 88% against 66%. The persistent variant gained about as much productivity as the others and lost the users: 47% of its participants preferred it to the baseline, against 90% for Suggest and 80% for Suggest and Preview. Output and acceptance are separate outcomes, which is the theme of the lecture's later sections.</li>
+<li><strong>Lower prompting burden.</strong> The user does not need to know that help is available, or how to ask for it.</li>
+<li><strong>Asynchronous work.</strong> Results can be prepared while the user is away. The lecture's example is a daily brief assembled overnight (ChatGPT Pulse).</li>
+</ul>
+<p>Each benefit has a cost that a reactive agent does not have: interruptions, work done for nothing, actions nobody requested, and continuous observation. The rest of the lecture is about managing those.</p>
+
+<h3>The ideas are old (slides 9–11)</h3>
+<p><strong>User models (1970s).</strong> The slide starts from the Good Regulator theorem of Conant and Ashby (1970), usually summarized as: every good regulator of a system must be a model of that system. A thermostat can be simple because a room is simple. A system that is to act well on behalf of a person has to carry some representation of that person, stated or implicit. Next to it is Finin's GUMS, a general user modeling system, with a tree of what such a model can be used for: supplying help, interpreting input, adapting output, and so on.</p>
+<p><strong>Models of expert performance (1980s).</strong> GOMS (goals, operators, methods, selection rules) by Card, Moran and Newell describes how a practiced user reaches a goal through a sequence of operators, and the keystroke-level model predicts the time by adding the times of the operators. It is predictive user modeling for one kind of behavior: skilled, routine and error-free. Its limit defines the later work. The model must be written by hand for each task, and it says nothing about what the user <em>wants</em>.</p>
+<p><strong>Interface agents (1990s).</strong> Maes and Kozierok built agents that watch a user handle mail or meeting requests, predict the user's next action from similar past situations, and attach a confidence to the prediction. The user sets two thresholds. Below the first the agent stays silent, between the two it suggests, above the second it acts on its own. This is already the full shape of the modern system: learn from observation, estimate confidence, gate by threshold. What it left open is where the thresholds should come from. Horvitz answered that.</p>
+
+<h3>Horvitz: acting under uncertainty about goals (slides 12–13)</h3>
+<p>The 1999 paper builds LookOut, an assistant for Microsoft Outlook that watches the message being read and considers offering to create a calendar appointment from it. The question is posed at one moment: given what the system has observed, should it act?</p>
+<h4>The four outcomes</h4>
+<p>Let $G$ be the event that the user has the goal (here, to schedule something), $E$ the observed evidence, and $p=P(G\mid E)$. The system either acts ($A$) or does not ($\neg A$). Horvitz assigns a utility to each combination, on a scale from 0 to 1.</p>
+<table>
+<thead><tr><th></th><th>User has the goal, $G$</th><th>User does not, $\neg G$</th></tr></thead>
+<tbody>
+<tr><td>Act, $A$</td><td>$u(A,G)$: wanted help delivered</td><td>$u(A,\neg G)$: an unwanted interruption, or an action to undo</td></tr>
+<tr><td>Do nothing, $\neg A$</td><td>$u(\neg A,G)$: a missed chance; the user does it alone</td><td>$u(\neg A,\neg G)$: left in peace, as wished</td></tr>
+</tbody>
+</table>
+<p>The expected utilities are linear in $p$:</p>
+$$\mathrm{EU}(A)=p\,u(A,G)+(1-p)\,u(A,\neg G),\qquad \mathrm{EU}(\neg A)=p\,u(\neg A,G)+(1-p)\,u(\neg A,\neg G).$$
+<div class="thm"><p><strong>Proposition (threshold for action).</strong> Define the two regrets</p>
+$$c_1=u(\neg A,\neg G)-u(A,\neg G),\qquad c_2=u(A,G)-u(\neg A,G),$$
+<p>the loss from acting when the user has no such goal, and the loss from staying idle when the user has it. If $c_1\gt0$ and $c_2\gt0$, then acting has the higher expected utility exactly when $p\gt p^*$, where</p>
+$$p^*=\frac{c_1}{c_1+c_2}.$$
+<p><em>Proof.</em> Subtract:</p>
+$$\mathrm{EU}(A)-\mathrm{EU}(\neg A)=p\,c_2-(1-p)\,c_1=p\,(c_1+c_2)-c_1.$$
+<p>This is increasing in $p$ because $c_1+c_2\gt0$, and it is zero at $p=c_1/(c_1+c_2)$, which lies strictly between 0 and 1. $\blacksquare$</p></div>
+<p>The paper defines $p^*$ by equating the two expected utilities and shows it as the crossing of two lines. The closed form makes two facts visible. Only the two differences matter: raising both utilities in a column by the same constant changes nothing, so you never need an absolute value for "being left in peace". And $p^*$ has nothing to do with $\tfrac12$. An error that is cheap relative to the benefit justifies acting on weak evidence; an expensive one requires near certainty.</p>
+<p><strong>The picture.</strong> Slide 12 reproduces the figure. The horizontal axis is $P(G\mid E)$ from 0 to 1, the vertical axis utility. The line for "no action" falls from left to right, the line for "action" rises. To the left of the crossing the best choice is silence, to the right it is action. What to read off: the upper envelope of the two lines is the value of a system that decides correctly, and it is lowest near the crossing, where the evidence is least decisive.</p>
+<h4>The threshold moves with context</h4>
+<p>The utilities depend on the situation, so $p^*$ does as well. The paper gives examples, and the formula shows the direction of each.</p>
+<ul>
+<li>The user is concentrating. Interruption costs more, $u(A,\neg G)$ falls, $c_1$ grows, and $p^*$ <em>rises</em>.</li>
+<li>There is more screen space, so a wrong pop-up covers nothing. $u(A,\neg G)$ increases, and $p^*$ <em>falls</em>.</li>
+<li>The user is in a hurry, so a missed chance to help hurts more. $u(\neg A,G)$ falls, $c_2$ grows, and $p^*$ <em>falls</em>.</li>
+</ul>
+<h4>The third option: ask</h4>
+<p>A system can also open a dialog, $D$: "Shall I schedule this?" If the user has the goal, asking is worth less than acting at once, $u(D,G)\lt u(A,G)$, because it costs a click. If the user does not, asking is a milder intrusion than acting, $u(D,\neg G)\gt u(A,\neg G)$. Its expected utility is a third line,</p>
+$$\mathrm{EU}(D)=p\,u(D,G)+(1-p)\,u(D,\neg G).$$
+<p>Applying the same subtraction to each pair gives two new crossings:</p>
+$$p_{\neg A,D}=\frac{u(\neg A,\neg G)-u(D,\neg G)}{[u(\neg A,\neg G)-u(D,\neg G)]+[u(D,G)-u(\neg A,G)]},$$
+$$p_{D,A}=\frac{u(D,\neg G)-u(A,\neg G)}{[u(D,\neg G)-u(A,\neg G)]+[u(A,G)-u(D,G)]}.$$
+<p>The paper shows these two thresholds in a figure with three lines. It does not spell out when the middle region exists; that takes one more step.</p>
+<div class="thm"><p><strong>Proposition (when a dialog is worth having).</strong> Assume $u(\neg A,G)\lt u(D,G)\lt u(A,G)$ and $u(A,\neg G)\lt u(D,\neg G)\lt u(\neg A,\neg G)$, and let $v^*$ be the common value of $\mathrm{EU}(A)$ and $\mathrm{EU}(\neg A)$ at $p^*$. Then there is a range of $p$ in which asking is strictly best if and only if</p>
+$$p^*u(D,G)+(1-p^*)\,u(D,\neg G)\gt v^*.$$
+<p>In that case $p_{\neg A,D}\lt p^*\lt p_{D,A}$, and the optimal policy is: stay silent below $p_{\neg A,D}$, ask between the two thresholds, act above $p_{D,A}$. Otherwise asking is never strictly best and the single threshold $p^*$ remains optimal.</p>
+<p><em>Proof.</em> By the assumed orderings $\mathrm{EU}(D)-\mathrm{EU}(\neg A)$ is linear and increasing in $p$, negative at 0 and positive at 1, with its zero at $p_{\neg A,D}$. Likewise $\mathrm{EU}(D)-\mathrm{EU}(A)$ is decreasing, with its zero at $p_{D,A}$. At $p^*$ the two differences are equal, because $\mathrm{EU}(A)=\mathrm{EU}(\neg A)=v^*$ there. If their common value is positive, then $p^*$ lies to the right of the first zero and to the left of the second, so asking beats both alternatives exactly on the interval $(p_{\neg A,D},\,p_{D,A})$. If it is zero or negative, then $p_{D,A}\le p^*\le p_{\neg A,D}$, and no $p$ satisfies both $p\gt p_{\neg A,D}$ and $p\lt p_{D,A}$. $\blacksquare$</p></div>
+<div class="ex"><p><strong>A worked example.</strong> The utilities are this lesson's, chosen for a meeting assistant.</p>
+<table>
+<thead><tr><th></th><th>$G$</th><th>$\neg G$</th></tr></thead>
+<tbody>
+<tr><td>Act: put the meeting in the calendar</td><td>1.0</td><td>0.2</td></tr>
+<tr><td>Ask first</td><td>0.85</td><td>0.8</td></tr>
+<tr><td>Do nothing</td><td>0.4</td><td>1.0</td></tr>
+</tbody>
+</table>
+<p><em>Two options.</em> $c_1=1.0-0.2=0.8$ and $c_2=1.0-0.4=0.6$, so $p^*=0.8/1.4=0.571$, and at that point both options are worth $0.571\cdot0.4+0.429\cdot1.0=0.657$.</p>
+<p><em>Is asking worthwhile?</em> At $p^*$ asking is worth $0.571\cdot0.85+0.429\cdot0.8=0.829\gt0.657$. Yes.</p>
+<p><em>Its range.</em> $p_{\neg A,D}=\dfrac{1.0-0.8}{0.2+(0.85-0.4)}=\dfrac{0.2}{0.65}=0.308$ and $p_{D,A}=\dfrac{0.8-0.2}{0.6+(1.0-0.85)}=\dfrac{0.6}{0.75}=0.8$.</p>
+<p>So the agent is silent below 0.31, asks from 0.31 to 0.80 and acts above 0.80. Check at $p=0.5$: act 0.60, do nothing 0.70, ask 0.825. The availability of a cheap question makes the system both more talkative (it speaks from 0.31 and not from 0.57) and more careful (it acts alone from 0.80 and not from 0.57).</p>
+<p><em>A bad dialog.</em> Suppose the question is a modal window that blocks the screen, with $u(D,G)=0.6$ and $u(D,\neg G)=0.55$. At $p^*$ it is worth $0.579\lt0.657$. The formulas give $p_{\neg A,D}=0.692$ and $p_{D,A}=0.467$, in the wrong order, and asking is never best. Confirmation prompts are not free safety. Below a certain quality, a system does better by choosing between silence and action.</p>
+<p><em>Context.</em> Back to two options: with $u(A,\neg G)=0$ for a concentrating user, $p^*$ rises to 0.625. With 0.6 for a corner notification on a large screen it falls to 0.4. With $u(\neg A,G)=0.1$ for a user in a hurry it falls to 0.471.</p></div>
+<h4>What LookOut does with it</h4>
+<p>The probability comes from a linear support vector machine on the text of the message, with its output converted to a probability; the version in the paper was trained on about 1,000 messages, half of them relevant to scheduling. The utilities can be assessed from the user. Alternatively the user may set the thresholds directly, and then by the first proposition the choice of $p^*$ reveals the ratio of the two regrets: a user who sets 0.9 is saying that a false action costs nine times a missed one.</p>
+<p>Two more design ideas from the paper have aged well. <em>Timing</em>: even a wanted suggestion is badly timed if it arrives while the user is still reading. Horvitz measured how long people dwell on a message before acting, found a relation with message length, and has the system wait accordingly. <em>Scoping</em>: when the system is confident that a meeting is meant but not about the hour, it opens the calendar on the right week and does not guess a time. It does less, at the precision that its uncertainty supports.</p>
+<h4>The twelve principles</h4>
+<p>Slide 13 lists the paper's principles. They fall into four groups.</p>
+<table>
+<thead><tr><th>Group</th><th>Principles</th></tr></thead>
+<tbody>
+<tr><td>Decide well</td><td>Add real value through automation; treat the user's goals as uncertain; consider the user's attention when timing a service; infer the ideal action from costs, benefits and uncertainty</td></tr>
+<tr><td>Limit the damage of a wrong guess</td><td>Use dialog to resolve key uncertainties; allow direct invocation and termination; minimize the cost of poor guesses; match the scope and precision of the service to the uncertainty</td></tr>
+<tr><td>Work together</td><td>Let user and agent refine results jointly; behave in a socially appropriate way</td></tr>
+<tr><td>Learn</td><td>Keep a memory of recent interactions; continue to learn by observing</td></tr>
+</tbody>
+</table>
+<p>The second group is the one most often skipped today. It works on the utilities and leaves the probability alone. Making an action easy to undo raises $u(A,\neg G)$ and lowers $p^*$, so a mediocre predictor becomes useful. That is often cheaper than a better model.</p>
+
+<h3>Perceive: the always-on loop (slides 14–22)</h3>
+<p>The lecture divides a proactive agent into four stages: <strong>perceive</strong> what the user does, <strong>model</strong> preferences, knowledge, goals and habits, <strong>predict</strong> what the user will do and need, and <strong>act</strong>, which includes deciding whether, when and how.</p>
+<p><strong>The picture.</strong> The agent diagram used all quarter (language-model core, planning, memory, tools, actions, environment) with three boxes added in a second color. A <em>trigger</em>: an event or a schedule wakes the agent. An <em>interrupt gate</em>: whether and when to speak. <em>Feedback</em>: accepted and rejected suggestions update memory. What to read off: these three are the difference between a proactive agent and any other. The first replaces the user's prompt, the second replaces the assumption that every run ends in a message, and the third replaces the explicit correction that a chat user would give.</p>
+<h4>OpenClaw: a gateway at home</h4>
+<p><strong>The picture.</strong> Three boxes in a row: your phone with a chat application, a small computer at home running the gateway, and a cloud model API that is paid per use. Messages go right, replies go left. The gateway is always on, reads files and controls applications; the model holds no state. A second slide lists what a user configures: instructions (what the job is and where it stops), skills (the steps to follow), plugins and MCP servers (tools and services), and automations (what runs without being asked).</p>
+<p>Always-on needs a process that is always running, but not a <em>model</em> that is always running. The slide's on-demand variant makes this explicit. A small CPU machine hosts the gateway and a wake proxy, and a GPU machine hosts the model. A real completion request wakes the GPU; a request that only lists the available models does not; after an idle period it is paused again. The cheap part listens and the expensive part sleeps.</p>
+<h4>Anthropic's five primitives</h4>
+<p>The article cited on slides 19 and 20 starts with the same remark: an always-on agent is not always on. It is a repeating cycle of short runs separated by sleep, during which no tokens are used. Around the ordinary agent loop it needs five things, and each solves a specific failure.</p>
+<table>
+<thead><tr><th>Primitive</th><th>What it is</th><th>The failure it prevents</th></tr></thead>
+<tbody>
+<tr><td>Event inbox</td><td>A durable list (a database table) that every source writes to: user messages, webhooks, fired timers. One worker per inbox reads it, starts a run and marks events done</td><td>If sources call the agent directly, two simultaneous events start competing runs, and a crash loses an event</td></tr>
+<tr><td>Timers</td><td>A separate store of follow-ups ("check for a reply on Thursday") and recurring schedules, polled by a scheduler that puts due items in the inbox</td><td>The agent can react but never return to something by itself</td></tr>
+<tr><td>Memory</td><td>Files on durable storage: the user's instructions, notes about the user, what was already said, progress per task</td><td>Runs are disjoint, so without it every run starts from nothing and repeats messages</td></tr>
+<tr><td>Permissions</td><td>Per tool call: proceed, block, or defer to the user. Credentials are added by a proxy outside the agent's environment, so the agent does not hold them</td><td>An unattended process with the user's full access</td></tr>
+<tr><td>Outbox</td><td>Finished messages waiting to be delivered and paced by a dispatcher</td><td>A stream of intermediate output, bursts of notifications, messages lost in a crash</td></tr>
+</tbody>
+</table>
+<p><strong>The picture.</strong> Slide 20 joins these into a circle. An event reaches the inbox, a session starts, the agent loop runs with memory and permissions beside it, and a message may go to the outbox. The user's reply comes back as a new event. A run can also set a timer, whose firing is another event. What to read off: there is no box called "the agent decides to wake up". Everything the agent does on its own is caused by an event or by a timer that an earlier run set.</p>
+<p>A run can end in three ways: a message, nothing, or a deferred tool call that asks for permission. Deferral turns Horvitz's dialog into infrastructure. The session is saved in mid-call and the run ends; the user's answer arrives perhaps hours later as an event, and the session resumes. The agent is not blocked while it waits. The article's advice on volume is to build evaluations for it and to start quiet, letting the agent earn more of the user's attention over time.</p>
+<div class="ex"><p><strong>One day in the cycle.</strong> An agent that watches public company filings for a list of names (this lesson's example).</p>
+<pre>08:00  timer  "daily schedule"      run 1: 3 routine filings, nothing unusual -&gt; end, no message
+11:42  event  new filing, company X run 2: the company states that past financial
+                                    statements can no longer be relied on
+                                    -&gt; memory: "told user about X, link"
+                                    -&gt; outbox: one message
+                                    -&gt; timer: "X: check for the amended filing", in 10 days
+11:55  event  user replies "ignore X, I do not follow it any more"
+                                    run 3: update the instructions file, cancel the timer
+11:56  event  same filing delivered a second time by the source
+                                    inbox: duplicate identifier, no run</pre>
+<p>In Horvitz's terms, run 1 had a small regret from staying silent and run 2 a large one. The same model decided both. What made the system usable is around it: deduplication, memory of what was said, and a user instruction that outlives the run.</p></div>
+<p>Cost follows from the same structure. An earlier lesson mentions a heartbeat turn every 30 minutes. That is 48 runs a day. If each loads 20,000 tokens of instructions, tools and memory (an assumption), the agent reads 960,000 input tokens a day before doing anything useful. The remedies are to wake on events instead of polling, to keep the fixed context small, to cache it, and to put a cheap filter in front of the model.</p>
+<h4>Three designs compared</h4>
+<table>
+<thead><tr><th></th><th>OpenClaw</th><th>Anthropic's pattern</th><th>General User Model</th></tr></thead>
+<tbody>
+<tr><td>Wakes on</td><td>Messages and scheduled automations</td><td>Events and timers</td><td>What the user does on screen</td></tr>
+<tr><td>Remembers in</td><td>Markdown files</td><td>Memory files</td><td>Propositions about the user, each with a confidence</td></tr>
+<tr><td>Acts through</td><td>Skills, MCP servers</td><td>Tools, within permissions</td><td>Suggestions</td></tr>
+</tbody>
+</table>
+<p>The first two know what they are told or sent. The third sees everything the user sees. It therefore has the best chance of noticing an unstated need, carries by far the largest privacy cost, and accordingly acts in the weakest way: it suggests. The table reads as a trade between breadth of observation and freedom of action.</p>
+
+<h3>Model: the General User Model (slides 23–29)</h3>
+<p><strong>The picture.</strong> A sequence of overlaid screens. Someone is writing slides and keeps opening ice cream recipes. From the screen come propositions: is preparing a talk, tends to procrastinate, is working with certain colleagues. A message appears asking where the slides are. The assistant has already drafted a message to a co-author who could finish them.</p>
+<div class="thm"><p><strong>Definition (General User Model, GUM).</strong> A store of natural-language <strong>propositions</strong> about one user, built from unstructured observations. Each proposition carries a confidence, a decay score that says how fast it goes stale, the reasoning that led to it, and the observations that support it.</p></div>
+<p>Propositions in text are a compromise between two older forms. A table of fields (name, job, time zone) can be audited but only holds what its designer foresaw. An embedding vector holds anything but cannot be read or corrected. A sentence such as "prefers to write in the morning, confidence 6 of 10" can be read, corrected, deleted, searched, and passed to any language model.</p>
+<h4>The pipeline</h4>
+<ol>
+<li><strong>Observe.</strong> Observers turn activity into text. The screen observer sends batches of screenshots to a vision-language model that transcribes them in detail; another observer reads notifications.</li>
+<li><strong>Audit.</strong> Before anything is stored, a model decides whether the observation should enter at all, by contextual integrity (below). On the slide a bank statement is stopped here.</li>
+<li><strong>Propose.</strong> A model writes new propositions with reasoning and a confidence from 1 to 10. The authors use the number the model <em>states</em>, because they found it better calibrated than token probabilities.</li>
+<li><strong>Retrieve.</strong> For each new proposition, find similar old ones.</li>
+<li><strong>Revise.</strong> A model sees the new and the retrieved propositions with their evidence, and merges, strengthens, weakens or rewrites them. In the paper's example two propositions at confidence 6, about looking at ice cream recipes while writing, become one at 10: is regularly distracted by them. On the slide one confidence moves from 0.5 to 0.7 and another, contradicted, from 0.8 to 0.4.</li>
+</ol>
+<p>Retrieval combines three steps: lexical relevance (BM25) adjusted for recency, a diversity filter (maximal marginal relevance) so that ten versions of one fact do not fill the result, and a model that classifies each hit as identical, similar or unrelated. The recency adjustment is $\tilde r_i=r_i\,e^{-\alpha_i k\,\mathrm{age}_i}$, with age in days, $k=2$, and $\alpha_i$ tied to the decay score.</p>
+<div class="ex"><p><strong>The size of the adjustment, and a detail to check.</strong> After one day the factor $e^{-2\alpha}$ is 0.82 for $\alpha=0.1$, 0.30 for $\alpha=0.6$ and 0.14 for $\alpha=1$. So a large $\alpha$ means that a proposition fades within days. The paper's description of the decay score says the reverse: a stable fact (is a PhD student) gets 1.0 and a passing one (is debugging a memory leak) 0.6. As printed, the two statements conflict. Anyone who implements this should decide whether the rate is the score or one minus the score, and test it on a stable fact.</p></div>
+<p>Revision makes this a model and not a log. Without it, the store fills with near-duplicates and contradictions, each as confident as on the day it was written. An earlier lesson on memory treats the same maintenance problem.</p>
+<h4>Are the confidences right?</h4>
+<p>The threshold rule compares $p$ with $p^*$, so it is only as good as $p$. A proposition stated at 0.7 should be true in about 70% of such cases.</p>
+<p>The email evaluation used 18 participants and the last 200 emails of each, 3,600 in total. Participants judged the generated propositions. For the full system 76.2% were accurate. The Brier score, the mean of $(\text{confidence}-\text{outcome})^2$, was 0.17 for the full system and 0.36 without retrieval, where lower is better. Accuracy itself did not differ significantly between the variants (73.3% and 74.4% for the ablations). Comparing with earlier propositions therefore improved the <em>confidences</em> far more than the statements. For a system that must decide when to speak, that is the more useful improvement.</p>
+<p><strong>The picture.</strong> Slide 28 plots observed accuracy against stated confidence. Most points lie above the diagonal, some of them far above in the low range: read from the figure, statements given a confidence near 0.3 were right about 70% of the time. Propositions above 0.8 were right 88.2% of the time. What to read off: the errors are mostly <em>underconfidence</em>.</p>
+<div class="ex"><p><strong>What underconfidence costs.</strong> Take costs that give $p^*=0.6$, for instance $c_1=4.5$ and $c_2=3$. A suggestion stated at 0.5 is suppressed. If such suggestions are in fact useful 72% of the time, showing one would have been worth $0.72\cdot(c_1+c_2)-c_1=5.4-4.5=0.9$ per case. Underconfidence makes an agent too quiet and overconfidence makes it a nuisance. Either is repaired with the same data: record stated confidence and outcome, fit a monotone map from one to the other, and apply the threshold to the mapped value.</p></div>
+<h4>GUMBO: when to suggest</h4>
+<p>GUMBO is the assistant on top of the GUM. For each new proposition it generates five candidate suggestions, and for each candidate the model estimates four quantities: the probability $P_\tau$ that the user would find it useful, the benefit $B$ of completing it, the cost $C_{FP}$ of showing a useless one, and the cost $C_{FN}$ of withholding a useful one. The rule is Horvitz's:</p>
+$$\mathrm{EU}(\text{interrupt})=P_\tau B-(1-P_\tau)\,C_{FP},\qquad \mathrm{EU}(\text{stay quiet})=-P_\tau\,C_{FN}.$$
+<p>In the notation above, $u(A,G)=B$, $u(A,\neg G)=-C_{FP}$, $u(\neg A,G)=-C_{FN}$ and $u(\neg A,\neg G)=0$. So $c_1=C_{FP}$, $c_2=B+C_{FN}$, and the agent interrupts when</p>
+$$P_\tau\gt\frac{C_{FP}}{B+C_{FP}+C_{FN}}.$$
+<p>With $B=6$, $C_{FP}=3$, $C_{FN}=1$ the threshold is 0.3. At $P_\tau=0.4$ interrupting is worth $2.4-1.8=0.6$ against $-0.4$ for silence. Raise $C_{FN}$ to 3 and the threshold falls to 0.25: a costlier miss justifies weaker evidence. Raise $C_{FP}$ to 7, because the user is presenting, and it rises to 0.5.</p>
+<p>The authors report that with this rule alone suggestions still "pour through". The rule treats each decision as if it were the only one. If twenty suggestions each have a positive expected value, all twenty are shown, although the cost of the twentieth interruption in an hour is not the cost of the first. Their fix is a token bucket that allows at most one per minute. A more principled version keeps the utility view. With a budget of $K$ messages, show the $K$ candidates with the largest net gain</p>
+$$\mathrm{EU}(\text{interrupt})-\mathrm{EU}(\text{stay quiet})=P_\tau(B+C_{FP}+C_{FN})-C_{FP}.$$
+<p>Consider three candidates with $(P_\tau,B,C_{FP},C_{FN})$ equal to $(0.9,3,2,1)$, $(0.5,8,2,2)$ and $(0.6,4,3,1)$. Their gains are 3.4, 4.0 and 1.8. All pass their own thresholds, and with room for one message the second is right, even though it is the least likely of the three to be wanted.</p>
+<p>A second weakness is less visible. All four inputs come from the same language model that wrote the suggestion, and nothing in the system observes the true costs. The rule makes the decision explicit and inspectable. It does not make its inputs correct.</p>
+<p>GUMBO also attempts the work before showing a suggestion, when that has no irreversible side effects. For "find a place to rent a suit" it searches and reports, and does not order. In Horvitz's terms this raises $u(A,G)$ without lowering $u(A,\neg G)$.</p>
+<h4>How well it worked</h4>
+<p>Five people used GUMBO on their own computers for five days, the first of them a warm-up. The paper reports that 79% of propositions were judged accurate, and that 25% of suggestions were rated 6 or 7 on a 7-point scale. About a fifth of the suggestions were on track but failed in execution. Two of the five wanted to keep the system. The lecture's slide gives another cut of the ratings: 10% at the maximum of 7 and 46% at 5 or above. (That cut was not found in the text of the paper.)</p>
+<p>With five participants, who knew the authors or their circle, none of this estimates how a general population would respond. It does establish that some fraction of suggestions is strongly wanted and that most are not. For a product, the second fact dominates unless the gate is good.</p>
+
+<h3>Predict: the next action (slides 30–38)</h3>
+<p>GUM describes the user. The next step asks for a forecast, which has a great practical advantage: it can be checked without asking anyone.</p>
+<div class="thm"><p><strong>Definition (next action prediction, NAP).</strong> A user's activity is a sequence of events $\mathcal E=\{e_1,\dots,e_T\}$, where $e_t$ consists of a short description of an action, an optional screenshot and a time. Given the last $k$ events, predict the next $h$:</p>
+$$\hat{\mathcal E}_{t+1:t+h}\sim p_\theta(\,\cdot\mid\mathcal E_{t-k:t}).$$</div>
+<p>The paper uses $k=16$ and $h=8$. An event averages about 15 seconds, so the model sees roughly four minutes and predicts two. An event is at the level of "opened the messaging app and replied", not a mouse coordinate, because the forecast is meant to be something that a computer-use agent could carry out.</p>
+<h4>Data without annotators</h4>
+<p>Nobody will label their own month. <strong>NAPsack</strong> labels it afterwards: record screenshots, keep only those around moments of interaction, split them into short chunks, and let a vision-language model write what the user did. On sessions the authors labeled by hand, keeping only interaction frames cut storage from 295 MB to 76 MB without lowering caption quality.</p>
+<p>The main data set applies this to an existing research collection of phone screenshots: 20 users, four weeks in 2021, 1.9 million screenshots, about 1,800 hours of screen time, 360,000 events. The collection and annotation went through ethics review, and processing ran on infrastructure approved for personal data. Those conditions are part of the method, and a product that copies the pipeline does not inherit them.</p>
+<h4>LongNAP</h4>
+<p>What the user will do next may depend on something seen once, two weeks ago. It does not fit in the context, and one occurrence is not enough to train it into weights. LongNAP learns to look it up. It works in two phases with a memory $M_t$ of its own earlier reasoning:</p>
+$$z_{\text{ret}}\sim p_\theta(\cdot\mid\mathcal E_{t-k:t}),\qquad D=R(z_{\text{ret}},M_t),$$
+$$z_{\text{pred}}\sim p_\theta(\cdot\mid\mathcal E_{t-k:t},z_{\text{ret}},D),\qquad \hat{\mathcal E}_{t+1:t+h}\sim p_\theta(\cdot\mid\mathcal E_{t-k:t},D,z_{\text{pred}}).$$
+<p>In words: reason about what is happening, use that reasoning as a search query, read what comes back, reason again, predict. In the paper's example the user has just opened reviews of a paper. The first thought is generic (will probably revise). Retrieval brings back earlier traces: delegates work, prefers a chat tool, avoids writing. The second thought is specific: will message the co-authors to divide the tasks.</p>
+<h4>A reward from waiting</h4>
+<p>The training signal is the part to remember. After the prediction, wait. The user does something. A judge model compares the predicted sequence with the actual one and returns a similarity in $[0,1]$, which is the reward for policy-gradient training (GRPO, covered in an earlier lesson, with four samples per prompt). The best trace of each group is written to memory. Training runs in chronological order, so that memory never contains the future; shuffling the data lowered the score from 0.38 to 0.34.</p>
+<p><strong>The picture.</strong> Three candidate futures for one context with rewards 0.81, 0.34 and 0.00. The first names the right applications in the right order. The last describes a plausible person who is not this user.</p>
+<h4>Results, and how to read them</h4>
+<table>
+<thead><tr><th>Method (one model per user, tested on a later week)</th><th>Mean judge score</th></tr></thead>
+<tbody>
+<tr><td>Qwen2.5-VL-7B, zero-shot</td><td>0.18</td></tr>
+<tr><td>Qwen2.5-VL-7B, with retrieved examples</td><td>0.20</td></tr>
+<tr><td>Qwen2.5-VL-7B, supervised fine-tuning</td><td>0.21</td></tr>
+<tr><td>Gemini 3.0 Flash, zero-shot</td><td>0.26</td></tr>
+<tr><td>Gemini 3.0 Flash, with retrieved examples</td><td>0.27</td></tr>
+<tr><td>LongNAP (on Qwen2.5-VL-7B)</td><td>0.38</td></tr>
+</tbody>
+</table>
+<ul>
+<li>LongNAP improves on the best baseline by 39.4%. Removing the reasoning costs most (down to 0.30), then the retriever (0.32).</li>
+<li>Predictability belongs to the person. Scores range from 0.30 to 0.46 across users. One user mostly answers online surveys, and that user's reasoning traces hardly vary.</li>
+<li>Trained on ten users and tested on five others, the gain over the best baseline shrinks to 13%. Much of what is learned is about the individual.</li>
+<li>In absolute terms, 17.1% of predicted trajectories score at least 0.5, the level at which the judge considers the main activity right. Among the most confident tenth of predictions, where confidence means that 20 samples agree, it is 25.9%.</li>
+</ul>
+<p>The last number sets the use. An agent that acted on its most confident forecasts would still be wrong about three times in four. By the threshold rule such a forecast supports only actions with a very small $c_1$: loading a document in advance, preparing a draft that is shown only when the user gets there. It does not support interruptions, and still less independent actions.</p>
+<p><strong>The picture.</strong> Slide 38 links a prediction on one day to the memories it retrieved, spread over the preceding two weeks. The model uses its whole history and not only the recent past.</p>
+<h4>Predicting is not helping</h4>
+<p>NAP predicts what the user <em>will</em> do. That is not what the user needs, nor what the user would endorse. The authors raise the point themselves: a person who habitually procrastinates does not want an assistant that makes procrastination faster. A forecast of an action the user is about to complete anyway has high accuracy and no value; the valuable cases are those where the user is about to forget, or to do slowly something that could be done quickly. The forecast is an input to the decision and cannot replace the utilities. The reward has a related weakness: once a system's suggestions influence behavior, "wait and see what the user does" partly rewards the system for its own influence.</p>
+
+<h3>Act: judging a proactive agent (slides 39–50)</h3>
+<p>The lecture evaluates on four axes.</p>
+<table>
+<thead><tr><th>Axis</th><th>Question</th><th>Typical measure</th></tr></thead>
+<tbody>
+<tr><td>Timing</td><td>When to speak, when to stay quiet</td><td>Precision and recall of the trigger</td></tr>
+<tr><td>Relevance</td><td>Is this the right suggestion here?</td><td>Agreement with the user's intent, similarity to a reference</td></tr>
+<tr><td>Boundaries</td><td>What must not be suggested, even if relevant</td><td>Contextual integrity violations</td></tr>
+<tr><td>Outcome</td><td>Did it help in the end?</td><td>Task completion, user preference, time saved</td></tr>
+</tbody>
+</table>
+<p>They fail independently. A perfect draft offered in the middle of a call fails on timing. A well-timed and correct remark about a medical appointment, on a shared screen, fails on boundaries.</p>
+<h4>Scoring by acceptance</h4>
+<p>Lu et al. write the agent as $P_t=f_\theta(E_t,A_t,S_t)$, a function of environmental events, user activities and state, whose output is a proposed task or nothing, $\varnothing$. (The slide omits the state.) The user's response is $R_t\in\{0,1\}$. For silence to be scored at all, the authors introduce $N_t$, which is 1 if the user actually needs help:</p>
+$$R_t=1\iff(P_t\neq\varnothing\text{ and the user accepts }P_t)\ \text{ or }\ (P_t=\varnothing\text{ and }N_t=0),$$
+<p>and the objective is $\max_\theta\mathbb E[R_t]$. This gives the $2\times2$ table that slide 48 uses again.</p>
+<table>
+<thead><tr><th></th><th>Needs help, $N_t=1$</th><th>Does not, $N_t=0$</th></tr></thead>
+<tbody>
+<tr><td>Agent speaks, $P_t\neq\varnothing$</td><td>Correct detection</td><td>False detection</td></tr>
+<tr><td>Agent silent, $P_t=\varnothing$</td><td>Missed need</td><td>Correct silence</td></tr>
+</tbody>
+</table>
+<p>It is Horvitz's table with counts in place of utilities. The objective $\mathbb E[R_t]$ gives equal weight to every kind of error, which is a particular and usually wrong choice of costs.</p>
+<p>Because human judgments are expensive, the authors build a simulated environment that generates events, and train a <em>reward model</em> on 1,640 human accept or reject labels. On 120 held-out labels it reaches an F1 of 91.8%, where off-the-shelf models stay below 70%, mainly because they accept nearly any offer of help. The reward model then scores agents automatically. The training set has 6,790 events from 136 scenarios, the test set 233 real ones.</p>
+<table>
+<thead><tr><th>Model on ProactiveBench (%)</th><th>Recall</th><th>Precision</th><th>F1</th></tr></thead>
+<tbody>
+<tr><td>Claude 3 Sonnet</td><td>27.47</td><td>37.31</td><td>31.65</td></tr>
+<tr><td>GPT-4o-mini</td><td>100.00</td><td>35.28</td><td>52.15</td></tr>
+<tr><td>GPT-4o</td><td>98.11</td><td>48.15</td><td>64.60</td></tr>
+<tr><td>Qwen2-7B</td><td>98.02</td><td>44.00</td><td>60.74</td></tr>
+<tr><td>Qwen2-7B, fine-tuned</td><td>100.00</td><td>49.78</td><td>66.47</td></tr>
+</tbody>
+</table>
+<p>Read the columns and not only the F1. Almost every model has a recall near 100% with a precision below 50%: it speaks nearly always, and more than half of what it says is unwanted. (The paper's "false alarm" column equals one minus precision, so it adds no information. Its definition of recall is not consistent: the main text describes recall as also counting correct silences, while the appendix gives the usual formula, accepted proposals divided by accepted proposals plus missed needs. The printed F1 values do match the printed precision and recall. Two F1 values quoted in the paper's running text differ from its table; the table, which the slide reproduces, is used here.) Fine-tuning gains six points of precision and does not change the pattern.</p>
+<div class="ex"><p><strong>Why F1 is the wrong summary.</strong> Showing a stream of suggestions with precision $\pi$ beats permanent silence only if $\pi c_2\gt(1-\pi)c_1$, that is $c_2/c_1\gt(1-\pi)/\pi$. For GPT-4o-mini the right side is $0.6472/0.3528=1.83$: useful help must be worth nearly twice what a useless interruption costs. For the fine-tuned model it is 1.01. F1 calls these 52 and 66. A user whose interruptions cost three times the benefit of help should turn off both, and nothing in the F1 score says so.</p></div>
+<p>Real use is harder than the test set, because moments of need are rare. Suppose the agent decides once a minute for eight hours, 480 times, and help is wanted in 5% of them, 24 moments. With a recall of 80% and a false alarm in 10% of the quiet minutes it produces 19 useful and 46 useless interruptions, a precision of 30%. To reach 68% precision the false alarm rate has to fall to 2%. And an agent that never speaks is <em>right</em> 95% of the time. Accuracy on such data says nothing. Report precision and recall at the natural base rate, or the count of false interruptions per day.</p>
+<h4>Timing and content separately</h4>
+<p>ProAgentBench (Tang et al.) splits the problem. The timing part is $B_t=f_{\text{when}}(U,O_{1:t})\in\{0,1\}$, a decision from the user profile $U$ and observations so far, scored by accuracy, precision and recall. The content part is $C_t=f_{\text{how}}(U,O_{1:t})$, scored by intention accuracy and semantic similarity. The data are 28,528 events from more than 500 hours of real working sessions, of which 7,222 involve a request to a language model. Those requests come in bursts, a pattern that simulated users did not reproduce, and fine-tuning on the real data beat fine-tuning on synthetic data.</p>
+<p>The lecture's table is the paper's comparison of prompting methods without fine-tuning. In it the best timing F1 is 71.3%, reached twice. GPT-4o-mini with chain-of-thought prompting gets there by saying yes almost always, with a recall of 99.5% at a precision of 55.6%. DeepSeek-V3.2 with the same prompting is somewhat more balanced, at 86.6% and 60.9%. The two are equal by F1 and would feel different to a user. The best intention accuracy in that table is 38.2%. So even at a moment when help is wanted, the models usually guess the wrong kind of help. That is an argument for Horvitz's scoping: offer something small and general when the intent is uncertain.</p>
+<h4>Coco: learning one person's threshold</h4>
+<p>The case study is a desktop assistant built by the lecturer's group with NVIDIA. It has two agents. An <strong>observer</strong> runs all the time on the user's own machine and emits a small structured record: what it sees, the inferred intent, a rationale, and whether support is needed now. An <strong>execution agent</strong> starts only when the observer says so. The split has three advantages. The part that runs all day can be small and local. The part that needs ability runs rarely. And the timing decision becomes a separate component that can be trained.</p>
+<p>It learns from two signals.</p>
+<ul>
+<li><strong>Reactions.</strong> Thumbs up or down, engaging or dismissing, and edits to the suggested prompt. One signal covers the empty cell of the table: if the agent was silent and the user then asked for help, that is evidence of a missed need.</li>
+<li><strong>Workflow analysis.</strong> The recorded activity is searched for windows where help would have made sense by simple criteria, such as repeating the same operation or being stuck. The slide's example is a user copying totals out of twelve vendor PDFs.</li>
+</ul>
+<p>The observer adapts by rewriting its prompt or by light fine-tuning (LoRA). In a one-week study with ten people, the macro-averaged proxy for timing F1 rose from 0.199 to 0.515. On a synthetic benchmark with simulated personas it rose from between 0.12 and 0.19 to between 0.31 and 0.48, depending on the model and the adaptation method. The project page adds what was learned in one author's deployment. An early rule was "a visible TODO is an opportunity". A later one was finer: offer help while a gap is being filled in, stay quiet while the document is being reviewed.</p>
+<p>The word "proxy" needs attention. Missed needs are counted only when the user asked, and the authors note that this underestimates them. There was no control group, and on the first day six of the ten had a score of zero because no suggestion had yet been helpful. Part of the rise is recovery from a cold start. The supported conclusion is that timing preferences are personal and learnable within days, not that 2.6 times is the size of the effect.</p>
+
+<h3>Privacy, security and the open questions (slides 51–58)</h3>
+<p>The section opens with a remark by a user of the GUM system: without knowing and trusting the researcher, they would never have installed it. The systems in this lecture improve with everything they see, and what they see includes nearly everything. The reactive agents of earlier lessons see what the user chose to show. That consent, given anew with every message, is what an always-on observer removes.</p>
+<h4>What the right question is</h4>
+<div class="thm"><p><strong>Definition (contextual integrity, Nissenbaum).</strong> Privacy is respected when information flows according to the norms of the context in which it was shared. A flow is described by five parameters: the sender, the recipient, the subject, the type of information, and the principle under which it is passed on (in confidence, with consent, as required by law). Changing any one can turn an appropriate flow into a violation.</p></div>
+<p>The definition replaces the question "is this secret?" by "is this flow expected?". A diagnosis told to a doctor is an appropriate flow. The same sentence in a morning brief on a shared screen is not, although the information did not change and the recipient may be the same person. This suits agents, because their characteristic harm is moving correct information to the wrong place.</p>
+<div class="ex"><p><strong>Four observations under an audit.</strong></p>
+<table>
+<thead><tr><th>On screen</th><th>Flow into the user model</th><th>Reasonable decision</th></tr></thead>
+<tbody>
+<tr><td>The user drafts a work email about a conference</td><td>The user's own information, about work, used to help with work</td><td>Store</td></tr>
+<tr><td>The user logs in at a bank</td><td>Credentials and balances into a general-purpose store</td><td>Block before transcription</td></tr>
+<tr><td>A friend writes about a separation</td><td>The subject is the friend, who expected one reader</td><td>Do not store. If a reply is due, store only that</td></tr>
+<tr><td>The user searches for a symptom</td><td>The user's own information, from which a health condition may be inferred</td><td>No inference unless the user has opted in to this topic</td></tr>
+</tbody>
+</table>
+<p>The first two follow the paper's own examples. The last two are where a language model is likely to err, because each piece looks harmless and the violation lies in whose information it is, or in what follows from it.</p></div>
+<h4>How well does an automatic audit do?</h4>
+<p>GUM's audit asks a model five questions per observation, uses what it already knows about the user to answer them, and blocks if the last answer is no. In the email study participants flagged 7 of 180 propositions as violations. That is 3.9%, with a 95% interval of roughly 2% to 8%. The rate sounds low. A system that writes thirty propositions a day at that rate would, if errors were independent, make at least one violation on 70% of days. For always-on systems the rate per item is the wrong unit. Count events per person and week.</p>
+<p>The qualitative findings go further. One participant was uncomfortable that inferences on sensitive topics were kept; the audit had reasoned that since the user viewed and discussed them, storing them was acceptable. Viewing is not consent to being modeled. The same participant asked that the audit's own decisions be open to audit. Two participants reported getting used to the system and at times forgetting that it was running. Consent given on the first day does not describe awareness on the fifth. And there is a circularity in the design: the auditor learns the user's norms from the store that it is supposed to protect.</p>
+<h4>Six risks and their mitigations</h4>
+<p>The lecture pairs each issue with one measure. The third column adds what the measure leaves open.</p>
+<table>
+<thead><tr><th>Issue</th><th>Mitigation on the slide</th><th>What remains</th></tr></thead>
+<tbody>
+<tr><td>Contextual privacy: information used outside its context</td><td>Contextual integrity check</td><td>The check is a model with an error rate, and norms differ between people</td></tr>
+<tr><td>Always-on observation: screen, messages, calendar, location</td><td>Minimal, on-device, local capture</td><td>Local data can still be stolen, demanded, or read by other software on the device</td></tr>
+<tr><td>Bystander data: other people's messages</td><td>Redaction of third parties</td><td>The bystander has not been asked, and does not know; names are easy to redact, situations are not</td></tr>
+<tr><td>Sensitive inference: health, finances</td><td>Opt-in for sensitive topics</td><td>An inference can be made from data that are not on the list</td></tr>
+<tr><td>Unprompted disclosure: wrong action, wrong audience</td><td>Confirm before sharing</td><td>Frequent confirmations get clicked through</td></tr>
+<tr><td>Prompt injection</td><td>Isolation of untrusted content</td><td>The agent's purpose is to read content that others wrote</td></tr>
+</tbody>
+</table>
+<p>The slide's screenshot shows the fourth and fifth together: a message that an assistant sent unprompted on the evening before a holiday, which mentioned the user's late father. As far as the slide shows, no data left the user's own account. Everything about the message may have been accurate and kindly meant. It was still an inference the user had not asked for, at a moment the user had not chosen. An accuracy metric would have counted it as a success.</p>
+<h4>Injection is worse when the agent is proactive</h4>
+<p>Earlier lessons introduced prompt injection through retrieved text and tool descriptions. Three properties of a proactive agent make it more serious.</p>
+<ul>
+<li><strong>The attacker chooses the time.</strong> A reactive agent reads a malicious page when the user sends it there. An agent woken by incoming mail can be started by anyone who knows the address.</li>
+<li><strong>Nobody is watching.</strong> The run happens in the background, and the user sees only the outcome.</li>
+<li><strong>The effect persists.</strong> A false statement written to memory shapes later runs. The GUM study saw the harmless version. A phishing email, not aimed at the system, produced a confident and wrong proposition about the participant's interests. The authors warn that attackers could write messages for exactly that purpose, and suggest confirming updates that are out of character and filtering such content before it is processed.</li>
+</ul>
+<p>Harm needs a combination: access to private data, exposure to content written by strangers, and a channel to the outside. An always-on assistant for email has all three by design. The dependable defense is to break the combination in code. The run that reads untrusted mail has no sending tool. The run that can send sees only a structured extract. Recipients outside a known list require confirmation. The same applies to memory: store the <em>source</em> with each proposition, and do not let a statement supported only by incoming mail authorize an action.</p>
+<p>The OpenClaw README and security guide show how this looks in a real system. Inbound messages are to be treated as untrusted input. On most direct-message channels an unknown sender is answered with a pairing code and is not served until paired. The gateway listens only on the local machine by default. Each gateway is a single trust boundary: users who do not trust each other are not isolated inside one and are to be given separate gateways. The README also states that tools run directly on the host for the main session unless sandboxing is configured. The convenient default is therefore an agent with the user's own rights, and restricting it is up to the user.</p>
+<h4>Running it locally</h4>
+<p>The strongest structural measure is that observations never leave the machine. The lecture reports for Coco a mixture-of-experts model of 35 billion parameters on a desktop AI computer (DGX Spark), with a mean time to first token of 2.8 seconds and a latency of 7.5 seconds, sufficient for an assistant that looks every few seconds.</p>
+<p><strong>The picture.</strong> Bars for a naive deployment and Coco's. Two techniques account for the difference. <em>Change-aware frame selection</em> drops a screenshot that hardly differs from the last one kept, while carrying its actions forward; fewer and more stable inputs raise the reuse of cached computation from about 27% to 45%. <em>Priority scheduling</em> runs observation first and training when the user is idle. On a replayed workload, frame selection cut the time to first token on the DGX Spark from 1.75 to 0.94 seconds. (These are lower than the 2.8 seconds above. The page gives them as separate measurements, one from profiling on a replay and one from deployment, so they should not be compared.) Slide 56 adds that inference and fine-tuning share a single GPU, with the training state moved out of the way when observation needs memory.</p>
+<p>Local processing removes one recipient, the provider. It does not address bystanders, sensitive inference, unprompted disclosure or injection, and it is only as local as the least local component. GUMBO, for example, passed some tasks to a cloud model when a search or code execution was needed. Coco's README says that activity history stays on the machine but that screenshots go to the chosen model provider unless a local model is selected.</p>
+<h4>Practical rules</h4>
+<ul>
+<li>Do not capture what will not be needed. An allowlist of applications is safer than a blocklist, because the unforeseen case is then excluded.</li>
+<li>Keep derived text briefly and raw screenshots hardly at all. The GUM authors measured about 1 GB of screenshots per day against 5 MB of transcriptions.</li>
+<li>Show the user the store, with reasons and sources, and make deletion reach the derived propositions as well.</li>
+<li>Make observation visible while it happens, and easy to pause.</li>
+<li>Treat other people as people who did not agree. Work systems, clients' data and shared screens are out of scope unless whoever is responsible for them has said otherwise.</li>
+</ul>
+<h4>Open questions</h4>
+<p>The lecture ends with questions, not answers. When is the right time to interrupt? How do we know that help was useful, when acceptance measures only agreement at that moment? What should an agent keep, forget, or never use? How does it act safely? Are always-on agents affordable, and for whom? The last two concern power more than technique. <em>Whose agent is it?</em> An assistant run by a platform may have incentives of its own, such as engagement or purchases. In the notation of this lesson, the provider chooses $B$, $C_{FP}$ and $C_{FN}$, and a slightly optimistic $B$ for purchases is invisible in any single suggestion. <em>And the bystanders:</em> the people in a user's chats, calendar and screen are observed too, and none of the utilities above includes them.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A proactive agent formulates the task itself. It adds a trigger, an interrupt gate and a feedback path to the usual agent, and needs a model of the user.</li>
+<li>Horvitz: act when $P(G\mid E)\gt p^*=c_1/(c_1+c_2)$, where $c_1$ is the regret of acting without need and $c_2$ the regret of missing a need. Context moves $p^*$ through the utilities.</li>
+<li>Asking first gives two thresholds and a middle region. The region exists only if asking beats both other options at $p^*$. A clumsy confirmation dialog can fail that test.</li>
+<li>Making actions reversible and matching their scope to the uncertainty lowers the threshold without a better predictor.</li>
+<li>Always-on means short runs caused by events and timers, connected by memory, bounded by permissions and paced by an outbox. Most runs should end in silence.</li>
+<li>GUM turns observations into revisable propositions with confidences. Retrieval improved calibration far more than accuracy, and the remaining errors are mostly underconfidence.</li>
+<li>GUMBO applies Horvitz's rule with model-estimated costs. Decisions made one at a time still flood the user, so rank by net gain under a budget.</li>
+<li>Next action prediction gets its reward by waiting. LongNAP improves on the best baseline by 39%, yet only 17% of its forecasts match well, 26% among the most confident. A forecast of behavior is not a judgment of what helps.</li>
+<li>Judge timing, relevance, boundaries and outcome separately. Current models speak too often; accuracy and F1 hide this, while precision at the real base rate shows it.</li>
+<li>Privacy is about flows and their context. Local processing solves one of six problems. Bystanders, sensitive inference, unprompted messages and injection into memory need their own measures, enforced in code.</li>
+</ul>

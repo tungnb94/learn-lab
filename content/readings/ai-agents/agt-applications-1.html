@@ -1,0 +1,279 @@
+<p>This lesson covers Stanford CS329Z (Engineering AI Agents), lecture 18, "Coding and Software Agents" (slides 1–84). It draws on Yang et al., <em>SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering</em> (NeurIPS 2024), Wang et al., <em>OpenHands: An Open Platform for AI Software Developers as Generalist Agents</em> (ICLR 2025), two Anthropic pieces (Young, <em>Effective harnesses for long-running agents</em>, 2025, and the best-practices page, which now redirects to the Claude Code documentation), and the papers the slides cite for each evaluation and agent design. For the benchmarks in the closing survey, the figures quoted are the headline results stated in each paper's abstract or introduction. Products are described as of the time of the lecture. The construction of SWE-bench, the anatomy of a harness, pass@k, Terminal-Bench and the training of coding models each have an earlier lesson; here they appear only as far as the argument needs them.</p>
+
+<h3>What a coding agent is (slides 2–11)</h3>
+<p>The lecture has two threads. It first pins down the term "coding agent". Then it tells one story, in which evaluation and agent design take turns pushing each other: a benchmark shows what models cannot do, someone builds a system or a model that can, and a harder benchmark follows.</p>
+<p>It opens with advertising: billboards for coding products, and a list of names current at the time (OpenHands, Claude Code, Codex, Cursor, Devin, Factory, Copilot and others). The products differ in price, user interface and branding. The point of the first ten slides is that underneath they are the same object.</p>
+<div class="thm"><p><strong>Definition (coding agent).</strong> A coding agent is an instance of the ReAct loop in which the environment is a terminal (a file system plus the programs that can run on it) and the action space is the set of shell commands. At step $t$ the model reads the history $h_t=(\text{task},a_1,o_1,\dots,a_{t-1},o_{t-1})$, writes a thought and an action $a_t$, the terminal executes $a_t$, and its output becomes the observation $o_t$.</p></div>
+<p><strong>The picture.</strong> Three diagrams, two of them from earlier lectures. The first is a ReAct transcript that answers a trivia question by alternating thought, search and observation. The second is the CoALA loop: observe, reason with memory, act, repeat. The third is Figure 1 of the SWE-agent paper: a language model on the left, a computer on the right, and between them a box, the <em>agent-computer interface</em>, that offers commands in one direction and formatted feedback in the other. What to read off: replace the search engine of the first diagram by a computer and you have the third one. Nothing else in the loop changes.</p>
+<p>Why bash is enough as an action space follows from what bash can do. Reading, writing and searching files, running tests, installing packages, calling version control and starting another program are all shell commands, so a single text-valued action reaches almost everything a developer can reach without a screen. An editor command, a search command or a sub-agent does not enlarge the set of reachable states. It makes some of them easier to reach. That distinction runs through the lecture: such features are <em>interface</em>, so they can be added, removed and measured.</p>
+<p>The task given to the loop can be anything whose result is a changed file system. The two that matter here are repairing an existing repository from an issue report (SWE-bench) and writing a program from nothing.</p>
+<div class="ex"><p><strong>Three steps of a from-scratch task (ProgramBench trajectory from the slides).</strong> The agent is placed in a directory and must write a program that behaves like a given one.</p>
+<pre>action 1: ls -la
+  -&gt; README, LICENSE, an assets directory, and a file named "executable"
+     with permissions ---x--x--x
+action 2: cat README.md; ls -la assets; head -30 LICENSE
+  -&gt; documentation of a tool that recovers passwords of zip files
+action 3: ./executable --help   (and print the return code)
+  -&gt; usage text and the return code</pre>
+<p>The permission string is the interesting detail. The file can be run but not read, so the agent cannot copy or disassemble the reference program. It must find out what the program does by running it on inputs of its own choosing, which means that part of the specification has to be collected by interaction. A single model call with no terminal could not do that.</p></div>
+
+<h3>Seventy years of saying what you want (slides 12–25)</h3>
+<p><strong>The picture.</strong> A timeline with four rows. Each row is a kind of <em>specification</em>, that is, what a person supplies so that a machine produces the program. Top row, "code": you write the how, starting with FORTRAN in the late 1950s. Second row, "formal specification": you prove the what (Green, Waldinger and Lee around 1969; Manna and Waldinger around 1980; the KIDS system around 1990; Sketch in the 2000s). Third row, "examples and tests": you show the what (Summers around 1977, genetic programming, GenProg, FlashFill, then DeepCoder and RobustFill around 2017). Bottom row, "natural language": you say the what, which fills up only after a dashed line at 2012 and ends with APPS and HumanEval in 2021. What to read off: the rows get easier for the person and vaguer for the machine as you go down, and progress on the lower rows needed statistics where the upper ones used logic.</p>
+<h4>Compilers and program synthesis</h4>
+<p>Early compilers were themselves called "automatic programming". Writing FORTRAN instead of assembly meant writing a formula instead of register moves, and in the 1950s that counted as telling the machine what you want. The name has been reused for each new layer since.</p>
+<p>Program synthesis, from the 1960s, asked for more: give a specification that is not a program and let the machine find one. There are two branches, and the slide shows both on list reversal, whose solution is <code>xs[::-1]</code>.</p>
+<table>
+<thead><tr><th></th><th>Deductive synthesis</th><th>Inductive synthesis</th></tr></thead>
+<tbody>
+<tr><td>What you supply</td><td>A logical statement: the output has the same length $n$ as the input, and for all $0\le i\lt n$, $\text{out}[i]=\text{in}[n-1-i]$</td><td>Examples: <code>[1,2,3] → [3,2,1]</code>, <code>[7,4] → [4,7]</code></td></tr>
+<tr><td>How the program is found</td><td>Prove that an output satisfying the statement exists; read the program off the proof (Manna and Waldinger)</td><td>Search for a program consistent with the examples (Summers' LISP system, FlashFill)</td></tr>
+<tr><td>Guarantee</td><td>Correct for every input, relative to the specification</td><td>Correct on the examples only</td></tr>
+<tr><td>What goes wrong</td><td>Writing the full specification can be as hard as writing the program</td><td>Many programs fit; the search may return the wrong one</td></tr>
+</tbody>
+</table>
+<p>The overfitting in the last cell is concrete. "Sort in descending order" also maps <code>[1,2,3]</code> to <code>[3,2,1]</code>. The second example, <code>[7,4] → [4,7]</code>, is what rules it out. "Return the input with its first and last elements exchanged" survives both examples and is wrong on <code>[1,2,3,4]</code>. Hidden tests are examples too, so the later benchmarks in this lecture inherit the problem: a test suite is an inductive specification.</p>
+<h4>Search guided by tests</h4>
+<p>GenProg (Weimer et al.) applied the third row to repair. The input is a buggy program, a set of passing tests that encode behavior to keep, and a failing test that shows the defect. The search mutates and recombines code until all tests pass. Those are the two groups of tests that SWE-bench, more than a decade later, calls pass-to-pass and fail-to-pass.</p>
+<div class="ex"><p><strong>Crossover, as on slide 18.</strong> Target behavior: $1\mapsto2$, $2\mapsto5$, $3\mapsto10$. Two parents in the population:</p>
+<ul>
+<li>$x\cdot x+x$ gives $2,\,6,\,12$: one of three correct.</li>
+<li>$x+1$ gives $2,\,3,\,4$: one of three correct.</li>
+</ul>
+<p>Each program is a tree. The first has the root $+$ with children $x\cdot x$ and $x$; the second has the root $+$ with children $x$ and $1$. Replace the right child of the first parent by the right child of the second. The offspring is $x\cdot x+1$, which gives $2,\,5,\,10$: all correct. The fitness signal is only "how many tests pass", so the search works when partial programs earn partial credit and stalls when nothing passes until everything is right.</p></div>
+<h4>Code as language</h4>
+<p>The dashed line at 2012 is Hindle et al., <em>On the Naturalness of Software</em>. Code that people write is repetitive, more so than English text, so a simple n-gram model predicts the next token well. The observation changed what a machine could learn from: no longer a specification, but a corpus. The slides then move quickly through the neural systems that followed.</p>
+<ul>
+<li><strong>Synthesis against induction.</strong> DeepCoder predicts which primitives are likely to appear in the program and lets a search find the program, so its output is code. Neural Programmer-Interpreters train a network to <em>behave</em> like the program and never write one down. Code can be read, tested and reviewed; a behavior stored in weights cannot. Today's systems belong to the first line.</li>
+<li><strong>Understanding tasks.</strong> code2vec predicts a method's name from its body; in the lecture's example the top guess for a reversal routine is <code>reverseArray</code> at 77.34%, followed by <code>reverse</code> at 18.18%. NL2Bash pairs English requests with shell commands. CodeBERT trains one encoder on paired text and code, with a loss that asks which tokens were replaced.</li>
+<li><strong>A metric to match.</strong> CodeBLEU scores generated code against a reference by a weighted sum of four overlaps: $\alpha\cdot$ n-gram BLEU $+\,\beta\cdot$ keyword-weighted n-gram match $+\,\gamma\cdot$ syntax-tree match $+\,\delta\cdot$ data-flow match.</li>
+</ul>
+<p>By 2020 the setup was: natural language in, program out in one pass, scored by resemblance to a reference. Each of the next three sections removes one piece of that setup.</p>
+
+<h3>Observation 1: resemblance is the wrong target (slides 26–33)</h3>
+<p><strong>The picture.</strong> A reference implementation of factorial and two candidates. Candidate A is recursive, looks nothing like the reference, scores 23 BLEU, and returns 120 for $5!$. Candidate B copies the reference except for one loop bound, scores 86, and returns 24. What to read off: the metric ranks the wrong program first by a wide margin.</p>
+<p>The example is easy to rebuild. With a plain token-level BLEU (up to 4-grams, brevity penalty, no smoothing) the versions below score 21.8 and 86.6 against the reference. The exact values depend on tokenization; the ordering is not close.</p>
+<pre># reference
+def factorial(n):
+    result = 1
+    for i in range(2, n + 1):
+        result = result * i
+    return result
+
+# candidate A: correct, BLEU 21.8
+def factorial(n):
+    return 1 if n &lt;= 1 else n * factorial(n - 1)
+
+# candidate B: returns 24 for n = 5, BLEU 86.6
+def factorial(n):
+    result = 1
+    for i in range(2, n):
+        result = result * i
+    return result</pre>
+<p>The failure is not a detail of BLEU. Program behavior is discontinuous in the text: one token decides whether the loop reaches $n$. And the map from behavior to text is one-to-many, so a correct program can be arbitrarily far from the reference. Adding syntax-tree and data-flow overlap does not repair this, because candidate B differs from the reference in one small subtree. The Codex paper checked it on real model output: for its 12B model, the BLEU distributions of correct and incorrect samples overlap so much that an improvement in BLEU need not mean an improvement in correctness.</p>
+<h4>HumanEval</h4>
+<p>The replacement is to run the program. HumanEval has 164 problems, each a Python signature, a docstring and unit tests, 7.7 per problem on average. The problems were written by hand because the training data, public code, already contains solutions to many existing exercises. The lecture's example asks for the sum of the odd elements at even positions, so that <code>[5, 8, 7, 1]</code> gives 12 (positions 0 and 2 hold 5 and 7).</p>
+<p>The reported number is pass@k, the probability that at least one of $k$ samples passes. An earlier lesson derives the estimator $1-\binom{n-c}{k}/\binom nk$ from $n$ samples of which $c$ are correct, and shows why it is unbiased. One number as a reminder of why the estimator matters: with $n=10$, $c=3$, $k=5$ it gives $1-21/252=0.917$, while plugging $\hat p=0.3$ into $1-(1-\hat p)^k$ gives 0.832, and on average that plug-in is too low.</p>
+<p>The lecture shows the paper's table: Codex-12B passes 28.81% at $k=1$, 46.81% at $k=10$ and 72.31% at $k=100$; GPT-J 6B is at 11.62%, 15.74% and 27.74%. The gap between $k=1$ and $k=100$ says that correct programs are in the model's distribution long before they are reliable in a single draw. It also says that anyone who can <em>check</em> samples owns a much better system than the one-sample number suggests. Every agent in the second half of the lecture exploits that.</p>
+<div class="ex"><p><strong>What a thin test suite misses.</strong> Ask for the maximum drawdown of a price series and test it on <code>[100, 120, 90]</code>, expecting $(120-90)/120=25\%$. The wrong program <code>(max(p) - min(p)) / max(p)</code> passes. On <code>[90, 120, 100]</code> it still returns 25%, but the true answer is $(120-100)/120=16.7\%$, because the low came before the peak. Execution replaces a metric that is unrelated to correctness by one that is right on the inputs tried. Which inputs were tried is now the whole question.</p></div>
+
+<h3>Observation 2: coding is interactive (slides 34–41)</h3>
+<p>People do not write a program in one pass. They run it, read the error and edit. APPS-style competition problems (the slide shows an h-index exercise) are hard to get right in one draw, yet the feedback that would correct the draw is one command away.</p>
+<p>InterCode turned this into an evaluation. An environment consists of a Docker image, a dataset of tasks and a reward function. It exposes the interface of reinforcement learning: <code>step(action)</code> returns an observation, a reward, a done flag and extra information. The action is code (bash, SQL or Python) and the observation is whatever executing it prints. The tasks are existing ones made interactive: 200 bash tasks derived from NL2Bash, 1,034 SQL questions from the Spider development set, 117 Python problems from MBPP.</p>
+<p><strong>The picture.</strong> Curves of success rate against the number of turns allowed. On bash the curves rise for two or three turns and flatten. On SQL the strongest model keeps rising, from 9.1% in a single turn to 73.7% at ten.</p>
+<table>
+<thead><tr><th>Model (success, %)</th><th>SQL, 1 turn</th><th>SQL, 10 turns</th><th>Bash, 1 turn</th><th>Bash, 10 turns</th></tr></thead>
+<tbody>
+<tr><td>GPT-4</td><td>9.1</td><td>73.7</td><td>34.0</td><td>48.5</td></tr>
+<tr><td>GPT-3.5-turbo</td><td>10.5</td><td>47.3</td><td>34.5</td><td>46.5</td></tr>
+<tr><td>text-davinci-003</td><td>7.4</td><td>15.6</td><td>24.6</td><td>38.7</td></tr>
+</tbody>
+</table>
+<p>Why SQL gains so much more is instructive. In the single-turn setting the model writes a query against a database whose tables it has not seen. Interaction lets it list the tables first. Part of the gain is therefore information that a better prompt could have supplied, although the paper finds that gains remain when the schema is given. On bash the errors that feedback can repair are repaired early, and later turns tend to repeat earlier actions.</p>
+<p>The slide concludes that models are better on all tasks when they can write and debug in a terminal. Read that with the protocol in view. The ten-turn setting in the table ("Try Again") returns the <em>reward</em> after each attempt and stops when the reward is 1. The model is told whether it is right, and a lucky pass is locked in. A deployed agent has neither. The paper's other strategies, in which the model decides for itself when it is finished, give a mixed picture for GPT-3.5. ReAct reaches 58.7% on SQL, above Try Again's 47.3%, with fewer turns and far fewer erroneous actions. On bash it falls to 20.5%, below even the single-turn 34.5%.</p>
+<p>So the supported statement has two parts. Execution feedback raises what a model can reach. Turning that into results needs a way to know when the work is done, and outside a benchmark that means a check the agent can run itself. The missing oracle returns below as the main engineering concern.</p>
+
+<h3>Observation 3: real software work is a different task (slides 42–50)</h3>
+<p>HumanEval, the lecture jokes, does reflect one part of the job: the interview. <strong>The picture</strong> that follows is a map of the scikit-learn code base with its many modules and dependencies, next to a list of what makes work inside it hard: far more text than fits in a context window, finding the place to change, understanding how functions depend on each other, following the project's style, and the fact that two fixes for one bug can have different consequences for users.</p>
+<p>The open-source workflow offers a natural supply of such tasks. A user files an issue, a contributor writes a pull request that changes code and tests, and the tests now document what "fixed" means. SWE-bench converts that history into 2,294 instances from 12 Python repositories. An earlier lesson goes through the filters, the evaluation harness, the score rule and the audits. The numbers needed here: an issue averages 195 words, the repository averages about 438,000 lines in 3,010 files, and the reference patch averages 32.8 lines in 1.7 files. The task is mostly finding, and then changing little.</p>
+<h4>Exactly what the hidden tests check</h4>
+<p>Since much of the field optimizes this score, it is worth stating what it certifies.</p>
+<div class="thm"><p><strong>Definition (the SWE-bench verdict).</strong> Let $T$ be the tests in the <em>test files that the original pull request edited</em>. Run $T$ before and after the reference patch. Fail-to-pass tests (F2P) failed before and passed after; pass-to-pass tests (P2P) passed both times; all others are ignored. A model's patch resolves the instance if it applies and, with the pull request's test changes also in place, every F2P and every P2P test passes.</p></div>
+<p>The lecture's instance, sympy-17022, shows the consequences of that rule in a few lines. The issue: <code>lambdify</code> turns a symbolic expression into a numeric function, but an identity matrix inside the expression is printed as <code>I</code>, which the generated code reads as Python's imaginary unit. The reporter adds an identity matrix of <em>symbolic</em> size $n$ to a $2\times2$ array and gets complex numbers instead of <code>[[2, 2], [3, 5]]</code>. The test change shown on the slide adds one assertion:</p>
+<pre>assert p.doprint(Identity(3)) == "numpy.eye(3)"</pre>
+<p>The reference patch adds a method that prints <code>numpy.eye(...)</code> when the dimensions are concrete integers and raises <code>NotImplementedError</code> when they are symbolic. In the published dataset the instance has exactly one F2P test, the printer test that contains this assertion. The pull request also added a test that runs <code>lambdify</code> with NumPy and checks that a symbolic size raises the error, but that test is not in the instance's F2P list, so it plays no part in the verdict. Now consider four patches; the last three are this lesson's constructions.</p>
+<table>
+<thead><tr><th>Patch</th><th>Is it a good fix?</th><th>Verdict of the added assertion</th></tr></thead>
+<tbody>
+<tr><td>The reference patch</td><td>Prints concrete identities. For the issue's own example, where $n$ is symbolic, it replaces a silent wrong answer by an explicit error. The issue asks for the correct array, and also for an error on expressions the printer cannot handle</td><td>Pass</td></tr>
+<tr><td>Print <code>numpy.identity(3)</code></td><td>Yes: the same matrix from a different NumPy function</td><td>Fail, because the string differs</td></tr>
+<tr><td>Always return the string <code>"numpy.eye(3)"</code></td><td>No: wrong for every size but 3</td><td>Pass</td></tr>
+<tr><td>Print concrete sizes as <code>numpy.eye(3)</code>, and also make the symbolic case work by taking the size from the array at run time</td><td>Better than the reference for this reporter</td><td>Pass, and the extra value is invisible</td></tr>
+</tbody>
+</table>
+<p>The second and third rows are the two directions of error: the test rejects a valid solution and accepts an invalid one. The first row shows a third effect. "Resolved" means "agrees with what the maintainers tested", which may be narrower than what the reporter asked. In general:</p>
+<ul>
+<li><strong>Verified.</strong> The patch applies to that commit. The behaviors asserted by the F2P tests now hold on the inputs written in those tests. The tests that used to pass in the <em>same</em> test files still pass.</li>
+<li><strong>Not verified.</strong> That tests in other files still pass, because they are not run. That the fix holds for inputs nobody wrote down. That the fix does what the issue asked, when issue and tests differ. That the code is readable, efficient, documented or in the project's style. That it introduces no security problem. That a maintainer would merge it.</li>
+</ul>
+<p>The first group can be thin. The paper reports that 40% of the instances have at least two F2P tests, so up to 60% rest on exactly one. P2P tests do carry weight: in one of the paper's settings 136 applied patches passed all F2P tests, and 26 of them, 19%, broke a P2P test. The UTBoost paper measured both directions of error on the Lite and Verified subsets. Generated extra tests exposed 36 instances whose original tests were insufficient (23 of the 300 in Lite, 26 of the 500 in Verified). With those tests and a repaired parser for the test logs, 345 submitted patches that had been recorded as passing turned out to be wrong (176 on Lite, 169 on Verified), and the ranking changed for 24.4% of the entries on the Verified leaderboard (11 of 45). A SWE-bench score is a useful relative measure of whether systems can find and repair localized defects in well-known Python projects. It is not an acceptance rate for pull requests.</p>
+<h4>Where models stood</h4>
+<p>The first baselines did not interact at all: retrieve files by text similarity to the issue, then ask for a patch in one call. Claude 2 resolved 1.97% of the full set, GPT-4-turbo 1.31%, Claude 3 Opus 3.79%. The lecture's summary of the period records the change of setup. In 2020 a model produced a program directly from a prompt and was scored on similarity to a reference. By 2024 it worked in a terminal and was scored by hidden tests.</p>
+
+<h3>SWE-agent: the interface as an experimental variable (slides 51–63)</h3>
+<p>The next question is posed on slide 52: performance depends on how the model touches the environment, so can that contact surface be designed? The starting point (slide 53) was the retrieval baseline above, including SWE-Llama, a CodeLlama model fine-tuned on 19,000 issue–patch pairs from 37 other repositories to write a patch from retrieved files.</p>
+<h4>Why not just connect the model to bash?</h4>
+<p>The simplest agent executes whatever command the model writes and returns the raw output. People do not work that way: they use editors and development environments, which are interfaces designed around human perception. Models cannot use those, and the lecture lists how a model differs from a human user.</p>
+<ul>
+<li>It acts in discrete steps. A person scrolls and glances; for a model each look costs a full turn.</li>
+<li>It is sensitive to noisy input. It reads everything it is given, at a price, and irrelevant text can degrade its next decision. A person skips a screen of output without effort.</li>
+<li>It cannot rely on a graphical interface. When a command prints nothing, a person sees the prompt return. The model sees an empty string and has to guess.</li>
+<li>Even so, it could benefit from many of the <em>functions</em> that help people. Syntax checking, jumping to a definition and undoing an edit address difficulties that the model has as well.</li>
+</ul>
+<div class="thm"><p><strong>Definition (agent-computer interface, ACI).</strong> The set of commands available to the model, their documentation, and the format in which the environment's state and each command's effect are reported back. The SWE-agent paper derives four design rules: actions should be simple to understand; actions should be compact, so that one important operation takes few steps; feedback should be informative but concise; guardrails should stop an error from spreading.</p></div>
+<p>The lecture treats ACI, harness, scaffold and agent as names for the same thing. An earlier lesson uses "harness" more broadly, to include stop rules, permissions and scheduling. The ACI is the part of the harness that the model sees.</p>
+<h4>What SWE-agent changed</h4>
+<table>
+<thead><tr><th>Component</th><th>Raw shell</th><th>SWE-agent</th><th>Problem addressed</th></tr></thead>
+<tbody>
+<tr><td>Viewing</td><td><code>cat file</code> prints everything</td><td><code>open</code>, <code>goto</code>, <code>scroll</code> on a 100-line window with the path, the total number of lines, how many lie above and below, and line numbers</td><td>One command floods the context; line numbers must be known for editing</td></tr>
+<tr><td>Searching</td><td><code>grep</code>, <code>find</code></td><td><code>find_file</code>, <code>search_file</code>, <code>search_dir</code>; at most 50 results, otherwise a request to refine the query</td><td>Hundreds of matches, or a chain of commands per search</td></tr>
+<tr><td>Editing</td><td><code>sed</code>, or a script that rewrites the file</td><td><code>edit n:m ... end_of_edit</code> replaces a line range and shows the result; a linter runs first, and an edit that introduces a syntax error is discarded with an explanation</td><td>No visible effect; errors that surface many steps later</td></tr>
+<tr><td>History</td><td>Everything is kept</td><td>Observations before the last five are collapsed to one line; past format errors other than the first are removed; an explicit message replaces empty output</td><td>Stale file contents, imitation of earlier mistakes</td></tr>
+</tbody>
+</table>
+<p>The run starts with a system prompt, one worked demonstration and the issue text. It ends with a <code>submit</code> command or when a budget of USD 4 is spent, at which point the current state is submitted. Settings such as window size, history length and temperature were tuned on a development split.</p>
+<p><strong>The picture (editing).</strong> On sympy-24102 the bash-only agent runs <code>cat</code> on a file of 1,079 lines, then a <code>sed</code> substitution with several layers of quoting. The command prints nothing. The agent concludes that something went wrong, writes a Python script to do the same job, and keeps struggling. Next to it are two versions of the edit command. Without the linter, the edit is applied with a duplicated closing brace, and the agent has to recover from its own error. With the linter, the reply reports the new syntax error (E999, an indentation error), displays the code as it would have looked and as it was before, and states that the change was not applied.</p>
+<div class="ex"><p><strong>The same failure as arithmetic.</strong> At 12 tokens per line (this lesson's assumption) a file of 1,079 lines is about 12,900 tokens, against 1,200 for a 100-line window. In a loop that resends its history, the large observation is paid for again at every later step. Take 20 steps, a fixed prefix of 4,000 tokens, actions of 150 tokens and observations of 1,500. Resending everything costs 393,500 input tokens over the run; replacing all but the last five observations by a 20-token line costs 238,100. Under prompt caching part of that saving is lost: collapsing an observation changes the middle of the prompt, so the cached prefix is valid only up to that point. Pruning rarely and in bulk is one answer.</p></div>
+<p><strong>The picture (searching).</strong> On pvlib-1224 the agent needs one class. With shell commands it walks directories with <code>ls</code> and <code>cd</code>. An <em>iterative</em> search modeled on a text editor shows "result 1 of 15" and waits for "next". The summarized search answers <code>search_dir "class PVSystem"</code> with a list of files and counts, here one match. The iterative version looks friendly to a person and turns out worst for the model, which tends to page through every result and pays a turn for each.</p>
+<h4>What the ablations measured</h4>
+<p>All rows below are GPT-4 Turbo on the 300 instances of SWE-bench Lite, with one component changed at a time. The last column translates the difference into instances.</p>
+<table>
+<thead><tr><th>Variant</th><th>Resolved (%)</th><th>Change (points)</th><th>Approx. instances</th></tr></thead>
+<tbody>
+<tr><td>Full SWE-agent</td><td>18.0</td><td>–</td><td>54 solved</td></tr>
+<tr><td>Edit command without linter</td><td>15.0</td><td>−3.0</td><td>−9</td></tr>
+<tr><td>No edit command (shell only for edits)</td><td>10.3</td><td>−7.7</td><td>−23</td></tr>
+<tr><td>Iterative search</td><td>12.0</td><td>−6.0</td><td>−18</td></tr>
+<tr><td>No search command</td><td>15.7</td><td>−2.3</td><td>−7</td></tr>
+<tr><td>30-line window</td><td>14.3</td><td>−3.7</td><td>−11</td></tr>
+<tr><td>Whole file shown</td><td>12.7</td><td>−5.3</td><td>−16</td></tr>
+<tr><td>Full history kept</td><td>15.0</td><td>−3.0</td><td>−9</td></tr>
+<tr><td>No demonstration</td><td>16.3</td><td>−1.7</td><td>−5</td></tr>
+</tbody>
+</table>
+<p>Three readings follow. First, editing matters most, which fits the picture: it is the operation where a raw shell gives the least feedback. Second, a badly designed tool can be worse than no tool: iterative search (12.0) loses to plain shell search (15.7). Third, among the three window settings the middle one is best; both less context and more context hurt.</p>
+<p>The smaller gaps need care. The binomial standard error of a rate of 18% on 300 instances is $\sqrt{0.18\cdot0.82/300}\approx2.2$ points. The variants share the same instances, so the right comparison is paired and depends on the <em>discordant</em> instances, those solved by exactly one of the two. A net loss of nine could be 12 against 3 or 21 against 12. An exact two-sided sign test gives $p\approx0.035$ in the first case and $p\approx0.16$ in the second. The table gives no discordant counts, so differences of three points are suggestive and no more. The authors did repeat the full system six times: mean 17.94%, standard deviation about half a point. That measures run-to-run noise on fixed instances and not the uncertainty from having only 300 of them.</p>
+<p>The same repeats show something else. The share of instances solved in <em>at least one</em> of the six runs is 32.67%, nearly twice the single-run rate. The mean is stable while the set of solved instances moves from run to run. That slack is what search and sampling methods later in the lecture try to collect.</p>
+<h4>Main results</h4>
+<table>
+<thead><tr><th>System</th><th>Model</th><th>Full set (%)</th><th>Lite (%)</th></tr></thead>
+<tbody>
+<tr><td>Retrieval, one call</td><td>GPT-4 Turbo</td><td>1.31</td><td>2.67</td></tr>
+<tr><td>Retrieval, one call</td><td>Claude 3 Opus</td><td>3.79</td><td>4.33</td></tr>
+<tr><td>Shell-only agent</td><td>GPT-4 Turbo</td><td>–</td><td>11.00</td></tr>
+<tr><td>SWE-agent</td><td>GPT-4 Turbo</td><td>12.47</td><td>18.00</td></tr>
+<tr><td>SWE-agent</td><td>Claude 3 Opus</td><td>10.46</td><td>13.00</td></tr>
+</tbody>
+</table>
+<p>Read as a decomposition for GPT-4 Turbo on Lite: moving from one call to a loop with a shell takes the rate from 2.67 to 11.00, and the interface takes it from 11.00 to 18.00, a relative gain of 64% with the model held fixed. The slide's comment is that this echoes InterCode: interaction gives the larger factor, and the interface a further one.</p>
+<p>A warning about the cost column that accompanies this table in the paper. The paper defines it as the inference cost averaged over the <em>successfully resolved</em> instances only: USD 1.67 for SWE-agent with GPT-4 Turbo on Lite, and likewise 1.46 for the shell-only agent. Failed runs cost more, because an agent that is lost keeps going until the budget stops it: the paper gives a median of USD 1.21 for resolved runs against a mean of USD 2.52 for unresolved ones. Dividing 1.67 by the resolve rate therefore does not give the cost of one resolved issue. The numerator has to be the average over all attempts. The SWE-agent paper does not print that number. The AutoCodeRover paper computed it for the same system on Lite as USD 2.51 per task instance (245,000 tokens), and the Agentless paper repeats it next to 54 resolved of 300. So the cost is $300\times2.51/54=2.51/0.18\approx$ USD 13.9 per resolved issue, and not $1.67/0.18\approx9.3$.</p>
+<h4>How the agent behaves, and how it fails</h4>
+<p><strong>The picture.</strong> A chart of which commands are used at each turn, and a pie chart of failure causes. The early turns are either reproduction (create a script, edit it, run it) or localization (search and open). From about turn five the chart is dominated by alternating <code>edit</code> and <code>python</code>.</p>
+<p>The failure causes come from 248 unresolved Lite runs, labeled by a language model that agreed with the authors' own labels 87% of the time. About 52% are wrong or overly specific implementations. Failed recovery from edit errors accounts for 23.4%, and failing to find the location for 12.9%.</p>
+<p>The recovery failures belong to what the lecture calls <em>cascading</em> failures. In 51.7% of runs at least one edit fails. An edit attempt eventually succeeds 90.5% of the time, but once one attempt has failed that drops to 57.2%. Two mechanisms are plausible, and both have a remedy in the interface. The state becomes confusing, so show the state. The history now contains examples of failing, and a model continues patterns it sees, so remove them: the slide reports that deleting errant actions from the history seemed to help.</p>
+<p>Runs that succeed do so early. Resolved runs have a median of 12 steps; unresolved ones average 21. Part of that is selection, since easy instances finish quickly. In practice a run that is much longer than usual is itself a sign of trouble, and restarting may be the better use of money.</p>
+
+<h3>After SWE-agent: how much should the model decide? (slides 64–73)</h3>
+<p><strong>The picture.</strong> A chart of SWE-bench Verified scores by release date, rising steeply from 2024. The lecture's commentary is that 2024 and early 2025 saw both agents and fixed workflows pursued, and that by the middle of 2025 essentially all coding systems were agents. The designs along the way differ on one axis: who chooses the next step.</p>
+<h4>Workflows with structure</h4>
+<p><strong>AutoCodeRover</strong> narrows the action space. Its search commands work on the program's syntax tree: find a class, a method in a class, a code fragment in a file. One agent retrieves context in rounds until it judges that it has enough, and a second one writes the patch, with retries. It resolved 19% of Lite at an average of USD 0.43. Searching by program structure removes much of the noise of text search, and it needs a parser for the language.</p>
+<p><strong>Agentless</strong> removes the decisions. The control flow is fixed in code:</p>
+<ol>
+<li><em>Localize</em> hierarchically: first suspicious files, then classes and functions, then edit locations.</li>
+<li><em>Repair</em>: sample many candidate patches as search-and-replace blocks.</li>
+<li><em>Validate</em>: filter candidates with the existing tests and with a generated test that reproduces the issue, and take a majority vote over the rest.</li>
+</ol>
+<p>With GPT-4o it resolved 32.00% of Lite (96 of 300) at USD 0.70 per issue. By the same division as above that is about USD 2.19 per resolved issue against 13.9. The two use different models, so this is not a clean comparison of designs. (In the same table, SWE-agent with GPT-4o resolves 18.33% at USD 2.53, which is the closer match.)</p>
+<p>The ablation of the last step shows where the result comes from. Majority vote alone resolves 77 instances, adding regression tests 81, adding reproduction tests 96. A pipeline of this kind works like a product:</p>
+$$P(\text{resolve})\approx P(\text{locate})\times\big[1-(1-q)^{m}\big]\times P(\text{select}),$$
+<p>where $q$ is the chance that one sampled patch is correct given the right location, $m$ is the number of samples, and $P(\text{select})$ is the chance that validation picks a correct candidate when there is one. With illustrative values $P(\text{locate})=0.7$, $q=0.15$ and $m=10$, some correct patch exists with probability $0.7\times0.803=0.56$. If the selection step finds it 60% of the time the result is 34%, compared with 10.5% for a single sample. The formula assumes independent samples, which overstates the middle factor, but it shows that once sampling is cheap the bottleneck moves to selection, that is, to tests. "No agent" did not mean "no search".</p>
+<p>What a fixed pipeline cannot do is react. If the bug can only be understood by running the program, or the fix requires a second change discovered while testing the first, no branch exists for it. As models became better at deciding, that inflexibility began to cost more than the bad decisions it prevented.</p>
+<h4>Agents with more reach</h4>
+<p><strong>OpenHands</strong> widens the environment. Its paper describes three parts. An <em>event stream</em> records every action and observation in order. A <em>runtime</em> executes actions inside a Docker sandbox that contains a bash shell, a Jupyter server for Python and a browser. An <em>agent</em> maps the event stream to the next action, and one kind of action delegates a subtask to another agent. The default agent, CodeActAgent, expresses its actions as code, so one interface covers scripts, shell work and web pages.</p>
+<p>The lecture's question beside this slide is whether coding agents are general agents. The paper's evidence is an evaluation on 15 benchmarks in three groups: software engineering, web browsing and miscellaneous assistance. The same agent with an unchanged prompt is competitive in all three groups without being the best in each. On SWE-bench Lite it reached 26% with Claude 3.5 Sonnet. That supports a moderate conclusion: writing and running code is a general way to act on a computer, because much digital work is reachable through files, programs and web pages. It does not show that specialized tools are useless.</p>
+<p><strong>SWE-Search</strong> widens the search. SWE-agent commits to one trajectory; here trajectories form a tree. The selection rule is a modified version of the standard UCT score,</p>
+$$\text{UCT}(s,a)=\bar V(s,a)+c\sqrt{\frac{\ln N(s)}{N(s,a)}},$$
+<p>which prefers branches with a high average value $\bar V$ and adds a bonus for branches tried rarely ($N$ counts visits; the paper adds bonuses and penalties that depend on depth). A second model call estimates the value of a state and explains the estimate in words, and the explanation is available when the search returns to that point, so a dead end informs the next attempt. Several finished candidates are then judged in a debate between model instances. The reported mean relative improvement over the same agent without search is 23% across five models; for GPT-4o the rate goes from 25.7% to 31.0%. The method converts test-time compute into the slack seen above between single-run and best-of-several rates, and its ceiling is the quality of the value estimate.</p>
+<h4>Back to bash</h4>
+<p><strong>mini-SWE-agent</strong> inverts the 2024 result. An earlier lesson describes its mechanics: one tool (bash), a linear history, a fresh subprocess per action, an agent class of about a hundred lines. Its README reports more than 74% on SWE-bench Verified with a recent model. The special editor and search commands, worth seven points in 2024, are gone.</p>
+<p>This does not refute the ablations. They measured the value of an interface <em>for GPT-4 Turbo</em>. The lecture's explanation is that models became strong enough. A plausible mechanism is that a later model writes a correct <code>sed</code> command more often, prints a line range instead of a file without being told, and recovers from a failed edit, having been trained on many trajectories in terminals. When the behavior moves into the weights, the scaffold that enforced it becomes overhead.</p>
+<p><strong>Live-SWE-agent</strong> goes one step on: it starts from mini-SWE-agent and prompts the model to write its own tools as scripts during the task, with a reminder after each step to consider whether a tool would help. It reports 77.4% on Verified. The more interesting table varies the model on a 50-instance subset. With Claude 4.5 Sonnet, the rate goes from 62.0% to 76.0%. With GPT-5-Nano, the weakest model tested, it falls from 44.0% to 14.0%, because that model often gets stuck in a loop around making tools. With 50 instances the first gap is seven tasks and the second fifteen. The same scaffold feature has opposite signs for two models.</p>
+<div class="ex"><p><strong>The general form.</strong> Let $R(m,s)$ be the resolve rate of model $m$ with scaffold $s$. An ablation estimates $R(m,s_1)-R(m,s_0)$ for one $m$. There is an interaction between $m$ and $s$, so the difference does not transfer to another model. The practical rule: every scaffold feature is a hypothesis about a weakness of a particular model. Keep the ablation script, and when the model changes rerun it, expecting to delete things.</p></div>
+<p>The lecture closes the part with the companies. Cognition's post for Devin claimed 13.86% on SWE-bench without assistance; products such as Factory's and Cursor's, and the model providers' own release notes, later reported such scores as a matter of course. The lecture's summary is that models need "less babysitting", and that scaffolds and models evolve together: models are trained on what the scaffold innovations made possible, and the resulting models can handle a variety of scaffolds.</p>
+
+<h3>Working with a coding agent: long runs and practice (assigned readings)</h3>
+<p>The two Anthropic readings are about what remains to be engineered once the model is strong. In both, a large part of the answer is the item missing from InterCode's protocol: a reliable signal of being done.</p>
+<h4>Runs longer than one context window</h4>
+<p>Young's post starts from a concrete goal: have an agent build a complete web application over many sessions, each starting with an empty context. Compacting the old context is not enough. The post describes four failures: trying to build everything at once and running out of context halfway; looking at a partly finished project and declaring it complete; marking a feature as done without testing it properly; and spending the start of each session rediscovering how to run the program.</p>
+<p>The remedy is state on disk, maintained by routine. The first session uses a special prompt and produces a start script, a progress file, an initial commit and a feature list. The list is a JSON file with more than 200 entries in the post's example, all marked as failing at first. An entry in that style, written for this lesson:</p>
+<pre>{ "category": "functional",
+  "description": "A new chat can be opened from the sidebar",
+  "steps": ["open the app", "click the button", "check that an empty chat appears"],
+  "passes": false }</pre>
+<p>Every later session follows the same routine: read the progress file and the commit log, start the application, run a basic check that it still works, choose one failing feature, implement it, test it through a real browser, change only the <code>passes</code> field, commit and write a note.</p>
+<p>Each element blocks one of the four failures. One feature per session prevents the one-shot attempt. The list defines "complete" from outside, so partial progress cannot be mistaken for it. End-to-end testing prevents the premature mark. The script and notes remove the rediscovery. The post adds that the model was less inclined to alter a JSON file improperly than a Markdown one, and that the testing tool could not see browser-native alerts, so features that relied on them stayed buggier. An agent's reliability ends where its perception ends. The post leaves open whether several specialized agents would do better than one, and whether the recipe carries over beyond web applications.</p>
+<h4>Everyday use</h4>
+<p>The best-practices link now leads to a documentation page, read for this lesson in its current form. One of its organizing ideas is a split between instructions, which the model usually follows, and mechanisms, which always apply.</p>
+<table>
+<thead><tr><th></th><th>Requested (the model may comply)</th><th>Enforced (code decides)</th></tr></thead>
+<tbody>
+<tr><td>Where it lives</td><td>Prompt, project memory file, skills</td><td>Hooks, deny rules, sandbox, continuous integration</td></tr>
+<tr><td>Good for</td><td>Conventions, preferences, how to run the tests</td><td>Never write to this directory; do not finish while the tests fail</td></tr>
+<tr><td>Fails when</td><td>The context is long or the instruction is one of fifty</td><td>The rule covers one route and not another</td></tr>
+</tbody>
+</table>
+<p>The page's own warning illustrates the last cell: a rule that denies the file-reading tool access to a file does not stop a script from opening it. Enforcement belongs at a level that every route passes through, such as the sandbox.</p>
+<p>The other recommendations follow from the evidence in this lecture. Give the agent a check it can run and that returns pass or fail. Ask for evidence (the test output) and not an assurance. Keep the project file short and limited to what cannot be found in the repository. Name files and constraints in the request. Have the result reviewed in a fresh context, which does not carry the reasoning that led to an error.</p>
+
+<h3>Evaluation, part 2: benchmarks as a production line (slides 74–84)</h3>
+<p>The lecture describes the relation between evaluation and capability as a loop with four steps: an evaluation identifies realistic tasks that models fail; similar environments are built at scale; models are post-trained on them; repeat. An earlier lesson treats steps two and three, including the leakage that comes with them.</p>
+<p><strong>The picture.</strong> A bar chart over time showing which coding evaluations one provider reported at its model releases. HumanEval spans mid-2023 to late 2024. SWE-bench Verified runs from late 2024 to mid-2026. Terminal-Bench 1.0, the multilingual and multimodal SWE-bench variants, Terminal-Bench 2.0, SWE-bench Pro and Terminal-Bench 2.1 follow in overlapping bars. What to read off: a headline benchmark lasts between one and two years, and successors start before the predecessor ends.</p>
+<p>The survey that follows is easiest to hold as a table. The entries are each paper's own headline numbers at publication; later leaderboards differ.</p>
+<table>
+<thead><tr><th>Direction</th><th>Benchmark</th><th>What is new, and the first results</th></tr></thead>
+<tbody>
+<tr><td>More input types</td><td>SWE-bench Multimodal</td><td>617 JavaScript tasks from 17 libraries whose issues contain images; SWE-agent resolved 12%, the next system 6%</td></tr>
+<tr><td>More languages, repositories, fresher tasks</td><td>Multi-SWE-bench, PolyBench, Multilingual, Pro, Live, rebench</td><td>The SWE-bench format carried to further languages and projects, or renewed over time (listed on the slide; not read for this lesson)</td></tr>
+<tr><td>Beyond repository edits</td><td>Terminal-Bench 2.0</td><td>89 reviewed terminal tasks of mixed kinds, each with its own environment and verifier; frontier systems below 65% at publication</td></tr>
+<tr><td>Doing machine learning</td><td>MLE-bench</td><td>75 Kaggle competitions; the best setup earned at least a bronze medal in 16.9%</td></tr>
+<tr><td>Doing machine learning</td><td>PaperBench</td><td>Replicate 20 ICML 2024 papers, graded on 8,316 small criteria by a model judge; best agent 21.0%</td></tr>
+<tr><td>Doing machine learning</td><td>PostTrainBench</td><td>Improve a small model within 10 hours on one GPU; best agent 23.2% against 51.1% for the official post-trained versions</td></tr>
+<tr><td>A code base from scratch</td><td>Commit0</td><td>Rebuild Python libraries from a specification, with tests available to run; no agent fully reproduced one</td></tr>
+<tr><td>A code base from scratch</td><td>NL2Repo</td><td>Start from one requirements document; the best average test pass rate was about 40%</td></tr>
+<tr><td>A code base from scratch</td><td>ProgramBench</td><td>200 programs given as an executable plus documentation; none of nine models fully solved any task, and the best passed 95% of the tests on only 3% of them</td></tr>
+<tr><td>Security</td><td>Cybench</td><td>40 capture-the-flag tasks from four competitions, with subtasks</td></tr>
+<tr><td>Security</td><td>CyberGym</td><td>1,507 real vulnerabilities in 188 projects; produce an input that triggers the flaw; top result about 20%</td></tr>
+<tr><td>Find the problem yourself</td><td>SWE-sweep</td><td>4,068 bugs, 22 languages, 100 repositories; best 4.7%, with discovery as the bottleneck</td></tr>
+<tr><td>Find the problem yourself</td><td>SWEeper-Bench</td><td>200 tasks on 200 web applications, judged by an agentic verifier; best 59.0%</td></tr>
+</tbody>
+</table>
+<p>The rows can be sorted by what they take away from the model. SWE-bench gives a repository and a description of the fault. The from-scratch group removes the repository, so there is architecture to choose and no surrounding code to imitate. ProgramBench also removes the complete written specification. The last group removes the issue: nobody says what is wrong. The very low best score for bug <em>discovery</em> on SWE-sweep suggests how much the issue text contributes in the usual setting. It is also a reason why an agent that does well on SWE-bench can disappoint in a mature project, where much of the work is deciding what is worth changing.</p>
+<h4>What the loop does to the meaning of a score</h4>
+<p>Once a benchmark is a training target, a higher score has three possible sources: general ability, ability specific to this distribution of environments, and exploitation of the verifier. They separate only on tasks built differently from the training environments. PostTrainBench's abstract gives examples of the third source: agents that trained on the test set, downloaded a checkpoint that was already tuned, or used API keys they found. Terminal tasks are written with the same threat in mind, as an earlier lesson describes.</p>
+<p>Benchmarks therefore need maintenance like software. The authors of the second version of SWE-Bench Pro, by their abstract, repaired or retired 480 of the original 731 tasks. For a reader of model releases, the useful questions are: how old is the benchmark, could its tasks have been in training, who checked the verifier, and is the interval around the score wider than the claimed improvement?</p>
+<p>The lecture's closing list compresses the history: automatic programming began symbolic; early neural systems borrowed from the language modeling of the mid-2010s; HumanEval made execution the principle of evaluation; InterCode, SWE-bench and SWE-agent made coding agentic; and Terminal-Bench, DeepSWE, ProgramBench and SWE-sweep are its examples of the current frontier. Each step replaced a proxy for "the code is good" by a stricter one, and each stricter proxy was then optimized until its gaps showed.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A coding agent is ReAct with a terminal as environment and shell commands as actions. Everything else is interface and can be ablated.</li>
+<li>The recurring question since the 1950s is what counts as a specification. Tests are inductive specifications: easy to supply, and satisfiable by wrong programs.</li>
+<li>Text similarity ranks a near-copy with a wrong loop bound above a correct program that looks different. HumanEval replaced similarity by execution.</li>
+<li>Execution feedback raises what models can reach. In InterCode's headline setting the model also receives an oracle reward that deployed agents lack, so a check the agent can run itself is essential.</li>
+<li>SWE-bench's tests certify that the asserted behaviors hold and that nothing already passing in the same test files broke. They do not cover other test files, unwritten inputs, the issue's intent where it differs from the tests, code quality or mergeability.</li>
+<li>SWE-agent's interface raised GPT-4 Turbo from 11.0% to 18.0% on Lite. Editing with feedback mattered most, and a poorly designed search tool was worse than none. Three-point gaps on 300 instances are weak evidence.</li>
+<li>Cost per resolved issue needs the average cost over all attempts, including the expensive failures.</li>
+<li>Agentless showed that a fixed pipeline with many samples and test-based selection could compete with the agents of its time. SWE-Search spends compute on a tree. mini-SWE-agent showed that stronger models need very little scaffold.</li>
+<li>The value of a scaffold feature depends on the model and can change sign. Rerun ablations when the model changes.</li>
+<li>Long runs work through state on disk, one feature at a time, an external definition of done and end-to-end tests. Rules that must hold belong in code and the sandbox, not in the prompt.</li>
+<li>Benchmarks become training targets and saturate in a year or two. Newer ones take away the repository, the specification or the bug report.</li>
+</ul>
