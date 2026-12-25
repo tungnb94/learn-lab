@@ -1,0 +1,140 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, the January 2022 draft, the opening of chapter 6 and §6.1, with the concentration tools of its Appendix A. In the June 2026 draft of the book the same material is the opening of chapter 5 and §5.1; where that draft differs on a point raised here, this is said. Companions: Stanford CS234 (Winter 2026), lecture 10 slides 8–16 (UCB regret), and Rao &amp; Jelvis, <em>Foundations of Reinforcement Learning with Applications in Finance</em> (the CME 241 book), §15.1–15.4. Constants were checked against Lattimore &amp; Szepesvári, <em>Bandit Algorithms</em>, chapters 6, 7 and 15.</p>
+
+<h3>From an MDP to a bandit (chapter 6, opening)</h3>
+<p>Set $\gamma=0$, or horizon $H=1$. The next state no longer matters, so nothing has to be planned. What remains of reinforcement learning is one difficulty: the learner sees the reward of the action it took and of no other. This is the <em>multi-armed bandit</em>. The tools built here, a confidence interval that survives adaptive sampling and an argument called optimism, are the ones that exploration in MDPs extends.</p>
+
+<h3>The $K$-armed bandit problem (§6.1)</h3>
+<p>There are $K\ge2$ actions, called arms. Playing arm $a$ returns a random reward in $[-1,1]$ drawn from a fixed distribution $R(a)$ with mean $\mu_a$, independently of the past. The learner knows neither the distributions nor the means. In round $t=0,1,\dots,T-1$ it picks an arm $I_t$, using only what it has observed so far (and perhaps private randomness), and receives the reward $r_t$.</p>
+<div class="thm"><p><strong>Definition (regret and gap).</strong> Let $a^\star$ be an arm with the largest mean and $\Delta_a=\mu_{a^\star}-\mu_a\ge0$ the <em>gap</em> of arm $a$. The cumulative regret is</p>
+$$R_T=T\mu_{a^\star}-\sum_{t=0}^{T-1}\mu_{I_t}=\sum_{t=0}^{T-1}\Delta_{I_t}=\sum_aN_a\Delta_a,$$
+<p>where $N_a$ is the number of times arm $a$ is played in the $T$ rounds.</p></div>
+<p>Two points about the definition. First, it uses the means $\mu_{I_t}$, not the realised rewards, so luck in the rewards does not count as skill. Regret is still random, because the choices $I_t$ depend on random rewards. Second, the last form is where every proof starts: to bound regret, bound how often each bad arm is played. The gaps are at most $2$, so $R_T\le2T$ always. An algorithm learns if $R_T/T\to0$.</p>
+<p>The next two subsections are additions. The 2022 draft goes from the definition straight to UCB; the 2026 draft inserts explore-then-commit as its §5.1.1, with a bound for the case of a known smallest gap. The treatment here follows Lattimore &amp; Szepesvári, chapter 6, and shows what goes wrong without adaptive confidence bounds.</p>
+
+<h4>Why the greedy rule fails</h4>
+<p>Greedy plays each arm once and from then on the arm with the best sample mean. The trouble is not that its estimates are noisy. It is that an arm that starts badly is never sampled again, so the error is never corrected.</p>
+<div class="ex"><p><strong>Running example: safe and risky.</strong> The safe arm pays $0$ every time. The risky arm pays $+1$ with probability $0.6$ and $-1$ with probability $0.4$, so its mean is $0.2$ and it is the better arm, with gap $\Delta=0.2$. Greedy plays the risky arm for as long as its sample mean is at least $0$ (break ties in its favour).</p>
+<p>The sum of the risky rewards is a random walk that starts at $0$ and goes up with probability $p=0.6$, down with $q=0.4$. Greedy abandons the risky arm at the first visit to $-1$. Let $h$ be the probability that this ever happens. Conditioning on the first step, $h=q+ph^2$, because from $+1$ the walk must come down one level twice. The roots are $1$ and $q/p$. A walk with upward drift does not return with certainty, so $h=q/p=\frac23$.</p>
+<p>With probability $\frac23$ greedy ends in the wrong arm and then loses $0.2$ per round for ever. Its expected regret grows like $\frac23\cdot0.2\,T\approx0.133\,T$: linear, whatever $T$ is.</p></div>
+<p>The usual patch, $\epsilon$-greedy, plays a uniformly random arm with a constant probability $\epsilon$. It does find the best arm in the end, but it keeps paying for exploration: at least $\epsilon\cdot\frac1K\sum_a\Delta_a$ per round. That is linear regret again, with a smaller slope.</p>
+
+<h4>Explore first, then commit</h4>
+<p>The next idea is to separate learning from earning. Take $K=2$, play each arm $m$ times, then commit to the arm with the better sample mean for the remaining $T-2m$ rounds.</p>
+<div class="thm"><p><strong>Result (explore-then-commit, two arms).</strong> With gap $\Delta$ and $2m\le T$,</p>
+$$\mathbb E[R_T]\le m\Delta+(T-2m)\,\Delta\,e^{-m\Delta^2/4}.\tag{1}$$</div>
+<p><em>Proof.</em> Exploration plays the worse arm $m$ times and costs $m\Delta$. The commitment costs $\Delta$ per round if the wrong arm looks at least as good. Let $D$ be the difference (worse minus better) of the two sample means. It has mean $-\Delta$, and $D+\Delta$ is a sum of $2m$ independent centred terms, each a reward divided by $m$. By Hoeffding's lemma a centred variable with values in an interval of length $2$ is $1$-sub-Gaussian, so $D+\Delta$ is sub-Gaussian with variance proxy $2m\cdot\frac1{m^2}=\frac2m$. Hence $\Pr(D\ge0)=\Pr(D+\Delta\ge\Delta)\le e^{-\Delta^2m/4}$. $\blacksquare$</p>
+<p>Here $m$ is a fixed number, so ordinary concentration applies. That simplicity is the attraction of the method. Its weakness is the choice of $m$.</p>
+<ul>
+<li><strong>If the gap is known,</strong> $m\approx\frac4{\Delta^2}\ln\frac{T\Delta^2}4$ makes both terms small and gives regret of order $\frac1\Delta\ln T$.</li>
+<li><strong>If it is not known,</strong> $m$ must serve every gap. The factor $\Delta e^{-m\Delta^2/4}$ is largest at $\Delta^2=2/m$, where it equals $\sqrt{2/(em)}$. With $m\approx T^{2/3}$ both terms are at most of order $T^{2/3}$.</li>
+</ul>
+<div class="thm"><p><strong>Result ($T^{2/3}$ is the price of not adapting).</strong> Let the two arms have Gaussian rewards with unit variance. For every fixed $m\le T/2$, explore-then-commit has $\mathbb E[R_T]\ge(0.11\,T)^{2/3}$ for some gap $\Delta\in(0,1]$, once $T\ge4$.</p></div>
+<p><em>Proof.</em> If $m\ge T/4$, take $\Delta=1$: exploration alone costs $m\ge T/4\ge(0.11T)^{2/3}$. If $m\lt T/4$, compare two problems. With $\Delta=1$ the regret is at least $m$. With $\Delta=1/\sqrt m$ the difference $D$ is Gaussian with mean $-\Delta$ and variance $2/m$, so the wrong arm is chosen with probability $\Pr(Z\ge1/\sqrt2)=0.2398$, and the regret is at least $0.2398\cdot\frac T2\cdot\frac1{\sqrt m}\ge\frac{0.11\,T}{\sqrt m}$. If $m\ge(0.11T)^{2/3}$ the first problem proves the claim. Otherwise $\sqrt m\lt(0.11T)^{1/3}$ and the second does. $\blacksquare$</p>
+<p>The better idea is to let the data decide how long to explore each arm. An arm that is clearly bad should be dropped early; an arm that is nearly as good as the best can be kept longer, because playing it is cheap.</p>
+
+<h3>The upper confidence bound algorithm (§6.1.1)</h3>
+<p>Write $L=\ln(TK/\delta)$, where $\delta\in(0,1)$ is the allowed probability of failure. Let $N_a^t$ be the number of times arm $a$ was played before round $t$, and $\hat\mu_a^t$ the mean of the rewards it gave.</p>
+<div class="thm"><p><strong>Algorithm (UCB).</strong> Rounds $0,\dots,K-1$: play each arm once. In every later round $t$ play</p>
+$$I_t\in\operatorname*{argmax}_a\ \Big(\hat\mu_a^t+2\sqrt{L/N_a^t}\Big).$$</div>
+<p>The index is an upper confidence limit for $\mu_a$. An arm gets a high index for one of two reasons: it has done well, or it has been tried little. Playing the arm with the highest index is right in both cases. If the arm is as good as its index, we earn. If it is not, its interval shrinks and we learn. This principle is called <em>optimism in the face of uncertainty</em>.</p>
+<p>The pseudo-code of the 2022 draft has the bonus $\sqrt{\ln(TK/\delta)/N}$, without the factor $2$, while its lemma and proof use the factor $2$. The analysis below needs the factor. The 2026 draft uses one bonus throughout, $\sqrt{2\ln(2TK/\delta)/N}$, which is smaller and also valid, as the end of the proof of Lemma 6.2 shows. (The 2022 draft also numbers the rounds after the first $K$ separately; here, as in the 2026 draft, $t$ counts all rounds.)</p>
+
+<div class="thm"><p><strong>Lemma 6.2 (upper confidence bound).</strong> With probability at least $1-\delta$, simultaneously for all arms $a$ and all rounds $t$ with $K\le t\le T-1$,</p>
+$$\big|\hat\mu_a^t-\mu_a\big|\le2\sqrt{L/N_a^t}.\tag{2}$$</div>
+
+<h4>The random number of pulls</h4>
+<p>It is tempting to apply Hoeffding's inequality with $n=N_a^t$. This is not allowed. Hoeffding's inequality is about a fixed number of samples, while $N_a^t$ is random and depends on the rewards themselves: UCB stops playing an arm <em>because</em> its rewards were bad.</p>
+<p>The 2022 draft sees the problem and uses the Azuma–Hoeffding inequality on $X_i=\mathbf 1\{I_i=a\}(r_i-\mu_a)$. These are martingale differences, since $I_i$ is determined by the past. It then claims that for a fixed $t$, $|\sum_{i\lt t}X_i|\le2\sqrt{\ln(1/\delta)\,N_a^t}$ with probability at least $1-\delta$. That step has a gap. The inequality (Theorem A.5 of that draft) needs variance proxies $\sigma_i$ that are fixed numbers. The only fixed proxy here is $\sigma_i=1$ in every round, which gives $\sqrt t$ on the right side. Putting the random count $N_a^t$ in its place is a different statement, and for a general sampling rule that depends on the past it is false. The 2026 draft drops this argument and proves the lemma as it is proved below.</p>
+<div class="ex"><p><strong>Counterexample.</strong> Let arm $a$ pay $\pm1$ with probability $\frac12$ each, so $\mu_a=0$. Consider a sampling rule that plays $a$ until the first time its sum satisfies $|S_n|\gt2\sqrt{\ln(1/\delta)\,n}$, and plays another arm from then on. The rule uses only the past, and that is the only property of UCB that the martingale argument uses. At a fixed time $t$ the claimed inequality fails whenever the threshold was reached before $t$. An exact computation of the random walk gives the probabilities:</p>
+<table><thead><tr><th>$\delta$</th><th>by $t=100$</th><th>by $t=1000$</th><th>by $t=10{,}000$</th></tr></thead><tbody>
+<tr><td>0.5</td><td>0.601</td><td>0.765</td><td>0.863</td></tr>
+<tr><td>0.3</td><td>0.220</td><td>0.347</td><td>0.457</td></tr>
+<tr><td>0.2</td><td>0.088</td><td>0.161</td><td>0.230</td></tr>
+</tbody></table>
+<p>Every row passes its $\delta$ sooner or later. By the law of the iterated logarithm $|S_n|$ exceeds any fixed multiple of $\sqrt n$ infinitely often, so the failure probability tends to $1$ as $t$ grows.</p></div>
+<p>The lemma itself is true. The repair is to make the statement for every possible number of pulls <em>before</em> looking at which one occurs, and to pay for this with a union bound.</p>
+<p><em>Proof of Lemma 6.2.</em></p>
+<p><em>Step 1: a reward table.</em> Before the game starts, draw for each arm $a$ an independent sequence $Y_{a,1},Y_{a,2},\dots,Y_{a,T}$ with distribution $R(a)$, all independent of each other and of the learner's private randomness. When arm $a$ is played for the $n$-th time, pay $Y_{a,n}$. At any moment the next unread entry of an arm is independent of everything observed so far, so, given the history, the reward of arm $a$ has distribution $R(a)$. The history therefore has the same distribution as in the original game. Statement (2) is about the history only, so it is enough to prove it for the table.</p>
+<p><em>Step 2: fixed numbers of samples.</em> Let $\bar Y_{a,n}=\frac1n\sum_{i\le n}Y_{a,i}$. Now $n$ is a fixed number and the terms are independent with values in an interval of length $2$. Hoeffding's inequality (Lemma A.1) gives</p>
+$$\Pr\big(|\bar Y_{a,n}-\mu_a|\gt\varepsilon\big)\le2e^{-n\varepsilon^2/2}.$$
+<p>With $\varepsilon=2\sqrt{L/n}$ the right side is $2e^{-2L}=2\big(\frac\delta{TK}\big)^2$.</p>
+<p><em>Step 3: union bound.</em> There are $TK$ pairs $(a,n)$ with $1\le n\le T$. The probability that the inequality fails for at least one of them is at most $TK\cdot2\big(\frac{\delta}{TK}\big)^2=\frac{2\delta^2}{TK}\le\delta$, because $TK\ge2$ and $\delta\lt1$.</p>
+<p><em>Step 4: substitute the random count.</em> On the remaining event the inequality holds for all $n\le T$ at once, so it holds for $n=N_a^t$, whatever the learner did. And $\hat\mu_a^t=\bar Y_{a,n}$ with $n=N_a^t$. $\blacksquare$</p>
+<p>The union bound costs a factor $T$ inside a logarithm. That is the whole price of adaptivity. The proof wastes something: setting $2e^{-n\varepsilon^2/2}=\frac\delta{TK}$ shows that the smaller bonus $\sqrt{2\ln(2TK/\delta)/N_a^t}$ already suffices; this is the bonus of the 2026 draft. A second route, a martingale inequality that is valid at all times at once, is proved in the next lesson.</p>
+
+<h3>The regret of UCB (Theorem 6.1)</h3>
+<div class="thm"><p><strong>Theorem 6.1 (with explicit constants).</strong> Run UCB on a $K$-armed bandit with rewards in $[-1,1]$ and $T\ge K\ge2$. With probability at least $1-\delta$ both of the following hold:</p>
+$$R_T\le\sum_{a:\,\Delta_a\gt0}\Big(\frac{16\,L}{\Delta_a}+\Delta_a\Big)\qquad\text{(gap-dependent)},\tag{3}$$
+$$R_T\le8\sqrt{KT\,L}+2(K-1)\qquad\text{(gap-free)},\tag{4}$$
+<p>where $L=\ln(TK/\delta)$.</p></div>
+<p>Together these give the form in which both drafts state the theorem:</p>
+$$R_T=O\Big(\min\Big\{\sqrt{KT\ln(TK/\delta)},\ \sum_{a\ne a^\star}\frac{\ln(TK/\delta)}{\Delta_a}\Big\}+K\Big).$$
+<p><em>Proof.</em> Work on the event of Lemma 6.2, which has probability at least $1-\delta$. From here on nothing is random: every step is an inequality between numbers that holds on that event.</p>
+<p><em>Step 1: optimism.</em> The index of every arm is at least its mean, in particular for the best arm: $\mu_{a^\star}\le\hat\mu_{a^\star}^t+2\sqrt{L/N_{a^\star}^t}$.</p>
+<p><em>Step 2: one round.</em> Suppose UCB plays $a=I_t$ in a round $t\ge K$. The index of $a$ was the largest, so it is at least the index of $a^\star$. Then use (2) for arm $a$:</p>
+$$\mu_{a^\star}\ \le\ \hat\mu_{a^\star}^t+2\sqrt{\frac L{N_{a^\star}^t}}\ \le\ \hat\mu_a^t+2\sqrt{\frac L{N_a^t}}\ \le\ \mu_a+4\sqrt{\frac L{N_a^t}}.$$
+<p>So</p>
+$$\Delta_{I_t}\le4\sqrt{L/N_{I_t}^t}.\tag{5}$$
+<p>The regret of a round is at most the width of the confidence interval of the arm that was <em>played</em>. This is what optimism buys. Nothing has to be known about the interval of the best arm, except that it is valid.</p>
+<p><em>Step 3: gap-dependent bound.</em> Let $\Delta_a\gt0$ and suppose arm $a$ is played at least twice in total. Consider its last play. Before it, the arm had been played $N_a-1\ge1$ times, and (5) gives $\Delta_a\le4\sqrt{L/(N_a-1)}$, that is</p>
+$$N_a\le\frac{16L}{\Delta_a^2}+1.\tag{6}$$
+<p>This is also true if $N_a=1$. Insert (6) in $R_T=\sum_aN_a\Delta_a$ to obtain (3).</p>
+<p><em>Step 4: gap-free bound.</em> The first $K$ rounds cost $\sum_a\Delta_a\le2(K-1)$. For the later rounds sum (5) arm by arm. The plays of arm $a$ after the first one see the counts $n=1,2,\dots,N_a-1$, so</p>
+$$\sum_{t=K}^{T-1}\Delta_{I_t}\le4\sqrt L\sum_a\sum_{n=1}^{N_a-1}\frac1{\sqrt n}\le8\sqrt L\sum_a\sqrt{N_a-1}\le8\sqrt L\,\sqrt{K\sum_a(N_a-1)}\le8\sqrt{KTL}.$$
+<p>The second inequality is $\sum_{n=1}^m\frac1{\sqrt n}\le\int_0^m\frac{dx}{\sqrt x}=2\sqrt m$, the third is Cauchy–Schwarz over the $K$ arms, the last is $\sum_aN_a=T$. $\blacksquare$</p>
+<p><strong>Differences from the two drafts.</strong> The 2022 draft has $N_a\le4L/\Delta_a^2$ in step 3. After $4L/\Delta_a^2$ plays the bonus equals $\Delta_a$, and the index is below $\mu_{a^\star}$ only if in addition $\hat\mu_a\le\mu_a$, which the lemma does not guarantee. The estimate and the bonus can each use up half of the gap, and this turns $4$ into $16$. The 2022 draft also counts the first $K$ rounds as regret $K$; with rewards in $[-1,1]$ a gap can be as large as $2$. The 2026 draft corrects both: by the argument of step 3 with its own bonus it gets $N_a\le1+8\ln(2TK/\delta)/\Delta_a^2$, and it charges $2K$ for the first rounds. Neither point changes the order of the bound. Finally, both drafts speak of conditioning on the event (2). Nothing is conditioned in the sense of probability, and nothing should be: given an event about all the rewards, the rewards no longer have their original distribution. The argument is a deterministic implication on an event of probability at least $1-\delta$.</p>
+
+<p>The rest of this section (expected regret, the lower bound and the simulations) is not in either draft.</p>
+<h4>From high probability to expectation</h4>
+<p>Since $R_T\le2T$ always, $\mathbb E[R_T]\le(\text{bound})+2T\delta$. With $\delta=1/T$ the failure event adds at most $2$, and $L=\ln(KT^2)\le3\ln T$ because $K\le T$. So the expected regret is $O(\sum_a\frac{\ln T}{\Delta_a}+K)$ and $O(\sqrt{KT\ln T}+K)$.</p>
+
+<h4>Reading the two forms</h4>
+<p>An arm with gap $\Delta$ costs about $\min\{\Delta N,\ 16L/\Delta\}$. A large gap is found quickly. A very small gap is never found, but playing the wrong arm then costs little. The expensive case lies between. Two arms cannot be told apart in $T$ rounds when $\Delta$ is below about $1/\sqrt T$, up to constants and logarithms, and that is where the regret peaks: at about $\sqrt T$. The gap-dependent form describes one problem as $T$ grows. The gap-free form describes the worst problem for a given $T$.</p>
+<p>No algorithm can improve the gap-free rate by more than logarithms.</p>
+<div class="thm"><p><strong>Theorem (minimax lower bound; Lattimore &amp; Szepesvári, Theorem 15.2; statement only).</strong> Let $K\gt1$ and $T\ge K-1$. For every policy there is a bandit with Gaussian rewards of unit variance and means in $[0,1]$ on which $\mathbb E[R_T]\ge\frac1{27}\sqrt{(K-1)T}$.</p></div>
+<p>The idea: some suboptimal arm is played at most $T/(K-1)$ times on average. Raise its mean by about $\sqrt{K/T}$. With so few plays the data hardly change, so the policy hardly changes, and it now misses the best arm.</p>
+
+<h4>A simulation</h4>
+<p>The running example with $T=100{,}000$ rounds and $2000$ independent runs. For UCB, $\delta=1/T$, so $L=\ln(2T^2)\approx23.7$. The bound (3) is $16\cdot23.7/0.2+0.2\approx1898$ and the bound (4) is $17{,}426$. Always playing the safe arm costs $20{,}000$.</p>
+<table><thead><tr><th>Algorithm</th><th>Mean regret at $T=10^3$</th><th>at $10^4$</th><th>at $10^5$</th><th>95th percentile at $10^5$</th></tr></thead><tbody>
+<tr><td>Greedy</td><td>128.9</td><td>1294</td><td>12,949</td><td>20,000</td></tr>
+<tr><td>$\epsilon$-greedy, $\epsilon=0.1$</td><td>40.2</td><td>136.7</td><td>1036</td><td>1184</td></tr>
+<tr><td>Explore-then-commit, $m=2155\approx T^{2/3}$</td><td>100</td><td>431</td><td>431</td><td>431</td></tr>
+<tr><td>Explore-then-commit, $m=691$ (gap known)</td><td>100</td><td>138</td><td>138</td><td>138</td></tr>
+<tr><td>UCB, bonus $2\sqrt{L/N}$</td><td>60.0</td><td>209</td><td>357</td><td>373</td></tr>
+<tr><td>UCB, bonus $\sqrt{2\ln(2TK/\delta)/N}$</td><td>49.1</td><td>134</td><td>199</td><td>208</td></tr>
+<tr><td>UCB, bonus $\sqrt{\ln T/(2N)}$ (too small for the proof)</td><td>23.9</td><td>48.9</td><td>196</td><td>46</td></tr>
+</tbody></table>
+<p>(All settings are tuned for $T=10^5$; the earlier columns show the same runs on the way.) What to read off:</p>
+<ul>
+<li>Greedy ended in the safe arm in $64.8\%$ of the runs (standard error $1.1$ points), against $66.7\%$ in the calculation. The greedy sample mean of the risky arm averaged $-0.38$ over runs, although the truth is $+0.2$: sampling that stops after bad luck leaves biased estimates.</li>
+<li>The confidence-based rules flatten out; greedy and $\epsilon$-greedy keep growing linearly.</li>
+<li>Knowing the gap is worth something, and UCB needs neither the gap nor a schedule. No committed run chose the wrong arm here: (1) is loose in this example, because the safe arm has no noise.</li>
+<li>The last row looks best at the median and at the 95th percentile. But in $16$ of $2000$ runs it locked into the safe arm early and lost nearly $20{,}000$. Its mean is about that of the safer rule, and it is an average of many small losses and a few very large ones. (A longer check with $40{,}000$ runs gave a lock-in rate of $0.75\%$ and a mean regret of $185$, standard error $9$.) A bonus that is too small does not add a little regret; it adds a small chance of losing almost everything.</li>
+</ul>
+<div class="ex"><p><strong>Where the regret peaks.</strong> UCB with bonus $2\sqrt{L/N}$, $T=10{,}000$, the risky arm now with mean $\Delta$; averages over $2000$ runs.</p>
+<table><thead><tr><th>Gap $\Delta$</th><th>0.01</th><th>0.02</th><th>0.05</th><th>0.1</th><th>0.2</th><th>0.5</th><th>1</th></tr></thead><tbody>
+<tr><td>Mean regret</td><td>47</td><td>86</td><td>161</td><td>200</td><td>182</td><td>111</td><td>65</td></tr>
+<tr><td>$\Delta T$ (never learn)</td><td>100</td><td>200</td><td>500</td><td>1000</td><td>2000</td><td>5000</td><td>10,000</td></tr>
+</tbody></table>
+<p>For $\Delta=0.01$ the algorithm has learned nothing: it splits its plays almost evenly and loses about half of $\Delta T$. The maximum is at a middle gap, as the discussion above predicts.</p></div>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p>Allocating capital among strategies looks like a bandit. Before using a bandit algorithm, put daily numbers into it.</p>
+<p><strong>The gap is tiny.</strong> Scale two strategies to unit daily volatility. A difference $\Delta S$ in annual Sharpe ratio is a daily gap $\Delta S/\sqrt{252}$. If both return streams are observed and have correlation $\rho$, their daily difference has variance $2(1-\rho)$. A one-sided test at $5\%$ with power $80\%$ then needs</p>
+$$n=\frac{252\cdot2(1-\rho)\,(1.6449+0.8416)^2}{(\Delta S)^2}\ \text{days}.$$
+<p>For Sharpe ratios $1.0$ and $0.5$: $12{,}464$ days, or $49.5$ years, at $\rho=0$; $24.7$ years at $\rho=0.5$; $4.9$ years at $\rho=0.9$. The guarantee is weaker still. For Gaussian rewards, bonus $\sqrt{2\ln(2TK/\delta)/N}$, ten years and $\delta=0.05$, the bound on the plays of the worse strategy is $391$ years.</p>
+<p><strong>What UCB does in ten years.</strong> In $4000$ simulated decades with these two (uncorrelated) strategies, UCB with bonus $2\sqrt{\ln T/N}$ held the better one on $59.6\%$ of days. A coin flip gives $50\%$. Following the leader with both streams observed gave $77.0\%$, and $96.1\%$ at $\rho=0.9$.</p>
+<p><strong>Often it is not a bandit.</strong> A paper track record shows the returns of strategies you do not hold. Exploration matters only for what capital alone reveals: fills, impact, borrow, capacity.</p>
+<p><strong>The assumptions.</strong> Daily returns are not bounded, and their volatility clusters. Worse, means move. When Sharpe ratios of $1$ and $0$ were exchanged after five years, following the leader held the better strategy on $84\%$ of days before the change and $26\%$ after it. The theorem says nothing about that case, because a fixed $\mu_a$ is used in step 2 of the lemma.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Regret is $\sum_aN_a\Delta_a$. Greedy has linear regret because it never corrects an unlucky start; constant $\epsilon$-greedy because it never stops exploring; explore-then-commit pays $T^{2/3}$ if the gap is unknown.</li>
+<li>The number of pulls is random and depends on the rewards. Prove the confidence bound for every fixed number of pulls with a union bound, then substitute the random count. Azuma–Hoeffding with a random variance proxy is not valid.</li>
+<li>Optimism: on the good event, the regret of a round is at most the interval width of the arm played, $\Delta_{I_t}\le4\sqrt{L/N^t_{I_t}}$.</li>
+<li>Gap-dependent: $\sum_a(16L/\Delta_a+\Delta_a)$. Gap-free: $8\sqrt{KTL}+2(K-1)$. The rate $\sqrt{KT}$ cannot be improved except for logarithms.</li>
+<li>A bonus below the proven size lowers typical regret and creates a rare, very large loss.</li>
+<li>With daily returns, a Sharpe difference of $0.5$ takes decades to detect unless the strategies are highly correlated and both observed.</li>
+</ul>

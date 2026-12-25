@@ -1,0 +1,128 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), the January 2022 draft, §1.3.2: Lemma 1.13, Theorem 1.14 and the discussion of exact termination, with the references given in §1.6. $\mathcal S$ and $\mathcal A$ are finite.</p>
+
+<h3>Policy iteration (§1.3.2)</h3>
+<p>Value iteration improves a table of numbers and reads off a policy at the end. Policy iteration works with policies throughout: it computes the exact value of the current policy, then switches to the greedy policy for that value.</p>
+<div class="thm"><p><strong>Algorithm (policy iteration).</strong> Start from an arbitrary policy $\pi_0$. For $k=0,1,2,\dots$</p>
+<ol>
+<li><em>Policy evaluation.</em> Compute $Q^{\pi_k}$, for example from $Q^{\pi_k}=(I-\gamma P^{\pi_k})^{-1}r$.</li>
+<li><em>Policy improvement.</em> Set $\pi_{k+1}=\pi_{Q^{\pi_k}}$, that is, $\pi_{k+1}(s)\in\operatorname{argmax}_aQ^{\pi_k}(s,a)$ for every $s$.</li>
+</ol></div>
+<p>Here $\pi_0$ is any stationary policy, so that the formula for $Q^{\pi_0}$ applies. It may be randomised; $\pi_1,\pi_2,\dots$ are deterministic because they are greedy. (The 2022 draft allows an arbitrary $\pi_0$, as here. The June 2026 draft of the book requires $\pi_0$ to be deterministic and stationary.)</p>
+<p><strong>Cost of one iteration.</strong> It is cheaper to work with $V$. Solve the $|\mathcal S|\times|\mathcal S|$ system $(I-\gamma P_{\pi_k})V=r^{\pi_k}$, where $P_\pi$ is the transition matrix on states and $r^\pi$ the reward vector on states; this costs of order $|\mathcal S|^3$. Then form $Q^{\pi_k}=r+\gamma PV^{\pi_k}$, which costs $|\mathcal S|^2|\mathcal A|$. The total $|\mathcal S|^3+|\mathcal S|^2|\mathcal A|$ is the per-iteration cost assumed in the book's Table 0.1 (Table 1.1 in the 2026 draft). One iteration is therefore more expensive than a step of value iteration. The gain has to come from needing fewer of them.</p>
+<p><strong>Tools from earlier lessons.</strong> The proofs below use four facts.</p>
+<ul>
+<li>$Q^\pi$ is the unique solution of $Q=r+\gamma P^\pi Q$ (Corollary 1.5).</li>
+<li>$(I-\gamma P^\pi)^{-1}=\sum_{t\ge0}\gamma^t(P^\pi)^t$ has nonnegative entries (Lemma 1.6).</li>
+<li>$\mathcal TQ=r+\gamma PV_Q$ is a $\gamma$-contraction in the sup norm (Lemma 1.10), and it is monotone: $Q\ge Q'$ implies $\mathcal TQ\ge\mathcal TQ'$.</li>
+<li>$Q=\mathcal TQ$ if and only if $Q=Q^\star$ (Theorem 1.8).</li>
+</ul>
+<p>All inequalities between vectors are entrywise.</p>
+
+<h4>Monotone improvement</h4>
+<div class="thm"><p><strong>Lemma 1.13.</strong> For every $k\ge0$:</p>
+<ol>
+<li>$Q^{\pi_{k+1}}\ge\mathcal TQ^{\pi_k}\ge Q^{\pi_k}$;</li>
+<li>$\|Q^{\pi_{k+1}}-Q^\star\|_\infty\le\gamma\|Q^{\pi_k}-Q^\star\|_\infty$.</li>
+</ol></div>
+<p>The first part contains the word "recursion" in the 2022 draft's proof. It stands for the following fact, which is useful by itself. (The 2026 draft replaces that word by an argument on state values: it applies the monotone evaluation operator of $\pi_{k+1}$ to $V^{\pi_k}$ repeatedly and gets an increasing sequence with limit $V^{\pi_{k+1}}$. That is the recursion form of the same principle.)</p>
+<div class="thm"><p><strong>Comparison principle.</strong> Let $\pi$ be a stationary policy. If a vector $x$ satisfies $x\le r+\gamma P^\pi x$, then $x\le Q^\pi$.</p></div>
+<p><em>Proof.</em> The hypothesis says $(I-\gamma P^\pi)x\le r$. Multiply both sides by $(I-\gamma P^\pi)^{-1}$. This keeps the inequality because the inverse has nonnegative entries. The left side becomes $x$ and the right side becomes $Q^\pi$. $\blacksquare$</p>
+<p>The same thing by recursion: insert the inequality into itself $T$ times, using $P^\pi\ge0$ each time, to get $x\le\sum_{t\lt T}\gamma^t(P^\pi)^tr+\gamma^T(P^\pi)^Tx$. The last term tends to zero because $\gamma\lt1$ and $\|(P^\pi)^Tx\|_\infty\le\|x\|_\infty$.</p>
+<p><em>Proof of Lemma 1.13, part 1.</em></p>
+<p><em>Step 1: $\mathcal TQ^{\pi_k}\ge Q^{\pi_k}$.</em> A maximum is at least an average, so $\max_{a'}Q^{\pi_k}(s',a')\ge\sum_{a'}\pi_k(a'|s')Q^{\pi_k}(s',a')=V^{\pi_k}(s')$. Hence</p>
+$$\mathcal TQ^{\pi_k}(s,a)=r(s,a)+\gamma\,\mathbb E_{s'\sim P(\cdot|s,a)}\Big[\max_{a'}Q^{\pi_k}(s',a')\Big]\ge r(s,a)+\gamma\,\mathbb E_{s'\sim P(\cdot|s,a)}\big[V^{\pi_k}(s')\big]=Q^{\pi_k}(s,a).$$
+<p>(The 2022 draft argues that all policies in the algorithm are deterministic, so that $V^{\pi_k}(s')=Q^{\pi_k}(s',\pi_k(s'))$. For $k=0$ that need not hold, since its $\pi_0$ is arbitrary. The 2026 draft closes the gap by assuming a deterministic $\pi_0$. The averaged form covers a randomised $\pi_0$ as well.)</p>
+<p><em>Step 2: $Q^{\pi_{k+1}}\ge Q^{\pi_k}$.</em> Since $\pi_{k+1}$ is greedy for $Q^{\pi_k}$, $V_{Q^{\pi_k}}(s')=Q^{\pi_k}(s',\pi_{k+1}(s'))$, which in matrix form says</p>
+$$\mathcal TQ^{\pi_k}=r+\gamma P^{\pi_{k+1}}Q^{\pi_k}.\tag{1}$$
+<p>So step 1 reads $Q^{\pi_k}\le r+\gamma P^{\pi_{k+1}}Q^{\pi_k}$. Apply the comparison principle with $\pi=\pi_{k+1}$ and $x=Q^{\pi_k}$: $Q^{\pi_k}\le Q^{\pi_{k+1}}$.</p>
+<p><em>Step 3: $Q^{\pi_{k+1}}\ge\mathcal TQ^{\pi_k}$.</em> Use the consistency equation for $\pi_{k+1}$, then step 2 with $P^{\pi_{k+1}}\ge0$, then (1):</p>
+$$Q^{\pi_{k+1}}=r+\gamma P^{\pi_{k+1}}Q^{\pi_{k+1}}\ge r+\gamma P^{\pi_{k+1}}Q^{\pi_k}=\mathcal TQ^{\pi_k}.$$
+<p>Steps 1 and 3 together are the first claim.</p>
+<p><em>Part 2.</em> By definition $Q^\star\ge Q^{\pi_{k+1}}$, and by part 1 $Q^{\pi_{k+1}}\ge\mathcal TQ^{\pi_k}$. So</p>
+$$0\le Q^\star-Q^{\pi_{k+1}}\le Q^\star-\mathcal TQ^{\pi_k}.$$
+<p>Both differences are nonnegative, so the inequality passes to the sup norms. This is where the sign information of part 1 is needed; without it a small $\|Q^\star-\mathcal TQ^{\pi_k}\|_\infty$ would say nothing about $Q^{\pi_{k+1}}$. Using $Q^\star=\mathcal TQ^\star$ and the contraction lemma,</p>
+$$\|Q^\star-Q^{\pi_{k+1}}\|_\infty\le\|Q^\star-\mathcal TQ^{\pi_k}\|_\infty=\|\mathcal TQ^\star-\mathcal TQ^{\pi_k}\|_\infty\le\gamma\|Q^\star-Q^{\pi_k}\|_\infty.\qquad\blacksquare$$
+<p><strong>State values also improve.</strong> For every $s$,</p>
+$$V^{\pi_{k+1}}(s)=Q^{\pi_{k+1}}(s,\pi_{k+1}(s))\ge Q^{\pi_k}(s,\pi_{k+1}(s))=\max_aQ^{\pi_k}(s,a)\ge V^{\pi_k}(s).$$
+<p>The new policy is at least as good from <em>every</em> starting state. This is not obvious in advance: one might fear that switching the action in one state helps there and hurts elsewhere.</p>
+<p><strong>What the improvement step needs.</strong> Step 2 used only that the new policy satisfies $\sum_{a'}\pi'(a'|s')Q^\pi(s',a')\ge V^\pi(s')$ for all $s'$. So any policy with this property is at least as good as $\pi$, even if it is not fully greedy and even if it changes the action in one state only. Full greediness was used in (1), and it is what gives the factor $\gamma$ in part 2.</p>
+
+<h4>Convergence rate</h4>
+<div class="thm"><p><strong>Theorem 1.14 (policy iteration convergence).</strong> Let $\pi_0$ be any initial policy. For $\epsilon\gt0$ and</p>
+$$k\ge\frac{\log\frac{1}{(1-\gamma)\epsilon}}{1-\gamma},$$
+<p>the $k$-th policy satisfies $Q^{\pi_k}\ge Q^\star-\epsilon\mathbf 1$.</p></div>
+<p><em>Proof.</em> (Both drafts say that this follows immediately; here are the steps. The 2026 draft adds the bound $\|Q^\star-Q^{\pi_k}\|_\infty\le\gamma^k/(1-\gamma)$ to the statement of the theorem.) Rewards are in $[0,1]$, so all entries of $Q^{\pi_0}$ and $Q^\star$ lie in $[0,1/(1-\gamma)]$ and $\|Q^{\pi_0}-Q^\star\|_\infty\le1/(1-\gamma)$. Apply part 2 of the lemma $k$ times and use $\gamma\le e^{-(1-\gamma)}$:</p>
+$$\|Q^{\pi_k}-Q^\star\|_\infty\le\gamma^k\|Q^{\pi_0}-Q^\star\|_\infty\le\frac{e^{-(1-\gamma)k}}{1-\gamma}.$$
+<p>The right side is at most $\epsilon$ exactly when $k\ge\frac{1}{1-\gamma}\log\frac{1}{(1-\gamma)\epsilon}$. $\blacksquare$</p>
+<p>The state values obey the same guarantee at the same $k$: $V^{\pi_k}\ge V^\star-\epsilon\mathbf 1$. The chain above for $V^{\pi_{k+1}}$ gives $V^{\pi_{k+1}}(s)\ge\max_aQ^{\pi_k}(s,a)=\max_a\{r(s,a)+\gamma\sum_{s'}P(s'|s,a)V^{\pi_k}(s')\}$, while $V^\star(s)=\max_a\{r(s,a)+\gamma\sum_{s'}P(s'|s,a)V^\star(s')\}$. Two maxima differ by at most the largest difference of their entries, so $0\le V^\star(s)-V^{\pi_{k+1}}(s)\le\gamma\|V^\star-V^{\pi_k}\|_\infty$. Iterating from $\|V^\star-V^{\pi_0}\|_\infty\le1/(1-\gamma)$ gives the same bound as for $Q$.</p>
+<p><strong>Compared with value iteration.</strong> The bound for value iteration has $\frac{2}{(1-\gamma)^2\epsilon}$ inside the logarithm; here it is $\frac{1}{(1-\gamma)\epsilon}$. The missing factor $\frac{2}{1-\gamma}$ is the Q-error amplification. Value iteration controls the error of a table and then pays to turn it into a policy. In policy iteration $Q^{\pi_k}$ <em>is</em> the value of a policy, so there is nothing to convert.</p>
+<p>There is also a direct comparison from the same starting point.</p>
+<div class="thm"><p><strong>Policy iteration is at least as fast as value iteration.</strong> For all $k$, $\ \mathcal T^kQ^{\pi_0}\le Q^{\pi_k}\le Q^\star$.</p></div>
+<p><em>Proof.</em> The case $k=0$ is trivial. If $\mathcal T^kQ^{\pi_0}\le Q^{\pi_k}$, apply $\mathcal T$, which is monotone, and then part 1 of the lemma: $\mathcal T^{k+1}Q^{\pi_0}\le\mathcal TQ^{\pi_k}\le Q^{\pi_{k+1}}$. $\blacksquare$</p>
+<p>This makes precise the 2022 draft's remark that policy iteration is no worse than value iteration. The comparison is in number of iterations. It does not account for the more expensive iteration.</p>
+
+<h4>The running example: $(a,a)\to(b,b)\to(b,a)$</h4>
+<p>Recall $\gamma=0.9$ and the action values as functions of $V=(V(w),V(h))$:</p>
+$$\begin{aligned}Q(w,a)&=0.3+0.9V(w), & Q(w,b)&=0.45V(w)+0.45V(h),\\Q(h,a)&=1+0.72V(h)+0.18V(w), & Q(h,b)&=0.6+0.9V(h).\end{aligned}$$
+<div class="ex"><p><strong>Iteration 0.</strong> Start from the myopic policy $\pi_0=(a,a)$, which takes the larger immediate reward in each state.</p>
+<p><em>Evaluation.</em> $V(w)=0.3+0.9V(w)$ gives $V(w)=3$. Then $V(h)=1+0.72V(h)+0.54$ gives $V(h)=1.54/0.28=5.5$.</p>
+<p><em>Improvement.</em></p>
+$$\begin{aligned}Q(w,a)&=3, & Q(w,b)&=0.45\cdot8.5=3.825\ \Rightarrow\ \text{switch to }b,\\Q(h,a)&=5.5, & Q(h,b)&=0.6+4.95=5.55\ \Rightarrow\ \text{switch to }b.\end{aligned}$$
+<p>So $\pi_1=(b,b)$.</p>
+<p><strong>Iteration 1.</strong> <em>Evaluation.</em> $V(h)=0.6+0.9V(h)$ gives $V(h)=6$. Then $0.55V(w)=0.45\cdot6$ gives $V(w)=54/11\approx4.9091$.</p>
+<p><em>Improvement.</em></p>
+$$\begin{aligned}Q(w,a)&=0.3+0.9\cdot\tfrac{54}{11}\approx4.7182, & Q(w,b)&\approx4.9091\ \Rightarrow\ \text{keep }b,\\Q(h,a)&=1+4.32+0.18\cdot\tfrac{54}{11}\approx6.2036, & Q(h,b)&=6\ \Rightarrow\ \text{switch back to }a.\end{aligned}$$
+<p>So $\pi_2=(b,a)$.</p>
+<p><strong>Iteration 2.</strong> <em>Evaluation.</em> $0.55V(w)=0.45V(h)$ and $0.28V(h)=1+0.18V(w)$ give $V(w)=450/73\approx6.1644$ and $V(h)=550/73\approx7.5342$.</p>
+<p><em>Improvement.</em></p>
+$$\begin{aligned}Q(w,a)&\approx5.8479\lt Q(w,b)\approx6.1644\ \Rightarrow\ \text{keep }b,\\Q(h,b)&\approx7.3808\lt Q(h,a)\approx7.5342\ \Rightarrow\ \text{keep }a.\end{aligned}$$
+<p>The policy is greedy for its own action values, so $Q^{\pi_2}=\mathcal TQ^{\pi_2}$ and $\pi_2$ is optimal by Theorem 1.8.</p></div>
+<p><strong>Why the action in $h$ goes to $b$ and back.</strong> In $h$, collecting pays $0.4$ more now, but it carries a $0.2$ probability of falling to $w$, which costs $0.9\cdot0.2=0.18$ per unit of the spread $D=V(h)-V(w)$. So</p>
+$$Q(h,a)-Q(h,b)=0.4-0.18D,$$
+<p>and $a$ is better exactly when $D\lt\tfrac{20}9\approx2.22$. Under $(a,a)$ falling to $w$ is a disaster, because that policy never leaves $w$: $D=2.5$, so $h$ is protected with $b$. Once the policy builds in $w$, falling is only a temporary setback: $D=12/11\approx1.09$, and collecting in $h$ is right again. At the optimum $D=100/73\approx1.37$.</p>
+<p>The lesson is general. The improvement step judges an action assuming that the <em>old</em> policy is followed afterwards. As the rest of the policy improves, the judgement can reverse. So policy iteration improves values monotonically, but individual actions do not settle one at a time, and an action once rejected may come back.</p>
+<p><strong>Checking the lemma.</strong> All vectors in the order $(w,a),(w,b),(h,a),(h,b)$:</p>
+<table><thead><tr><th>$k$</th><th>$\pi_k$</th><th>$Q^{\pi_k}$</th><th>$\mathcal TQ^{\pi_k}$</th><th>$\|Q^{\pi_k}-Q^\star\|_\infty$</th></tr></thead><tbody>
+<tr><td>0</td><td>$(a,a)$</td><td>$(3,\ 3.825,\ 5.5,\ 5.55)$</td><td>$(3.7425,\ 4.2188,\ 5.6845,\ 5.5950)$</td><td>$2.8479$</td></tr>
+<tr><td>1</td><td>$(b,b)$</td><td>$(4.7182,\ 4.9091,\ 6.2036,\ 6)$</td><td>$(4.7182,\ 5.0007,\ 6.3503,\ 6.1833)$</td><td>$1.3808$</td></tr>
+<tr><td>2</td><td>$(b,a)$</td><td>$(5.8479,\ 6.1644,\ 7.5342,\ 7.3808)$</td><td>the same</td><td>$0$</td></tr>
+</tbody></table>
+<p>Reading down and across, $Q^{\pi_k}\le\mathcal TQ^{\pi_k}\le Q^{\pi_{k+1}}$ in every entry. The error falls by the factor $0.485$ in the first step, better than the guaranteed $0.9$, and to zero in the second. Value iteration started from the same $Q^{\pi_0}$ has error $2.1054$ after one step and $1.7511$ after two. For $\epsilon=0.1$ Theorem 1.14 asks for $k\ge\log(100)/0.1\approx46.05$, that is $47$ iterations; two were enough.</p>
+
+<h4>Iteration complexity for an exact solution</h4>
+<p>Unlike value iteration, policy iteration reaches the exact optimum after finitely many steps, and we can prove this from what we have.</p>
+<div class="thm"><p><strong>Finite termination.</strong> If $Q^{\pi_{k+1}}=Q^{\pi_k}$, then $Q^{\pi_k}=Q^\star$. If $Q^{\pi_k}\ne Q^\star$, then $Q^{\pi_{k+1}}\ge Q^{\pi_k}$ with strict inequality in at least one entry. Hence no non-optimal policy is visited twice, and starting from a deterministic $\pi_0$ policy iteration evaluates at most $|\mathcal A|^{|\mathcal S|}$ policies until it has an optimal one.</p></div>
+<p><em>Proof.</em> By part 1 of the lemma, $\mathcal TQ^{\pi_k}$ lies between $Q^{\pi_k}$ and $Q^{\pi_{k+1}}$. If these two are equal, then $\mathcal TQ^{\pi_k}=Q^{\pi_k}$, so $Q^{\pi_k}=Q^\star$ by Theorem 1.8. This is the first claim, and the second is its contrapositive together with monotonicity. If a non-optimal policy appeared at times $i\lt j$, we would have $Q^{\pi_i}\le Q^{\pi_{i+1}}\le\dots\le Q^{\pi_j}=Q^{\pi_i}$, so $Q^{\pi_{i+1}}=Q^{\pi_i}$ and $\pi_i$ would be optimal, a contradiction. There are $|\mathcal A|^{|\mathcal S|}$ deterministic stationary policies because $\mathcal S$ and $\mathcal A$ are finite. $\blacksquare$</p>
+<p><strong>Stopping in the presence of ties.</strong> The test "stop when $\pi_{k+1}=\pi_k$" is safe if it triggers: then $Q^{\pi_{k+1}}=Q^{\pi_k}$. But with arbitrary tie-breaking it may never trigger, because the algorithm can alternate between two optimal policies. There are two remedies. Compare values, stopping when $V_{Q^{\pi_k}}=V^{\pi_k}$. Or keep the old action whenever it is still among the maximisers; then the policy stops changing exactly when it is optimal.</p>
+<p><strong>What is known about the number of iterations.</strong> The following are cited in the 2022 draft without proof. The 2026 draft keeps the same table entries, but its text gives the second bound only as "polynomial in $|\mathcal S|$ and $|\mathcal A|$" and calls the first a rough bound. Constants are dropped, and arithmetic on real numbers is assumed to have unit cost.</p>
+<ul>
+<li>The count of policies, $|\mathcal A|^{|\mathcal S|}$, is the naive bound. It can be improved slightly: the number of iterations is bounded by $\dfrac{|\mathcal A|^{|\mathcal S|}}{|\mathcal S|}$ (Mansour and Singh, 1999).</li>
+<li>For a <strong>fixed</strong> $\gamma$, policy iteration is a <strong>strongly polynomial</strong> algorithm: it finds an exactly optimal policy in at most
+$$\frac{|\mathcal S|^2|\mathcal A|\log\frac{|\mathcal S|^2}{1-\gamma}}{1-\gamma}$$
+iterations (Ye, 2011). Multiplied by the cost $|\mathcal S|^3+|\mathcal S|^2|\mathcal A|$ of one iteration, the minimum of the two bounds is the strongly polynomial entry in Table 0.1. Both drafts note that this runtime differs from the one in Ye's paper because of the per-iteration cost it assumes.</li>
+<li>With rational data of total bit size $L(P,r,\gamma)$, the argument for value iteration in the previous lesson applies to policy iteration too. It gives the entry $(|\mathcal S|^3+|\mathcal S|^2|\mathcal A|)\dfrac{L(P,r,\gamma)\log\frac1{1-\gamma}}{1-\gamma}$.</li>
+</ul>
+<p><strong>How to read these bounds.</strong></p>
+<ul>
+<li>The qualifier "fixed $\gamma$" cannot be dropped. The second bound grows like $1/(1-\gamma)$, up to a logarithm, so it is not polynomial when $\gamma$ is part of the input.</li>
+<li>The second bound contains no $\epsilon$, no action gap and no $L(P,r,\gamma)$. That is the difference from value iteration, for which the time to find the optimal policy grows without limit as the action gap shrinks.</li>
+<li>Theorem 1.14 alone does not give it. That theorem bounds the error by $\epsilon$, and turning a small error into exact optimality needs either the action gap or the bit size. The strongly polynomial result needs a different argument.</li>
+<li>In the running example the first formula gives $2^2/2=2$. Policy iteration switched policy twice, and evaluated a third policy to confirm. The second formula gives about $295$, which says nothing for such a small problem. Since constants are dropped, neither number should be taken as an exact count.</li>
+</ul>
+
+<h3>What it means in practice</h3>
+<p>This section is not from the source.</p>
+<p><strong>Evaluate, then improve, is the template for most of modern RL.</strong> Actor-critic methods alternate an approximate evaluation step (the critic) with a partial improvement step (the actor). Lemma 1.13 is the ideal case: exact evaluation and a full greedy step. With an estimated $Q^{\pi_k}$ step 2 of the proof fails, because the greedy step may pick an action whose value is overestimated, and the new policy can then be worse. Conservative policy iteration, TRPO and PPO, treated in a later module, limit the size of the step for this reason.</p>
+<p><strong>An improvement is relative to the old policy.</strong> The detour of the action in $h$ has a direct analogue in strategy research. Suppose a defensive overlay is judged with a slow, poor recovery rule in place. It looks valuable because losses are hard to recover. After the recovery rule is improved, the same overlay may cost more than it saves. Components tested one at a time against an old baseline should be tested again after the baseline changes.</p>
+<p><strong>Policy changes are not free in live trading.</strong> In planning, switching an action to $b$ and back costs nothing. If successive policies are deployed, each switch is turnover. That is an argument for iterating to convergence in a model or simulator before trading, and for keeping the old action when the two are tied or nearly so.</p>
+<p><strong>When to use which method.</strong> For a small tabular model, say a discretised position and a few signal states, solving the linear system exactly is cheap and policy iteration is a natural default. As the number of states grows, the $|\mathcal S|^3$ solve dominates and the cheap sweeps of value iteration become more attractive. Intermediate schemes evaluate each policy only approximately, with a few sweeps.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Policy iteration alternates exact evaluation, $Q^{\pi_k}=(I-\gamma P^{\pi_k})^{-1}r$, and greedy improvement, $\pi_{k+1}=\pi_{Q^{\pi_k}}$. One iteration costs $|\mathcal S|^3+|\mathcal S|^2|\mathcal A|$.</li>
+<li>Comparison principle: $x\le r+\gamma P^\pi x$ implies $x\le Q^\pi$, because $(I-\gamma P^\pi)^{-1}\ge0$.</li>
+<li>$Q^{\pi_{k+1}}\ge\mathcal TQ^{\pi_k}\ge Q^{\pi_k}$: improvement at every state and action. Together with the contraction property this gives $\|Q^{\pi_{k+1}}-Q^\star\|_\infty\le\gamma\|Q^{\pi_k}-Q^\star\|_\infty$.</li>
+<li>$k\ge\frac1{1-\gamma}\log\frac1{(1-\gamma)\epsilon}$ iterations give $Q^{\pi_k}\ge Q^\star-\epsilon\mathbf 1$. No amplification factor is needed, because $Q^{\pi_k}$ is already the value of a policy.</li>
+<li>Exact termination: each step strictly improves until $Q^\star$ is reached, so at most $|\mathcal A|^{|\mathcal S|}$ policies are evaluated. Cited bounds: $|\mathcal A|^{|\mathcal S|}/|\mathcal S|$ (Mansour and Singh) and, for fixed $\gamma$, the strongly polynomial $\frac{|\mathcal S|^2|\mathcal A|}{1-\gamma}\log\frac{|\mathcal S|^2}{1-\gamma}$ (Ye).</li>
+<li>In the running example $(a,a)\to(b,b)\to(b,a)$: values rise monotonically, while the action in $h$ changes to $b$ and back to $a$.</li>
+</ul>

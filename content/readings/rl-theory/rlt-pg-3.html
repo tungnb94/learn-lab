@@ -1,0 +1,133 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, the January 2022 draft, the introduction of chapter 12, §12.1 and §12.2, with the related remarks of §12.5. From here on gradients are exact: the question is what gradient ascent achieves when there is no sampling error at all.</p>
+<p><strong>Notation.</strong> The tabular softmax policy is $\pi_\theta(a\mid s)=\exp(\theta_{s,a})/\sum_{a'}\exp(\theta_{s,a'})$, $\theta\in\mathbf R^{|\mathcal S||\mathcal A|}$, with $\partial\log\pi_\theta(a\mid s)/\partial\theta_{s',a'}=\mathbf 1[s=s'](\mathbf 1[a=a']-\pi_\theta(a'\mid s))$. $\mathcal S$ and $\mathcal A$ are finite, $r\in[0,1]$, $\gamma\lt1$. $V^{(t)},Q^{(t)},A^{(t)},\pi^{(t)},d_\mu^{(t)}$ belong to the iterate $\theta^{(t)}$.</p>
+
+<h3>Two distributions: the one we care about and the one we train on (ch. 12, introduction)</h3>
+<p>The goal is a large $V^{\pi_\theta}(\rho)$ for a given start distribution $\rho$. The source separates this from the objective that is actually optimised,</p>
+$$\max_\theta V^{\pi_\theta}(\mu),$$
+<p>where $\mu$ may be chosen by us. Why optimise something other than the goal? Because an optimal policy is optimal from every state at once, so both problems have a common solution, while the <em>path</em> to it depends heavily on which states $\mu$ makes the algorithm visit. The rest of the lesson explains this.</p>
+<p>The softmax parametrisation has a practical advantage: $\theta$ is unconstrained, so plain gradient ascent can be used. The direct parametrisation needs a projection onto probability vectors. The price is that a deterministic optimal policy lies at infinity in $\theta$.</p>
+
+<h3>Vanishing gradients and saddle points (§12.1)</h3>
+<p>An earlier lesson showed that gradient ascent finds points with a small gradient. Does a small gradient mean a good policy? Not in general. Suppose reward is found only in a few states and $\pi$ never reaches them. Then a small change of the action probabilities in the states it does visit has no first-order effect on the value, although the policy may be worth nothing. This already rules out the implication for policies that put probability zero on some actions.</p>
+<p>One might hope that the problem disappears if the policy tries every action with reasonable probability. The following chain shows that it only becomes a matter of degree, and the degree is exponential.</p>
+
+<h4>The chain</h4>
+<p><strong>The picture.</strong> The states $s_0,s_1,\dots,s_{H+1}$ lie on a line. Action $a_1$ moves one step right. In $s_1,\dots,s_H$ each of the other three actions $a_2,a_3,a_4$ moves one step left. In $s_0$ they stay in place. The end state $s_{H+1}$ is absorbing and pays $1$ per step; every other reward is $0$. (The figure draws no moves of $a_2,a_3,a_4$ in $s_0$ and only $a_1$ in $s_{H+1}$. We read it as: these actions stay in $s_0$, and every action in $s_{H+1}$ stays there and pays $1$.) The discount is $\gamma=\frac H{H+1}$, so the effective horizon $\frac1{1-\gamma}=H+1$ matches the length of the chain.</p>
+<p>The policy uses the direct parametrisation: $\theta_{s,a}=\pi(a\mid s)$ for $a_1,a_2,a_3$, and $\pi(a_4\mid s)=1-\theta_{s,a_1}-\theta_{s,a_2}-\theta_{s,a_3}$. We look at policies with $\pi(a_1\mid s)\le\frac14$ in every state. These are not contrived. A learner that does not know which action is which starts from some probabilities, and in each state at least one of the four actions has probability at most $\frac14$. Name that action $a_1$ and we have an MDP on which the start is bad.</p>
+<div class="thm"><p><strong>Proposition 12.1 (vanishing gradients at suboptimal parameters; stated without proof in both drafts).</strong> Let $0\lt\theta\lt1$ componentwise and $\theta_{s,a_1}\lt\frac14$ for all $s$. For every $k\le\frac H{40\log(2H)}-1$, the tensor of $k$-th derivatives satisfies $\|\nabla_\theta^kV^{\pi_\theta}(s_0)\|\le(1/3)^{H/4}$ in operator norm. Moreover</p>
+$$V^\star(s_0)-V^{\pi_\theta}(s_0)\ge\frac{H+1}8-\frac{(H+1)^2}{3^H}.$$</div>
+<p>The proposition covers many derivatives, so methods that use second-order information to escape saddle points do not help either: the function is flat to high order. The range of $k$ needs large $H$, however. The gradient itself, $k=1$, is covered only from $H=562$ on. For the gradient we can do better with a short direct proof.</p>
+<div class="thm"><p><strong>Result (value and gradient on the chain, every $H\ge1$).</strong> If $\pi(a_1\mid s_i)\le\frac14$ for $i=0,\dots,H$, then</p>
+$$V^\pi(s_0)\le\frac{H(H+1)}{2(3^{H+1}-1)},\qquad\|\nabla_\theta V^{\pi_\theta}(s_0)\|\le\frac{(H+1)^{7/2}(1+H/12)}{3^H},\qquad V^\star(s_0)\ge\frac{H+1}4.$$</div>
+<p><em>Proof.</em> <em>Step 1: reaching state $i$ before returning to $0$.</em> Let $M_n=3^{j_n}$, where $s_{j_n}$ is the state after $n$ moves. From a state $s_j$ with $1\le j\le H$ and $p=\pi(a_1\mid s_j)\le\frac14$,</p>
+$$\mathbb E[M_{n+1}\mid s_j]=p\,3^{j+1}+(1-p)\,3^{j-1}=3^{j-1}(1+8p)\le3^j.$$
+<p>So $M_n$ is a bounded supermartingale until the walk hits $0$ or a target $i$. (From the interior this happens with probability one.) Let $q_{j\to i}$ be the probability of hitting $i$ before $0$ from $s_j$. Optional stopping gives $3^j\ge q_{j\to i}3^i+(1-q_{j\to i})$, that is,</p>
+$$q_{j\to i}\le\frac{3^j-1}{3^i-1}.\tag{1}$$
+<p>In particular $q_{1\to i}\le\frac2{3^i-1}$. Going right is a fight against odds of three to one.</p>
+<p><em>Step 2: discounted hitting times from $s_0$.</em> Let $\tau_i$ be the first time in $s_i$ and $u=\mathbb E_{s_0}[\gamma^{\tau_i}]$, $i\ge1$. From $s_0$ the first move costs a factor $\gamma$. It leads to $s_1$ with probability $p_0\le\frac14$ and otherwise stays in $s_0$. From $s_1$ the walk either hits $i$ first, contributing at most $q_{1\to i}$, or comes back to $s_0$, contributing at most $u$. So $u\le\gamma p_0(q_{1\to i}+u)+\gamma(1-p_0)u=\gamma p_0q_{1\to i}+\gamma u$. Since $\gamma\lt1$ we can solve, and $\frac\gamma{1-\gamma}=H$:</p>
+$$\mathbb E_{s_0}[\gamma^{\tau_i}]\le H\cdot\tfrac14\cdot\frac2{3^i-1}=\frac H{2(3^i-1)}.\tag{2}$$
+<p><em>Step 3: the value.</em> After $\tau_{H+1}$ the policy earns $1$ for ever, so $V^\pi(s_j)=(H+1)\,\mathbb E_{s_j}[\gamma^{\tau_{H+1}}]$. With $j=0$ and (2), this is the first claim. The best policy goes right at once and has $V^\star(s_0)=(H+1)\gamma^{H+1}$. The sequence $\big(\frac H{H+1}\big)^{H+1}$ increases from $\frac14$ at $H=1$ towards $\frac1e$, which gives the third claim.</p>
+<p><em>Step 4: the gradient.</em> Raising $\theta_{s,a}$ lowers $\pi(a_4\mid s)$ by the same amount. By the direct form of the policy gradient theorem,</p>
+$$\frac{\partial V^\pi(s_0)}{\partial\theta_{s,a}}=\frac{d_{s_0}^\pi(s)}{1-\gamma}\big(Q^\pi(s,a)-Q^\pi(s,a_4)\big).$$
+<p>For $a_2,a_3$ this is zero, because these actions do the same as $a_4$. For $a_1$ in $s_i$, $i\ge1$, the difference of $Q$-values is $\gamma(V^\pi(s_{i+1})-V^\pi(s_{i-1}))$. It lies between $0$ and $V^\pi(s_{i+1})$, because the walk must pass $s_{i+1}$ on its way from $s_{i-1}$ to the goal. We bound the two factors.</p>
+<ul>
+<li>$\frac{d_{s_0}^\pi(s_i)}{1-\gamma}$ is the expected discounted number of visits to $s_i$. It is at most $\mathbb E_{s_0}[\gamma^{\tau_i}]\cdot(H+1)$, at most $\frac{H(H+1)}{2(3^i-1)}\le\frac34H(H+1)3^{-i}$, since $3^i-1\ge\frac23 3^i$.</li>
+<li>From $s_{i+1}$ the walk hits the goal before $s_0$ with probability at most $\frac{3^{i+1}-1}{3^{H+1}-1}\le3^{i-H}$, and otherwise must start again from $s_0$. So $V^\pi(s_{i+1})\le(H+1)\big(3^{i-H}+\frac H{2(3^{H+1}-1)}\big)\le(H+1)3^{-H}\big(3^i+\frac H4\big)$.</li>
+</ul>
+<p>The powers of $3^i$ cancel in the product, which is at most $\frac34H(H+1)^23^{-H}\big(1+\frac H{12}\big)$. For $i=0$ the visit factor is at most $H+1$ and the difference at most $V^\pi(s_1)\le(H+1)3^{-H}(1+\frac H4)$. Every component is therefore at most $(H+1)^3(1+\frac H{12})3^{-H}$. There are $H+1$ nonzero components, which adds a factor $\sqrt{H+1}$ to the norm. $\blacksquare$</p>
+<p>The cancellation in step 4 is the point. States near the start are visited often, but improving them is worth nothing, because the goal is still far away. States near the goal are worth improving, but they are never visited. The gradient is a product of the two, and the product is exponentially small everywhere.</p>
+<div class="ex"><p><strong>Computed values</strong> for the policy that plays every action with probability $\frac14$ (solved with 80-digit arithmetic).</p>
+<table><thead><tr><th>$H$</th><th>$V^\star(s_0)$</th><th>$V^\pi(s_0)$</th><th>Gradient norm, direct</th><th>Gradient norm, softmax</th><th>Average attempts per success</th></tr></thead><tbody>
+<tr><td>5</td><td>2.01</td><td>4.2e-3</td><td>4.2e-2</td><td>9.2e-3</td><td>364</td></tr>
+<tr><td>10</td><td>3.86</td><td>4.7e-5</td><td>7.0e-4</td><td>1.5e-4</td><td>88,573</td></tr>
+<tr><td>20</td><td>7.54</td><td>2.4e-9</td><td>5.4e-8</td><td>1.2e-8</td><td>5.2e9</td></tr>
+<tr><td>40</td><td>14.90</td><td>2.4e-18</td><td>7.7e-17</td><td>1.7e-17</td><td>1.8e19</td></tr>
+</tbody></table>
+<p>The last column is $(3^{H+1}-1)/2$, the mean number of excursions from $s_1$ needed for one that reaches the goal before $s_0$. At $H=40$ the gradient has the size of the rounding error of double precision.</p></div>
+<p>Two different difficulties should be kept apart. The familiar one is statistical: random exploration never sees the reward, so <em>sampled</em> gradients are zero. The proposition is about <em>exact</em> gradients. Even with the model known and no noise, a method that follows the gradient does not move. In sampled form the first difficulty comes on top.</p>
+
+<h3>Policy gradient ascent for the softmax class (§12.2)</h3>
+<div class="thm"><p><strong>Lemma 12.2.</strong> For the softmax class,</p>
+$$\frac{\partial V^{\pi_\theta}(\mu)}{\partial\theta_{s,a}}=\frac1{1-\gamma}\,d_\mu^{\pi_\theta}(s)\,\pi_\theta(a\mid s)\,A^{\pi_\theta}(s,a).\tag{3}$$</div>
+<p><em>Proof.</em> Insert the score into the advantage form of the policy gradient theorem. The indicator $\mathbf 1[s=s']$ keeps only the state of the parameter:</p>
+$$\frac{\partial V^{\pi_\theta}(\mu)}{\partial\theta_{s',a'}}=\frac{d_\mu^{\pi_\theta}(s')}{1-\gamma}\,\mathbb E_{a\sim\pi_\theta(\cdot\mid s')}\Big[A^{\pi_\theta}(s',a)\big(\mathbf 1[a=a']-\pi_\theta(a'\mid s')\big)\Big].$$
+<p>The indicator gives $\pi_\theta(a'\mid s')A^{\pi_\theta}(s',a')$. The other part is $\pi_\theta(a'\mid s')$ times $\mathbb E_{a\sim\pi_\theta}[A^{\pi_\theta}(s',a)]$, which is zero. $\blacksquare$</p>
+<p>The update is $\theta^{(t+1)}=\theta^{(t)}+\eta\nabla_\theta V^{(t)}(\mu)$. Formula (3) has three factors, and a gradient component is small if any one of them is:</p>
+<ul>
+<li>$A^{\pi_\theta}(s,a)$ small: the action is no better than the policy. This is the good reason.</li>
+<li>$d_\mu^{\pi_\theta}(s)$ small: the state is hardly visited. This is the chain.</li>
+<li>$\pi_\theta(a\mid s)$ small: the action is hardly played, however good it is. This one is specific to the softmax.</li>
+</ul>
+<p><strong>Near-deterministic policies are plateaus.</strong> Along any sequence of softmax policies that converges to a deterministic policy, $\nabla V\to0$. For an action with $\pi(a\mid s)\to0$ the product $\pi A$ tends to $0$, as $|A|\le\frac1{1-\gamma}$. For the remaining action, $\pi(a\mid s)A(s,a)=-\sum_{a'\ne a}\pi(a'\mid s)A(s,a')\to0$. The limit policy can be arbitrarily bad. There are $|\mathcal A|^{|\mathcal S|}$ such plateaus, one for each deterministic policy, and in general most are suboptimal.</p>
+<p><strong>But there is no bad stationary point at finite $\theta$, if $\mu\gt0$ everywhere.</strong> For then $d_\mu^{\pi_\theta}(s)\ge(1-\gamma)\mu(s)\gt0$ and $\pi_\theta(a\mid s)\gt0$. By (3) a zero gradient forces $A^{\pi_\theta}=0$ for all pairs, and a policy whose advantages are all nonpositive is optimal. So the obstacles are not ordinary saddle points one could sit on. They are flat regions far out in $\theta$-space.</p>
+
+<h4>Global convergence</h4>
+<div class="thm"><p><strong>Theorem 12.3 (global convergence for the softmax parametrisation).</strong> Assume that $\mu(s)\gt0$ for every state, that gradients are exact, and that $\eta\le\frac{(1-\gamma)^3}8$. Then for every $\theta^{(0)}$ and every state $s$, $V^{(t)}(s)\to V^\star(s)$ as $t\to\infty$.</p></div>
+<p>Neither draft gives a proof; the result is from Agarwal et al. (<a href="https://arxiv.org/abs/1908.00261">arXiv 1908.00261</a>). We prove a large part: everything except the last step when there are three or more actions.</p>
+<p><strong>Step 1: every state improves at every iteration, and $\pi A\to0$.</strong></p>
+<div class="thm"><p><strong>Lemma.</strong> If $\eta\le\frac{(1-\gamma)^2}2$, then for every state $s$ and every $t$,</p>
+$$V^{(t+1)}(s)-V^{(t)}(s)\ge\frac{\eta\,\mu(s)}2\sum_a\big(\pi^{(t)}(a\mid s)A^{(t)}(s,a)\big)^2\ge0.\tag{4}$$</div>
+<p><em>Proof.</em> Freeze the advantages and define for each state a function of its own parameters $\vartheta\in\mathbf R^{|\mathcal A|}$: $F_s(\vartheta)=\sum_a\pi_\vartheta(a)A^{(t)}(s,a)$, where $\pi_\vartheta$ is the softmax. We need three facts.</p>
+<ul>
+<li>$F_s(\theta_s^{(t)})=0$, since a policy has zero mean advantage over itself.</li>
+<li>The components of $\nabla F_s(\theta_s^{(t)})$ are $\pi^{(t)}(a\mid s)A^{(t)}(s,a)$, by the calculation of Lemma 12.2. So the step is $\theta_s^{(t+1)}=\theta_s^{(t)}+c_s\nabla F_s(\theta_s^{(t)})$ with $c_s=\frac{\eta\,d_\mu^{(t)}(s)}{1-\gamma}$: gradient ascent on $F_s$, with a step that depends on how often $s$ is visited.</li>
+<li>$F_s$ is $\frac2{1-\gamma}$-smooth. An earlier lesson showed that along a unit direction the second derivatives of softmax probabilities have $\sum_a|p_a''|\le2$; multiply by $|A^{(t)}|\le\frac1{1-\gamma}$.</li>
+</ul>
+<p>Since $c_s\le\frac\eta{1-\gamma}\le\frac{1-\gamma}2$ is at most one over the smoothness constant, one ascent step gains at least $\frac{c_s}2\|\nabla F_s\|^2$, so $F_s(\theta_s^{(t+1)})\ge\frac{c_s}2\sum_a(\pi^{(t)}A^{(t)})^2\ge0$ in every state. Now apply the performance difference lemma, started at $s$:</p>
+$$V^{(t+1)}(s)-V^{(t)}(s)=\frac1{1-\gamma}\sum_{s'}d_s^{(t+1)}(s')\,F_{s'}(\theta_{s'}^{(t+1)})\ge F_s(\theta_s^{(t+1)}),$$
+<p>because all terms are nonnegative and $d_s^{(t+1)}(s)\ge1-\gamma$. Finally $c_s\ge\eta\mu(s)$, since $d_\mu^{(t)}(s)\ge(1-\gamma)\mu(s)$. $\blacksquare$</p>
+<p>The values increase and are bounded, so $V^{(t)}(s)$ converges to some $V^\infty(s)$, and $Q^{(t)}\to Q^\infty$. Summing (4) over $t$ bounds $\sum_t\sum_a(\pi^{(t)}A^{(t)})^2$ by $\frac2{\eta\mu(s)(1-\gamma)}$, which is finite <em>because $\mu(s)\gt0$</em>. Hence $\pi^{(t)}(a\mid s)A^{(t)}(s,a)\to0$ for every pair.</p>
+<p><strong>Step 2: the limit is optimal. Full proof for two actions.</strong> Let $\mathcal A=\{1,2\}$ and fix $s$. For two actions $A^{(t)}(s,1)=\pi^{(t)}(2\mid s)\big(Q^{(t)}(s,1)-Q^{(t)}(s,2)\big)$.</p>
+<ul>
+<li>Suppose $Q^\infty(s,1)\gt Q^\infty(s,2)$. Then $A^{(t)}(s,1)\gt0\gt A^{(t)}(s,2)$ for all large $t$. By (3) $\theta_{s,1}$ rises and $\theta_{s,2}$ falls from then on, so $\pi^{(t)}(1\mid s)$ increases and stays above some positive number. But $\pi^{(t)}(1\mid s)A^{(t)}(s,1)=\pi^{(t)}(1\mid s)\pi^{(t)}(2\mid s)(Q^{(t)}(s,1)-Q^{(t)}(s,2))\to0$ by step 1. Only $\pi^{(t)}(2\mid s)$ can go to zero. So $\pi^{(t)}(1\mid s)\to1$ and $V^\infty(s)=Q^\infty(s,1)=\max_aQ^\infty(s,a)$.</li>
+<li>If $Q^\infty(s,1)=Q^\infty(s,2)$, then $V^\infty(s)$, a limit of averages of the two, equals both.</li>
+</ul>
+<p>Either way $V^\infty(s)=\max_aQ^\infty(s,a)=\max_a\big[r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)V^\infty(s')\big]$ for every $s$. This is the Bellman optimality equation, whose only solution is $V^\star$. $\blacksquare$</p>
+<p><strong>What is harder with three actions.</strong> Let $Q^\infty(s,a_+)\gt V^\infty(s)$ for some action; we want a contradiction. Eventually $A^{(t)}(s,a_+)\gt0$, so $\theta_{s,a_+}$ rises. With two actions this made $\pi(a_+\mid s)$ rise as well. With three it need not: the parameter of another action, whose limiting advantage is zero, may rise faster, so that $\pi(a_+\mid s)\to0$ and (3) is satisfied in the wrong way. The proof in the cited paper excludes this by using that the gradient components of a state sum to zero, so $\sum_a\theta_{s,a}^{(t)}$ is constant: if some parameters go to $+\infty$, others must go to $-\infty$. It then compares the speeds of the three groups of actions, those with $Q^\infty$ above, equal to and below $V^\infty$.</p>
+
+<h4>What the assumptions do</h4>
+<ul>
+<li><strong>Exact gradients.</strong> With noise, step 1 fails: a value may fall. The theorem says nothing about REINFORCE.</li>
+<li><strong>Tabular softmax.</strong> The per-state decomposition uses that each state has its own parameters. With shared parameters, improving one state can harm another.</li>
+<li><strong>Small step.</strong> It guarantees monotone values. In the proof above it enters only through step 1, where $\eta\le(1-\gamma)^2/2$ is enough. For $\gamma=0.9$ that is $0.005$, against $0.000125$ in the statement.</li>
+<li><strong>Full support of $\mu$.</strong> It gave the finite sum in step 1.</li>
+</ul>
+<div class="ex"><p><strong>Without full support: an exact failure.</strong> Modify the running example so that $h$ is never left: collecting there no longer risks a fall to $w$. Start in $h$ only, $\mu=\delta_h$. Then $d_\mu^{\pi_\theta}(w)=0$, the components of (3) for $w$ are exactly zero for all $t$, and $\pi^{(t)}(\cdot\mid w)$ never changes. The initial policy collects in $w$ with positive probability, which is suboptimal there (building leads to $h$, now worth $10$), so $V^{(t)}(w)$ stays below $V^\star(w)$ by a fixed margin. The claim "for every state" is false.</p></div>
+<p>That case is harmless if we only care about the start state. The interesting case is a state that the current policy visits rarely but the optimal one needs. The 2022 draft only <em>conjectures</em> that gradient ascent may then fail to converge globally; the 2026 draft calls the condition essential and gives no example. Here is what happens in the original running example.</p>
+<div class="ex"><p><strong>A state the policy learns to avoid.</strong> Recall that in $h$, collecting ($a$) risks falling to $w$. How bad that is depends on what the policy does in $w$. Begin with a policy that nearly always collects in $w$: $\pi(b\mid w)=y_0$ small. Then $V(w)\approx3$, $w$ is a trap, and in $h$ building is right: near the policy $(a,b)$, $A(h,a)=1+0.9(0.8\cdot6+0.2\cdot3)-6=-0.14$. So gradient ascent teaches the policy to avoid $w$. But building in $w$ has the large advantage $0.45(3+6)-3=1.05$, and once it is learned, $w$ is no longer a trap and the optimum is to collect in $h$. The learning in $w$ is scaled by $d_\mu(w)$, which the avoidance drives to zero.</p>
+<p>We measure "time" as $\eta\times$ iterations for small $\eta$ (gradient flow), starting from $\pi(a\mid h)=\frac12$, until $V(h)\ge7$. (The optimum is $7.534$, the plateau is at about $6$.)</p>
+<table><thead><tr><th>$y_0=\pi^{(0)}(b\mid w)$</th><th>$\mu=\delta_h$</th><th>$\mu$ uniform</th></tr></thead><tbody>
+<tr><td>0.02</td><td>14.9</td><td>8.5</td></tr>
+<tr><td>0.01</td><td>91.9</td><td>13.7</td></tr>
+<tr><td>0.005</td><td>97,000</td><td>25.1</td></tr>
+<tr><td>0.003</td><td>1.7e9</td><td>41.8</td></tr>
+</tbody></table>
+<p>With uniform $\mu$ the time grows like $1/y_0$. With $\mu=\delta_h$ it grows exponentially in $1/y_0$, although the goal is the value from $h$. Training on the distribution one cares about is much worse than training on one that covers the states.</p></div>
+<p><em>Why exponential.</em> Let $x=\pi(a\mid h)$ and $y=\pi(b\mid w)$, both small. The expected discounted number of steps in $h$ is about $10$, so (3) gives the logit difference in $h$ a drift of $-2\cdot10\cdot0.14\,x$ and hence $\dot x\approx-2.8x^2$. So $x\approx\frac1{2.8t}$: the policy forgets $w$, but only slowly. The expected discounted number of steps in $w$ is about $18x$, which gives $\dot y\approx2\cdot18x\cdot1.05\,y^2=37.8\,x\,y^2$. Integrating, $\frac1{y_0}-\frac1y\approx37.8\int x\,dt\approx13.5\log t$. For $y$ to become large, $t$ must reach about $e^{1/(13.5\,y_0)}$. In the table, $\log(\text{time})$ rises by $9.8$ between $y_0=0.005$ and $0.003$, and $\frac1{13.5}(333-200)=9.9$. In this example the integral diverges, so convergence does come in the end, but no one will wait for it.</p>
+
+<h4>How fast</h4>
+<p>Even in good conditions the last part is slow. From $\theta=0$ on the running example with uniform $\mu$ and $\eta=0.1$ (larger than the theorem allows):</p>
+<table><thead><tr><th>Iterations $t$</th><th>$V^\star(\mu)-V^{(t)}(\mu)$</th><th>gap $\times\,t$</th></tr></thead><tbody>
+<tr><td>100</td><td>0.1256</td><td>12.6</td></tr>
+<tr><td>1,000</td><td>0.01046</td><td>10.5</td></tr>
+<tr><td>10,000</td><td>0.001007</td><td>10.1</td></tr>
+<tr><td>100,000</td><td>0.0001001</td><td>10.0</td></tr>
+</tbody></table>
+<p>The gap falls like $1/t$, as $\dot x\propto-x^2$ suggests: the closer the policy is to deterministic, the smaller the factor $\pi(a\mid s)$ in (3). Mei et al. (<a href="https://arxiv.org/abs/2005.06392">arXiv 2005.06392</a>) prove the rate $O(1/t)$ for exact softmax policy gradient, with a constant that depends on the problem and on the initial point. The constant can be enormous. Both drafts expect very slow worst cases (the 2022 draft says exponentially slow), and Li et al. (<a href="https://arxiv.org/abs/2102.11270">arXiv 2102.11270</a>) have since built an MDP with only three actions on which softmax policy gradient needs a number of iterations at least $\frac1\eta|\mathcal S|^{2^{\Omega(1/(1-\gamma))}}$, even with a harmless initial policy and a start distribution that covers the states well. So full support is needed for a guarantee and does not make one fast. Two remedies follow in later lessons: a regulariser that keeps $\pi(a\mid s)$ away from zero, and a change of geometry that removes the factors $d$ and $\pi$ from (3).</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>A flat learning curve is ambiguous.</strong> A small gradient norm can mean "near optimal", "not visiting the states that matter" or "already nearly deterministic". The training curve does not tell which. Useful diagnostics are the entropy of the policy per state, the spread of visited states, and the return when episodes are started from unusual states.</p>
+<p><strong>Choosing $\mu$ is a design decision.</strong> In a simulator one may start episodes anywhere. For an execution or inventory policy, start them with a large position, late in the day, in a wide-spread regime, and not only from the usual flat book. The desk that learns to avoid a state, because it handles that state badly, is the running example. On one historical sample path $\mu$ can cover what happened and nothing else.</p>
+<p><strong>Initial policy.</strong> Reinforcement learning of language models with REINFORCE, PPO or GRPO starts from a pretrained model that already solves some of the tasks some of the time. In the terms of this lesson, the initial probability of success is not $3^{-H}$. On problems where the model never succeeds, all sampled rewards are equal and the group-mean advantage of GRPO is zero.</p>
+<p><strong>Noise.</strong> Everything here assumed exact gradients. With data, a gradient of size $10^{-4}$ under an estimation error of $10^{-1}$ is not a slow signal; it is no signal.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A small gradient does not imply a good policy. On the chain with $\pi(a_1\mid s)\le\frac14$, the exact gradient is at most a polynomial in $H$ times $3^{-H}$, while the policy is worth almost nothing and the optimum at least $\frac{H+1}4$.</li>
+<li>For the softmax, $\frac{\partial V}{\partial\theta_{s,a}}=\frac1{1-\gamma}d_\mu(s)\pi(a\mid s)A(s,a)$. The three factors are visits, probability and advantage; only the last one measures optimality.</li>
+<li>Near every deterministic policy the softmax gradient vanishes. With $\mu\gt0$ there are no suboptimal stationary points at finite $\theta$.</li>
+<li>Theorem 12.3: with exact gradients, tabular softmax, small $\eta$ and $\mu(s)\gt0$ for all $s$, all values converge to $V^\star$. The values increase in every state; for two actions the full proof is short.</li>
+<li>Without coverage, states may never be improved, or only after a time exponential in $1/\pi^{(0)}(a\mid s)$, even when the objective is the value from the start state itself.</li>
+<li>The convergence is asymptotic: $O(1/t)$ with problem constants that can be exponentially or doubly exponentially large.</li>
+</ul>

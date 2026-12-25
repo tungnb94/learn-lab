@@ -1,0 +1,247 @@
+<p>This lesson covers §14.2 of Agarwal, Jiang, Kakade and Sun, <a href="https://rltheorybook.github.io/rltheorybook_AJKS_V3.pdf"><em>Reinforcement Learning: Theory and Algorithms</em></a> (AJKS, draft of 31 January 2022, "the source"), and as a marked addition §12.2.2 of the <a href="https://rltheorybook.github.io/rltheorybook_ABJKS.pdf">newer draft of 27 June 2026</a>, together with the three papers behind it: Schulman et al. (2015), <a href="https://arxiv.org/abs/1502.05477"><em>Trust Region Policy Optimization</em></a> (TRPO), §2–6 and Appendices A and C; Schulman et al. (2016), <a href="https://arxiv.org/abs/1506.02438"><em>High-Dimensional Continuous Control Using Generalized Advantage Estimation</em></a> (GAE), §2–4; and Schulman et al. (2017), <a href="https://arxiv.org/abs/1707.06347"><em>Proximal Policy Optimization Algorithms</em></a> (PPO), §2–6.1. Companion slides: CS234 <a href="https://web.stanford.edu/class/cs234/slides/lecture6post.pdf">lecture 6</a>, slides 33–46, and <a href="https://web.stanford.edu/class/cs234/slides/lecture7post.pdf">lecture 7</a>, slides 8–23.</p>
+
+<h3>From the performance difference lemma to a surrogate (TRPO §2–3)</h3>
+<p>Write $\pi_t=\pi_{\theta_t}$ for the current policy, $d_t=d_\mu^{\pi_t}$ for its state visitation distribution and $A_t=A^{\pi_t}$. For a candidate $\pi$, the performance difference lemma says</p>
+$$V^\pi(\mu)-V^{\pi_t}(\mu)=\frac1{1-\gamma}\mathbb E_{s\sim d_\mu^\pi}[\bar A(s)],\qquad\bar A(s):=\sum_a\pi(a\mid s)A_t(s,a).\tag{1}$$
+<p>The states come from the candidate, for which there are no data. Replace them by the states of the current policy:</p>
+$$\mathcal L_t(\pi):=\frac1{1-\gamma}\mathbb E_{s\sim d_t}[\bar A(s)]=\frac1{1-\gamma}\mathbb E_{s\sim d_t}\mathbb E_{a\sim\pi_t(\cdot\mid s)}\Big[\frac{\pi(a\mid s)}{\pi_t(a\mid s)}A_t(s,a)\Big].\tag{2}$$
+<p>This is the <strong>surrogate</strong>. The second form uses importance weights for one action, so everything except the ratio can be computed from data collected with $\pi_t$. (The TRPO paper adds the constant $V^{\pi_t}(\mu)$ to $\mathcal L_t$ and writes visitation frequencies without the factor $1-\gamma$.)</p>
+<div class="thm"><p><strong>The surrogate is right to first order.</strong> $\mathcal L_t(\pi_{\theta_t})=0$, and $\nabla_\theta\mathcal L_t(\pi_\theta)\big|_{\theta=\theta_t}=\nabla_\theta V^{\pi_\theta}(\mu)\big|_{\theta=\theta_t}$.</p></div>
+<p><em>Proof.</em> $A_t$ has mean zero under $\pi_t$, which gives the first claim. In (2) only the ratio depends on $\theta$, and its gradient at $\theta_t$ is $\nabla_\theta\log\pi_{\theta_t}(a\mid s)$. The result is the advantage form of the policy gradient theorem. $\blacksquare$</p>
+<p>So a small enough step that raises the surrogate also raises the value. The next result says how small.</p>
+
+<h4>The error of the surrogate</h4>
+<p>For distributions on $\mathcal A$ let $\mathrm{TV}(p,q)=\frac12\|p-q\|_1$. Write $\mathrm{TV}(s)=\mathrm{TV}(\pi_t(\cdot\mid s),\pi(\cdot\mid s))$ and $\mathrm{KL}(s)=\mathrm{KL}(\pi_t(\cdot\mid s)\|\pi(\cdot\mid s))$, with the old policy first, as in TRPO.</p>
+<div class="thm"><p><strong>Theorem (policy improvement bounds).</strong> Let $\epsilon=\max_{s,a}|A_t(s,a)|$ and $\|\bar A\|_\infty=\max_s|\bar A(s)|$. For any two stationary policies:</p>
+<ol>
+<li>(average distance) $\ \big|V^\pi(\mu)-V^{\pi_t}(\mu)-\mathcal L_t(\pi)\big|\le\dfrac{2\gamma\|\bar A\|_\infty}{(1-\gamma)^2}\,\mathbb E_{s\sim d_t}[\mathrm{TV}(s)]$;</li>
+<li>(TRPO, Theorem 1) $\ V^\pi(\mu)-V^{\pi_t}(\mu)\ge\mathcal L_t(\pi)-\dfrac{4\epsilon\gamma}{(1-\gamma)^2}\max_s\mathrm{TV}(s)^2$;</li>
+<li>(KL penalty) $\ V^\pi(\mu)-V^{\pi_t}(\mu)\ge\mathcal L_t(\pi)-C\max_s\mathrm{KL}(s)$ with $C=\dfrac{4\epsilon\gamma}{(1-\gamma)^2}$;</li>
+<li>(average KL) $\ V^\pi(\mu)-V^{\pi_t}(\mu)\ge\mathcal L_t(\pi)-\dfrac{\sqrt2\,\gamma\|\bar A\|_\infty}{(1-\gamma)^2}\sqrt{\mathbb E_{s\sim d_t}[\mathrm{KL}(s)]}$.</li>
+</ol></div>
+<p><em>Proof.</em> (1) Subtract (2) from (1): the error is $\frac1{1-\gamma}\sum_s(d_\mu^\pi-d_t)(s)\bar A(s)$, at most $\frac1{1-\gamma}\|d_\mu^\pi-d_t\|_1\|\bar A\|_\infty$. An earlier lesson showed, from flow balance, that $\|d_\mu^\pi-d_t\|_1\le\frac\gamma{1-\gamma}\mathbb E_{s\sim d_t}\|\pi(\cdot\mid s)-\pi_t(\cdot\mid s)\|_1$, and the last norm is $2\,\mathrm{TV}(s)$.</p>
+<p>(2) Since $\sum_a\pi_t(a\mid s)A_t(s,a)=0$, $\bar A(s)=\sum_a(\pi-\pi_t)(a\mid s)A_t(s,a)$, so $|\bar A(s)|\le2\epsilon\,\mathrm{TV}(s)$. Insert this in part 1 and bound both factors by the maximum over $s$.</p>
+<p>(3) Pinsker's inequality is $\mathrm{TV}(p,q)^2\le\frac12\mathrm{KL}(p\|q)$. The weaker $\mathrm{TV}^2\le\mathrm{KL}$ gives the constant of the paper; Pinsker would allow $C/2$.</p>
+<p>(4) Pinsker and Jensen: $\mathbb E[\mathrm{TV}(s)]\le\mathbb E[\sqrt{\mathrm{KL}(s)/2}]\le\sqrt{\mathbb E[\mathrm{KL}(s)]/2}$. Insert this in part 1. $\blacksquare$</p>
+<p><strong>About the proofs.</strong> The paper proves part 2 by coupling: run both policies with the same random numbers, and note that the surrogate errs only after the first disagreement. The flow argument here is shorter and gives part 1 on the way. (Two slips in the paper's Appendix A: the middle term of its Lemma 3 should be $2(1-(1-\alpha)^t)\max_s|\bar A(s)|$, and the inequality credited there to Lemma 3 comes from Lemma 2.) Part 4 is the form that CS234 quotes from Achiam et al. (2017), with the constant written out (the slides put the new policy first in the KL; Pinsker covers both orders).</p>
+<p><strong>Why the error is quadratic.</strong> One factor TV comes from the shift in states. The other comes from $\bar A$, which is itself small when the policies are close. Part 4 keeps $\|\bar A\|_\infty$ outside, so its error looks linear in the distance, but $\|\bar A\|_\infty$ shrinks too if the policies are close in <em>every</em> state. If they are close only on average it need not shrink, and a later section shows the damage.</p>
+<div class="thm"><p><strong>Monotone improvement (TRPO, Algorithm 1).</strong> Let $M_t(\pi)=\mathcal L_t(\pi)-C\max_s\mathrm{KL}(\pi_t(\cdot\mid s)\|\pi(\cdot\mid s))$ and let $\pi_{t+1}$ maximise $M_t$ over a class that contains $\pi_t$. Then $V^{\pi_{t+1}}(\mu)\ge V^{\pi_t}(\mu)$.</p></div>
+<p><em>Proof.</em> $V^{\pi_{t+1}}(\mu)-V^{\pi_t}(\mu)\ge M_t(\pi_{t+1})\ge M_t(\pi_t)=0$. The first inequality is part 3, the second is the choice of $\pi_{t+1}$. $\blacksquare$</p>
+<p>This is a minorise–maximise scheme. $M_t$ lies below the true improvement everywhere and touches it at $\pi_t$. The argument needs exact advantages and an exact maximum over states.</p>
+
+<h4>True change, surrogate and bounds for steps of several sizes</h4>
+<div class="ex"><p><strong>The one-knob class.</strong> As in earlier lessons, $\gamma=0.9$, start in $h$, and $\pi_\theta(b\mid w)=\pi_\theta(b\mid h)=p=\frac{e^\theta}{1+e^\theta}$. The current policy has $p=0.9$, with $V^{\pi_t}(h)=6.1901$, $d_t=(0.0344,0.9656)$ and advantages $A_t(w,\cdot)=(-0.2024,0.0225)$, $A_t(h,\cdot)=(0.1711,-0.0190)$ for $(a,b)$. So $\epsilon=0.2024$ and $C=\frac{4\cdot0.2024\cdot0.9}{0.01}=72.9$. TV and KL are the same in both states, so average and maximum agree. The policies in the table are the linearised steps for a KL radius $\delta$ that are derived in the next section, taken without a check on the actual KL.</p>
+<table><thead><tr><th>$\delta$</th><th>New $p$</th><th>Actual KL</th><th>Surrogate $\mathcal L_t$</th><th>True change</th><th>Bound 1</th><th>Bound 2</th><th>Bound 3</th></tr></thead><tbody>
+<tr><td>0.00001</td><td>0.8987</td><td>0.00001</td><td>0.0024</td><td>0.0024</td><td>0.0023</td><td>0.0022</td><td>0.0016</td></tr>
+<tr><td>0.0001</td><td>0.8957</td><td>0.0001</td><td>0.0076</td><td>0.0076</td><td>0.0068</td><td>0.0062</td><td>0.0002</td></tr>
+<tr><td>0.001</td><td>0.8858</td><td>0.0010</td><td>0.0250</td><td>0.0247</td><td>0.0168</td><td>0.0103</td><td>−0.051</td></tr>
+<tr><td>0.01</td><td>0.8489</td><td>0.0113</td><td>0.0899</td><td>0.0858</td><td>−0.016</td><td>−0.100</td><td>−0.736</td></tr>
+<tr><td>0.1</td><td>0.6696</td><td>0.147</td><td>0.405</td><td>0.315</td><td>−1.74</td><td>−3.46</td><td>−10.3</td></tr>
+<tr><td>0.5</td><td>0.2430</td><td>0.976</td><td>1.155</td><td>0.174</td><td>−16.3</td><td>−30.3</td><td>−69.9</td></tr>
+<tr><td>1</td><td>0.0747</td><td>2.018</td><td>1.451</td><td>−0.332</td><td>−26.1</td><td>−48.2</td><td>−146</td></tr>
+</tbody></table>
+<ul>
+<li>Up to $\delta=0.01$ the surrogate is within $5\%$ of the truth. At $\delta=0.5$ it overstates the gain more than six times, and at $\delta=1$ it has the wrong sign.</li>
+<li>The best $p$ of the class is $0.492$, with a true gain of $0.4005$. The surrogate is linear in $p$ here and would go all the way to $p=0$. There it promises $1.58$ and the truth is $-0.69$. Nothing in the surrogate warns of this.</li>
+<li>The bounds are correct and lose their use at very small steps. Maximising $M_t$ exactly gives $p=0.8978$ with a guaranteed gain of $0.0019$ and a true gain of $0.0039$, a hundredth of what is available.</li>
+</ul></div>
+<p>The last point is the reason for TRPO's second idea. With $C$ from the theory the steps are too small to be useful, so the penalty is replaced by a constraint whose radius the user chooses.</p>
+
+<h3>Trust region methods and covariant policy search (§14.2)</h3>
+<p>The source states the trust region problem with a constraint on whole trajectories:</p>
+$$\begin{array}{ll}\text{maximize}_\theta&\mathbb E_{s\sim d_t}\mathbb E_{a\sim\pi_\theta(\cdot\mid s)}[A_t(s,a)]\\\text{subject to}&\mathrm{KL}\big(\Pr{}_\mu^{\pi_t}\,\|\,\Pr{}_\mu^{\pi_\theta}\big)\le\delta,\end{array}\tag{3}$$
+<p>where $\Pr_\mu^\pi$ is the distribution of the trajectory. TRPO constrains the average over states instead:</p>
+$$\overline{\mathrm{KL}}_t(\theta):=\mathbb E_{s\sim d_t}\big[\mathrm{KL}(\pi_t(\cdot\mid s)\|\pi_\theta(\cdot\mid s))\big]\le\delta.\tag{4}$$
+<p>The two are the same constraint in different units.</p>
+<div class="thm"><p><strong>Trajectory KL and average KL.</strong> Assume all action probabilities are positive.</p>
+<ul>
+<li>Finite horizon $H$, no discount: $\ \mathrm{KL}(\Pr_\mu^{\pi_t}\|\Pr_\mu^{\pi_\theta})=\sum_{h=0}^{H-1}\mathbb E_{s_h\sim\pi_t}[\mathrm{KL}(\pi_t(\cdot\mid s_h)\|\pi_\theta(\cdot\mid s_h))]$.</li>
+<li>Discounted, with trajectories that stop after each step with probability $1-\gamma$: $\ \mathrm{KL}(\Pr_\mu^{\pi_t}\|\Pr_\mu^{\pi_\theta})=\frac1{1-\gamma}\overline{\mathrm{KL}}_t(\theta)$.</li>
+</ul></div>
+<p><em>Proof.</em> A trajectory's probability is a product of $\mu(s_0)$, action probabilities, transition probabilities and, in the second case, stopping probabilities. Only the action probabilities differ between the policies, so all else cancels in the ratio, and $\log\frac{\Pr^{\pi_t}(\tau)}{\Pr^{\pi_\theta}(\tau)}=\sum_h\log\frac{\pi_t(a_h\mid s_h)}{\pi_\theta(a_h\mid s_h)}$ over the steps taken. Take the expectation under $\pi_t$, conditioning on $s_h$ first. That is the first claim. In the second case step $h$ is taken with probability $\gamma^h$, independently of the path. The sum is $\sum_h\gamma^h\mathbb E[\mathrm{KL}(\cdot)(s_h)]=\frac1{1-\gamma}\mathbb E_{s\sim d_t}[\mathrm{KL}(s)]$, by the lemma on sums along a trajectory. $\blacksquare$</p>
+<p>The unknown transition model has cancelled, so the constraint can be estimated without a model. The source treats the finite-horizon case. The discounted version is added here, because it connects (3) to TRPO's constraint and to the Fisher matrix of NPG.</p>
+
+<h4>The second-order expansion of the constraint</h4>
+<div class="thm"><p><strong>Claim 14.5.</strong> Let $\pi_\theta(a\mid s)\gt0$ be twice continuously differentiable in $\theta$. In a finite-horizon MDP,</p>
+$$\nabla_\theta\mathrm{KL}\big(\Pr{}_\mu^{\pi_t}\|\Pr{}_\mu^{\pi_\theta}\big)\Big|_{\theta_t}=0,\qquad\nabla^2_\theta\mathrm{KL}\big(\Pr{}_\mu^{\pi_t}\|\Pr{}_\mu^{\pi_\theta}\big)\Big|_{\theta_t}=H\,\mathbb E_{(s,a)\sim d_t}\big[\nabla\log\pi_{\theta_t}(a\mid s)\nabla\log\pi_{\theta_t}(a\mid s)^\top\big],$$
+<p>where $d_t$ is here the average over $h\lt H$ of the distributions of $(s_h,a_h)$. In the discounted case $\overline{\mathrm{KL}}_t$ has gradient $0$ and Hessian $F_\mu(\theta_t)$, the Fisher matrix of NPG.</p></div>
+<p><em>Proof.</em> By the previous result both functions are positive combinations of terms $-\sum_a\pi_t(a\mid s)\log\pi_\theta(a\mid s)$ plus constants. Sums are finite, so derivatives can be taken inside. For one state the gradient at $\theta_t$ is $-\sum_a\pi_t(a\mid s)\nabla\log\pi_{\theta_t}(a\mid s)=0$, since scores have mean zero. For the Hessian use</p>
+$$\nabla^2\log\pi_\theta=\frac{\nabla^2\pi_\theta}{\pi_\theta}-\nabla\log\pi_\theta\,\nabla\log\pi_\theta^\top.$$
+<p>At $\theta_t$ the first term averages to $\sum_a\nabla^2\pi_\theta(a\mid s)=\nabla^2 1=0$. What remains is $+\sum_a\pi_t(a\mid s)\nabla\log\pi_{\theta_t}\nabla\log\pi_{\theta_t}^\top$. Average over the states with the respective weights. $\blacksquare$</p>
+<p>So $\overline{\mathrm{KL}}_t(\theta_t+\Delta)=\frac12\Delta^\top F\Delta+o(\|\Delta\|^2)$ with $F=F_\mu(\theta_t)$. KL is not symmetric and not a metric. Its second-order part at $\theta_t$ is a squared (semi)norm, and exchanging the two arguments gives the same one. If $F$ is singular, directions in its kernel do not change the policy at visited states to first order and cost nothing.</p>
+
+<h4>The linearised problem is an NPG step</h4>
+<div class="thm"><p><strong>Result (trust region step).</strong> Let $g=\nabla_\theta V^{\pi_{\theta_t}}(\mu)\ne0$ and $F=F_\mu(\theta_t)$. A solution of</p>
+$$\begin{array}{ll}\text{maximize}_\Delta&g^\top\Delta\\\text{subject to}&\frac12\Delta^\top F\Delta\le\delta\end{array}\qquad\text{is}\qquad\Delta^\star=\sqrt{\frac{2\delta}{g^\top F^\dagger g}}\;F^\dagger g.\tag{5}$$
+<p>This is the NPG update with step size $\eta_t=\sqrt{2\delta/(g^\top F^\dagger g)}$.</p></div>
+<p><em>Proof.</em> By Lemma 13.2 of an earlier lesson $g=\frac1{1-\gamma}Fw^\star$, so $g$ is in the range of $F$ and $g=Fu$ with $u=F^\dagger g$. By Cauchy–Schwarz in the semi-inner product of $F$, every feasible $\Delta$ has</p>
+$$g^\top\Delta=u^\top F\Delta\le\sqrt{u^\top Fu}\,\sqrt{\Delta^\top F\Delta}\le\sqrt{g^\top F^\dagger g}\,\sqrt{2\delta},$$
+<p>using $u^\top Fu=g^\top F^\dagger FF^\dagger g=g^\top F^\dagger g$. This number is positive, since $u^\top Fu=0$ would give $g=Fu=0$. $\Delta^\star$ is feasible with equality and attains the bound. $\blacksquare$</p>
+<p><strong>A factor of two in both drafts.</strong> The 2022 and the 2026 draft first expand the constraint with $\frac12$, but the final display of each has $\Delta^\top F\Delta\le\delta$ and the step $\sqrt{\delta/(g^\top F^{-1}g)}$. For a KL radius of $\delta$ the correct factor is $2\delta$, as in (5) and in Appendix C of the TRPO paper. It only rescales $\delta$. In both drafts the linearised objective is $(1-\gamma)g^\top\Delta$, and the next display has $g^\top\Delta$. This does not matter: (5) is unchanged if $g$ is multiplied by a positive constant.</p>
+<p><strong>What is gained over NPG with fixed $\eta$.</strong> The direction is the same. The length adapts: where a unit of parameter change moves the policy a lot, the step in parameters is short. TRPO's authors stress this difference, since NPG as usually run has a fixed $\eta$ and so an uncontrolled KL.</p>
+<p><strong>Covariance.</strong> Reparametrise by $\theta=M\xi$ with $M$ invertible, and let $F$ be invertible. In the new coordinates the gradient is $M^\top g$ and the Fisher matrix $M^\top FM$. The step is $\Delta\xi\propto(M^\top FM)^{-1}M^\top g=M^{-1}F^{-1}g$, with the same proportionality constant, so $M\Delta\xi=\Delta^\star$: the same new policy. The ordinary gradient gives $M\Delta\xi=\eta MM^\top g$, which depends on $M$. This invariance is the origin of the name <em>covariant policy search</em> (Bagnell and Schneider, 2003).</p>
+
+<h4>The practical algorithm (TRPO §5–6 and Appendix C)</h4>
+<ol>
+<li><strong>Collect</strong> trajectories with $\pi_t$ and estimate $A_t$ or $Q^{\pi_t}$ at the visited pairs. Replacing $A_t$ by $Q^{\pi_t}$ in (2) changes the surrogate by a constant only.</li>
+<li><strong>Direction.</strong> Solve $Fx=g$ approximately by the conjugate gradient method. It needs only products $y\mapsto Fy$, which automatic differentiation provides, never the matrix itself.</li>
+<li><strong>Length.</strong> Set $\beta=\sqrt{2\delta/(x^\top Fx)}$.</li>
+<li><strong>Line search.</strong> Try $\theta_t+\beta x$, then shrink $\beta$ geometrically until the sampled surrogate has improved <em>and</em> the actual average KL is at most $\delta$.</li>
+</ol>
+<div class="ex"><p><strong>One step by hand.</strong> In the example at $p=0.9$: $g=-0.1582$, $F=p(1-p)=0.09$, $F^{-1}g=-1.7578$ and $g^2/F=0.2781$. For $\delta=0.01$ the step size is $\eta_t=\sqrt{0.02/0.2781}=0.268$, so $\Delta^\star=-0.471$, $\theta$ goes from $2.197$ to $1.726$ and $p$ to $0.8489$. The actual KL is $0.0113\gt\delta$: the quadratic approximation was a little optimistic. One shrinkage by $0.8$ gives $p=0.8606$ with KL $0.0071$, and the step is accepted. Surrogate gain $0.0693$, true gain $0.0669$.</p>
+<p>For $\delta=1$ the full step has KL $2.02$. Two shrinkages give $p=0.306$, KL $0.78$, surrogate $1.044$ and a true gain of $0.280$. The line search saved this step from the loss of $0.33$ in the table, but it overshot the best $p$, and nothing in the check could reveal it. The line search verifies the surrogate and the constraint. It does not verify the value.</p></div>
+
+<h4>What the theory does not cover</h4>
+<table><thead><tr><th>Theory</th><th>Algorithm</th><th>Consequence</th></tr></thead><tbody>
+<tr><td>Penalty with $C=\frac{4\epsilon\gamma}{(1-\gamma)^2}$</td><td>Constraint with chosen $\delta$ ($0.01$ in all of the paper's experiments)</td><td>No guaranteed improvement. Part 4 with $\gamma=0.99$, $\delta=0.01$ allows a loss of about $1400\,\|\bar A\|_\infty$</td></tr>
+<tr><td>Maximum KL over states</td><td>Average KL on sampled states</td><td>Parts 1 and 4 still apply. Rarely visited states may change a lot, and $\|\bar A\|_\infty$ then becomes large</td></tr>
+<tr><td>Exact advantages</td><td>Estimates</td><td>Maximising a noisy surrogate selects positive errors</td></tr>
+<tr><td>Exact maximisation</td><td>Linearisation, a few conjugate gradient steps, backtracking</td><td>Improvement of the sampled surrogate only</td></tr>
+<tr><td>States from the discounted $d_t$</td><td>All visited states with equal weight</td><td>The direction is not exactly the gradient of $V^\pi(\mu)$</td></tr>
+</tbody></table>
+<p>The paper lists the first three itself. "TRPO guarantees monotonic improvement" is therefore true of its Algorithm 1 and not of the program that is run. A different kind of theory does apply to the practical step: it is NPG, and the regret lemma of an earlier lesson bounds NPG with estimated directions, without monotonicity.</p>
+
+<h4>Why an average trust region is not enough (2026 draft, §12.2.2)</h4>
+<p><em>This subsection is an addition from the 2026 draft.</em> The table says that the guarantee is lost when the maximum over states is replaced by an average. The draft gives a small example in which the loss is real and not an artefact of the proof: the surrogate rises, the average distance is as small as we like, and the value falls. Here it is with the details filled in.</p>
+<div class="ex"><p><strong>A change in a state the old policy never sees.</strong> There are three states: the start $s_0$, a second state $s_1$ and an absorbing state $s^\dagger$ with reward $0$. In $s_0$ both actions have reward $0$; action $g$ (good) leads to $s_1$ and $b$ (bad) to $s^\dagger$. From $s_1$ both actions lead to $s^\dagger$, with reward $+1$ for $g$ and $-1$ for $b$. (Replacing $r$ by $\frac{r+1}2$ puts rewards in $[0,1]$ and halves all value differences.)</p>
+<p><em>Old policy</em> $\pi_t$: $b$ in $s_0$, $g$ in $s_1$. It earns $V^{\pi_t}(s_0)=0$ and never visits $s_1$. Its visitation is $d_t(s_0)=1-\gamma$, $d_t(s^\dagger)=\gamma$, $d_t(s_1)=0$. (The draft writes $d(s_0)=1$, which leaves out the absorbing state.) Since $V^{\pi_t}(s_1)=1$, the advantage of $g$ in $s_0$ is $A_t(s_0,g)=\gamma$.</p>
+<p><em>New policy</em> $\pi$: $g$ with probability $\alpha$ in $s_0$, and $b$ in $s_1$. Then</p>
+<table><thead><tr><th>Quantity</th><th>Value</th></tr></thead><tbody>
+<tr><td>Surrogate $\mathcal L_t(\pi)=\frac1{1-\gamma}d_t(s_0)\,\alpha A_t(s_0,g)$</td><td>$+\alpha\gamma$</td></tr>
+<tr><td>True change, reaching $s_1$ with probability $\alpha$ and earning $-1$</td><td>$-\alpha\gamma$</td></tr>
+<tr><td>Average TV on old states</td><td>$(1-\gamma)\alpha$</td></tr>
+<tr><td>Average $\mathrm{KL}(\pi_t\|\pi)$ on old states</td><td>$-(1-\gamma)\log(1-\alpha)$</td></tr>
+<tr><td>TV in $s_1$</td><td>$1$</td></tr>
+</tbody></table>
+<p>For every $\alpha\in(0,1)$ the surrogate improves and the value falls by the same amount. For any radius $\delta\gt0$ a small $\alpha$ satisfies the average constraint. If $\pi$ had kept $g$ in $s_1$, the true change would have been $+\alpha\gamma$, exactly as predicted.</p></div>
+<p><strong>Where the theorem stands.</strong> Part 1 holds: the error is $2\alpha\gamma$, and the bound is $\frac{2\gamma\cdot2}{(1-\gamma)^2}(1-\gamma)\alpha=\frac{4\gamma\alpha}{1-\gamma}$, because $|\bar A(s_1)|=2$. The error is linear in $\alpha$, like the predicted gain, so no choice of a small $\alpha$ makes the gain win. The quadratic error of part 2 needs $\bar A$ to be small in every state, including those that only the <em>new</em> policy reaches. CPI has this property by construction, since it mixes in every state with the same weight.</p>
+<p><strong>No conflict with first-order correctness.</strong> The step in $s_1$ is not small, so the derivative at $\theta_t$ says nothing about it. The surrogate has weight zero there and is indifferent to the change. An optimiser has no reason to make it, and none to avoid it. With a shared network, an update driven by other states can make it unnoticed.</p>
+<p><strong>A detail of the statement.</strong> The 2026 draft writes the average constraint with the new policy first, $\mathrm{KL}(\pi_\theta\|\pi_{\theta_t})$. With a deterministic old policy that divergence is infinite for every $\alpha\gt0$, so the example needs total variation, which the draft uses in its explanation, or the order used by TRPO and in the table.</p>
+<p>The rest of the new material in the 2026 draft, §12.3, constructs policy gradient steps (orthogonalised or row-normalised matrix updates) that keep the new policy close in every state, and proves monotone improvement for them; it is not covered here.</p>
+
+<h3>Proximal policy optimisation (§14.2.1)</h3>
+<p>The source motivates PPO by a constraint in every state,</p>
+$$\max_\theta\ \mathbb E_{s\sim d_t}\mathbb E_{a\sim\pi_\theta(\cdot\mid s)}[A_t(s,a)]\quad\text{subject to}\quad\sup_s\mathrm{TV}\big(\pi_\theta(\cdot\mid s),\pi_t(\cdot\mid s)\big)\le\delta.$$
+<p>The CPI mixture with $\alpha\le\delta$ is feasible here, since $\mathrm{TV}((1-\alpha)\pi_t+\alpha\pi',\pi_t)\le\alpha$, but in general not optimal, and it requires all earlier policies to be stored. PPO keeps one network and uses only first-order optimisation. Let</p>
+$$\varrho_\theta(s,a)=\frac{\pi_\theta(a\mid s)}{\pi_t(a\mid s)},\qquad\operatorname{clip}(x)=\min\{\max\{x,1-\varepsilon\},1+\varepsilon\},$$
+$$L^{\text{CLIP}}(\theta)=\frac1{1-\gamma}\,\mathbb E_{s\sim d_t}\mathbb E_{a\sim\pi_t(\cdot\mid s)}\Big[\min\big\{\varrho_\theta A_t,\ \operatorname{clip}(\varrho_\theta)A_t\big\}\Big].\tag{6}$$
+<p>(The factor $\frac1{1-\gamma}$ keeps the scale of (2); the paper has none. The paper suggests $\varepsilon=0.2$.) The data are collected once with $\pi_t$, and several epochs of minibatch gradient ascent are run on (6).</p>
+
+<h4>The clipped objective, exactly</h4>
+<div class="thm"><p><strong>Result (one term).</strong> Let $\ell(\varrho)=\min\{\varrho A,\operatorname{clip}(\varrho)A\}$.</p>
+<ul>
+<li>If $A\gt0$: $\ell(\varrho)=A\min\{\varrho,1+\varepsilon\}$.</li>
+<li>If $A\lt0$: $\ell(\varrho)=A\max\{\varrho,1-\varepsilon\}$.</li>
+</ul>
+<p>Its gradient in $\theta$, with $\nabla\varrho_\theta=\varrho_\theta\nabla_\theta\log\pi_\theta(a\mid s)$:</p>
+<table><thead><tr><th></th><th>$\varrho\lt1-\varepsilon$</th><th>$1-\varepsilon\lt\varrho\lt1+\varepsilon$</th><th>$\varrho\gt1+\varepsilon$</th></tr></thead><tbody>
+<tr><td>$A\gt0$</td><td>$\varrho A\nabla\log\pi_\theta$</td><td>$\varrho A\nabla\log\pi_\theta$</td><td>$0$</td></tr>
+<tr><td>$A\lt0$</td><td>$0$</td><td>$\varrho A\nabla\log\pi_\theta$</td><td>$\varrho A\nabla\log\pi_\theta$</td></tr>
+</tbody></table></div>
+<p><em>Proof.</em> For $A\gt0$, $\ell=A\min\{\varrho,\operatorname{clip}(\varrho)\}$. If $\varrho\le1+\varepsilon$ then $\operatorname{clip}(\varrho)\ge\varrho$ and the minimum is $\varrho$. If $\varrho\gt1+\varepsilon$ it is $1+\varepsilon$. For $A\lt0$, $\ell=A\max\{\varrho,\operatorname{clip}(\varrho)\}$, and the argument is mirrored. Differentiate each piece. At the kink $\ell$ is not differentiable, and software returns one of the two values. $\blacksquare$</p>
+<p>So a sample stops contributing only when the policy has <em>already moved by more than $\varepsilon$ in the direction the sample asked for</em>. If the ratio has moved the wrong way, however far, the gradient stays on and pulls it back. Both drafts of the book say that the clipping gives zero gradient whenever the ratio leaves $[1-\varepsilon,1+\varepsilon]$. That is true of the clipped term alone, which is what their formula shows. Because of the outer minimum it is false for the objective in two of the four outer cells.</p>
+<p>Three consequences follow at once.</p>
+<ul>
+<li><strong>Same first step.</strong> Near $\theta_t$ all ratios are close to $1$, so $L^{\text{CLIP}}=\mathcal L_t$ in a neighbourhood of $\theta_t$, and its gradient at $\theta_t$ is the policy gradient.</li>
+<li><strong>A lower bound, but of the surrogate.</strong> $\ell(\varrho)\le\varrho A$, so $L^{\text{CLIP}}(\theta)\le\mathcal L_t(\pi_\theta)$. The word "pessimistic" in the paper refers to this. It is <em>not</em> a lower bound on the true improvement: in the one-knob example at $p=0.0747$, $L^{\text{CLIP}}=+0.0022$ while the true change is $-0.332$.</li>
+<li><strong>If all ratios lie in $[1-\varepsilon,1+\varepsilon]$</strong>, then $\mathrm{TV}(s)=\frac12\sum_a\pi_t(a\mid s)|\varrho_\theta(s,a)-1|\le\frac\varepsilon2$, and part 2 of the theorem bounds the error by $\frac{\epsilon\gamma\varepsilon^2}{(1-\gamma)^2}$, with $\epsilon=\max|A_t|$. The clip encourages this situation and does not enforce it.</li>
+</ul>
+
+<h4>The clip is not a constraint</h4>
+<div class="thm"><p><strong>Result (maximisers of the clipped objective).</strong> For every $\theta$,</p>
+$$L^{\text{CLIP}}(\theta)\le\frac{\varepsilon}{1-\gamma}\,\mathbb E_{s\sim d_t}\mathbb E_{a\sim\pi_t(\cdot\mid s)}\big[|A_t(s,a)|\big],$$
+<p>with equality if and only if, in every visited state, $\varrho_\theta\ge1+\varepsilon$ for all actions with $A_t\gt0$ and $\varrho_\theta\le1-\varepsilon$ for all actions with $A_t\lt0$.</p></div>
+<p><em>Proof.</em> Fix $s$. By the previous result the inner expectation is at most $(1+\varepsilon)\sum_{A_t\gt0}\pi_tA_t+(1-\varepsilon)\sum_{A_t\lt0}\pi_tA_t=\sum_a\pi_tA_t+\varepsilon\sum_a\pi_t|A_t|$. The first sum is zero. Equality holds term by term under the stated condition. $\blacksquare$</p>
+<p>The condition contains inequalities, not a distance. A policy that jumps to the greedy action can satisfy it as well as one that moves by $\varepsilon$. If a state has exactly one action with positive advantage, and $\pi_t$ gives it probability at most $\frac1{1+\varepsilon}$, then the deterministic greedy policy attains the maximum in that state, at infinite KL. The objective is flat between the two. (In a state where the condition cannot be met, as when the good action already has probability above $\frac1{1+\varepsilon}$, the bound is not attained.)</p>
+<div class="ex"><p><strong>Ratios far outside the clip range.</strong> Current policy $p=0.9$, $\varepsilon=0.2$.</p>
+<ul>
+<li><em>One parameter per state.</em> In $h$ the good action $a$ has probability $0.1$ and the bad action $b$ has $0.9$. The good action's term is saturated once $\pi_\theta(a\mid h)\ge0.12$. The bad action's term keeps pushing until $\pi_\theta(b\mid h)\le0.72$. Every policy with $\pi_\theta(a\mid h)\ge0.28$ has the same, maximal contribution from $h$. At the edge of that set the ratio for $a$ is $2.8$.</li>
+<li><em>One knob.</em> $L^{\text{CLIP}}$ is maximal at $p=0.72$, with value $0.0521$, KL $0.098$ and a true gain of $0.263$. The surrogate there is $0.316$. The clipped objective does prevent the run to $p=0$, but the ratio of action $a$ is again $2.8$, not $1.2$.</li>
+</ul></div>
+<p>What keeps PPO near $\pi_t$ in practice is the path as well as the objective. Ascent starts at $\varrho=1$, the gradient of a satisfied sample disappears, and the number of epochs is finite. With shared parameters the samples still active can carry the ratios of the others arbitrarily far.</p>
+
+<h4>What is heuristic</h4>
+<ul>
+<li><strong>The step has no guarantee.</strong> Neither the paper nor the source proves improvement for the clipped objective. The evidence is experimental. In the paper's comparison on seven simulated control tasks (Table 1, average normalised score) clipping with $\varepsilon=0.2$ scored $0.82$, the best adaptive KL penalty $0.74$, the best fixed penalty $0.72$, and no clipping or penalty $-0.39$.</li>
+<li><strong>The state distribution is ignored.</strong> Neither the clip nor the KL penalty corrects the replacement of $d_\mu^\pi$ by $d_t$. They only try to keep it harmless.</li>
+<li><strong>Several epochs on the same data</strong> are what PPO is for, and they also fit the noise in the advantage estimates.</li>
+<li><strong>The adaptive penalty.</strong> The paper's alternative maximises $\mathcal L_t-\beta\,\overline{\mathrm{KL}}_t$. It doubles $\beta$ when the KL exceeds $1.5$ times a target and halves it when the KL is below the target divided by $1.5$. This has the form of part 3 with a tuned coefficient in place of $C$, and the average in place of the maximum.</li>
+<li><strong>The full loss</strong> in the paper adds a squared error for the value function and an entropy bonus: $L^{\text{CLIP}}-c_1L^{VF}+c_2S[\pi_\theta]$. The coefficients are tuned.</li>
+</ul>
+<table><thead><tr><th></th><th>CPI</th><th>NPG</th><th>TRPO</th><th>PPO (clip)</th></tr></thead><tbody>
+<tr><td>Objective</td><td>Average advantage</td><td>Surrogate, linearised</td><td>Surrogate, linearised, then checked</td><td>Clipped surrogate</td></tr>
+<tr><td>Step control</td><td>Mixing weight $\alpha$</td><td>Fixed $\eta$ in Fisher geometry</td><td>Average KL $\le\delta$</td><td>Saturating gradients, few epochs</td></tr>
+<tr><td>Curvature needed</td><td>None</td><td>Regression or Fisher products</td><td>Fisher products</td><td>None</td></tr>
+<tr><td>Guarantee for the algorithm as run</td><td>Monotone, with exact $\mathbb A$ and the prescribed $\alpha$</td><td>Regret lemma, best iterate</td><td>That of NPG at most</td><td>None</td></tr>
+</tbody></table>
+
+<h3>Generalised advantage estimation (GAE paper, §2–4)</h3>
+<p>Every method above needs estimates of $A^\pi$. Let $V$ be any function on states, typically a fitted value network, and define the temporal-difference residual</p>
+$$\delta_t=r_t+\gamma V(s_{t+1})-V(s_t),\qquad r_t=r(s_t,a_t).$$
+<p>In this section $t$ counts time steps, $\delta_t$ is a residual and not a trust region radius, and data come from the policy $\pi$ whose advantage is wanted.</p>
+
+<h4>Derivation</h4>
+<p>The $k$-step estimator uses $k$ real rewards and then the fitted value:</p>
+$$\widehat A_t^{(k)}:=\sum_{l=0}^{k-1}\gamma^l\delta_{t+l}=\sum_{l=0}^{k-1}\gamma^lr_{t+l}+\gamma^kV(s_{t+k})-V(s_t).\tag{7}$$
+<p>The sum telescopes: $\gamma^l\cdot\gamma V(s_{t+l+1})$ cancels $-\gamma^{l+1}V(s_{t+l+1})$ of the next term. GAE averages these estimators with geometric weights.</p>
+<div class="thm"><p><strong>Definition and formula.</strong> For $0\le\lambda\lt1$ and bounded $V$,</p>
+$$\widehat A_t^{\text{GAE}(\gamma,\lambda)}:=(1-\lambda)\sum_{k=1}^\infty\lambda^{k-1}\widehat A_t^{(k)}=\sum_{l=0}^\infty(\gamma\lambda)^l\delta_{t+l}.\tag{8}$$
+<p>For $\lambda=1$ the right side is taken as the definition.</p></div>
+<p><em>Proof.</em> $\delta_{t+l}$ appears in $\widehat A_t^{(k)}$ exactly when $k\ge l+1$, with coefficient $\gamma^l$. Its total weight is $\gamma^l(1-\lambda)\sum_{k\ge l+1}\lambda^{k-1}=\gamma^l\lambda^l$. The residuals are bounded and $\gamma\lt1$, so the double sum converges absolutely and may be reordered. $\blacksquare$</p>
+<p>The end points are</p>
+$$\lambda=0:\ \widehat A_t=\delta_t,\qquad\qquad\lambda=1:\ \widehat A_t=\sum_{l=0}^\infty\gamma^lr_{t+l}-V(s_t).$$
+<p>In code (8) is a backward recursion, $\widehat A_t=\delta_t+\gamma\lambda\widehat A_{t+1}$.</p>
+<div class="ex"><p><strong>Three steps by hand.</strong> In the running example let the segment be $h\xrightarrow{a}w\xrightarrow{b}h\xrightarrow{a}h$ with rewards $1,0,1$, and let the fitted values be $V(w)=5$, $V(h)=6.5$. The residuals are</p>
+$$\delta_0=1+0.9\cdot5-6.5=-1,\quad\delta_1=0+0.9\cdot6.5-5=0.85,\quad\delta_2=1+0.9\cdot6.5-6.5=0.35.$$
+<table><thead><tr><th>$\lambda$</th><th>$\widehat A_2$</th><th>$\widehat A_1$</th><th>$\widehat A_0$</th></tr></thead><tbody>
+<tr><td>0</td><td>0.35</td><td>0.85</td><td>−1</td></tr>
+<tr><td>0.5</td><td>0.35</td><td>$0.85+0.45\cdot0.35=1.0075$</td><td>$-1+0.45\cdot1.0075=-0.5466$</td></tr>
+<tr><td>1</td><td>0.35</td><td>$0.85+0.9\cdot0.35=1.165$</td><td>$-1+0.9\cdot1.165=0.0485$</td></tr>
+</tbody></table>
+<p>For $\lambda=1$ formula (7) gives the same number: $1+0+0.81+0.729\cdot6.5-6.5=0.0485$. The first action, collecting in $h$, looks bad at $\lambda=0$ because the fall to $w$ is charged at once. At $\lambda=1$ the quick recovery is credited to it.</p></div>
+<p>PPO uses the truncated sum $\widehat A_t=\sum_{l=0}^{T-t-1}(\gamma\lambda)^l\delta_{t+l}$ on a segment of length $T$. (The paper prints the last exponent as $T-t+1$, both here and in its $\lambda=1$ formula; it should be $T-t-1$.)</p>
+
+<h4>Bias when the value function is wrong</h4>
+<p>Which errors matter? In the policy gradient, $\widehat A_t$ multiplies the score of $a_t$, which has mean zero given $s_t$. So an error that depends only on $s_t$, or on anything before $a_t$, does no harm. The paper calls an estimator <em>$\gamma$-just</em> if $\mathbb E[\widehat A_t\nabla\log\pi_\theta(a_t\mid s_t)]=\mathbb E[A^\pi(s_t,a_t)\nabla\log\pi_\theta(a_t\mid s_t)]$. Its Proposition 1 says that this holds if $\widehat A_t=\widehat Q_t-b_t$, where $\mathbb E[\widehat Q_t\mid s_t,a_t]=Q^\pi(s_t,a_t)$ and $b_t$ depends on the history before $a_t$ only. The proof is the baseline argument of an earlier module. The size of the bias can be computed exactly; the next result is not in the paper.</p>
+<div class="thm"><p><strong>Result (bias of GAE).</strong> Let $e=V-V^\pi$ be the error of the value function. For $0\le\lambda\le1$,</p>
+$$\mathbb E\big[\widehat A_t^{\text{GAE}(\gamma,\lambda)}\mid s_t=s,a_t=a\big]=A^\pi(s,a)-e(s)+\gamma(1-\lambda)\sum_{l=0}^\infty(\gamma\lambda)^l\,\mathbb E\big[e(s_{t+l+1})\mid s_t=s,a_t=a\big].\tag{9}$$</div>
+<p><em>Proof.</em> Put $V=V^\pi+e$ into the residual: $\delta_{t+l}=\delta^\pi_{t+l}+\gamma e(s_{t+l+1})-e(s_{t+l})$, where $\delta^\pi$ uses $V^\pi$. Given $(s_{t+l},a_{t+l})$, $\delta^\pi_{t+l}$ has mean $A^\pi(s_{t+l},a_{t+l})$. For $l=0$ this is $A^\pi(s,a)$. For $l\ge1$ the action is drawn from $\pi$, and averaging over it gives zero. So the $\delta^\pi$ part contributes $A^\pi(s,a)$ for every $\lambda$. In the error part, $e(s_{t+l+1})$ gets $\gamma(\gamma\lambda)^l$ from the residual at $l$ and $-(\gamma\lambda)^{l+1}$ from the next one. The difference is $\gamma(1-\lambda)(\gamma\lambda)^l$. The term $-e(s_t)$ is left over. $\blacksquare$</p>
+<p>The term $-e(s)$ is a baseline and harmless. The sum depends on $a$ through the states that follow and biases the gradient. The result contains the limit cases:</p>
+<ul>
+<li><strong>$\lambda=1$: no gradient bias, for any $V$.</strong> The sum vanishes. $V$ acts as a baseline and affects the variance only.</li>
+<li><strong>$V=V^\pi$: no bias, for any $\lambda$.</strong> The variance still depends on $\lambda$.</li>
+<li><strong>$V=V^\pi+c$: no gradient bias.</strong> The sum is the constant $\frac{\gamma(1-\lambda)c}{1-\gamma\lambda}$. A value function that is wrong by a constant ranks the actions correctly.</li>
+<li><strong>In general</strong>, the comparison of two actions in a state, $\mathbb E[\widehat A_t\mid s,a]-\mathbb E[\widehat A_t\mid s,a']$, is wrong by at most $\frac{\gamma(1-\lambda)}{1-\gamma\lambda}\big(\max_se(s)-\min_se(s)\big)$.</li>
+</ul>
+<p>For the last point, the weights $\gamma(1-\lambda)(\gamma\lambda)^l$ sum to $\frac{\gamma(1-\lambda)}{1-\gamma\lambda}$, and two averages of $e$ differ by at most its range.</p>
+<p><strong>Truncation.</strong> On a segment that ends at $T$, even $\lambda=1$ keeps the term $\gamma^{T-t}V(s_T)$, so its bias is $\gamma^{T-t}\,\mathbb E[e(s_T)\mid s_t,a_t]$ up to a function of $s_t$. "Unbiased at $\lambda=1$" holds for complete episodes.</p>
+<div class="ex"><p><strong>A wrong value function in the running example.</strong> Let $\pi$ choose uniformly in both states, so $V^\pi=(5.0241,6.5904)$. The true action gaps $A^\pi(s,b)-A^\pi(s,a)$ are $+0.4048$ in $w$ and $-0.1181$ in $h$. Let the fitted function see no difference between the states: $V=(6,6)$. Expected gaps from (9), and the standard deviation of a single estimate at $(w,b)$ from $400{,}000$ simulated paths:</p>
+<table><thead><tr><th>$\lambda$</th><th>Gap in $w$ (true $0.405$)</th><th>Gap in $h$ (true $-0.118$)</th><th>Std. dev. at $(w,b)$, $V=(6,6)$</th><th>Std. dev. at $(w,b)$, $V=V^\pi$</th></tr></thead><tbody>
+<tr><td>0</td><td>−0.300</td><td>−0.400</td><td>0</td><td>0.71</td></tr>
+<tr><td>0.5</td><td>−0.093</td><td>−0.317</td><td>0.23</td><td>0.74</td></tr>
+<tr><td>0.8</td><td>0.140</td><td>−0.224</td><td>0.54</td><td>0.86</td></tr>
+<tr><td>0.95</td><td>0.325</td><td>−0.150</td><td>0.92</td><td>1.04</td></tr>
+<tr><td>1</td><td>0.405</td><td>−0.118</td><td>1.18</td><td>1.18</td></tr>
+</tbody></table>
+<p>At $\lambda=0$ a flat $V$ reduces the advantage to the difference in immediate rewards. Building in $w$, the better action, gets a negative advantage, with no variance at all. A larger $\lambda$ repairs the sign and pays with noise. Averaging more samples removes the noise and not the bias.</p></div>
+<p>The two parameters play different roles. In the paper the true goal is the undiscounted total reward, and $\gamma\lt1$ is itself a device for reducing variance, which biases the gradient even with a perfect value function. Given $\gamma$, choosing $\lambda\lt1$ adds bias only through the errors of $V$. In this module $\gamma$ is part of the problem, so only $\lambda$ is a tuning choice.</p>
+<p><strong>Reward shaping view (§4 of the paper).</strong> Give the MDP the reward $\widetilde r(s,a,s')=r(s,a)+\gamma V(s')-V(s)$. The discounted sum of shaped rewards telescopes to the original one minus $V(s_0)$, so advantages do not change. The shaped reward is exactly $\delta_t$. GAE is thus the return of the shaped problem under the steeper discount $\gamma\lambda$. If $V=V^\pi$, shaping moves the whole expected effect of an action into its own time step, and nothing is lost by discounting faster. The better $V$ is, the smaller $\lambda$ can be.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the sources.</em></p>
+<p><strong>Three dials that should not be confused.</strong> $\delta$ or $\varepsilon$ limits how far one batch may move the policy. $\lambda$ sets how much the value model is trusted. $\gamma$ says which problem is solved. If a run is unstable, look at the KL per update and the largest ratio first. If it is stable and stuck, ask whether a wrong value function at small $\lambda$ is giving a confident wrong sign, as in the table.</p>
+<p><strong>Monitor what the objective does not show.</strong> The clip fraction and the average KL measure distance on old states. Neither measures the drift of the state distribution. In a trading simulator that drift can be observed directly: compare the distributions of inventory, turnover and exposure before and after an update. A surrogate gain that comes with a large shift in inventory should be treated as unverified.</p>
+<p><strong>Bootstrapping and slow payoffs.</strong> For a policy that pays costs today for a gain over weeks, small $\lambda$ puts nearly all of the evidence for the gain into $V$. If $V$ was fitted on a book that rarely held such positions, the estimate says "do not trade" with little variance.</p>
+<p><strong>Statements to distrust.</strong> "PPO maximises a lower bound on performance", "clipping keeps the ratio within $1\pm\varepsilon$" and "TRPO improves monotonically" are each false for the algorithms as run.</p>
+
+<h3>From PPO to GRPO</h3>
+<p>Language-model training uses the same objective with a different advantage estimate. The state is the prompt with the tokens so far, the action is the next token, and one reward arrives at the end of the output. PPO with a value network uses GAE. GRPO samples a group of outputs for the same prompt, takes $\lambda=1$ with the group's mean reward as the baseline, divides by the group's standard deviation, and keeps the clipped ratio of (6). By (9), $\lambda=1$ means that no value error can bias the direction, and the price is variance and no credit for single tokens. (Because the group mean contains the sample itself, the expected gradient is shortened by a known factor, before the division.) The limits found in this lesson carry over: the clip is no constraint, and the objective is evaluated on the old policy's prefixes. The derivation, a worked group and the later corrections are in the AI Agents lesson <a href="#/m/agt-self-improving/learn/3">on train-time scaling</a>.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The surrogate $\mathcal L_t$ takes states from the old policy. It matches the true improvement in value and gradient at $\pi_t$, and its error is at most $\frac{2\gamma\|\bar A\|_\infty}{(1-\gamma)^2}\mathbb E_{s\sim d_t}[\mathrm{TV}(s)]$, hence at most $C\max_s\mathrm{KL}(s)$ with $C=\frac{4\epsilon\gamma}{(1-\gamma)^2}$.</li>
+<li>Maximising $\mathcal L_t-C\max_s\mathrm{KL}$ gives monotone improvement, with steps too small for use. TRPO replaces the penalty by an average-KL constraint and gives up the guarantee: a policy can pass the average constraint, raise the surrogate and lose value, by changing in states the old policy never visits.</li>
+<li>The KL has zero gradient and Fisher Hessian at $\theta_t$. The linearised trust region step is $\sqrt{2\delta/(g^\top F^\dagger g)}\,F^\dagger g$: NPG with a self-normalised step. The line search then checks the surrogate and the KL, not the value.</li>
+<li>In the PPO objective a sample's gradient vanishes only when its ratio has moved more than $\varepsilon$ in the desired direction. The objective bounds the surrogate from below, not the improvement, and its maximisers can include the full greedy jump.</li>
+<li>GAE is $\sum_l(\gamma\lambda)^l\delta_{t+l}$. Its harmful bias is $\gamma(1-\lambda)\sum_l(\gamma\lambda)^l\mathbb E[e(s_{t+l+1})\mid s_t,a_t]$: zero for $\lambda=1$ on complete episodes, for a correct $V$, and for a $V$ that is off by a constant.</li>
+</ul>

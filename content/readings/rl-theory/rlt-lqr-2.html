@@ -1,0 +1,142 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, the January 2022 draft, §16.3, in the source's notation. The June 2026 draft has the same text as its §14.3, so a correction marked "both drafts" stands in the newer one too. The source states the two programs without proofs. The proofs here are complete, and the proposition that turns $\Sigma$ into a policy, the comparison with the linear program and the worked instance are additions.</p>
+
+<h3>Convex programs to find $P$ and $K^\star$ (§16.3)</h3>
+<p>An earlier lesson wrote a finite MDP as a linear program over value functions, whose dual is a linear program over occupancy measures. An LQR is also an MDP, so the same programs exist. But there is one inequality for every pair $(x,u)\in\mathbb R^d\times\mathbb R^k$ and one unknown for every state: they are infinite-dimensional. The special structure saves us. The optimal value function is quadratic, so it is enough to search over matrices $P$. And a family of inequalities "this quadratic form is nonnegative for all $(x,u)$" is one matrix inequality. The linear program becomes a semidefinite program (SDP).</p>
+<p>Setting: infinite horizon, average cost, $x_{t+1}=Ax_t+Bu_t+w_t$, $w_t\sim N(0,\sigma^2I)$, $\sigma\gt0$. We assume $R\succ0$, $Q\succeq0$, $(A,B)$ stabilisable and $(A,Q^{1/2})$ detectable. (The source has $Q\succ0$ and a finite optimal cost, which is a special case.) Then the previous lesson gives:</p>
+<ul>
+<li>$P^\star$ is the unique PSD solution of the algebraic Riccati equation, and $K^\star=(B^\top P^\star B+R)^{-1}B^\top P^\star A$;</li>
+<li>$A-BK^\star$ is stable, and the optimal average cost is $\sigma^2\operatorname{Trace}(P^\star)$.</li>
+</ul>
+<p>Two facts from convex optimisation are used. The inner product on symmetric matrices is $\operatorname{Trace}(XY)$, and $\operatorname{Trace}(XY)\ge0$ if $X,Y\succeq0$, with equality if and only if $XY=0$.</p>
+
+<h3>The primal for infinite-horizon LQR (§16.3.1)</h3>
+<h4>From the Riccati equation to an inequality</h4>
+<p>Replace the equality in the Riccati equation by an inequality:</p>
+$$A^\top PA+Q-A^\top PB(B^\top PB+R)^{-1}B^\top PA\succeq P.\tag{1}$$
+<p>The left side is the Bellman operator applied to $P$. So (1) says that $P$ is at most its own Bellman update. For a minimisation problem this makes $x^\top Px$ a <em>lower</em> bound on the cost-to-go, which is why we then maximise. Inequality (1) is not linear in $P$. The Schur complement makes it so.</p>
+<div class="thm"><p><strong>Schur complement lemma.</strong> Let $X=\begin{bmatrix}D&amp;E\\E^\top&amp;F\end{bmatrix}$ with $D,F$ symmetric and $F\succ0$. Then $X\succeq0$ if and only if $D-EF^{-1}E^\top\succeq0$.</p></div>
+<p><em>Proof.</em> Complete the square: $\begin{bmatrix}x\\u\end{bmatrix}^\top X\begin{bmatrix}x\\u\end{bmatrix}=(u+F^{-1}E^\top x)^\top F(u+F^{-1}E^\top x)+x^\top(D-EF^{-1}E^\top)x$. If the Schur complement is PSD, both terms are nonnegative. Conversely, put $u=-F^{-1}E^\top x$. $\blacksquare$</p>
+<p>Both drafts print $D-E^\top F^{-1}E$, whose dimensions do not match unless $d=k$, and omit the condition $F\succ0$. Without it the equivalence is false or meaningless. Here $F=B^\top PB+R\succ0$ holds because $P\succeq0$ and $R\succ0$. This is what the constraint $P\succeq0$ is for.</p>
+<div class="thm"><p><strong>The primal SDP.</strong></p>
+$$\begin{array}{ll}\text{maximize} & \sigma^2\operatorname{Trace}(P)\\[2pt] \text{subject to} & Z(P)=\begin{bmatrix}A^\top PA+Q-P & A^\top PB\\ B^\top PA & B^\top PB+R\end{bmatrix}\succeq0,\qquad P\succeq0.\end{array}\tag{P}$$</div>
+<p>$Z(P)$ is affine in the symmetric matrix $P$, so (P) is an SDP. By the lemma, its feasible set is exactly the set of $P\succeq0$ that satisfy (1).</p>
+<h4>What the constraint means</h4>
+<p>For any symmetric $P$ and any $z=(x,u)$,</p>
+$$z^\top Z(P)z=x^\top Qx+u^\top Ru+(Ax+Bu)^\top P(Ax+Bu)-x^\top Px.\tag{2}$$
+<p>So $Z(P)\succeq0$ is the statement $x^\top Px\le c(x,u)+(Ax+Bu)^\top P(Ax+Bu)$ for all $x$ and $u$: one Bellman inequality per state–action pair, packed into one matrix.</p>
+<div class="thm"><p><strong>Theorem (the primal SDP).</strong> Every symmetric $P$ with $Z(P)\succeq0$ satisfies $P\preceq P^\star$. Hence $P^\star$ is the unique solution of (P), and the optimal value is the optimal average cost $\sigma^2\operatorname{Trace}(P^\star)$.</p></div>
+<p><em>Proof.</em> Run the noise-free system from $x_0$ under $u_t=-K^\star x_t$. By (2), $x_t^\top Px_t-x_{t+1}^\top Px_{t+1}\le c(x_t,u_t)$. Sum over $t\lt T$:</p>
+$$x_0^\top Px_0\le\sum_{t=0}^{T-1}c(x_t,u_t)+x_T^\top Px_T.$$
+<p>$A-BK^\star$ is stable, so $x_T\to0$, and the cost of $K^\star$ from $x_0$ is $x_0^\top P^\star x_0$. Let $T\to\infty$: $x_0^\top Px_0\le x_0^\top P^\star x_0$ for every $x_0$. So $P\preceq P^\star$ and $\operatorname{Trace}(P)\le\operatorname{Trace}(P^\star)$, with equality only if $P^\star-P\succeq0$ has zero trace, that is $P=P^\star$. Finally $P^\star$ is feasible: it is PSD, and (1) holds with equality. $\blacksquare$</p>
+<p>Three observations.</p>
+<ul>
+<li>$P^\star$ is not only the best feasible point for the trace. It is the <em>largest</em> feasible point in the matrix order. Any objective $\operatorname{Trace}(WP)$ with $W\succ0$ has the same solution. This matches the finite MDP, where any strictly positive weights on the states give $V^\star$.</li>
+<li>Only the stability of $A-BK^\star$ was used. The constraint $P\succeq0$ was not, so it can be dropped without changing the solution.</li>
+<li><strong>A feasible $P\ne P^\star$ is not a policy.</strong> $P=0$ is always feasible and its gain is $0$, which does not stabilise an unstable $A$. Fazel et al. (2018) make this point: an interior-point method gives no usable controller before it has converged. The dual behaves better.</li>
+</ul>
+<div class="ex"><p><strong>Running example.</strong> $A=B=Q=1$, $R=2$, $\sigma=1$. Then $Z(P)=\begin{bmatrix}1&amp;P\\P&amp;P+2\end{bmatrix}$. It is PSD if and only if $P+2\ge P^2$ (with $P\ge-2$), that is $-1\le P\le2$. The maximum is $P^\star=2$. The two ends of the interval are the two roots of the Riccati equation, and the maximisation picks the right one.</p></div>
+
+<h3>The dual (§16.3.2)</h3>
+<h4>Deriving it</h4>
+<p>Give the constraint $Z(P)\succeq0$ a multiplier $\Sigma\succeq0$ of size $(d+k)\times(d+k)$, with blocks $\Sigma_{xx},\Sigma_{xu},\Sigma_{ux}=\Sigma_{xu}^\top,\Sigma_{uu}$, and give $P\succeq0$ a multiplier $\Lambda\succeq0$. The Lagrangian of the maximisation is</p>
+$$L=\sigma^2\operatorname{Trace}(P)+\operatorname{Trace}(\Sigma Z(P))+\operatorname{Trace}(\Lambda P).$$
+<p>Write $(A\ B)$ for the $d\times(d+k)$ block matrix. The terms of $Z(P)$ that contain $P$ are $(A\ B)^\top P(A\ B)-\begin{bmatrix}P&amp;0\\0&amp;0\end{bmatrix}$. Using the cyclic property of the trace,</p>
+$$L=\operatorname{Trace}\Big(\Sigma\begin{bmatrix}Q&0\\0&R\end{bmatrix}\Big)+\operatorname{Trace}\Big(P\big[\sigma^2I+(A\ B)\Sigma(A\ B)^\top-\Sigma_{xx}+\Lambda\big]\Big).$$
+<p>The supremum over symmetric $P$ is finite only if the bracket is zero, and then it is the first term. Without the constraint $P\succeq0$ we have $\Lambda=0$ and obtain the program of the source.</p>
+<div class="thm"><p><strong>The dual SDP.</strong></p>
+$$\begin{array}{ll}\text{minimize} & \operatorname{Trace}\Big(\Sigma\begin{bmatrix}Q&0\\0&R\end{bmatrix}\Big)\\[6pt] \text{subject to} & \Sigma_{xx}=(A\ B)\,\Sigma\,(A\ B)^\top+\sigma^2I,\qquad\Sigma\succeq0.\end{array}\tag{D}$$</div>
+<p>Strictly, (D) is the dual of (P) with $P\succeq0$ removed. If that constraint is kept, the equality becomes $\Sigma_{xx}\succeq(A\ B)\Sigma(A\ B)^\top+\sigma^2I$. Neither draft mentions the difference. It is harmless: the optimal values agree, by the theorem below and weak duality.</p>
+
+<h4>The meaning of $\Sigma$: second moments instead of occupancy measures</h4>
+<p>Let a policy keep the state in a stationary law with finite second moments, and put $\Sigma=\mathbb E\begin{bmatrix}x\\u\end{bmatrix}\begin{bmatrix}x\\u\end{bmatrix}^\top$. The next state $Ax+Bu+w$ has the same second moment as $x$, and $w$ is independent of $(x,u)$ with mean zero. This is the constraint in (D): flow balance, for second moments. The objective is the average cost, since $\mathbb E[x^\top Qx+u^\top Ru]=\operatorname{Trace}(\Sigma\operatorname{diag}(Q,R))$. So every stationary policy gives a feasible $\Sigma$, with objective equal to its cost. (The source calls $\Sigma$ the covariance matrix. Precisely it is the second-moment matrix. The two agree when the stationary mean is zero, as it is under a linear policy.)</p>
+<p>The converse also holds, and it is the useful direction. In a finite MDP, a point $d$ of the state–action polytope gives the policy $\pi(a\mid s)=d(s,a)/\sum_{a'}d(s,a')$. Here we condition in the Gaussian sense.</p>
+<div class="thm"><p><strong>Proposition (from $\Sigma$ to a policy).</strong> Let $\Sigma$ be feasible for (D). Then $\Sigma_{xx}\succ0$. Put</p>
+$$K=-\Sigma_{ux}\Sigma_{xx}^{-1},\qquad S=\Sigma_{uu}-\Sigma_{ux}\Sigma_{xx}^{-1}\Sigma_{xu}\succeq0.$$
+<p>Then $A-BK$ is stable. The randomised policy $u=-Kx+v$, $v\sim N(0,S)$ independent of everything else, has stationary second moment exactly $\Sigma$. The deterministic policy $u=-Kx$ costs at most $\operatorname{Trace}(\Sigma\operatorname{diag}(Q,R))$.</p></div>
+<p><em>Proof.</em> $\Sigma_{xx}\succeq\sigma^2I\succ0$ by the constraint, and $S\succeq0$ by the Schur complement lemma. Substitute $\Sigma_{ux}=-K\Sigma_{xx}$ and $\Sigma_{uu}=K\Sigma_{xx}K^\top+S$ into the constraint. With $X=\Sigma_{xx}$ and $M=A-BK$,</p>
+$$X=MXM^\top+BSB^\top+\sigma^2I.\tag{3}$$
+<p>If $M^*y=\lambda y$ with $y\ne0$ (a left eigenvector $y^*$ of $M$), then (3) gives $(1-|\lambda|^2)\,y^*Xy\ge\sigma^2\|y\|^2\gt0$. Since $X\succ0$, $|\lambda|\lt1$. So $M$ is stable. Under the randomised policy the state follows $x_{t+1}=Mx_t+Bv_t+w_t$, whose stationary second moment is the unique solution of (3), namely $X$. The blocks with $u$ then match as well. Without $v$ the second moment $X_K$ solves $X_K=MX_KM^\top+\sigma^2I$. Subtracting, $X-X_K=\sum_{j\ge0}M^jBSB^\top(M^\top)^j\succeq0$. So the cost $\operatorname{Trace}((Q+K^\top RK)X_K)$ is at most $\operatorname{Trace}((Q+K^\top RK)X)+\operatorname{Trace}(RS)$, the objective at $\Sigma$. $\blacksquare$</p>
+<p>So (D) is an optimisation over all linear policies with Gaussian exploration noise. The non-convex set of stabilising gains $K$ becomes convex in the variables $\Sigma$. Nothing is lost, and $K$ is read off at the end. Unlike (P), every feasible point of (D) is a stabilising controller with a guaranteed cost. The next lesson works directly in $K$, where convexity is lost.</p>
+
+<h4>Strong duality and uniqueness</h4>
+<div class="thm"><p><strong>Gap identity.</strong> For every symmetric $P$ and every $\Sigma$ that satisfies the equality in (D),</p>
+$$\operatorname{Trace}\Big(\Sigma\begin{bmatrix}Q&0\\0&R\end{bmatrix}\Big)-\sigma^2\operatorname{Trace}(P)=\operatorname{Trace}(\Sigma Z(P)).\tag{4}$$</div>
+<p><em>Proof.</em> $\operatorname{Trace}(\Sigma Z(P))=\operatorname{Trace}(\Sigma\operatorname{diag}(Q,R))+\operatorname{Trace}\big(P[(A\ B)\Sigma(A\ B)^\top-\Sigma_{xx}]\big)$, and the bracket is $-\sigma^2I$. $\blacksquare$</p>
+<p>If $Z(P)\succeq0$ and $\Sigma\succeq0$ the right side is nonnegative. This is weak duality.</p>
+<div class="thm"><p><strong>Theorem (strong duality).</strong> (P) and (D) have the same optimal value $\sigma^2\operatorname{Trace}(P^\star)$, and both are attained. (D) has the unique solution</p>
+$$\Sigma^\star=\begin{bmatrix}X^\star&-X^\star K^{\star\top}\\-K^\star X^\star&K^\star X^\star K^{\star\top}\end{bmatrix},\qquad X^\star=(A-BK^\star)X^\star(A-BK^\star)^\top+\sigma^2I,$$
+<p>and $K^\star=-\Sigma^\star_{ux}(\Sigma^\star_{xx})^{-1}$.</p></div>
+<p><em>Proof.</em> At $P^\star$ the Schur complement of $Z$ is zero, so completing the square in (2) leaves</p>
+$$Z(P^\star)=\begin{bmatrix}K^{\star\top}\\I\end{bmatrix}(R+B^\top P^\star B)\begin{bmatrix}K^\star&I\end{bmatrix}.\tag{5}$$
+<p>$\Sigma^\star$ is the stationary second moment of the policy $K^\star$, so it is feasible. Also $\begin{bmatrix}K^\star&amp;I\end{bmatrix}\Sigma^\star=0$, because $u+K^\star x=0$ along the policy. Hence $\operatorname{Trace}(\Sigma^\star Z(P^\star))=0$, and by (4) the two objectives agree. Weak duality makes both optimal.</p>
+<p>For uniqueness, let $\Sigma$ be any solution of (D). By (4) $\operatorname{Trace}(\Sigma Z(P^\star))=0$. With $G=R+B^\top P^\star B\succ0$ this reads $\operatorname{Trace}(G\,[K^\star\ I]\,\Sigma\,[K^\star\ I]^\top)=0$, so $[K^\star\ I]\Sigma=0$. This says $\Sigma_{ux}=-K^\star\Sigma_{xx}$ and $\Sigma_{uu}=-K^\star\Sigma_{xu}=K^\star\Sigma_{xx}K^{\star\top}$. The equality in (D) becomes the Lyapunov equation for $X^\star$, which has one solution because $A-BK^\star$ is stable. $\blacksquare$</p>
+<p>No Slater condition was needed, since both optimal points were exhibited. (If $Q\succ0$, then $P=\epsilon I$ is strictly feasible for small $\epsilon\gt0$, because $Z(0)=\operatorname{diag}(Q,R)\succ0$.) The proof also shows that the optimal linear policy is unique when $\sigma\gt0$, a claim left open in the previous lesson.</p>
+
+<h4>Side by side with the finite MDP</h4>
+<table><thead><tr><th>Finite MDP (linear program)</th><th>LQR (semidefinite program)</th></tr></thead><tbody>
+<tr><td>unknown: a vector $V$ with one entry per state</td><td>unknown: a matrix $P$, value $x^\top Px$</td></tr>
+<tr><td>Bellman inequality for every $(s,a)$</td><td>one matrix inequality $Z(P)\succeq0$, i.e. for all $(x,u)$</td></tr>
+<tr><td>push $V$ against the bound; the optimum $V^\star$ is the extreme feasible point entrywise</td><td>the optimum $P^\star$ is the largest feasible point in the matrix order</td></tr>
+<tr><td>dual variable: occupancy measure $d(s,a)$</td><td>dual variable: second moment $\Sigma$ of $(x,u)$</td></tr>
+<tr><td>flow balance</td><td>stationarity of the second moment</td></tr>
+<tr><td>policy $d(s,a)/\sum_{a'}d(s,a')$</td><td>$K=-\Sigma_{ux}\Sigma_{xx}^{-1}$, noise covariance $S$</td></tr>
+<tr><td>complementary slackness: $d(s,a)\gt0$ only where the action is greedy</td><td>$\Sigma^\star Z(P^\star)=0$: all mass on $u=-K^\star x$</td></tr>
+</tbody></table>
+<p>The link can be made exact. The average-cost linear program for a general MDP is</p>
+$$\text{maximize }\varrho\quad\text{subject to}\quad\varrho+h(x)\le c(x,u)+\mathbb E[h(Ax+Bu+w)]\ \text{ for all }x,u,$$
+<p>over numbers $\varrho$ and functions $h$. Restrict $h$ to $h(x)=x^\top Px$. By (2) the constraint is $z^\top Z(P)z+\sigma^2\operatorname{Trace}(P)-\varrho\ge0$ for all $z$. This holds if and only if $Z(P)\succeq0$ and $\varrho\le\sigma^2\operatorname{Trace}(P)$: put $z=0$ for the second condition, and let $\|z\|\to\infty$ for the first. So (P) is the linear program with quadratic test functions. Restricting a maximisation can only lower its value, but the optimal $h$ is quadratic, so nothing is lost. On the dual side, an occupancy measure on $\mathbb R^{d+k}$ is tested only against quadratic functions, so only its second moments matter. That is why an infinite-dimensional measure collapses to a $(d+k)\times(d+k)$ matrix.</p>
+
+<h3>A small instance, solved both ways</h3>
+<p><em>This instance is not from the source.</em> Take the tracking form of a trading problem. The state is (position $x$, target $m$). The target decays, $m_{t+1}=0.8m_t+w^m_t$. The control is the trade. The cost is $(x-m)^2+2u^2$, and $\sigma=1$ on both components (the position noise can be read as random fills):</p>
+$$A=\begin{bmatrix}1&0\\0&0.8\end{bmatrix},\quad B=\begin{bmatrix}1\\0\end{bmatrix},\quad Q=\begin{bmatrix}1&-1\\-1&1\end{bmatrix},\quad R=2.$$
+<p>The second mode cannot be controlled but is stable, so the pair is stabilisable and not controllable. $Q$ is only semidefinite. $(A,[1\ -1])$ is detectable: an undetectable mode would be an eigenvector of $A$ with eigenvalue of modulus at least one that the row $[1\ -1]$ maps to zero, and the only candidate $(1,0)$ is mapped to $1$.</p>
+<div class="ex"><p><strong>By hand.</strong> Write $P=\begin{bmatrix}p&amp;q\\q&amp;r\end{bmatrix}$. Here $B^\top PB+R=p+2$ and $B^\top PA=(p,\ 0.8q)$. The three entries of the Riccati equation are</p>
+$$p=p+1-\frac{p^2}{p+2},\qquad q=0.8q-1-\frac{0.8\,pq}{p+2},\qquad r=0.64r+1-\frac{0.64q^2}{p+2}.$$
+<p>The first is the scalar example: $p=2$. The second becomes $q=0.4q-1$, so $q=-\frac53$. The third gives $0.36r=1-0.16\cdot\frac{25}9=\frac59$, so $r=\frac{125}{81}$. Hence</p>
+$$P^\star=\begin{bmatrix}2&-\frac53\\-\frac53&\frac{125}{81}\end{bmatrix},\qquad K^\star=\tfrac14\big(2,\ -\tfrac43\big)=\big(\tfrac12,\ -\tfrac13\big),\qquad\operatorname{Trace}(P^\star)=\tfrac{287}{81}\approx3.5432.$$
+<p>The trade is $u=\frac12(\frac23m-x)$: half of the gap to an aim at $\frac23$ of the current target. This agrees with the aim formula of the previous lesson. There the aim is $\frac{0.5}{1-0.5\cdot0.8}=\frac56$ of the target against which the new position will be judged, and here that target is expected to be $0.8m$.</p></div>
+<pre><code class="language-python">import numpy as np, cvxpy as cp, scipy.linalg as sl
+A = np.diag([1.0, 0.8]); B = np.array([[1.0], [0.0]])
+Q = np.array([[1.0, -1.0], [-1.0, 1.0]]); R = np.array([[2.0]])
+AB = np.hstack([A, B]); I2 = np.eye(2)
+
+P = cp.Variable((2, 2), symmetric=True)                       # primal
+Z = cp.bmat([[A.T @ P @ A + Q - P, A.T @ P @ B],
+             [B.T @ P @ A,         B.T @ P @ B + R]])
+primal = cp.Problem(cp.Maximize(cp.trace(P)), [(Z + Z.T) / 2 &gt;&gt; 0, P &gt;&gt; 0])
+primal.solve(solver="CLARABEL")
+
+S = cp.Variable((3, 3), symmetric=True)                       # dual
+dual = cp.Problem(cp.Minimize(cp.trace(S @ sl.block_diag(Q, R))),
+                  [S[:2, :2] == AB @ S @ AB.T + I2, S &gt;&gt; 0])
+dual.solve(solver="CLARABEL")
+
+P_are = sl.solve_discrete_are(A, B, Q, R)                     # Riccati
+K = -S.value[2:, :2] @ np.linalg.inv(S.value[:2, :2])
+print(primal.value, dual.value, np.trace(P_are)); print(P.value, K)</code></pre>
+<table><thead><tr><th>Quantity</th><th>Riccati (exact)</th><th>Primal SDP</th><th>Dual SDP</th></tr></thead><tbody>
+<tr><td>optimal value</td><td>3.5432099</td><td>3.5432099</td><td>3.5432099</td></tr>
+<tr><td>$P^\star$ entries $(p,q,r)$</td><td>$(2,\ -1.666667,\ 1.543210)$</td><td>same to 6 decimals</td><td>–</td></tr>
+<tr><td>$\Sigma^\star_{xx}$ entries</td><td>$(\frac{1672}{729},\ \frac{100}{81},\ \frac{25}9)=(2.29355,\ 1.23457,\ 2.77778)$</td><td>multiplier of $Z\succeq0$: $(2.29353,\ 1.23456,\ 2.77778)$</td><td>$(2.29356,\ 1.23458,\ 2.77778)$</td></tr>
+<tr><td>$K^\star$</td><td>$(0.5,\ -0.333333)$</td><td>–</td><td>$(0.500006,\ -0.333339)$</td></tr>
+</tbody></table>
+<p>The multiplier that the solver returns for the primal constraint is the stationary second moment of $(x,u)$, and the multiplier of $P\succeq0$ is zero. $\Sigma^\star$ has rank $2=d$: a deterministic policy puts no mass outside the plane $u=-K^\star x$.</p>
+<p><strong>A non-optimal feasible point.</strong> The policy $u=-x+v$ with $\operatorname{Var}(v)=0.5$ gives a feasible $\Sigma$ with objective $8.278$. Dropping $v$ gives $5.778$. Both are above $3.543$, as weak duality requires, and the second is below the first, as the proposition says.</p>
+<p>For the scalar example the dual is a linear program in three numbers: minimise $\Sigma_{xx}+2\Sigma_{uu}$ subject to $\Sigma_{xx}=\Sigma_{xx}+2\Sigma_{ux}+\Sigma_{uu}+1$ and $\Sigma\succeq0$. The solution is $\Sigma_{xx}=\frac43$, $\Sigma_{ux}=-\frac23$, $\Sigma_{uu}=\frac13$, with value $\frac43+\frac23=2$.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Why bother with an SDP?</strong> To solve one LQR, use a Riccati solver: it is faster and more accurate. The dual form pays when you add constraints. Any limit that is linear in second moments keeps the problem convex: average squared turnover $\Sigma_{uu}\le b$, average variance of a factor exposure $\beta^\top\Sigma_{xx}\beta\le c$. The Riccati equation cannot take these directly.</p>
+<p><strong>A turnover budget and its price.</strong> In the instance above, replace the trading cost by a limit: minimise the average tracking error $\mathbb E(x-m)^2$ subject to $\mathbb E[u^2]\le b$. For $b=0.5$ the SDP gives tracking error $2.546$, and the multiplier of the limit is $1.786$. For $b=0.2$ they are $3.738$ and $8.883$. The multiplier has the role of $R$: solving the unconstrained LQR with $R=1.786$ returns the same gain. A turnover limit and a turnover penalty are a constraint and its Lagrangian. The dual variable is the exchange rate between tracking error and trading.</p>
+<p><strong>Averages, not hard limits.</strong> These are limits on long-run averages. A cap on every single trade is not a statement about second moments. It breaks linearity of the policy, and then one is back to constrained optimisation over a short horizon.</p>
+<p><strong>In papers.</strong> The dual form is used in learning theory for LQR because an uncertain $(A,B)$ enters it in one place. Cohen, Koren and Mansour (2019) solve a relaxed version of it with estimated matrices and read off the policy as $\Sigma_{ux}\Sigma_{xx}^{-1}$ (their sign convention is $u=Kx$).</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Relaxing the Riccati equation to $\mathcal R(P)\succeq P$ and taking a Schur complement (which needs $R+B^\top PB\succ0$) gives an SDP. $P^\star$ is its largest feasible point.</li>
+<li>The primal is the average-cost linear program for MDPs, restricted to quadratic value functions.</li>
+<li>The dual variable $\Sigma$ is the stationary second moment of $(x,u)$, the LQR version of an occupancy measure. Its constraint is stationarity.</li>
+<li>Every dual feasible $\Sigma$ gives a stabilising gain $K=-\Sigma_{ux}\Sigma_{xx}^{-1}$ that costs no more. A primal feasible $P$ gives only a lower bound.</li>
+<li>Complementary slackness is $[K^\star\ I]\Sigma^\star=0$. It proves strong duality without Slater and the uniqueness of $\Sigma^\star$ and $K^\star$.</li>
+<li>Use the Riccati equation to solve a plain LQR, and the dual SDP when average quadratic constraints are added.</li>
+</ul>

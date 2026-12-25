@@ -1,0 +1,138 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), the January 2022 draft, the introduction of §1.3 with Table 0.1 (Table 1.1, with the same entries, in the June 2026 draft of the book), and §1.3.1: Lemma 1.10, Lemma 1.11 and Theorem 1.12. $\mathcal S$ and $\mathcal A$ are finite.</p>
+
+<h3>Computational complexity of planning (§1.3)</h3>
+<p>Here the MDP $M=(\mathcal S,\mathcal A,P,r,\gamma)$ is <em>known</em> and the task is to compute an optimal policy. This is called <em>planning</em>. Nothing is estimated from data. The question is only how much arithmetic is needed, either for an exactly optimal policy or for an approximately optimal one.</p>
+<p>Two notions of efficiency are used.</p>
+<ul>
+<li><strong>Polynomial.</strong> Suppose $P,r,\gamma$ have rational entries, and let $L(P,r,\gamma)$ be the total number of bits needed to write them down. Each operation $+,-,\times,\div$ counts as one unit of time. An algorithm is polynomial if it returns an exactly optimal policy in time polynomial in $L(P,r,\gamma)$, $|\mathcal S|$ and $|\mathcal A|$.</li>
+<li><strong>Strongly polynomial.</strong> The entries may be any real numbers, and the time to return an optimal policy must be polynomial in $|\mathcal S|$ and $|\mathcal A|$ alone, with no dependence on $L(P,r,\gamma)$.</li>
+</ul>
+<p>The book collects the results in a table, with universal constants dropped. "Fixed $\gamma$" is an important qualifier: the bounds for value and policy iteration contain $1/(1-\gamma)$, and $1-\gamma$ can be exponentially small in the number of bits used to write it. So those two methods are polynomial only when $\gamma$ is held fixed.</p>
+<table><thead><tr><th></th><th>Value iteration</th><th>Policy iteration</th><th>LP algorithms</th></tr></thead><tbody>
+<tr><td>Polynomial?</td><td>$|\mathcal S|^2|\mathcal A|\dfrac{L(P,r,\gamma)\log\frac1{1-\gamma}}{1-\gamma}$</td><td>$(|\mathcal S|^3+|\mathcal S|^2|\mathcal A|)\dfrac{L(P,r,\gamma)\log\frac1{1-\gamma}}{1-\gamma}$</td><td>$|\mathcal S|^3|\mathcal A|\,L(P,r,\gamma)$</td></tr>
+<tr><td>Strongly polynomial?</td><td>no</td><td>$(|\mathcal S|^3+|\mathcal S|^2|\mathcal A|)\cdot\min\Big\{\dfrac{|\mathcal A|^{|\mathcal S|}}{|\mathcal S|},\dfrac{|\mathcal S|^2|\mathcal A|\log\frac{|\mathcal S|^2}{1-\gamma}}{1-\gamma}\Big\}$</td><td>$|\mathcal S|^4|\mathcal A|^4\log\dfrac{|\mathcal S|}{1-\gamma}$</td></tr>
+</tbody></table>
+<p>Each entry is (cost of one iteration) times (number of iterations). One step of value iteration costs $|\mathcal S|^2|\mathcal A|$: for each of the $|\mathcal S||\mathcal A|$ pairs, an average over $|\mathcal S|$ next states. The policy iteration column and the LP column belong to later lessons. The table entries are cited results; the parts about value iteration are derived below, except for one fact about bit sizes.</p>
+
+<h3>Value iteration (§1.3.1)</h3>
+<p>The previous lesson showed that $Q^\star$ is the unique solution of $Q=\mathcal TQ$, where</p>
+$$\mathcal TQ=r+\gamma PV_Q,\qquad V_Q(s)=\max_aQ(s,a).$$
+<p>The simplest way to look for a fixed point is to apply the map again and again. Starting from some $Q$, repeat</p>
+$$Q\leftarrow\mathcal TQ.$$
+<p>This is <em>Q-value iteration</em>. The version on states, $V(s)\leftarrow\max_a\{r(s,a)+\gamma\sum_{s'}P(s'|s,a)V(s')\}$, is the same algorithm: if $Q'=\mathcal TQ$, then $V_{Q'}$ is the state update applied to $V_Q$. It stores $|\mathcal S|$ numbers instead of $|\mathcal S||\mathcal A|$.</p>
+
+<h4>The operator is a contraction</h4>
+<div class="thm"><p><strong>Lemma 1.10 (contraction).</strong> For any two vectors $Q,Q'\in\mathbf R^{|\mathcal S||\mathcal A|}$,</p>
+$$\|\mathcal TQ-\mathcal TQ'\|_\infty\le\gamma\|Q-Q'\|_\infty.$$</div>
+<p><em>Proof.</em> <em>Step 1: taking a maximum does not increase distances.</em> We show that for every $s$,</p>
+$$|V_Q(s)-V_{Q'}(s)|\le\max_a|Q(s,a)-Q'(s,a)|.\tag{1}$$
+<p>By symmetry assume $V_Q(s)\ge V_{Q'}(s)$, and let $a$ be a greedy action for $Q$ at $s$. Then</p>
+$$V_Q(s)-V_{Q'}(s)=Q(s,a)-\max_{a'}Q'(s,a')\le Q(s,a)-Q'(s,a)\le\max_a|Q(s,a)-Q'(s,a)|.$$
+<p><em>Step 2: neither does averaging.</em> The rewards cancel in the difference, so</p>
+$$\begin{aligned}\|\mathcal TQ-\mathcal TQ'\|_\infty&=\gamma\|P(V_Q-V_{Q'})\|_\infty\\&\le\gamma\|V_Q-V_{Q'}\|_\infty\\&\le\gamma\max_s\max_a|Q(s,a)-Q'(s,a)|=\gamma\|Q-Q'\|_\infty.\end{aligned}$$
+<p>The first inequality holds because each entry of $P(V_Q-V_{Q'})$ is an average, with weights $P(\cdot|s,a)$, of entries of $V_Q-V_{Q'}$. The second is (1). $\blacksquare$</p>
+<p>The factor $\gamma$ comes only from discounting. The maximum and the average are merely non-expansive. The lemma itself is true for any $\gamma\ge0$; it is a <em>contraction</em> because $\gamma\lt1$. No bound on the rewards is needed.</p>
+<p><strong>The norm matters.</strong> Both steps are special to the sup norm. Averaging can increase the Euclidean norm. In the running example under the policy $(a,a)$, several pairs move to the same next pair, and the largest singular value of $P^\pi$ is about $1.4485$. So $\gamma P^\pi$ has Euclidean norm about $1.3036\gt1$: it is not a contraction in that norm, although it is one in the sup norm.</p>
+<p><strong>Monotonicity.</strong> A second property is just as easy, and is used in the next lesson: if $Q\ge Q'$ entrywise then $\mathcal TQ\ge\mathcal TQ'$. A maximum of larger numbers is larger, and $P\ge0$.</p>
+
+<h4>The Banach fixed-point step</h4>
+<p>The book goes from the lemma straight to the rate, using that $Q^\star$ is known to be a fixed point. The general principle behind it is short enough to prove in full, and it gives a stopping rule.</p>
+<div class="thm"><p><strong>Banach fixed-point theorem</strong> (for $\mathbf R^n$ with a norm). Let $F:\mathbf R^n\to\mathbf R^n$ satisfy $\|F(x)-F(y)\|\le\gamma\|x-y\|$ for all $x,y$, with $\gamma\lt1$. Then $F$ has exactly one fixed point $x^\star$. From any $x_0$, the iterates $x_{k+1}=F(x_k)$ satisfy</p>
+$$\|x_k-x^\star\|\le\gamma^k\|x_0-x^\star\|,\qquad\|x_k-x^\star\|\le\frac{\gamma}{1-\gamma}\|x_k-x_{k-1}\|\quad(k\ge1).$$</div>
+<p><em>Proof.</em> <em>Existence.</em> By induction, $\|x_{k+1}-x_k\|\le\gamma^k\|x_1-x_0\|$. For $m\gt k$, the triangle inequality and the geometric series give</p>
+$$\|x_m-x_k\|\le\sum_{j=k}^{m-1}\|x_{j+1}-x_j\|\le\sum_{j=k}^{m-1}\gamma^j\|x_1-x_0\|\le\frac{\gamma^k}{1-\gamma}\|x_1-x_0\|.$$
+<p>The right side tends to $0$ as $k\to\infty$, because $\gamma\lt1$. So $(x_k)$ is a Cauchy sequence and converges to some $x^\star$, because $\mathbf R^n$ is complete. $F$ is continuous (it is Lipschitz), so $F(x^\star)=\lim F(x_k)=\lim x_{k+1}=x^\star$.</p>
+<p><em>Uniqueness.</em> If $x$ and $y$ are fixed points, $\|x-y\|=\|F(x)-F(y)\|\le\gamma\|x-y\|$, so $(1-\gamma)\|x-y\|\le0$ and $x=y$.</p>
+<p><em>First bound.</em> $\|x_k-x^\star\|=\|F(x_{k-1})-F(x^\star)\|\le\gamma\|x_{k-1}-x^\star\|$; repeat $k$ times.</p>
+<p><em>Second bound.</em> $\|x_k-x^\star\|\le\gamma\|x_{k-1}-x^\star\|\le\gamma\big(\|x_{k-1}-x_k\|+\|x_k-x^\star\|\big)$. Solve for $\|x_k-x^\star\|$, which is possible since $\gamma\lt1$. $\blacksquare$</p>
+<p>Applied to $\mathcal T$ with the sup norm, this gives a second and independent proof that the Bellman optimality equations have exactly one solution. It does not by itself say that this solution is $Q^\star$, the supremum over all policies. That identification is what Theorem 1.8 of the previous lesson supplies.</p>
+<p>The second bound uses only quantities the algorithm has already computed. When two successive iterates differ by $\delta$ in sup norm, the current error is at most $\gamma\delta/(1-\gamma)$. A small change per step does not mean a small error: with $\gamma=0.99$ the factor is $99$.</p>
+
+<h4>From an error in $Q$ to a loss in value</h4>
+<p>Value iteration returns a vector $Q$ close to $Q^\star$. What we use is the greedy policy $\pi_Q$. How bad can it be?</p>
+<div class="thm"><p><strong>Lemma 1.11 (Q-error amplification).</strong> For any vector $Q\in\mathbf R^{|\mathcal S||\mathcal A|}$,</p>
+$$V^{\pi_Q}\ge V^\star-\frac{2\|Q-Q^\star\|_\infty}{1-\gamma}\mathbf 1,$$
+<p>where $\mathbf 1$ is the vector of all ones.</p></div>
+<p>The book attributes this lemma to Singh and Yee (1994).</p>
+<p><em>Proof.</em> Let $\pi^\star$ be a deterministic optimal policy. Fix $s$ and put $a=\pi_Q(s)$. Since $\pi_Q$ is deterministic, $V^{\pi_Q}(s)=Q^{\pi_Q}(s,a)$. Add and subtract $Q^\star(s,a)$:</p>
+$$V^\star(s)-V^{\pi_Q}(s)=\underbrace{Q^\star(s,\pi^\star(s))-Q^\star(s,a)}_{\text{loss from the first action}}+\underbrace{Q^\star(s,a)-Q^{\pi_Q}(s,a)}_{\text{loss from later actions}}.$$
+<p><em>Later actions.</em> Both terms have the same first reward and the same transition, so by $Q^\star=r+\gamma PV^\star$ and $Q^{\pi_Q}=r+\gamma PV^{\pi_Q}$ the second bracket equals $\gamma\,\mathbb E_{s'\sim P(\cdot|s,a)}[V^\star(s')-V^{\pi_Q}(s')]\le\gamma\|V^\star-V^{\pi_Q}\|_\infty$.</p>
+<p><em>First action.</em> Because $a$ is greedy for $Q$, $Q(s,a)-Q(s,\pi^\star(s))\ge0$. Adding this nonnegative number,</p>
+$$Q^\star(s,\pi^\star(s))-Q^\star(s,a)\le\big[Q^\star(s,\pi^\star(s))-Q(s,\pi^\star(s))\big]+\big[Q(s,a)-Q^\star(s,a)\big]\le2\|Q-Q^\star\|_\infty.$$
+<p><em>Solve the recursion.</em> For every $s$ we now have $0\le V^\star(s)-V^{\pi_Q}(s)\le2\|Q-Q^\star\|_\infty+\gamma\|V^\star-V^{\pi_Q}\|_\infty$. The right side does not depend on $s$, so take the maximum over $s$ on the left:</p>
+$$\|V^\star-V^{\pi_Q}\|_\infty\le2\|Q-Q^\star\|_\infty+\gamma\|V^\star-V^{\pi_Q}\|_\infty.$$
+<p>The norm is finite and $\gamma\lt1$, so we may subtract and divide by $1-\gamma$. (The 2022 draft stops one line earlier and leaves this last step to the reader; the 2026 draft writes it out.) $\blacksquare$</p>
+<p><strong>Reading the constants.</strong> The factor $2$ appears because $Q$ can be too low at the right action and too high at the wrong one. The factor $1/(1-\gamma)$ appears because the mistake can be repeated at every step.</p>
+<div class="ex"><p><strong>The bound cannot be improved.</strong> Take one state and two actions that both stay there, with rewards $\tfrac12+\epsilon$ and $\tfrac12-\epsilon$, where $0\lt\epsilon\le\tfrac12$. Always taking the first action is optimal, and $Q^\star(1)-Q^\star(2)=2\epsilon$, since the two action values share the same continuation. Let $Q(1)=Q^\star(1)-\epsilon$ and $Q(2)=Q^\star(2)+\epsilon$. Then $\|Q-Q^\star\|_\infty=\epsilon$ and the two entries are tied. If the tie is broken towards action $2$, the greedy policy loses $2\epsilon$ at every step, a total of</p>
+$$V^\star-V^{\pi_Q}=\frac{2\epsilon}{1-\gamma},$$
+<p>which is exactly the bound. This example is not in the book.</p></div>
+<p>When there is no such conspiracy the loss can be much smaller, even zero. The greedy policy depends only on the <em>order</em> of the entries in each state. If the error in $Q$ is smaller than half the gap between the best and the second-best action, the order is right and the policy is optimal. This is made precise below.</p>
+
+<h4>Convergence rate of value iteration</h4>
+<div class="thm"><p><strong>Theorem 1.12 (Q-value iteration convergence).</strong> Set $Q^{(0)}=0$ and $Q^{(k+1)}=\mathcal TQ^{(k)}$ for $k=0,1,\dots$, and let $\pi^{(k)}=\pi_{Q^{(k)}}$. For $\epsilon\gt0$ and</p>
+$$k\ge\frac{\log\frac{2}{(1-\gamma)^2\epsilon}}{1-\gamma},$$
+<p>we have $V^{\pi^{(k)}}\ge V^\star-\epsilon\mathbf 1$.</p></div>
+<p><em>Proof.</em> Rewards lie in $[0,1]$, so $\|Q^{(0)}-Q^\star\|_\infty=\|Q^\star\|_\infty\le1/(1-\gamma)$. Since $Q^\star=\mathcal TQ^\star$, applying the contraction lemma $k$ times gives</p>
+$$\|Q^{(k)}-Q^\star\|_\infty=\|\mathcal T^kQ^{(0)}-\mathcal T^kQ^\star\|_\infty\le\gamma^k\|Q^\star\|_\infty\le\frac{\gamma^k}{1-\gamma}\le\frac{e^{-(1-\gamma)k}}{1-\gamma}.$$
+<p>The last step is $\gamma=1-(1-\gamma)\le e^{-(1-\gamma)}$, from $1+x\le e^x$. By the amplification lemma,</p>
+$$V^{\pi^{(k)}}\ge V^\star-\frac{2e^{-(1-\gamma)k}}{(1-\gamma)^2}\mathbf 1.$$
+<p>The subtracted term is at most $\epsilon$ exactly when $e^{(1-\gamma)k}\ge\frac{2}{(1-\gamma)^2\epsilon}$. Take logarithms and divide by $1-\gamma$ to get the stated condition. $\blacksquare$</p>
+<p>The dependence on the accuracy is only logarithmic: ten times more accuracy costs $\log(10)/(1-\gamma)$ more iterations. The dependence on the horizon is essentially linear in $1/(1-\gamma)$, with a logarithm. The two powers of $1/(1-\gamma)$ inside the logarithm have different sources: one is the size of $Q^\star$, the other is the amplification lemma. The sharper condition $k\ge\log\frac{2}{(1-\gamma)^2\epsilon}/\log\frac1\gamma$ follows by skipping the exponential bound.</p>
+
+<h4>The running example: two rounds by hand</h4>
+<div class="ex"><p><strong>Set-up.</strong> $\gamma=0.9$. The update is $Q\leftarrow r+0.9PV_Q$, that is,</p>
+$$\begin{aligned}Q(w,a)&=0.3+0.9V(w), & Q(w,b)&=0.45V(w)+0.45V(h),\\Q(h,a)&=1+0.72V(h)+0.18V(w), & Q(h,b)&=0.6+0.9V(h).\end{aligned}$$
+<p><strong>Round 1.</strong> $Q^{(0)}=0$, so $V=(0,0)$ and $Q^{(1)}=r$: $Q^{(1)}(w,a)=0.3$, $Q^{(1)}(w,b)=0$, $Q^{(1)}(h,a)=1$, $Q^{(1)}(h,b)=0.6$. The greedy policy is $(a,a)$, the myopic one, and $V_{Q^{(1)}}=(0.3,1)$.</p>
+<p><strong>Round 2.</strong></p>
+$$\begin{aligned}Q^{(2)}(w,a)&=0.3+0.27=0.57, & Q^{(2)}(w,b)&=0.135+0.45=0.585,\\Q^{(2)}(h,a)&=1+0.72+0.054=1.774, & Q^{(2)}(h,b)&=0.6+0.9=1.5.\end{aligned}$$
+<p>The greedy policy is now $(b,a)$, which is optimal, and $V_{Q^{(2)}}=(0.585,1.774)$. In $w$ the margin is only $0.015$. The spread $V(h)-V(w)$ after round 1 is $0.7$, just above the value $\tfrac23$ at which building becomes better than collecting.</p></div>
+<p><strong>Numerically.</strong> Continuing the iteration with $Q^\star\approx(5.8479,6.1644,7.5342,7.3808)$:</p>
+<table><thead><tr><th>$k$</th><th>$V_{Q^{(k)}}(w)$</th><th>$V_{Q^{(k)}}(h)$</th><th>$\|Q^{(k)}-Q^\star\|_\infty$</th><th>$\gamma^k\|Q^\star\|_\infty$</th><th>greedy policy</th><th>its true loss $\|V^\star-V^{\pi^{(k)}}\|_\infty$</th></tr></thead><tbody>
+<tr><td>1</td><td>0.3000</td><td>1.0000</td><td>6.7808</td><td>6.7808</td><td>$(a,a)$</td><td>3.1644</td></tr>
+<tr><td>2</td><td>0.5850</td><td>1.7740</td><td>5.8808</td><td>6.1027</td><td>$(b,a)$</td><td>0</td></tr>
+<tr><td>3</td><td>1.0616</td><td>2.3826</td><td>5.1842</td><td>5.4925</td><td>$(b,a)$</td><td>0</td></tr>
+<tr><td>5</td><td>2.0054</td><td>3.3717</td><td>4.1649</td><td>4.4489</td><td>$(b,a)$</td><td>0</td></tr>
+<tr><td>10</td><td>3.7070</td><td>5.0769</td><td>2.4574</td><td>2.6270</td><td>$(b,a)$</td><td>0</td></tr>
+<tr><td>20</td><td>5.3076</td><td>6.6774</td><td>0.8568</td><td>0.9160</td><td>$(b,a)$</td><td>0</td></tr>
+<tr><td>50</td><td>6.1281</td><td>7.4979</td><td>0.0363</td><td>0.0388</td><td>$(b,a)$</td><td>0</td></tr>
+<tr><td>100</td><td>6.1642</td><td>7.5341</td><td>0.0002</td><td>0.0002</td><td>$(b,a)$</td><td>0</td></tr>
+</tbody></table>
+<p>Three things to read off.</p>
+<ul>
+<li>The error follows the bound $\gamma^k\|Q^\star\|_\infty$ closely. The contraction rate is not pessimistic here.</li>
+<li>The <em>policy</em> is right long before the <em>values</em> are. From $k=2$ on the greedy policy is optimal, while the values are still off by $5.88$. An almost constant error in all entries changes no comparison.</li>
+<li>The theorem is a worst-case guarantee. For $\epsilon=0.1$ it asks for $k\ge\log(2000)/0.1\approx76.01$, that is $77$ iterations. (With $\log\frac1\gamma$ in place of $1-\gamma$ it is $73$.) The algorithm cannot know that it was finished at $k=2$ unless it does some further calculation.</li>
+</ul>
+<p>The stopping bound works well in this example: from $k=20$ to $k=21$ the iterates differ by $\delta$ with $\gamma\delta/(1-\gamma)=0.7711$, and the true error at $k=21$ is also $0.7711$ to four digits.</p>
+
+<h4>Iteration complexity for an exact solution</h4>
+<p>Value iteration never reaches $Q^\star$ exactly in general. To get an exactly optimal <em>policy</em> it is enough that the ordering of actions is right.</p>
+<div class="thm"><p><strong>Action-gap criterion.</strong> Let $\Delta\gt0$ be the smallest value of $V^\star(s)-Q^\star(s,a)$ over all pairs in which $a$ is not optimal in $s$. If $\|Q-Q^\star\|_\infty\lt\Delta/2$, then $\pi_Q$ is optimal.</p></div>
+<p><em>Proof.</em> Suppose $a=\pi_Q(s)$ is not a maximiser of $Q^\star(s,\cdot)$, and let $a^\star$ be one. Then $Q(s,a)\lt Q^\star(s,a)+\Delta/2\le V^\star(s)-\Delta/2\lt Q(s,a^\star)$, which contradicts that $a$ is greedy for $Q$. So $\pi_Q$ picks only maximisers of $Q^\star$, and such policies are optimal by Theorem 1.8. $\blacksquare$</p>
+<p>(If no action is suboptimal anywhere, every policy is optimal and there is nothing to prove. This criterion makes explicit what the book uses implicitly.)</p>
+<p>In the running example the gaps are $0.3164$ in $w$ and $0.1534$ in $h$, so $\Delta/2\approx0.0767$. The error of value iteration first falls below this at $k=43$. From then on optimality is certified by the criterion.</p>
+<p>For rational data the 2022 draft states, without proof, that once the gap between the current and the optimal objective value is below $2^{-L(P,r,\gamma)}$, the greedy policy is optimal. The idea is that all the relevant values are solutions of linear systems with rational coefficients, so two different ones cannot be arbitrarily close. The 2026 draft sketches this reason and states the threshold more cautiously, as $2^{-\mathrm{poly}(L(P,r,\gamma))}$; neither draft gives a full proof. With that threshold $L$ below becomes a polynomial in $L$. Put $\epsilon=2^{-L(P,r,\gamma)}$ in Theorem 1.12: the number of iterations is of order</p>
+$$\frac{L(P,r,\gamma)+\log\frac1{1-\gamma}}{1-\gamma}.$$
+<p>This is within the figure $L(P,r,\gamma)\log\frac1{1-\gamma}/(1-\gamma)$ in the table, up to constants, once $\gamma$ is not close to $0$. Multiplying by the cost $|\mathcal S|^2|\mathcal A|$ of one iteration gives the first entry of the table.</p>
+<p><strong>Why it is not strongly polynomial.</strong> The 2022 draft says that value iteration may never return the optimal policy in finite time. Taken literally for one fixed MDP this is not correct: by the criterion above, $\Delta\gt0$ and $\gamma^k\to0$, so the greedy policy is optimal from some finite $k$ on. What is true is that this $k$ cannot be bounded in terms of $|\mathcal S|$, $|\mathcal A|$ and $\gamma$ alone. It grows without limit as $\Delta\to0$. The 2026 draft rewords the claim: the algorithm may never <em>certify</em> exact optimality in finite time without a bit-size argument, and the number of iterations grows without limit as $\gamma\uparrow1$. The example below shows that it also grows without limit at a fixed $\gamma$.</p>
+<div class="ex"><p><strong>An MDP where value iteration is slow to find the policy.</strong> Let $\gamma=0.9$. From state $s$, action $x$ pays $0$ and moves to a state $u$ that pays $0.1$ forever. Action $y$ pays $0.9-\delta$ at once, with $0\lt\delta\le0.9$, and moves to a state that pays $0$ forever. Then $Q^\star(s,x)=0.9\cdot\frac{0.1}{0.1}=0.9$ and $Q^\star(s,y)=0.9-\delta$, so $x$ is optimal with gap $\delta$.</p>
+<p>Value iteration from $0$ has seen only $k-1$ payments from $u$ after $k$ rounds:</p>
+$$Q^{(k)}(s,x)=0.9\,(1-0.9^{k-1})=0.9-0.9^k,\qquad Q^{(k)}(s,y)=0.9-\delta.$$
+<p>So the greedy policy takes the wrong action $y$ as long as $0.9^k\gt\delta$. For $\delta=10^{-3}$ it is wrong up to $k=65$; for $\delta=10^{-6}$, up to $k=131$; for $\delta=10^{-12}$, up to $k=262$. The numbers of states and actions and $\gamma$ are the same in all three cases. The loss from the wrong action is only $\delta$, in line with the accuracy guarantee of Theorem 1.12. This example is not in the book.</p></div>
+
+<h3>What it means in practice</h3>
+<p>This section is not from the source.</p>
+<p><strong>The horizon has a price in every step.</strong> To plan over an effective horizon of $H=1/(1-\gamma)$ steps, value iteration needs of order $H\log(H^2/\epsilon)$ sweeps. An error in $Q$ costs up to $2H$ times its size in value. A monthly problem with $\gamma=0.9$ has a factor of $20$. The same problem on daily steps with $\gamma=0.995$ has a factor of $400$. Choosing a finer time grid than the signal needs makes this worst-case factor larger for no gain.</p>
+<p><strong>The lemma is about the largest error, not the average one.</strong> Lemma 1.11 needs $\|Q-Q^\star\|_\infty$. A regression that fits $Q$ controls an average error over the data. A state that is rare in the sample, such as a liquidity crisis, can carry a large error that the regression hardly notices, and the greedy step then looks for exactly those actions whose value is overstated. This is the gap that the assumptions of approximate dynamic programming papers try to close.</p>
+<p><strong>Ranking versus level.</strong> The policy converged in two rounds in the example, while the values took many more. This is familiar from cross-sectional alpha: a constant bias in the forecasts does no harm, but an error that differs between the alternatives does. When a $Q$ model is evaluated, the errors in the <em>differences</em> between actions are the ones to look at.</p>
+<p><strong>Papers that use it.</strong> Fitted Q-iteration and DQN are approximate versions of $Q\leftarrow\mathcal TQ$, with the expectation replaced by samples and the table by a function class. The contraction lemma is the reason to expect them to work. It no longer applies directly once a projection onto the function class is inserted, because a least-squares projection is not non-expansive in the sup norm.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Planning means computing an optimal policy for a known MDP. Polynomial time may depend on the bit size $L(P,r,\gamma)$; strongly polynomial time may not.</li>
+<li>$\mathcal T$ is a $\gamma$-contraction in the sup norm: maxima and averages do not expand distances, and discounting shrinks them. This can fail in other norms.</li>
+<li>Banach: a unique fixed point, error $\gamma^k\|Q^{(0)}-Q^\star\|_\infty$ after $k$ steps, and the computable bound $\frac{\gamma}{1-\gamma}\|Q^{(k)}-Q^{(k-1)}\|_\infty$.</li>
+<li>Q-error amplification: the greedy policy of $Q$ loses at most $\frac{2\|Q-Q^\star\|_\infty}{1-\gamma}$, and this is tight.</li>
+<li>$k\ge\frac1{1-\gamma}\log\frac{2}{(1-\gamma)^2\epsilon}$ iterations give an $\epsilon$-optimal greedy policy, at a cost of $|\mathcal S|^2|\mathcal A|$ each.</li>
+<li>The greedy policy is exactly optimal once the error is below half the action gap $\Delta$. The number of iterations for this depends on $\Delta$, so value iteration is not strongly polynomial.</li>
+</ul>

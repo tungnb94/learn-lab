@@ -1,0 +1,148 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, the January 2022 draft, §1.2 and §1.3.3, in the source's notation. $\mathcal S$ and $\mathcal A$ are finite throughout.</p>
+
+<h3>Finite-horizon Markov decision processes (§1.2)</h3>
+<p>In the discounted model the future never ends, so the problem that remains tomorrow looks exactly like the problem today. That is why a stationary policy is enough. When the problem stops at a fixed date, this symmetry is gone: with ten steps left it may pay to invest, and with one step left it does not. Values and policies must then carry a time index.</p>
+
+<h4>The model</h4>
+<div class="thm"><p><strong>Definition (finite-horizon, time-dependent MDP).</strong> $M=(\mathcal S,\mathcal A,\{P_h\},\{r_h\},H,\mu)$, where</p>
+<ul>
+<li>$\mathcal S$ is the state space and $\mathcal A$ the action space;</li>
+<li>$P_h:\mathcal S\times\mathcal A\to\Delta(\mathcal S)$ is the transition function at step $h$: $P_h(s'\mid s,a)$ is the probability of moving to $s'$ after action $a$ in state $s$ at step $h$;</li>
+<li>$r_h:\mathcal S\times\mathcal A\to[0,1]$ is the reward function at step $h$;</li>
+<li>$H\ge1$ is an integer, the horizon;</li>
+<li>$\mu\in\Delta(\mathcal S)$ is the distribution of the initial state $s_0$.</li>
+</ul></div>
+<p>The steps are $h=0,1,\dots,H-1$, so exactly $H$ actions are taken and $H$ rewards are collected. The state $s_H$ reached after the last action earns nothing. There is no discount factor. A model with the same $P$ and $r$ at every step is a special case.</p>
+
+<h4>Policies and values</h4>
+<p>As before, $\Pi$ is the set of all policies, including randomised ones that depend on the whole history. The history at step $h$ is $\tau_h=(s_0,a_0,\dots,s_{h-1},a_{h-1},s_h)$. (Rewards are deterministic functions of states and actions, so listing them adds nothing.) A policy gives a distribution $\pi(\cdot\mid\tau_h)$ over actions for every history. A policy is <em>Markov</em> if $\pi(\cdot\mid\tau_h)$ depends only on the pair $(s_h,h)$; it may still change with $h$. We write a deterministic Markov policy as $\pi(s,h)$, as the source does.</p>
+<div class="thm"><p><strong>Definition (values).</strong> For $h\in\{0,\dots,H-1\}$,</p>
+$$V_h^\pi(s)=\mathbb E\Big[\sum_{t=h}^{H-1}r_t(s_t,a_t)\,\Big|\,\pi,s_h=s\Big],\qquad Q_h^\pi(s,a)=\mathbb E\Big[\sum_{t=h}^{H-1}r_t(s_t,a_t)\,\Big|\,\pi,s_h=s,a_h=a\Big],$$
+<p>and $V^\pi(s)=V_0^\pi(s)$. The agent's problem is $\max_\pi V^\pi(s)$.</p></div>
+<p>The 2022 draft prints $r_h(s_t,a_t)$ inside both sums. The subscript must be $t$, the step at which the reward is earned; the June 2026 draft prints $r_t$.</p>
+<p>Two remarks on this definition.</p>
+<ul>
+<li><strong>Bounds.</strong> There are $H-h$ rewards left at step $h$, each in $[0,1]$, so $0\le V_h^\pi\le H-h$. The horizon $H$ plays the part that $1/(1-\gamma)$ plays in the discounted model.</li>
+<li><strong>Histories.</strong> For a policy that depends on the past, the future reward depends on how we arrived at $s$, and conditioning on $s_h=s$ alone mixes many pasts. For the proofs we use the finer object $V_h^\pi(\tau)$: the expected reward from step $h$ on, when the history so far is $\tau$ (ending in state $s$) and actions follow $\pi(\cdot\mid\cdot)$ from there. Similarly $Q_h^\pi(\tau,a)$. These are computed directly from $\pi$ and the $P_t$, so they make sense even for a history that $\pi$ itself would never produce. For a Markov policy $V_h^\pi(\tau)=V_h^\pi(s)$. In general $V_h^\pi(s)$ is an average of the numbers $V_h^\pi(\tau)$ over histories ending in $s$ (the weights depend on $\pi$ and $\mu$, and $s_h=s$ must have positive probability), so any bound valid for every $\tau$ is valid for $V_h^\pi(s)$.</li>
+</ul>
+<div class="thm"><p><strong>One-step consistency.</strong> Put $V_H^\pi=0$. For every $\pi\in\Pi$, every $h\le H-1$ and every history $\tau$ ending in $s$,</p>
+$$V_h^\pi(\tau)=\sum_{a}\pi(a\mid\tau)\,Q_h^\pi(\tau,a),\qquad Q_h^\pi(\tau,a)=r_h(s,a)+\sum_{s'}P_h(s'\mid s,a)\,V_{h+1}^\pi(\tau,a,s').\tag{1}$$</div>
+<p><em>Proof.</em> The first identity averages over the action drawn at step $h$. For the second, the reward at step $h$ is $r_h(s,a)$. By the Markov property of the dynamics the next state has law $P_h(\cdot\mid s,a)$ whatever the earlier history was. Given $s_{h+1}=s'$, the new history is $(\tau,a,s')$ and the expected remaining reward is $V_{h+1}^\pi(\tau,a,s')$ by definition. All sums are finite, so there is no question of convergence. $\blacksquare$</p>
+
+<h4>Bellman optimality</h4>
+<div class="thm"><p><strong>Theorem 1.9 (Bellman optimality equations, finite horizon).</strong> Define $Q_h^\star(s,a)=\sup_{\pi\in\Pi}Q_h^\pi(s,a)$ and $V_h^\star(s)=\sup_{\pi\in\Pi}V_h^\pi(s)$ for $0\le h\le H-1$. Let $Q_0,\dots,Q_H$ be functions on $\mathcal S\times\mathcal A$ with $Q_H=0$. Then $Q_h=Q_h^\star$ for all $h\in\{0,\dots,H-1\}$ if and only if for all $h\in\{0,\dots,H-1\}$ and all $(s,a)$</p>
+$$Q_h(s,a)=r_h(s,a)+\mathbb E_{s'\sim P_h(\cdot\mid s,a)}\Big[\max_{a'\in\mathcal A}Q_{h+1}(s',a')\Big].\tag{2}$$
+<p>Moreover $V_h^\star(s)=\max_aQ_h^\star(s,a)$, and every deterministic Markov policy with $\pi(s,h)\in\operatorname{argmax}_aQ_h^\star(s,a)$ attains $V_h^\star(s)$ for all $s$ and all $h$ at once.</p></div>
+<p>Both drafts leave the proof as an exercise. The 2022 draft writes "$h\in[H]$" for the range of steps, which here must mean $\{0,\dots,H-1\}$; the 2026 draft writes the range out. Here is the full argument.</p>
+<p><strong>Added in the 2026 draft.</strong> It states the theorem as a uniqueness claim ($\{Q_h^\star\}$ with $Q_H^\star=0$ is the only solution of (2), which step 3 below proves) and names the right side of (2) the stage-$h$ optimal Bellman operator, $(\mathcal T_hf)(s,a)=r_h(s,a)+\mathbb E_{s'\sim P_h(\cdot\mid s,a)}[\max_{a'}f(s',a')]$, so that $Q_h^\star=\mathcal T_hQ_{h+1}^\star$.</p>
+<p><em>Proof.</em> Let $\bar Q_H=0$ and define $\bar Q_{H-1},\dots,\bar Q_0$ by recursion (2). Put $\bar V_h(s)=\max_a\bar Q_h(s,a)$ for $h\le H-1$ and $\bar V_H=0$. The maximum exists because $\mathcal A$ is finite. Then (2) reads $\bar Q_h(s,a)=r_h(s,a)+\sum_{s'}P_h(s'\mid s,a)\bar V_{h+1}(s')$.</p>
+<p><em>Step 1: no policy beats $\bar V$.</em> We show, for $h=H,H-1,\dots,0$, that for every $\pi\in\Pi$ and every history $\tau$ ending in $s$,</p>
+$$V_h^\pi(\tau)\le\bar V_h(s),\tag{3}$$
+<p>and, for $h\le H-1$, that $Q_h^\pi(\tau,a)\le\bar Q_h(s,a)$ for every $a$. For $h=H$ both sides of (3) are zero. Suppose (3) holds at $h+1$, for all policies and histories. By (1),</p>
+$$Q_h^\pi(\tau,a)=r_h(s,a)+\sum_{s'}P_h(s'\mid s,a)V_{h+1}^\pi(\tau,a,s')\le r_h(s,a)+\sum_{s'}P_h(s'\mid s,a)\bar V_{h+1}(s')=\bar Q_h(s,a).$$
+<p>The inequality uses the induction hypothesis and $P_h\ge0$ (monotonicity). Note what happened to the history: the bound $\bar V_{h+1}(s')$ no longer contains $\tau$ or $a$. Again by (1), and because an average is at most the maximum,</p>
+$$V_h^\pi(\tau)=\sum_a\pi(a\mid\tau)Q_h^\pi(\tau,a)\le\sum_a\pi(a\mid\tau)\bar Q_h(s,a)\le\max_a\bar Q_h(s,a)=\bar V_h(s).$$
+<p><em>Step 2: a greedy Markov policy attains $\bar V$.</em> Let $\hat\pi(s,h)\in\operatorname{argmax}_a\bar Q_h(s,a)$. We show $V_h^{\hat\pi}=\bar V_h$ by the same backward induction. It holds at $h=H$. If it holds at $h+1$, then (1) gives $Q_h^{\hat\pi}(s,a)=r_h(s,a)+\sum_{s'}P_h(s'\mid s,a)\bar V_{h+1}(s')=\bar Q_h(s,a)$ for every $a$, and $V_h^{\hat\pi}(s)=\bar Q_h(s,\hat\pi(s,h))=\bar V_h(s)$.</p>
+<p><em>Step 3: conclude.</em> Step 1 gives $Q_h^\star\le\bar Q_h$ and $V_h^\star\le\bar V_h$. Step 2 gives the reverse inequalities, with a single policy for all $s$ and $h$. So $\bar Q_h=Q_h^\star$ and $V_h^\star=\bar V_h=\max_aQ_h^\star(\cdot,a)$, and a policy that is greedy with respect to $Q^\star$ is optimal. This also proves the "only if" part, since $\bar Q$ satisfies (2) by construction. For the "if" part, let $Q$ satisfy (2) with $Q_H=0$. Equation (2) determines $Q_{H-1}$ from $Q_H$, then $Q_{H-2}$ from $Q_{H-1}$, and so on, so its solution is unique and $Q=\bar Q=Q^\star$. $\blacksquare$</p>
+<p><strong>What was used, and what was not.</strong> Finite $\mathcal A$ gave the maximum. Nonnegative transition probabilities gave monotonicity. The Markov property let the bound forget the history. Nothing was said about $\gamma$, about contraction, or about stationarity. In the discounted model uniqueness of the fixed point needs $\gamma\lt1$; here the terminal condition $Q_H=0$ does that work. Bounded rewards are not needed either, only finite ones.</p>
+
+<h4>How much a wrong action costs</h4>
+<p>The next identity is not in the source. It follows from the theorem in a few lines and tells us exactly what a suboptimal policy loses.</p>
+<div class="thm"><p><strong>Loss decomposition.</strong> For every $\pi\in\Pi$, every step $h$ and state $s$,</p>
+$$V_h^\star(s)-V_h^\pi(s)=\mathbb E\Big[\sum_{t=h}^{H-1}\big(V_t^\star(s_t)-Q_t^\star(s_t,a_t)\big)\,\Big|\,\pi,s_h=s\Big].\tag{4}$$</div>
+<p><em>Proof.</em> By (2), $Q_t^\star(s_t,a_t)=r_t(s_t,a_t)+\mathbb E[V_{t+1}^\star(s_{t+1})\mid\tau_t,a_t]$, with $V_H^\star=0$. Take expectations. The sum on the right of (4) becomes</p>
+$$\sum_{t=h}^{H-1}\mathbb E\big[V_t^\star(s_t)-V_{t+1}^\star(s_{t+1})\big]-\mathbb E\Big[\sum_{t=h}^{H-1}r_t(s_t,a_t)\Big]=V_h^\star(s)-\mathbb E[V_H^\star(s_H)]-V_h^\pi(s),$$
+<p>where the first sum telescopes. The middle term is zero. $\blacksquare$</p>
+<p>Every term in (4) is nonnegative. So $\pi$ is optimal from $(s,h)$ exactly when, with probability one, it only ever plays actions that maximise $Q_t^\star(s_t,\cdot)$. A later lesson proves the discounted version of this identity for two arbitrary policies.</p>
+
+<h4>The running example with a short horizon</h4>
+<p>Take the two-state MDP of the earlier lessons, with the same $P$ and $r$ at every step and no discounting. State $w$ is weak and state $h$ is strong. Action $a$ collects and action $b$ builds.</p>
+<ul>
+<li>$r(w,a)=0.3$, stay in $w$. $\;r(w,b)=0$, go to $h$ with probability $0.5$, else stay in $w$.</li>
+<li>$r(h,a)=1$, stay in $h$ with probability $0.8$, else fall to $w$. $\;r(h,b)=0.6$, stay in $h$.</li>
+</ul>
+<p>The letter $h$ is now a state, so in this example we count <em>steps to go</em> $k$ instead of the step index. Since the model is the same at every step, $Q_{H-k}^\star$ depends only on $k$. Write it $q_k$, and write $u_k(s)=\max_aq_k(s,a)$, with $u_0=0$.</p>
+<div class="ex"><p><strong>Backward induction by hand.</strong></p>
+<p><em>One step to go.</em> Only the immediate reward counts: $q_1=r$. So $u_1(w)=0.3$ (action $a$) and $u_1(h)=1$ (action $a$).</p>
+<p><em>Two steps to go.</em></p>
+$$\begin{aligned}q_2(w,a)&=0.3+u_1(w)=0.6, & q_2(w,b)&=0.5(0.3)+0.5(1)=0.65,\\ q_2(h,a)&=1+0.8(1)+0.2(0.3)=1.86, & q_2(h,b)&=0.6+1=1.6.\end{aligned}$$
+<p>In $w$ the best action is now $b$. So $u_2=(0.65,1.86)$.</p>
+<p><em>Three steps to go.</em></p>
+$$\begin{aligned}q_3(w,a)&=0.3+0.65=0.95, & q_3(w,b)&=0.5(0.65)+0.5(1.86)=1.255,\\ q_3(h,a)&=1+0.8(1.86)+0.2(0.65)=2.618, & q_3(h,b)&=0.6+1.86=2.46.\end{aligned}$$
+<p>So $u_3=(1.255,2.618)$, again with $b$ in $w$ and $a$ in $h$.</p></div>
+<table><thead><tr><th>Steps to go $k$</th><th>$q_k(w,a)$</th><th>$q_k(w,b)$</th><th>$q_k(h,a)$</th><th>$q_k(h,b)$</th><th>Best in $w$</th><th>Best in $h$</th></tr></thead><tbody>
+<tr><td>1</td><td>0.3</td><td>0</td><td>1</td><td>0.6</td><td>$a$</td><td>$a$</td></tr>
+<tr><td>2</td><td>0.6</td><td>0.65</td><td>1.86</td><td>1.6</td><td>$b$</td><td>$a$</td></tr>
+<tr><td>3</td><td>0.95</td><td>1.255</td><td>2.618</td><td>2.46</td><td>$b$</td><td>$a$</td></tr>
+<tr><td>4</td><td>1.555</td><td>1.9365</td><td>3.3454</td><td>3.218</td><td>$b$</td><td>$a$</td></tr>
+</tbody></table>
+<p>The optimal action in the weak state changes with the time to go. Building pays only if there is a later step in which to collect. At the last step there is none, so the agent takes the $0.3$.</p>
+<p><strong>No stationary policy is optimal.</strong> Start in $w$ with $H=3$. At $k=3$ and $k=2$ action $b$ is strictly better in $w$, and at $k=1$ action $a$ is. Under optimal play $w$ is visited at each of these times with positive probability. By (4) an optimal policy must play $b$ in $w$ at the first two and $a$ at the last. A stationary policy uses one distribution over actions in $w$, so it cannot do both, even if randomised.</p>
+<p><strong>Checking the loss identity.</strong> Use $(b,a)$, the optimal policy of the discounted infinite-horizon problem, at all three steps. It errs only when it is in $w$ at the last step, where it loses $0.3-0=0.3$. Starting from $w$, the chain $w\to w$ (0.5), $w\to h$ (0.5), $h\to w$ (0.2) gives</p>
+$$\Pr(s_2=w\mid s_0=w)=0.5(0.5)+0.5(0.2)=0.35,\qquad\text{loss}=0.3\times0.35=0.105.$$
+<p>Direct evaluation gives $V^{(b,a)}=1.15$ from $w$, and $1.255-1.15=0.105$. From $h$ the probability is $0.2(0.5)+0.8(0.2)=0.26$, the loss is $0.078$, and direct evaluation gives $2.618-2.54=0.078$.</p>
+
+<h4>Stationary and time-dependent models compared</h4>
+<p>The source works with stationary dynamics when the horizon is infinite and with time-dependent dynamics when it is finite. The reasons are different in theory and in practice.</p>
+<ul>
+<li><strong>Theory.</strong> The finite-horizon, time-dependent model is often easier to analyse, and sharp statistical rates often have simpler proofs there. One reason is visible above: each $Q_h$ depends only on $Q_{h+1}$ and on data from step $h$, so induction replaces fixed-point arguments.</li>
+<li><strong>Practice.</strong> Such models are rarely used as they stand. Values and policies need one table per step, a factor $H$ more memory than in the stationary case. It is more common to put time into the state and let a function approximator share strength across times.</li>
+</ul>
+<p>Putting time into the state loses nothing. Take states $(s,h)$ with $0\le h\le H-1$ and one absorbing end state with reward zero. From $(s,h)$, action $a$ earns $r_h(s,a)$ and moves to $(s',h+1)$ with probability $P_h(s'\mid s,a)$, or to the end state if $h=H-1$. This is a stationary MDP with $H|\mathcal S|+1$ states. A stationary policy on it is a Markov, time-dependent policy on the original. So the theorem says that a stationary deterministic policy suffices once the state contains the clock.</p>
+
+<h3>Value iteration for finite-horizon MDPs (§1.3.3)</h3>
+<p>Theorem 1.9 is already an algorithm. Read (2) from the end.</p>
+<div class="thm"><p><strong>Backward induction (finite-horizon value iteration).</strong></p>
+<ol>
+<li>Set $Q_{H-1}(s,a)=r_{H-1}(s,a)$ for all $(s,a)$.</li>
+<li>For $h=H-2,\dots,0$ set $Q_h(s,a)=r_h(s,a)+\mathbb E_{s'\sim P_h(\cdot\mid s,a)}\big[\max_{a'}Q_{h+1}(s',a')\big]$.</li>
+</ol>
+<p>Then $Q_h=Q_h^\star$ for every $h$, and $\pi(s,h)=\operatorname{argmax}_aQ_h^\star(s,a)$ is an optimal policy.</p></div>
+<p><em>Proof.</em> The output satisfies (2) with $Q_H=0$. Apply Theorem 1.9. $\blacksquare$</p>
+<p><strong>A stray discount factor.</strong> The 2022 draft prints $\gamma\,\mathbb E[\cdot]$ in step 2, although its finite-horizon model has no $\gamma$ and its Theorem 1.9 has none. The 2026 draft removes the $\gamma$ and starts the recursion from $Q_H=0$. With the values defined above, $\gamma$ must be $1$. If one does want a discounted finite horizon with $\gamma\in(0,1]$, define $\tilde Q_h^\pi(s,a)=\mathbb E[\sum_{t\ge h}\gamma^{t-h}r_t\mid s_h=s,a_h=a]$. Apply the theorem to the rewards $\gamma^tr_t$: its value is $Q_h=\gamma^h\tilde Q_h$, and dividing (2) by $\gamma^h$ gives exactly the recursion with $\gamma$. (The optimal actions are unchanged, because $\gamma^h$ is a positive constant.) So the printed algorithm is right for that problem.</p>
+
+<h4>Exact operation count</h4>
+<p>Store the $P_h$ as dense tables. Count one multiplication, one addition or one comparison as one operation.</p>
+<ul>
+<li>At step $H-1$ nothing is computed for $Q$: it is a copy of $r_{H-1}$.</li>
+<li>At each of the other $H-1$ steps and for each of the $|\mathcal S||\mathcal A|$ pairs, the expectation is an inner product of length $|\mathcal S|$: $|\mathcal S|$ multiplications and $|\mathcal S|-1$ additions. Adding $r_h(s,a)$ is one more addition. Total $2|\mathcal S|$ per pair.</li>
+<li>At each of the $H$ steps and for each state, the maximum over actions (which also gives the policy) takes $|\mathcal A|-1$ comparisons.</li>
+</ul>
+$$\underbrace{2(H-1)|\mathcal S|^2|\mathcal A|}_{\text{arithmetic}}+\underbrace{H|\mathcal S|(|\mathcal A|-1)}_{\text{comparisons}}=O(H|\mathcal S|^2|\mathcal A|).$$
+<p>For the example with $H=3$ this is $2\cdot2\cdot4\cdot2+3\cdot2\cdot1=38$ operations. For $|\mathcal S|=500$, $|\mathcal A|=10$, $H=60$ it is $295{,}270{,}000$.</p>
+<p>Three comparisons put the count in context.</p>
+<ul>
+<li><strong>Against the input.</strong> The transition tables alone hold $H|\mathcal S|^2|\mathcal A|$ numbers. Up to a constant, planning costs no more than reading the model once.</li>
+<li><strong>Against enumeration.</strong> There are $|\mathcal A|^{H|\mathcal S|}$ deterministic Markov policies. The example with $H=3$ has $2^6=64$; the larger one has $10^{30000}$. Step 2 of the proof is what removes the exponential: the best continuation from $s'$ does not depend on how $s'$ was reached.</li>
+<li><strong>Against the discounted case.</strong> One sweep costs the same $O(|\mathcal S|^2|\mathcal A|)$ as one step of discounted value iteration. But that algorithm only approaches $Q^\star$, with a number of sweeps that grows with $1/(1-\gamma)$. Here the answer is exact after $H$ sweeps, and the count does not depend on the size or precision of the numbers in $P$ and $r$. In the language of §1.3, the algorithm is strongly polynomial in $|\mathcal S|$, $|\mathcal A|$ and $H$.</li>
+</ul>
+<p>If each $P_h(\cdot\mid s,a)$ has at most $m$ nonzero entries, the same count with sparse sums gives $O(Hm|\mathcal S||\mathcal A|)$.</p>
+
+<h4>Why policy iteration gives nothing new</h4>
+<p>Both drafts remark that the finite-horizon analogues of value iteration and policy iteration are the same algorithm. This is true when policy iteration is run as one backward sweep: at step $h$, evaluate the already improved policy of steps $h+1,\dots,H-1$, then act greedily. The value of that policy is $V_{h+1}^\star$ by induction, so evaluation followed by improvement is exactly (2).</p>
+<p>Policy iteration in its usual form (evaluate the whole policy at all steps, then improve at all steps) is not literally the same: its intermediate policies differ. But it cannot run for longer than the horizon.</p>
+<div class="thm"><p><strong>Result.</strong> Start from any deterministic Markov policy $\pi_0$ and let $\pi_{k+1}(s,h)\in\operatorname{argmax}_aQ_h^{\pi_k}(s,a)$ for all $(s,h)$. Then $V_h^{\pi_k}=V_h^\star$ for all $h\ge H-k$. In particular $\pi_H$ is optimal at every step.</p></div>
+<p><em>Proof.</em> Induction on $k$. For $k=0$ the claim is $V_H^{\pi_0}=0=V_H^\star$. Suppose it holds for $k$ and take $H-k-1\le h\le H-1$. Then $Q_h^{\pi_k}(s,a)=r_h(s,a)+\sum_{s'}P_h(s'\mid s,a)V_{h+1}^\star(s')=Q_h^\star(s,a)$, because $h+1\ge H-k$. So at all these steps $\pi_{k+1}$ is greedy with respect to $Q^\star$, and by Theorem 1.9 (applied to the problem that starts at step $H-k-1$) its value there is $V_h^\star$. $\blacksquare$</p>
+<div class="ex"><p><strong>Example.</strong> Take $H=3$ and start from "always $b$". The first improvement plays $a$ everywhere, except $b$ in $w$ at the first step. (In $w$ at the middle step the two actions tie at $0.3$ under "always $b$"; we break the tie towards $a$. Breaking it towards $b$ would give the optimal policy at once.) Its value is $(1.23,2.608)$. It is already right at the last step but wrong in $w$ at the middle step. The second improvement plays $b$ in $w$ at the first two steps and $a$ otherwise, which is optimal, with value $(1.255,2.618)$. Each round costs a full backward pass, so one backward sweep of (2) is cheaper.</p></div>
+
+<h4>Link to discounted value iteration</h4>
+<p>Let $P$, $r$ be stationary with discount $\gamma\lt1$. Discounted value iteration from $Q^{(0)}=0$ computes $Q^{(k)}=\mathcal TQ^{(k-1)}$, and this is the discounted form of (2). So $Q^{(k)}(s,a)$ is exactly the optimal discounted value of the problem that stops after $k$ steps. This gives its error a direct meaning. For any policy, the rewards from step $k$ on contribute between $0$ and $\sum_{t\ge k}\gamma^t=\gamma^k/(1-\gamma)$, by $0\le r\le1$. Taking the supremum over policies,</p>
+$$0\le Q^\star(s,a)-Q^{(k)}(s,a)\le\frac{\gamma^k}{1-\gamma}.$$
+<p>In other words, value iteration solves finite-horizon problems of growing length, and discounting makes the truncated tail small.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Problems with a real deadline.</strong> Executing a parent order by the close, liquidating before an index event and hedging an option to expiry all have a fixed $H$. The right state then includes the time left. A policy trained without the clock is the stationary policy of the example: it still "builds" at the last step. The loss identity (4) says when that matters. It is the per-step regret at the end, weighted by the probability of being in a state where the end changes the action.</p>
+<p><strong>Artificial deadlines.</strong> The opposite error also occurs. A backtest simulator that stops at the last date of the sample, with no terminal value, teaches the agent to collect at the end: hold positions with no regard for exit costs, or stop investing in slow signals. The fix is a terminal value function in place of $Q_H=0$, or bootstrapping from an estimated value at the cut-off. RL libraries make the same distinction between a <em>terminated</em> episode, whose continuation value is zero, and a <em>truncated</em> one, whose continuation value is not.</p>
+<p><strong>Data.</strong> With time-dependent $P_h$, data from step $h$ inform only step $h$. With one trading year and $H=390$ minutes, each minute has about 250 observations, spread over all states. That is why practitioners usually put time in the state and smooth over it, at the price of a bias that the tabular theory does not see.</p>
+<p><strong>In papers.</strong> Many regret bounds are stated for episodic finite-horizon MDPs. When comparing them with discounted results, replace $H$ by $1/(1-\gamma)$ as a rough guide, and check whether $P_h$ may vary with $h$: that alone can cost an extra factor of $H$ in the sample size.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A finite-horizon MDP has $H$ steps, time-dependent $P_h$ and $r_h$, and no discount. Values carry a step index, with $0\le V_h^\pi\le H-h$.</li>
+<li>$Q^\star$ is the unique solution of $Q_h=r_h+\mathbb E[\max_{a'}Q_{h+1}]$ with $Q_H=0$. The proof is backward induction: no policy, even history-dependent, beats the recursion, and the greedy Markov policy attains it. No contraction is needed.</li>
+<li>The optimal policy is deterministic and Markov but in general depends on the time to go. In the example, build in the weak state unless only one step is left.</li>
+<li>The loss of any policy is the expected sum of the gaps $V_t^\star(s_t)-Q_t^\star(s_t,a_t)$ along its own path.</li>
+<li>Backward induction costs exactly $2(H-1)|\mathcal S|^2|\mathcal A|$ arithmetic operations and $H|\mathcal S|(|\mathcal A|-1)$ comparisons with dense tables, and returns an exact answer.</li>
+<li>Time can be put into the state, at the price of $H$ times as many states. Then a stationary policy suffices.</li>
+</ul>

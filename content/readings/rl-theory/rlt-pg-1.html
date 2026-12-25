@@ -1,0 +1,123 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, the January 2022 draft, the introduction of chapter 11 and §11.1. Companions: CS234 (Winter 2026) <a href="https://web.stanford.edu/class/cs234/slides/lecture5post.pdf">lecture 5</a>, slides 34-57, and §14.2-14.3 of Rao &amp; Jelvis, <a href="https://stanford.edu/~ashlearn/RLForFinanceBook/book.pdf"><em>Foundations of Reinforcement Learning with Applications in Finance</em></a>. $\mathcal S$ and $\mathcal A$ are finite, $r\in[0,1]$ and $\gamma\lt1$ throughout.</p>
+
+<h3>Optimising over a class of policies (ch. 11, introduction)</h3>
+<p>Value iteration and policy iteration work on tables of values and derive a policy from them. Policy gradient methods work on the policy itself. Fix a family $\{\pi_\theta\mid\theta\in\Theta\subset\mathbf R^d\}$ and a distribution $\rho$ over start states, write $V^\pi(\rho)=\mathbb E_{s_0\sim\rho}[V^\pi(s_0)]$, and solve</p>
+$$\max_{\theta\in\Theta}\;V^{\pi_\theta}(\rho).$$
+<p>This is an ordinary finite-dimensional optimisation problem, and the first tool to try is gradient ascent. For that, $V^{\pi_\theta}(\rho)$ must be differentiable in $\theta$.</p>
+<p><strong>Why stochastic policies.</strong> A deterministic policy on a finite action set jumps from one action to another. If each $\pi_\theta$ is deterministic, then $\theta\mapsto V^{\pi_\theta}(\rho)$ takes finitely many values, one per deterministic policy. Its derivative is zero wherever it exists, and it says nothing about where to go. Action probabilities, by contrast, can move smoothly.</p>
+<div class="ex"><p><strong>Example 11.1 (softmax policies).</strong> One parameter $\theta_{s,a}$ for every pair, $\Theta=\mathbf R^{|\mathcal S||\mathcal A|}$, and</p>
+$$\pi_\theta(a\mid s)=\frac{\exp(\theta_{s,a})}{\sum_{a'}\exp(\theta_{s,a'})}.\tag{1}$$
+<p>Every softmax policy gives every action positive probability. A deterministic policy is therefore never a member of the class, but it is a limit of members: let $\theta_{s,\pi(s)}\to\infty$ in each state. So the supremum over the class is the optimal value $V^\star(\rho)$. In general it is approached and not attained. Adding a constant to all parameters of one state changes nothing, so the parametrisation has $|\mathcal S|$ redundant directions.</p></div>
+<div class="ex"><p><strong>Example 11.2 (log-linear policies).</strong> Given features $\phi_{s,a}\in\mathbf R^d$, let $\pi_\theta(a\mid s)\propto\exp(\theta\cdot\phi_{s,a})$ with $\theta\in\mathbf R^d$. One-hot features give back Example 11.1. With $d\ll|\mathcal S||\mathcal A|$ the class is a genuine restriction and need not contain, even in the limit, an optimal policy.</p></div>
+<div class="ex"><p><strong>Example 11.3 (neural softmax policies).</strong> Replace the linear score by a network: $\pi_\theta(a\mid s)\propto\exp(f_\theta(s,a))$. A language model has this form: $s$ is the text so far, $a$ is the next token and $f_\theta(s,a)$ is its logit.</p></div>
+
+<h4>The score function</h4>
+<p>The vector $\nabla_\theta\log\pi_\theta(a\mid s)$ is called the <em>score</em>. It is the only property of the policy class that enters the policy gradient. For Example 11.3, taking the logarithm and differentiating gives</p>
+$$\nabla\log\pi_\theta(a\mid s)=\nabla f_\theta(s,a)-\sum_{a'}\pi_\theta(a'\mid s)\nabla f_\theta(s,a'),\tag{2}$$
+<p>the gradient of the logit of $a$ minus its average under the policy. The two other examples are special cases. For log-linear policies the score is $\phi_{s,a}-\mathbb E_{a'\sim\pi_\theta(\cdot\mid s)}[\phi_{s,a'}]$. For the tabular softmax,</p>
+$$\frac{\partial\log\pi_\theta(a\mid s)}{\partial\theta_{s',a'}}=\mathbf 1[s=s']\big(\mathbf 1[a=a']-\pi_\theta(a'\mid s)\big).\tag{3}$$
+<p>Only the parameters of the visited state are touched. The parameter of the chosen action is pushed up and those of the others down. The squared norm of (3) is $(1-\pi_\theta(a\mid s))^2+\sum_{a'\ne a}\pi_\theta(a'\mid s)^2\le2(1-\pi_\theta(a\mid s))^2\le2$, so the softmax score is bounded by $G=\sqrt2$ for every $\theta$.</p>
+<p>Both companions also treat a continuous action, which finite $\mathcal A$ excludes here: a Gaussian policy $a\sim N(\theta\cdot\phi(s),\sigma^2)$ has score $(a-\theta\cdot\phi(s))\,\phi(s)/\sigma^2$.</p>
+
+<h3>Policy gradient expressions and the likelihood ratio method (§11.1)</h3>
+<h4>The likelihood ratio idea in one step</h4>
+<p>Let $x$ be drawn from $p_\theta$ on a finite set, with $p_\theta(x)\gt0$, and let $f$ be any function. Since $\nabla p_\theta=p_\theta\nabla\log p_\theta$,</p>
+$$\nabla\,\mathbb E_{x\sim p_\theta}[f(x)]=\sum_xf(x)\nabla p_\theta(x)=\sum_xf(x)p_\theta(x)\nabla\log p_\theta(x)=\mathbb E_{x\sim p_\theta}\big[f(x)\nabla\log p_\theta(x)\big].\tag{4}$$
+<p>The derivative of an expectation has become an expectation, which can be estimated by sampling $x$ and observing $f(x)$. No derivative of $f$ appears. The function may be discontinuous, or unknown except through its sampled values. Taking $f\equiv1$ gives a fact used all the time below:</p>
+$$\mathbb E_{x\sim p_\theta}[\nabla\log p_\theta(x)]=\nabla1=0.\tag{5}$$
+
+<h4>Trajectories and assumptions</h4>
+<p>Let $\tau=(s_0,a_0,s_1,a_1,\dots)$ be a trajectory. Under $\pi$ with $s_0\sim\mu$ its distribution, written $\Pr_\mu^\pi$, has the factors</p>
+$$\mu(s_0)\,\pi(a_0\mid s_0)\,P(s_1\mid s_0,a_0)\,\pi(a_1\mid s_1)\cdots\tag{6}$$
+<p>The discounted reward of a trajectory is $R(\tau)=\sum_{t\ge0}\gamma^tr(s_t,a_t)$, and $V^{\pi_\theta}(\mu)=\mathbb E_{\tau\sim\Pr_\mu^{\pi_\theta}}[R(\tau)]$. The product (6) is infinite. For most policies every single trajectory has probability zero, so "the probability of $\tau$" makes sense only for finite pieces. This matters in the proof.</p>
+<p>We assume that $\pi_\theta(a\mid s)\gt0$ everywhere and that each $\pi_\theta(a\mid s)$ is continuously differentiable in $\theta$. Write $g_t=\nabla\log\pi_\theta(a_t\mid s_t)$. Near any given $\theta$ the finitely many scores are bounded in norm by some constant $G$, because they are continuous.</p>
+<p><strong>Fact (zero-mean scores).</strong> Given $s_t$ and everything before it, $\mathbb E[g_t]=0$. This is (5) applied to $\pi_\theta(\cdot\mid s_t)$. Consequently, if $X$ depends only on the trajectory up to $s_t$, not on $a_t$, then $\mathbb E[Xg_t]=0$.</p>
+
+<h4>The theorem</h4>
+<div class="thm"><p><strong>Theorem 11.4 (policy gradients).</strong> Under these assumptions $V^{\pi_\theta}(\mu)$ is continuously differentiable, and its gradient has the following expressions.</p>
+<ul>
+<li>REINFORCE:</li>
+</ul>
+$$\nabla V^{\pi_\theta}(\mu)=\lim_{N\to\infty}\mathbb E_{\tau\sim\Pr_\mu^{\pi_\theta}}\Big[R(\tau)\sum_{t=0}^{N-1}\nabla\log\pi_\theta(a_t\mid s_t)\Big].\tag{7}$$
+<ul>
+<li>Action value expression:</li>
+</ul>
+$$\begin{aligned}\nabla V^{\pi_\theta}(\mu)&=\mathbb E_{\tau\sim\Pr_\mu^{\pi_\theta}}\Big[\sum_{t=0}^\infty\gamma^tQ^{\pi_\theta}(s_t,a_t)\nabla\log\pi_\theta(a_t\mid s_t)\Big]\\&=\frac1{1-\gamma}\mathbb E_{s\sim d_\mu^{\pi_\theta}}\mathbb E_{a\sim\pi_\theta(\cdot\mid s)}\big[Q^{\pi_\theta}(s,a)\nabla\log\pi_\theta(a\mid s)\big].\end{aligned}\tag{8}$$
+<ul>
+<li>Advantage expression:</li>
+</ul>
+$$\nabla V^{\pi_\theta}(\mu)=\frac1{1-\gamma}\mathbb E_{s\sim d_\mu^{\pi_\theta}}\mathbb E_{a\sim\pi_\theta(\cdot\mid s)}\big[A^{\pi_\theta}(s,a)\nabla\log\pi_\theta(a\mid s)\big].\tag{9}$$</div>
+<p><strong>A correction to the source.</strong> Both drafts (2022 and June 2026) write (7) with the infinite sum $\sum_{t=0}^\infty\nabla\log\pi_\theta(a_t\mid s_t)$ inside the expectation. That sum does not exist for softmax policies. By (3), the component of $g_t$ belonging to the chosen action is $1-\pi_\theta(a_t\mid s_t)\ge1-\max_{s,a}\pi_\theta(a\mid s)\gt0$, provided there are at least two actions. The terms of the series do not tend to zero, so it diverges on <em>every</em> trajectory. The limit of the expectations does exist, and that is what (7) says. The 2022 draft's proof also differentiates an infinite product and a sum over infinite trajectories without comment; the 2026 draft does the same and states as an assumption that the interchange is allowed. The proof below does it with finite horizons.</p>
+
+<h4>Proof of the REINFORCE form, and why the infinite sum may be differentiated</h4>
+<p><em>Step 1: finite horizon.</em> Let $R_N=\sum_{t\lt N}\gamma^tr(s_t,a_t)$ and $V_N(\theta)=\mathbb E[R_N]$. This depends only on the first $N$ state-action pairs, $\tau_N$. Because $\mathcal S$ and $\mathcal A$ are finite, there are finitely many values of $\tau_N$, so $V_N(\theta)=\sum_{\tau_N}p_\theta(\tau_N)R_N(\tau_N)$ is a finite sum and may be differentiated term by term. The probability $p_\theta(\tau_N)$ is a finite product. Its factors $\mu$ and $P$ do not depend on $\theta$, so the product rule gives</p>
+$$\nabla p_\theta(\tau_N)=p_\theta(\tau_N)\sum_{t=0}^{N-1}\nabla\log\pi_\theta(a_t\mid s_t).$$
+<p>(If a factor $\mu$ or $P$ is zero, both sides are zero for all $\theta$.) This is the key cancellation: <em>the unknown transition probabilities vanish from the score of a trajectory</em>. Hence</p>
+$$\nabla V_N(\theta)=\mathbb E\Big[R_N\sum_{t=0}^{N-1}g_t\Big].\tag{10}$$
+<p><em>Step 2: actions do not affect past rewards.</em> Expand the product in (10). The reward $r(s_{t'},a_{t'})$ with $t'\lt t$ is determined before $a_t$ is drawn, so $\mathbb E[r(s_{t'},a_{t'})g_t]=0$ by the zero-mean fact. What remains is</p>
+$$\nabla V_N(\theta)=\sum_{t'=0}^{N-1}\gamma^{t'}\,\mathbb E\Big[r(s_{t'},a_{t'})\sum_{t=0}^{t'}g_t\Big].\tag{11}$$
+<p><em>Step 3: let $N\to\infty$.</em> Work on a neighbourhood $U$ of $\theta$ on which all scores are bounded by $G$. The $t'$-th term of (11) has norm at most $\gamma^{t'}(t'+1)G$, because $0\le r\le1$. Since $\gamma\lt1$, these bounds have a finite sum, which does not depend on the point of $U$. By the Weierstrass test the gradients $\nabla V_N$ converge uniformly on $U$. The functions themselves converge too: $|V^{\pi_\theta}(\mu)-V_N(\theta)|\le\gamma^N/(1-\gamma)$. The theorem on differentiating a limit (functions converge, gradients converge uniformly) now says that $V^{\pi_\theta}(\mu)$ is continuously differentiable on $U$ and</p>
+$$\nabla V^{\pi_\theta}(\mu)=\lim_N\nabla V_N(\theta)=\sum_{t'=0}^{\infty}\gamma^{t'}\,\mathbb E\Big[r(s_{t'},a_{t'})\sum_{t=0}^{t'}g_t\Big].\tag{12}$$
+<p>The size of the tail is a bonus. It bounds the error made by stopping trajectories at $N$ steps:</p>
+$$\big\|\nabla V^{\pi_\theta}(\mu)-\nabla V_N(\theta)\big\|\le G\sum_{t'\ge N}(t'+1)\gamma^{t'}=G\gamma^N\Big(\frac{N+1}{1-\gamma}+\frac{\gamma}{(1-\gamma)^2}\Big).\tag{13}$$
+<p><em>Step 4: replace $R_N$ by $R$.</em> The difference $R-R_N$ is at most $\gamma^N/(1-\gamma)$, and $\|\sum_{t\lt N}g_t\|\le NG$. So $\mathbb E[R\sum_{t\lt N}g_t]$ differs from (10) by at most $NG\gamma^N/(1-\gamma)\to0$. This proves (7). $\blacksquare$</p>
+<p>Three facts carried the interchange: finite $\mathcal S,\mathcal A$ (finite sums at each horizon, bounded scores), bounded rewards, and $\gamma\lt1$. The factor $t'+1$, from the growing number of scores, is harmless because $\sum_t(t+1)\gamma^t=1/(1-\gamma)^2$ is finite. At $\gamma=1$ without termination the argument fails.</p>
+<p><strong>A version with an honest finite sum.</strong> Suppose episodes stop after each step with probability $1-\gamma$, as in an earlier lesson, and let $T$ be the number of steps. Then $\nabla V^{\pi_\theta}(\mu)=\mathbb E\big[\big(\sum_{t\lt T}r(s_t,a_t)\big)\big(\sum_{t\lt T}g_t\big)\big]$, with no discount and no limit. To see it, expand the product. The pair $(t',t)$ needs survival up to $\max(t,t')$, which has probability $\gamma^{\max(t,t')}$. The double sum converges absolutely, since $\sum_m(2m+1)\gamma^m\lt\infty$. Pairs with $t'\lt t$ vanish by the zero-mean fact, and those with $t\le t'$ give (12).</p>
+
+<h4>Proof of the action value expression</h4>
+<p><em>Proof.</em> Step 3, applied with $\mu$ concentrated at a state, shows that every $V^{\pi_\theta}(s)$ is differentiable. Then so is $Q^{\pi_\theta}(s,a)=r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)V^{\pi_\theta}(s')$. (The 2022 draft uses this without saying it. The 2026 draft takes another route: it derives (8) from (7) with the zero-mean fact, as in step 2 above.) Differentiate $V^{\pi_\theta}(s_0)=\sum_{a_0}\pi_\theta(a_0\mid s_0)Q^{\pi_\theta}(s_0,a_0)$ by the product rule. Neither $r$ nor $P$ depends on $\theta$, so</p>
+$$\begin{aligned}\nabla V^{\pi_\theta}(s_0)&=\sum_{a_0}\nabla\pi_\theta(a_0\mid s_0)\,Q^{\pi_\theta}(s_0,a_0)+\sum_{a_0}\pi_\theta(a_0\mid s_0)\,\gamma\sum_{s_1}P(s_1\mid s_0,a_0)\nabla V^{\pi_\theta}(s_1)\\&=\mathbb E\big[Q^{\pi_\theta}(s_0,a_0)g_0\mid s_0\big]+\gamma\,\mathbb E\big[\nabla V^{\pi_\theta}(s_1)\mid s_0\big].\end{aligned}\tag{14}$$
+<p>This has the shape of a Bellman equation: $Q^{\pi_\theta}\nabla\log\pi_\theta$ plays the reward and $\nabla V^{\pi_\theta}$ the value. Unroll it as one unrolls a Bellman equation. Average over $s_0\sim\mu$, apply (14) at $s_1$, then at $s_2$, and so on. After $N$ steps,</p>
+$$\nabla V^{\pi_\theta}(\mu)=\sum_{t=0}^{N-1}\gamma^t\,\mathbb E\big[Q^{\pi_\theta}(s_t,a_t)g_t\big]+\gamma^N\,\mathbb E\big[\nabla V^{\pi_\theta}(s_N)\big].$$
+<p>The Markov property and stationarity of $\pi_\theta$ are used here: the same functions apply at every step. The remainder is at most $\gamma^N\max_s\|\nabla V^{\pi_\theta}(s)\|$, a maximum over finitely many states, and tends to $0$. The terms are bounded by $\gamma^tG/(1-\gamma)$, so the sum converges absolutely and may be moved inside the expectation. That is the first line of (8). The second line is the identity for sums along a trajectory from an earlier lesson, applied to each component of $f(s,a)=Q^{\pi_\theta}(s,a)\nabla\log\pi_\theta(a\mid s)$. $\blacksquare$</p>
+
+<h4>Proof of the advantage expression</h4>
+<p><em>Proof.</em> (The 2022 draft leaves this as an exercise; the 2026 draft gives this argument.) By (5), $\mathbb E_{a\sim\pi_\theta(\cdot\mid s)}[V^{\pi_\theta}(s)\nabla\log\pi_\theta(a\mid s)]=V^{\pi_\theta}(s)\cdot0=0$ for every $s$. Subtract this from the inner expectation in (8) and use $A^{\pi_\theta}=Q^{\pi_\theta}-V^{\pi_\theta}$. $\blacksquare$</p>
+<p>The same argument works for any function of the state in place of $V^{\pi_\theta}$. That freedom is the subject of baselines in a later lesson.</p>
+
+<h4>What the theorem says</h4>
+<p>Changing $\theta$ changes two things: the actions taken in each state, and the states visited. One would expect a term with $\nabla d_\mu^{\pi_\theta}(s)$. There is none. The formula uses the visitation distribution of the <em>current</em> policy and the scores only. The effect on future states is not ignored; the recursion (14) collects it, and it is contained in $Q^{\pi_\theta}$.</p>
+<p>It is worth comparing with the performance difference lemma, $V^{\pi'}(\mu)-V^{\pi}(\mu)=\frac1{1-\gamma}\mathbb E_{s\sim d_\mu^{\pi'}}\sum_a\pi'(a\mid s)A^\pi(s,a)$. Put $\pi=\pi_\theta$, $\pi'=\pi_{\theta+\delta}$. Because $\sum_a\pi_\theta(a\mid s)A^{\pi_\theta}(s,a)=0$, the inner sum equals $\sum_a(\pi_{\theta+\delta}-\pi_\theta)(a\mid s)A^{\pi_\theta}(s,a)$, already of first order in $\delta$. Replacing $d_\mu^{\pi'}$ by $d_\mu^{\pi_\theta}$ then costs only second order, and dividing by $\delta$ gives (9). The policy gradient theorem is the first-order part of the performance difference lemma.</p>
+<p><strong>The form without logarithms.</strong> Since $\pi\nabla\log\pi=\nabla\pi$, (8) is also</p>
+$$\nabla V^{\pi_\theta}(\mu)=\frac1{1-\gamma}\sum_sd_\mu^{\pi_\theta}(s)\sum_aQ^{\pi_\theta}(s,a)\,\nabla\pi_\theta(a\mid s).\tag{15}$$
+<p>In matrix terms, differentiate $V=r^\pi+\gamma P^\pi V$ to get $\partial V=(I-\gamma P^\pi)^{-1}\big[\sum_a\partial\pi(a\mid\cdot)Q(\cdot,a)\big]$. The rows of $(1-\gamma)(I-\gamma P^\pi)^{-1}$ are the visitation distributions. This derivation needs no positivity of $\pi$. If the probabilities themselves are the parameters (the <em>direct parametrisation</em>), (15) reads $\partial V^\pi(\mu)/\partial\pi(a\mid s)=\frac1{1-\gamma}d_\mu^\pi(s)Q^\pi(s,a)$, to be used along directions that keep each $\pi(\cdot\mid s)$ a probability vector.</p>
+<p><strong>A difference of convention.</strong> The finance book states the theorem with an unnormalised measure $\sum_t\gamma^t\Pr(s_t=s)$, which is $d_\mu^\pi(s)/(1-\gamma)$. Its formula therefore has no factor $\frac1{1-\gamma}$. The two agree.</p>
+
+<h3>Check on the running example (§11.1)</h3>
+<p>Two states, $w$ and $h$; actions $a$ (collect) and $b$ (build); $\gamma=0.9$. In $w$: $a$ pays $0.3$ and stays; $b$ pays $0$ and moves to $h$ with probability $0.5$. In $h$: $a$ pays $1$ and falls to $w$ with probability $0.2$; $b$ pays $0.6$ and stays. Use the softmax class with $\theta=0$, so both actions have probability $\frac12$ in both states, and start in $w$.</p>
+<div class="ex"><p><strong>By hand.</strong></p>
+<p><em>Values.</em> Under the uniform policy $w$ earns $0.15$ on average and moves to $h$ with probability $0.25$; $h$ earns $0.8$ and falls to $w$ with probability $0.1$. So</p>
+$$0.325\,V(w)-0.225\,V(h)=0.15,\qquad-0.09\,V(w)+0.19\,V(h)=0.8,$$
+<p>with solution $V(w)=\frac{417}{83}\approx5.0241$, $V(h)=\frac{547}{83}\approx6.5904$.</p>
+<p><em>Advantages.</em> $Q(w,a)=0.3+0.9V(w)=4.8217$ and $Q(w,b)=0.45(V(w)+V(h))=5.2265$, so $A(w,b)=0.2024=-A(w,a)$. In the same way $Q(h,a)=6.6494$, $Q(h,b)=6.5313$ and $A(h,a)=0.0590=-A(h,b)$.</p>
+<p><em>Visitation.</em> $d(w)=0.1+0.9(0.75\,d(w)+0.1\,(1-d(w)))$ gives $d(w)=\frac{0.19}{0.415}=\frac{38}{83}\approx0.4578$ and $d(h)=\frac{45}{83}\approx0.5422$.</p>
+<p><em>Gradient.</em> The score of $b$ in $w$ has component $\frac12$ along $\theta_{w,b}$; that of $a$ has $-\frac12$. By (9),</p>
+$$\frac{\partial V(w)}{\partial\theta_{w,b}}=10\cdot\tfrac{38}{83}\Big[\tfrac12\cdot\tfrac12(0.2024)+\tfrac12\cdot(-\tfrac12)(-0.2024)\Big]=10\cdot0.4578\cdot\tfrac12\cdot0.2024=0.4633,$$
+$$\frac{\partial V(w)}{\partial\theta_{h,a}}=10\cdot0.5422\cdot\tfrac12\cdot0.0590=0.1600.$$
+<p>The two remaining components are the negatives. The gradient says: build more in $w$, collect more in $h$. That is the direction of the optimal policy $(b,a)$.</p></div>
+<p><strong>By computer.</strong> Central finite differences of $V^{\pi_\theta}(w)=\mathbf e_w^T(I-\gamma P^{\pi_\theta})^{-1}r^{\pi_\theta}$ give $(-0.463347,$ $0.463347,$ $0.160038,$ $-0.160038)$ for $(\theta_{w,a},\theta_{w,b},\theta_{h,a},\theta_{h,b})$. Formulas (8) and (9) give the same six digits. The two numbers are exactly $\frac{3192}{6889}$ and $\frac{1102.5}{6889}$. The same agreement holds at a second point, with $\pi(b\mid w)=\pi(a\mid h)=\frac34$, where the two numbers are $0.268201$ and $0.155425$.</p>
+<p><strong>The finite-horizon gradients.</strong> For $N=6$, enumerating all trajectories in (10) and the recursion behind (11) agree, at $0.172426$ and $0.107858$. As $N$ grows, (11) approaches the limit:</p>
+<table><thead><tr><th>$N$</th><th>$\partial V_N/\partial\theta_{w,b}$</th><th>$\partial V_N/\partial\theta_{h,a}$</th><th>Error (norm)</th><th>Bound (13), $G=\sqrt2$</th></tr></thead><tbody>
+<tr><td>10</td><td>0.2966</td><td>0.1377</td><td>0.238</td><td>98.6</td></tr>
+<tr><td>20</td><td>0.4087</td><td>0.1538</td><td>0.078</td><td>51.6</td></tr>
+<tr><td>50</td><td>0.4610</td><td>0.1598</td><td>0.0033</td><td>4.37</td></tr>
+<tr><td>100</td><td>0.4633</td><td>0.1600</td><td>0.000017</td><td>0.041</td></tr>
+</tbody></table>
+<p>The bound has the right geometric rate and a constant that is far too large, as is usual for worst-case bounds. Short horizons are biased in a specific way. With $N=10$ the push towards building, which pays later, is underestimated by more than a third ($0.297$ against $0.463$); the push towards collecting loses only a seventh.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>What must be known.</strong> The gradient needs the score, which you have because you wrote the policy, and sampled rewards. It does not need the transition probabilities. Nor does it need the reward to be differentiable. This is why REINFORCE can train a language model on "the answer was right": the reward is a step function of the text. PPO and GRPO start from the same identity.</p>
+<p><strong>What it costs.</strong> The states must come from the current policy. After a step in $\theta$ the old trajectories have the wrong distribution. On a fixed history of market data this is a real obstacle whenever the policy affects its own state (inventory, impact, fills).</p>
+<p><strong>When not to use it.</strong> In many trading problems the market does not react to small orders, and profit is an explicit differentiable function of the position: position times return, minus cost. Then one can differentiate the simulated profit path directly with respect to $\theta$. That gradient uses the derivative of the reward, which the likelihood ratio method throws away, and it often has much lower variance. The likelihood ratio is for the cases where the derivative is missing: discrete choices, unknown fills, or an environment that is a black box.</p>
+<p><strong>A bias hidden in code.</strong> Formula (8) contains $\gamma^t$. Many implementations keep the discount inside the estimate of $Q$ and drop the outer factor. The result need not be the gradient of the discounted objective, nor of any other function (Nota &amp; Thomas, <a href="https://arxiv.org/abs/1906.07073">arXiv 1906.07073</a>). It may still work well, but it is a heuristic, and convergence theorems for gradient ascent do not cover it.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Policy gradient methods maximise $V^{\pi_\theta}(\mu)$ over $\theta$ directly. Stochastic classes such as the softmax make it differentiable; optimal deterministic policies are reached only as $\|\theta\|\to\infty$.</li>
+<li>Likelihood ratio: $\nabla\mathbb E_{p_\theta}[f]=\mathbb E_{p_\theta}[f\nabla\log p_\theta]$. It needs no derivative of $f$, and for trajectories the transition probabilities cancel.</li>
+<li>Three forms: total reward times all scores (REINFORCE), $\frac1{1-\gamma}\mathbb E[Q\nabla\log\pi]$, and $\frac1{1-\gamma}\mathbb E[A\nabla\log\pi]$ under $d_\mu^{\pi_\theta}$.</li>
+<li>Differentiating under the infinite sum is allowed because step $t$ contributes at most $\gamma^t(t+1)G$, uniformly near $\theta$. The REINFORCE form must be read as a limit in $N$ or with random termination: the infinite sum of scores itself diverges.</li>
+<li>No derivative of $d_\mu^{\pi_\theta}$ appears. The policy gradient theorem is the first-order part of the performance difference lemma.</li>
+<li>For the uniform policy on the running example, started in $w$, the gradient is $0.4633$ towards building in $w$ and $0.1600$ towards collecting in $h$, confirmed by finite differences.</li>
+</ul>

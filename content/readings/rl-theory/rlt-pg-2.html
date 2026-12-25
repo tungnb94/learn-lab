@@ -1,0 +1,127 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, the January 2022 draft, §11.2 with §11.2.1 and §11.2.2. Companions: CS234 (Winter 2026) <a href="https://web.stanford.edu/class/cs234/slides/lecture6post.pdf">lecture 6</a>, the part on baselines and the slides on step size (29-31), and §14.4-14.6 of Rao &amp; Jelvis, <a href="https://stanford.edu/~ashlearn/RLForFinanceBook/book.pdf"><em>Foundations of Reinforcement Learning with Applications in Finance</em></a>.</p>
+<p><strong>Notation.</strong> The tabular softmax policy is $\pi_\theta(a\mid s)=\exp(\theta_{s,a})/\sum_{a'}\exp(\theta_{s,a'})$, with score $\partial\log\pi_\theta(a\mid s)/\partial\theta_{s',a'}=\mathbf 1[s=s'](\mathbf 1[a=a']-\pi_\theta(a'\mid s))$, of norm at most $\sqrt2$. The direct parametrisation uses the probabilities $\pi(a\mid s)$ themselves. Write $g_t=\nabla\log\pi_\theta(a_t\mid s_t)$. As in an earlier lesson, $\pi_\theta(a\mid s)\gt0$ and scores are bounded by $G$ near each $\theta$.</p>
+
+<h3>The objective is not concave (§11.2)</h3>
+<p>Maximising a concave function is easy: every stationary point is a global maximum. (In terms of minimising $-V$, this is convexity.) The policy optimisation problem does not have this property.</p>
+<div class="thm"><p><strong>Lemma 11.5 (non-concavity).</strong> There is an MDP $M$ and a state $s$ for which $V^{\pi_\theta}(s)$ is not concave in $\theta$ under the softmax parametrisation, and $V^\pi(s)$ is not concave in $\pi$ under the direct parametrisation.</p></div>
+<p><strong>The picture.</strong> The source's figure shows five states and deterministic moves. From $s_1$, "up" ($a_1$) leads to $s_3$ and "right" ($a_2$) leads to $s_2$. From $s_2$, "up" ($a_1$) leads to $s_4$ and pays $r\gt0$; "right" ($a_2$) leads to $s_5$. Everything else pays $0$, and $s_3,s_4,s_5$ are absorbing. To collect the reward from $s_1$ the policy must go right first and up second.</p>
+<p><em>Proof.</em> The reward is collected at time $1$, with probability $\pi(a_2\mid s_1)\,\pi(a_1\mid s_2)$. So</p>
+$$V^\pi(s_1)=\gamma r\,xy,\qquad x=\pi(a_2\mid s_1),\quad y=\pi(a_1\mid s_2).\tag{1}$$
+<p>(Both drafts omit the factor $\gamma$; a positive constant changes nothing below.) Order the parameters as $(\theta_{s_1,a_1},\theta_{s_1,a_2},\theta_{s_2,a_1},\theta_{s_2,a_2})$ and take</p>
+$$\theta^{(1)}=(0,\log3,\log3,0),\qquad\theta^{(2)}=-\theta^{(1)},\qquad\theta^{(\mathrm{mid})}=\tfrac12(\theta^{(1)}+\theta^{(2)})=0.$$
+<table><thead><tr><th>Point</th><th>$x$</th><th>$y$</th><th>$V(s_1)/(\gamma r)$</th></tr></thead><tbody>
+<tr><td>$\theta^{(1)}$</td><td>3/4</td><td>3/4</td><td>9/16</td></tr>
+<tr><td>$\theta^{(2)}$</td><td>1/4</td><td>1/4</td><td>1/16</td></tr>
+<tr><td>$\theta^{(\mathrm{mid})}$</td><td>1/2</td><td>1/2</td><td>4/16</td></tr>
+</tbody></table>
+<p>The average of the end values is $\frac5{16}$, more than the value $\frac4{16}$ at the midpoint. A concave function would have it the other way round. This settles the softmax case.</p>
+<p>The 2022 draft's proof stops here, although its lemma also claims the direct case. (The 2026 draft states the result for the softmax only.) The same table proves the direct case. The point $(\frac12,\frac12)$ is the midpoint of $(\frac34,\frac34)$ and $(\frac14,\frac14)$ in the coordinates $(x,y)$ too, so the same inequality violates concavity in $\pi$. $\blacksquare$</p>
+<p><strong>Not convex either.</strong> Along the other diagonal, $(\frac34,\frac14)$ and $(\frac14,\frac34)$ both give $\frac3{16}$ while the midpoint gives $\frac4{16}$. The Hessian of $xy$ is $\begin{pmatrix}0&1\\1&0\end{pmatrix}$, with eigenvalues $\pm1$: a saddle.</p>
+<p><strong>Where the non-concavity comes from.</strong> A value is a sum over trajectories of <em>products</em> of action probabilities at successive states. Products couple the states. An earlier lesson solved the same MDP problem as a linear program in the occupancy measure $d(s,a)$, where the objective is linear and the feasible set is a polytope. So the difficulty belongs to the coordinates and not to the problem. This leaves hope that gradient ascent may still find a global optimum, which later lessons confirm under conditions.</p>
+
+<h3>Gradient ascent and convergence to stationary points (§11.2.1)</h3>
+<p>Without concavity the general guarantee is weaker: gradient ascent finds a point where the gradient is small. It needs one property.</p>
+<div class="thm"><p><strong>Definition (smoothness).</strong> $f:\mathbf R^d\to\mathbf R$ is $\beta$-smooth if $\|\nabla f(w)-\nabla f(w')\|\le\beta\|w-w'\|$ for all $w,w'$, in the Euclidean norm.</p></div>
+<p>For a twice differentiable $f$ this holds if all eigenvalues of the Hessian lie in $[-\beta,\beta]$. The consequence we use is a quadratic lower bound,</p>
+$$f(w+\delta)\ge f(w)+\nabla f(w)^T\delta-\tfrac\beta2\|\delta\|^2,\tag{2}$$
+<p>because $f(w+\delta)-f(w)-\nabla f(w)^T\delta=\int_0^1(\nabla f(w+u\delta)-\nabla f(w))^T\delta\,du\ge-\int_0^1\beta u\|\delta\|^2du$.</p>
+<p>Gradient ascent with a fixed step is $\theta_{t+1}=\theta_t+\eta\nabla V^{\pi_{\theta_t}}(\mu)$. Write $\pi^{(t)}=\pi_{\theta_t}$ and $V^{(t)}=V^{\pi_{\theta_t}}$.</p>
+<div class="thm"><p><strong>Lemma 11.6 (convergence to stationary points).</strong> Let $\Theta=\mathbf R^d$ and let $\theta\mapsto V^{\pi_\theta}(\mu)$ be $\beta$-smooth. With $\eta=1/\beta$, for every $T\ge1$,</p>
+$$\min_{t\lt T}\big\|\nabla V^{(t)}(\mu)\big\|^2\le\frac{2\beta\big(V^\star(\mu)-V^{(0)}(\mu)\big)}T.$$</div>
+<p><em>Proof.</em> (The 2022 draft cites this as standard; the 2026 draft gives this proof.) Put $\delta=\eta\nabla V^{(t)}(\mu)$ in (2). With $\eta=1/\beta$,</p>
+$$V^{(t+1)}(\mu)\ge V^{(t)}(\mu)+\Big(\eta-\frac{\beta\eta^2}2\Big)\|\nabla V^{(t)}(\mu)\|^2=V^{(t)}(\mu)+\frac1{2\beta}\|\nabla V^{(t)}(\mu)\|^2.\tag{3}$$
+<p>So every step improves the value, by at least $\frac1{2\beta}$ times the squared gradient. Sum over $t=0,\dots,T-1$. The left side telescopes to $V^{(T)}(\mu)-V^{(0)}(\mu)\le V^\star(\mu)-V^{(0)}(\mu)$, since no policy beats $V^\star$. Hence the $T$ squared gradients add up to at most $2\beta(V^\star(\mu)-V^{(0)}(\mu))$, and the smallest is at most the average. $\blacksquare$</p>
+<p>(The 2022 draft assumes that $V^{\pi_\theta}$ is bounded <em>below</em>. For ascent it is the upper bound that matters, and here it is automatic: $V\le\frac1{1-\gamma}$. The 2026 draft says bounded above.) The lemma promises a gradient of size $\epsilon$ after order $1/\epsilon^2$ steps, in any dimension. It does not say that the point found is good.</p>
+
+<h4>The softmax objective is smooth</h4>
+<p>The lemma assumes smoothness. For the softmax class it can be proved, with an explicit constant. Both drafts postpone this to the chapter on optimality, where the 2022 draft leaves it as an exercise and the 2026 draft assumes it.</p>
+<div class="thm"><p><strong>Result (smoothness of the softmax objective).</strong> For every $s_0$, and hence for every $\mu$, $\theta\mapsto V^{\pi_\theta}(\mu)$ is $\beta$-smooth with $\beta=\dfrac2{(1-\gamma)^3}$.</p></div>
+<p><em>Proof.</em> Fix $\theta$ and a unit vector $u$. It suffices to bound the second derivative of $\alpha\mapsto V^{\pi_{\theta+\alpha u}}(s_0)$, which is $u^T\nabla^2V\,u$. Primes denote derivatives in $\alpha$.</p>
+<p><em>The policy.</em> In state $s$ write $p_a$ for the probability of $a$ and $\bar u=\sum_ap_au_{s,a}$. The softmax formula gives $p_a'=p_a(u_{s,a}-\bar u)$. Differentiating again, with $\bar u'=\sum_ap_a'u_{s,a}=\operatorname{Var}_p(u_{s,\cdot})$, gives $p_a''=p_a\big[(u_{s,a}-\bar u)^2-\operatorname{Var}_p(u_{s,\cdot})\big]$. Since $\|u\|=1$, all $|u_{s,a}|\le1$, so $\operatorname{Var}_p(u_{s,\cdot})\le1$ and</p>
+$$\sum_a|p_a'|\le\sqrt{\operatorname{Var}_p(u_{s,\cdot})}\le1,\qquad\sum_a|p_a''|\le2\operatorname{Var}_p(u_{s,\cdot})\le2.\tag{4}$$
+<p><em>First derivative.</em> Differentiate $V=r^\pi+\gamma P^\pi V$. The terms with $p'$ combine into $h_1(s)=\sum_ap_a'\,Q(s,a)$, and $V'=(I-\gamma P^\pi)^{-1}h_1$. As $0\le Q\le\frac1{1-\gamma}$, (4) gives $\|h_1\|_\infty\le\frac1{1-\gamma}$. The matrix $(I-\gamma P^\pi)^{-1}=\sum_t\gamma^t(P^\pi)^t$ increases sup norms by at most $\frac1{1-\gamma}$, so $\|V'\|_\infty\le\frac1{(1-\gamma)^2}$.</p>
+<p><em>Second derivative.</em> Differentiate twice: $V''=(I-\gamma P^\pi)^{-1}h_2$ with</p>
+$$h_2(s)=\sum_ap_a''\,Q(s,a)+2\gamma\sum_ap_a'\sum_{s'}P(s'\mid s,a)V'(s').$$
+<p>By (4), $\|h_2\|_\infty\le\frac2{1-\gamma}+\frac{2\gamma}{(1-\gamma)^2}=\frac2{(1-\gamma)^2}$. One more factor $\frac1{1-\gamma}$ gives $|V''(s_0)|\le\frac2{(1-\gamma)^3}$. $\blacksquare$</p>
+<p>The cube has a clear origin: one effective horizon for the size of $Q$, one because a change of policy alters the future distribution, and one because it does so at every step.</p>
+<div class="ex"><p><strong>How loose are these bounds?</strong> On the running example, $\gamma=0.9$ gives $\beta=2000$. A numerical search over $\theta$ and over the start distributions $\delta_w,\delta_h$ and uniform found no Hessian eigenvalue larger than $0.61$ in absolute value. Start in $w$ from $\theta=0$ and use the safe step $\eta=1/\beta=0.0005$. Here $V^\star(w)-V^{(0)}(w)=1.1403$.</p>
+<table><thead><tr><th>$T$</th><th>$\min_{t\lt T}\|\nabla V^{(t)}\|^2$</th><th>Bound of Lemma 11.6</th><th>$V^{(T)}(w)$</th></tr></thead><tbody>
+<tr><td>100</td><td>0.465</td><td>45.6</td><td>5.048</td></tr>
+<tr><td>1,000</td><td>0.351</td><td>4.56</td><td>5.229</td></tr>
+<tr><td>10,000</td><td>0.054</td><td>0.456</td><td>5.899</td></tr>
+</tbody></table>
+<p>The guarantee is true and very pessimistic. The optimum is $6.164$, so ten thousand steps are not enough. Much larger steps work in this example, but the theorem no longer vouches for them.</p></div>
+
+<h3>Monte Carlo estimation and stochastic gradient ascent (§11.2.2)</h3>
+<p>Even for a known model the exact gradient may be expensive, since it needs $d_\mu^{\pi_\theta}$ and $Q^{\pi_\theta}$ for all states. If trajectories $\tau\sim\Pr_\mu^{\pi_\theta}$ can be sampled, an unbiased estimate of the gradient costs one trajectory. On a trajectory define the reward-to-go and the estimator</p>
+$$\widehat{Q^{\pi_\theta}}(s_t,a_t)=\sum_{t'=t}^\infty\gamma^{t'-t}r(s_{t'},a_{t'}),\qquad\widehat{\nabla V^{\pi_\theta}}(\mu)=\sum_{t=0}^\infty\gamma^t\,\widehat{Q^{\pi_\theta}}(s_t,a_t)\,\nabla\log\pi_\theta(a_t\mid s_t).\tag{5}$$
+<div class="thm"><p><strong>Lemma 11.7 (unbiased gradient estimate).</strong> $\mathbb E_{\tau\sim\Pr_\mu^{\pi_\theta}}\big[\widehat{\nabla V^{\pi_\theta}}(\mu)\big]=\nabla V^{\pi_\theta}(\mu)$.</p></div>
+<p><em>Proof.</em> The $t$-th term of (5) has norm at most $\gamma^tG/(1-\gamma)$ on every trajectory (bounded rewards, bounded scores, $\gamma\lt1$). The series therefore converges absolutely, and by dominated convergence the expectation may be taken term by term. For fixed $t$ condition on $(s_t,a_t)$. The score is then a constant and can be taken out:</p>
+$$\mathbb E\big[\gamma^t\widehat{Q^{\pi_\theta}}(s_t,a_t)g_t\big]=\gamma^t\,\mathbb E\big[\mathbb E[\widehat{Q^{\pi_\theta}}(s_t,a_t)\mid s_t,a_t]\,g_t\big]=\gamma^t\,\mathbb E\big[Q^{\pi_\theta}(s_t,a_t)g_t\big].$$
+<p>The second equality is the Markov property together with stationarity of $\pi_\theta$: from $(s_t,a_t)$ on, the trajectory is distributed like one started there at time $0$. Sum over $t$ and use the action value expression of the policy gradient theorem. $\blacksquare$</p>
+<p>Repeating "sample $\tau$ from the current policy, then set $\theta_{t+1}=\theta_t+\eta_t\widehat{\nabla V^{\pi_{\theta_t}}}(\mu)$" is stochastic gradient ascent. In the finance book, and in CS234 lecture 5, this is REINFORCE.</p>
+<p><strong>Infinite trajectories.</strong> Estimator (5) needs an infinite trajectory. If it is cut at $N$ steps, the estimate is unbiased for the gradient of the $N$-step objective, and an earlier lesson bounded the difference by $G\gamma^N\big(\frac{N+1}{1-\gamma}+\frac\gamma{(1-\gamma)^2}\big)$. For the softmax with $\gamma=0.9$, $N=115$ makes the bias at most $0.01$ and $N=139$ at most $0.001$. Alternatively, random termination with probability $1-\gamma$ per step removes the bias altogether, at the price of extra variance.</p>
+
+<h4>What stochastic gradients can promise</h4>
+<p>Lemma 11.8 of the 2022 draft bounds $\min_t\mathbb E\|\nabla V^{(t)}(\mu)\|^2$ by $\frac{2\beta(V^\star-V^{(0)})}T+\sqrt{\frac{2\sigma^2}T}$ and uses the step $\sqrt{2/(\beta T)}$ after an initial phase. This cannot be right as printed. Multiply all rewards by $c$. Then $V$, $\beta$ and $\sigma$ are multiplied by $c$, so the left side and the first term grow like $c^2$ but the second term only like $c$. The missing factor is $\beta(V^\star-V^{(0)})$ under the root. A direct check confirms that the printed bound fails for general smooth functions: for $f(\theta)=-\frac12\theta^2$ ($\beta=1$) with gradient noise of variance $\sigma^2=100$, $T=10^4$ and $\theta_0^2=0.2$, every iterate has $\mathbb E|f'(\theta_t)|^2\ge0.2$, while the printed bound is $0.141$. The 2026 draft has replaced the lemma by a correct one: for any constant step $\eta\le1/\beta$ the average of $\mathbb E\|\nabla V^{(t)}(\mu)\|^2$ over $t\lt T$ is at most $\frac{2(V^\star-V^{(0)})}{\eta T}+\beta\eta\sigma^2$. That is the middle line of the proof below. Here is a version with the step chosen, with proof; it is the standard result of Ghadimi &amp; Lan (<a href="https://arxiv.org/abs/1309.5549">arXiv 1309.5549</a>), which both drafts cite.</p>
+<div class="thm"><p><strong>Lemma 11.8, corrected (stochastic convergence to stationary points).</strong> Let $V^{\pi_\theta}(\mu)$ be $\beta$-smooth, let the estimate at each step be unbiased given the past, with $\mathbb E\|\widehat{\nabla V^{(t)}}-\nabla V^{(t)}\|^2\le\sigma^2$ given the past, and let $\Delta\gt0$ be a bound on $V^\star(\mu)-V^{(0)}(\mu)$. With the constant step $\eta=\min\big\{\frac1\beta,\sqrt{\frac{2\Delta}{\beta\sigma^2T}}\big\}$,</p>
+$$\min_{t\lt T}\mathbb E\big\|\nabla V^{(t)}(\mu)\big\|^2\le\frac{2\beta\Delta}T+2\sqrt{\frac{2\beta\Delta\,\sigma^2}T}.$$</div>
+<p><em>Proof.</em> Let $x_t=\nabla V^{(t)}(\mu)$ and $\hat x_t$ its estimate. Put $\delta=\eta\hat x_t$ in (2) and take the expectation given the past. Unbiasedness gives $\mathbb E[x_t^T\hat x_t]=\|x_t\|^2$ and $\mathbb E\|\hat x_t\|^2\le\|x_t\|^2+\sigma^2$. So</p>
+$$\mathbb E[V^{(t+1)}(\mu)]\ge V^{(t)}(\mu)+\Big(\eta-\frac{\beta\eta^2}2\Big)\|x_t\|^2-\frac{\beta\eta^2\sigma^2}2\ge V^{(t)}(\mu)+\frac\eta2\|x_t\|^2-\frac{\beta\eta^2\sigma^2}2,$$
+<p>using $\beta\eta\le1$. Take full expectations, sum over $t\lt T$ and divide by $\eta T/2$:</p>
+$$\min_{t\lt T}\mathbb E\|x_t\|^2\le\frac{2\Delta}{\eta T}+\beta\eta\sigma^2.$$
+<p>The first term falls with $\eta$ and the second rises. By the choice of $\eta$, $\frac1\eta\le\beta+\sqrt{\beta\sigma^2T/(2\Delta)}$, so the first term is at most $\frac{2\beta\Delta}T+\sqrt{2\beta\Delta\sigma^2/T}$. Since $\eta\le\sqrt{2\Delta/(\beta\sigma^2T)}$, the second is at most $\sqrt{2\beta\Delta\sigma^2/T}$. $\blacksquare$</p>
+<p>Once $T\gt2\beta\Delta/\sigma^2$ the noise term dominates. A gradient of norm $\epsilon$ then needs of order $\beta\Delta\sigma^2/\epsilon^4$ trajectories, against $\beta\Delta/\epsilon^2$ exact steps. The variance $\sigma^2$ enters proportionally, so halving it halves the data. Note also that the minimum is over expectations, and one cannot see which iterate attains it. Returning an iterate chosen uniformly at random achieves the same bound, since the proof bounds the average.</p>
+
+<h4>Baselines</h4>
+<p>In practice $\sigma^2$ is large. The simplest remedy subtracts a function of the state from the reward-to-go. Let $f:\mathcal S\to\mathbf R$, the <em>baseline</em>, be built from earlier data, typically as an estimate of $V^{\pi_\theta}(s)$. (The 2022 draft writes "an estimate of $V^{\pi_\theta}(\mu)$"; it must mean the function of $s$, and the 2026 draft writes $V^{\pi_\theta}(s_t)$.) Sample a new trajectory and use</p>
+$$\widehat{\nabla V^{\pi_\theta}}(\mu)=\sum_{t=0}^\infty\gamma^t\big(\widehat{Q^{\pi_\theta}}(s_t,a_t)-f(s_t)\big)\nabla\log\pi_\theta(a_t\mid s_t).\tag{6}$$
+<div class="thm"><p><strong>Lemma 11.9 (a baseline leaves the estimate unbiased).</strong> Let $f$ be bounded and possibly random, but independent of the trajectory $\tau$. Then the expectation of (6), over both $\tau$ and $f$, is $\nabla V^{\pi_\theta}(\mu)$.</p></div>
+<p><em>Proof.</em> Condition on $f$. By independence $\tau$ still has distribution $\Pr_\mu^{\pi_\theta}$, and $f$ is now a fixed function. For each $t$, condition further on $s_t$:</p>
+$$\mathbb E\big[f(s_t)g_t\mid s_t\big]=f(s_t)\sum_a\pi_\theta(a\mid s_t)\frac{\nabla\pi_\theta(a\mid s_t)}{\pi_\theta(a\mid s_t)}=f(s_t)\,\nabla\sum_a\pi_\theta(a\mid s_t)=f(s_t)\,\nabla1=0.$$
+<p>The terms $\gamma^tf(s_t)g_t$ are bounded by $\gamma^tG\sup|f|$, so by dominated convergence $\mathbb E[\sum_t\gamma^tf(s_t)g_t]=0$. Subtract this from Lemma 11.7. Then average over $f$. $\blacksquare$</p>
+<p>The 2026 draft states the lemma more generally: the number subtracted at step $t$ may depend on everything observed before $a_t$ is drawn, including the earlier part of the same trajectory. The proof is the same, conditioning on that history instead of on $s_t$.</p>
+<p>Two conditions did the work.</p>
+<ul>
+<li><strong>The baseline does not depend on the action.</strong> Otherwise $f$ could not be taken out of the sum over $a$.</li>
+<li><strong>It is independent of the trajectory it is used on.</strong> An extreme violation is to choose $f$ after seeing $\tau$ so that $f(s_t)=\widehat{Q^{\pi_\theta}}(s_t,a_t)$. Then (6) is identically zero, with zero variance and complete bias. A value function fitted to the same trajectories and then subtracted from them has a mild form of this defect.</li>
+</ul>
+
+<h4>How much variance is removed</h4>
+<div class="ex"><p><strong>Computed comparison.</strong> Running example, uniform policy ($\theta=0$), start in $w$, $\gamma=0.9$. The exact gradient has norm $0.6933$. Each row comes from 200,000 simulated trajectories of $200$ steps. "Total variance" is the sum of the variances of the four components, which is $\sigma^2$ for one trajectory. The last column is the number of trajectories to average for a root mean square error of $10\%$ of the gradient norm.</p>
+<table><thead><tr><th>Estimator</th><th>Total variance</th><th>Trajectories for 10%</th></tr></thead><tbody>
+<tr><td>$R(\tau)\sum_{t\lt N}g_t$, no use of time order</td><td>2,644</td><td>550,000</td></tr>
+<tr><td>Reward-to-go (5), no baseline</td><td>86</td><td>18,000</td></tr>
+<tr><td>Bad baseline $f=2V^{\pi_\theta}$</td><td>93</td><td>19,000</td></tr>
+<tr><td>Constant baseline $f=5$</td><td>5.3</td><td>1,100</td></tr>
+<tr><td>Baseline $f=V^{\pi_\theta}(s)$</td><td>2.5</td><td>530</td></tr>
+<tr><td>Exact $A^{\pi_\theta}(s_t,a_t)$ in place of the return</td><td>0.080</td><td>17</td></tr>
+</tbody></table>
+<p>All sample means agree with the exact gradient within their standard errors. Every row is unbiased; the cost differs by a factor of thirty thousand.</p></div>
+<ul>
+<li><strong>First row.</strong> Rewards that came before an action are multiplied by its score. They contribute zero mean and pure noise, and there are more of them the longer the trajectory: the variance is $648$, $1{,}317$, $2{,}644$ and $5{,}270$ for $N=50,100,200,400$. It grows without bound. This is the practical face of the divergent sum of scores in the REINFORCE formula.</li>
+<li><strong>Baselines.</strong> Rewards are nonnegative, so without a baseline every action taken is reinforced, and the comparison between actions comes only from averaging. A baseline near the typical return makes the sign meaningful. Even a constant of the right size removes most of the variance. A wrong one can add to it.</li>
+<li><strong>Last row.</strong> What remains after $f=V^{\pi_\theta}$ is mostly noise in the return itself. Replacing the return by a learned estimate of the advantage removes that too, but an estimate that is wrong introduces bias. This is the actor-critic trade-off, taken up with generalised advantage estimation in a later module.</li>
+</ul>
+
+<h4>Is $V^{\pi_\theta}$ the best baseline?</h4>
+<p>No, although it is close enough to be the usual choice. CS234 calls the expected return near optimal and sets up the minimisation. Consider a single term. Because the mean does not depend on $f$, minimising the variance means minimising $\mathbb E[\|g\|^2(\widehat Q-f(s))^2\mid s]$, a weighted least squares problem with solution</p>
+$$f^\star(s)=\frac{\mathbb E\big[\|\nabla\log\pi_\theta(a\mid s)\|^2\,\widehat Q\mid s\big]}{\mathbb E\big[\|\nabla\log\pi_\theta(a\mid s)\|^2\mid s\big]}.\tag{7}$$
+<p>It equals $V^{\pi_\theta}(s)$ when the score norm is the same for all actions, as for two equally likely actions. In general rare actions, which have large scores, get more weight.</p>
+<div class="ex"><p><strong>Two actions, one state.</strong> Let the policy play action 1 with probability $p$, with noiseless returns $q_1,q_2$. The component of the score along $\theta_1$ is $1-p$ for action 1 and $-p$ for action 2. Formula (7) gives $f^\star=(1-p)q_1+p\,q_2$: the weights of $V=pq_1+(1-p)q_2$, exchanged. With $f^\star$ the estimate is $(q_1-f^\star)(1-p)=p(1-p)(q_1-q_2)$ after action 1 and $(q_2-f^\star)(-p)=p(1-p)(q_1-q_2)$ after action 2. It is the same number: zero variance. Now take $q_1=1$, $q_2=0$, $p=0.9$. The true derivative is $0.09$. Without a baseline the variance is $0.9\cdot0.1^2-0.09^2=0.0009$. With $f=V=0.9$ it is $0.9\cdot0.01^2+0.1\cdot0.81^2-0.09^2=0.0576$, sixty-four times larger. The value function is a good default and not a theorem.</p></div>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>GRPO's group mean.</strong> GRPO (<a href="https://arxiv.org/abs/2402.03300">arXiv 2402.03300</a>) samples $K$ answers to one prompt and subtracts the mean reward of the group. That mean includes the answer's own reward, so Lemma 11.9 does not apply directly. The bias is simple, though. With independent answers, $\mathbb E[(R_i-\bar R)g_i]=(1-\frac1K)\,\mathbb E[R_ig_i]$, because the other answers are independent of $g_i$ and contribute zero. The direction is right and the length shrinks by $\frac{K-1}K$. The division by the group's standard deviation is a different matter: it reweights prompts and changes the objective.</p>
+<p><strong>PPO</strong> uses a learned value function in its advantage estimate and takes several steps on one batch. After the first step the data no longer come from the current policy, and the unbiasedness lemmas no longer hold exactly.</p>
+<p><strong>Financial data.</strong> The last column of the table is the part to worry about. The running example is small and its noise is mild, yet plain REINFORCE needs thousands of trajectories for <em>one</em> gradient, and new ones after each step. Daily returns have a mean far below their standard deviation, and there is one history. Baselines help most when much of the noise is common to all actions: subtracting the market's or a benchmark book's return on the same day is a baseline in this sense, and it is valid as long as your action does not affect it. If that leaves too much variance, an unbiased policy gradient is the wrong tool. A simpler model with some bias will do better.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>$V^{\pi_\theta}$ is neither concave nor convex in $\theta$ or in $\pi$, because it contains products of action probabilities. In occupancy measures the same problem is linear.</li>
+<li>For a $\beta$-smooth objective, gradient ascent with $\eta=1/\beta$ has $\min_{t\lt T}\|\nabla V^{(t)}\|^2\le2\beta(V^\star-V^{(0)})/T$. This is about stationary points, not optimality.</li>
+<li>The softmax objective is smooth with $\beta=2/(1-\gamma)^3$; in examples the real curvature is far smaller.</li>
+<li>Reward-to-go times score, summed with $\gamma^t$, is an unbiased gradient estimate. With variance $\sigma^2$ the rate drops to order $\sqrt{\beta\Delta\sigma^2/T}$; the 2022 draft's printed version of this bound has a missing factor, and the 2026 draft corrects it.</li>
+<li>Subtracting $f(s_t)$ keeps the estimate unbiased if $f$ does not depend on $a_t$ or on the trajectory it is used on.</li>
+<li>In the running example, time order reduces the variance from thousands to $86$ and the baseline $V^{\pi_\theta}$ to $2.5$. The variance-minimising baseline weights returns by squared score norms and is not $V^{\pi_\theta}$ in general.</li>
+</ul>

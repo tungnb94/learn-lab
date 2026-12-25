@@ -1,0 +1,142 @@
+<p>This lesson covers the opening of Chapter 13 and §13.1–13.2 of Agarwal, Jiang, Kakade and Sun, <a href="https://rltheorybook.github.io/rltheorybook_AJKS_V3.pdf"><em>Reinforcement Learning: Theory and Algorithms</em></a> (AJKS, draft of 31 January 2022, called "the source" or "the 2022 draft"). In the <a href="https://rltheorybook.github.io/rltheorybook_ABJKS.pdf">newer draft of 27 June 2026</a> the same material is §11.1–11.2. Companion: Rao and Jelvis, <a href="https://stanford.edu/~ashlearn/RLForFinanceBook/book.pdf"><em>Foundations of Reinforcement Learning with Applications in Finance</em></a> (the CME 241 book), §14.7 and §14.8.1, which reaches the same two lemmas from the actor-critic side.</p>
+
+<h3>Policy classes that do not contain everything (Chapter 13, introduction)</h3>
+<p>Earlier lessons gave every pair $(s,a)$ its own parameter. From here on a policy comes from a parametric family</p>
+$$\Pi=\{\pi_\theta\mid\theta\in\mathbf R^d\},$$
+<p>usually with $d\ll|\mathcal S||\mathcal A|$. The family need not contain an optimal policy, and it need not contain every randomised policy. The problem is still $\max_\theta V^{\pi_\theta}(\rho)$ for a given start distribution $\rho$, but the target changes. A result is called <em>agnostic</em> if it compares the output with the best policy in $\Pi$, or with any fixed comparison policy, without assuming that $\pi^\star\in\Pi$.</p>
+<p>The algorithm is the natural policy gradient (NPG) of an earlier module:</p>
+$$\theta\leftarrow\theta+\eta\,F_\rho(\theta)^\dagger\nabla_\theta V^{\pi_\theta}(\rho),\qquad F_\rho(\theta)=\mathbb E_{s\sim d_\rho^{\pi_\theta}}\mathbb E_{a\sim\pi_\theta(\cdot\mid s)}\big[\nabla_\theta\log\pi_\theta(a\mid s)\,\nabla_\theta\log\pi_\theta(a\mid s)^\top\big].\tag{1}$$
+<p>$F_\rho(\theta)$ is the Fisher information of the policy, averaged over visited states, and $\dagger$ is the Moore–Penrose pseudoinverse. Three facts are used below. Throughout, $\pi_\theta(a\mid s)\gt0$ and $\theta\mapsto\log\pi_\theta(a\mid s)$ is differentiable. For simplicity $\mathcal S$ and $\mathcal A$ are finite; the source allows infinite ones, and the arguments are the same whenever the second moments below are finite.</p>
+<ul>
+<li><strong>Policy gradient theorem</strong> (Theorem 11.4, advantage form): $$\nabla_\theta V^{\pi_\theta}(\rho)=\frac1{1-\gamma}\mathbb E_{s\sim d_\rho^{\pi_\theta}}\mathbb E_{a\sim\pi_\theta(\cdot\mid s)}[A^{\pi_\theta}(s,a)\nabla_\theta\log\pi_\theta(a\mid s)].$$</li>
+<li><strong>Scores have mean zero</strong>: $\sum_a\pi_\theta(a\mid s)\nabla_\theta\log\pi_\theta(a\mid s)=\nabla_\theta\sum_a\pi_\theta(a\mid s)=0$ for every $s$.</li>
+<li><strong>Advantages have mean zero</strong>: $\sum_a\pi_\theta(a\mid s)A^{\pi_\theta}(s,a)=0$ for every $s$.</li>
+</ul>
+<p>The central idea of the chapter is that (1) is a least-squares regression in disguise. The residual of that regression measures what the policy class cannot express, and it is the quantity that enters the performance bounds of the next lesson.</p>
+
+<h3>Compatible function approximation and the NPG (§13.1)</h3>
+<p>Fix $\theta$ and write $\mathbb E[\cdot]$ for the expectation over $s\sim d_\rho^{\pi_\theta}$, $a\sim\pi_\theta(\cdot\mid s)$. Write $x(s,a)=\nabla_\theta\log\pi_\theta(a\mid s)\in\mathbf R^d$ for the score.</p>
+<div class="thm"><p><strong>Definition (compatible function approximation).</strong> Regress the advantage on the score:</p>
+$$w^\star\in\operatorname*{argmin}_{w\in\mathbf R^d}\ \mathbb E\big[(A^{\pi_\theta}(s,a)-w\cdot x(s,a))^2\big],\qquad \widehat A^{\pi_\theta}(s,a):=w^\star\cdot x(s,a).\tag{2}$$
+<p>The minimum value is the <em>compatible function approximation error</em>.</p></div>
+<p>The word "compatible" refers to the features. They are not chosen by the user. The policy class dictates them.</p>
+<div class="thm"><p><strong>Lemma 13.1.</strong> The policy gradient does not change when the true advantage is replaced by its best linear predictor:</p>
+$$\nabla_\theta V^{\pi_\theta}(\rho)=\frac1{1-\gamma}\,\mathbb E\big[\widehat A^{\pi_\theta}(s,a)\,\nabla_\theta\log\pi_\theta(a\mid s)\big].$$</div>
+<p><em>Proof.</em> The objective in (2) is a convex quadratic in $w$, bounded below by zero, so a minimiser exists. At any minimiser the gradient vanishes:</p>
+$$\mathbb E\big[(A^{\pi_\theta}(s,a)-w^\star\cdot x(s,a))\,x(s,a)\big]=0.\tag{3}$$
+<p>So $\mathbb E[A^{\pi_\theta}x]=\mathbb E[\widehat A^{\pi_\theta}x]$. Divide by $1-\gamma$. The left side is the policy gradient by Theorem 11.4. $\blacksquare$</p>
+<p><strong>Geometry.</strong> On functions of $(s,a)$ use the inner product $\langle f,g\rangle=\mathbb E[fg]$. The functions $w\cdot x(s,a)$ form a subspace, the directions in which the policy can move. $\widehat A$ is the orthogonal projection of $A$ on that subspace, and (3) says that the residual is orthogonal to it. Pythagoras gives the variance decomposition of a regression through the origin:</p>
+$$\mathbb E[A^2]=\mathbb E[\widehat A^2]+\mathbb E[(A-\widehat A)^2].\tag{4}$$
+<p>The gradient sees the first part only. The second part is improvement that is available in the MDP and that this class cannot reach to first order.</p>
+<p><strong>What it says about critics.</strong> Suppose a learned function $f(s,a)$ is used in place of $A^{\pi_\theta}$. The resulting gradient is exact if and only if $\mathbb E[(A^{\pi_\theta}-f)x]=0$. A critic need not be accurate for this. Its error must be orthogonal to the scores. A critic that is linear in the scores and fitted to its least-squares optimum has the property automatically. A critic with other features, or one stopped before convergence, generally does not, and it biases the gradient. The CME 241 book states the result as Theorem 14.7.1 in this form, for a critic whose gradient in $w$ equals the score, and notes that practice usually updates critic and actor together and gives up exactness.</p>
+<div class="thm"><p><strong>The target may be shifted by a baseline.</strong> For any function $b(s)$, regressing $Q^{\pi_\theta}(s,a)-b(s)$ on the scores has the same minimisers as (2).</p></div>
+<p><em>Proof.</em> The normal equations are $\mathbb E[xx^\top]w=\mathbb E[(\text{target})\,x]$. Changing the target from $A^{\pi_\theta}$ to $Q^{\pi_\theta}-b=A^{\pi_\theta}+(V^{\pi_\theta}-b)$ adds $\mathbb E_s[(V^{\pi_\theta}(s)-b(s))\,\mathbb E_a[x(s,a)]]=0$ to the right side. $\blacksquare$</p>
+<p>So a regression on scores needs no advantage estimates. Unbiased samples of $Q^{\pi_\theta}$ will do. The minimum value does change, by $\mathbb E[(V^{\pi_\theta}-b)^2]$. (The source does not state this result.)</p>
+
+<h4>The regression coefficient is the NPG direction</h4>
+<div class="thm"><p><strong>Lemma 13.2.</strong> A vector $w$ minimises (2) if and only if</p>
+$$F_\rho(\theta)\,w=(1-\gamma)\nabla_\theta V^{\pi_\theta}(\rho).\tag{5}$$
+<p>The minimiser of smallest Euclidean norm, $w^\star_{\min}$, satisfies</p>
+$$F_\rho(\theta)^\dagger\nabla_\theta V^{\pi_\theta}(\rho)=\frac1{1-\gamma}\,w^\star_{\min}.\tag{6}$$</div>
+<p>The 2022 draft writes (6) for "a minimiser" $w^\star$; the 2026 draft (Lemma 11.2) has the version with the smallest norm. When $F_\rho(\theta)$ is singular the older wording claims too much: there are infinitely many minimisers and only the one of smallest norm equals the left side. The tabular softmax is always singular, because adding a constant to all parameters of one state changes nothing. The distinction turns out to be harmless, but this needs an argument, given after the proof.</p>
+<p><em>Proof.</em> Since $w\cdot x$ is a number, $(w\cdot x)x=xx^\top w$, and (3) reads $\mathbb E[A^{\pi_\theta}x]=\mathbb E[xx^\top]w=F_\rho(\theta)w$. By the policy gradient theorem the left side is $(1-\gamma)\nabla_\theta V^{\pi_\theta}(\rho)$. A convex quadratic is minimised exactly where its gradient vanishes, so (5) characterises the minimisers. For (6), let $w$ be any solution of (5) and multiply by $F^\dagger$: $(1-\gamma)F^\dagger\nabla V=F^\dagger Fw$. The matrix $F^\dagger F$ is the orthogonal projector on the range of $F^\top=F$. So $F^\dagger Fw$ is $w$ with its component in $\ker F$ removed. The solutions of (5) are $w+\ker F$, and the one without a kernel component has the smallest norm. $\blacksquare$</p>
+<div class="thm"><p><strong>Which minimiser is used does not matter to first order.</strong> If $v\in\ker F_\rho(\theta)$, then $v\cdot\nabla_\theta\log\pi_\theta(a\mid s)=0$ for every action $a$ and every state with $d_\rho^{\pi_\theta}(s)\gt0$.</p></div>
+<p><em>Proof.</em> $0=v^\top Fv=\mathbb E[(v\cdot x(s,a))^2]$. A nonnegative function with zero mean vanishes wherever the weight $d_\rho^{\pi_\theta}(s)\pi_\theta(a\mid s)$ is positive, and $\pi_\theta(a\mid s)\gt0$. $\blacksquare$</p>
+<p>Adding $v$ to the direction leaves the first derivative of every visited $\log\pi_\theta(a\mid s)$ unchanged. For the log-linear class below the whole update is unchanged, not only its first derivative. In states that are never visited the choice can matter, and the regression carries no information there. (This null-space result is not in the source.)</p>
+<p>Update (1) can therefore be written</p>
+$$\theta\leftarrow\theta+\frac{\eta}{1-\gamma}\,w^\star,\qquad w^\star\text{ from the regression (2) at the current }\theta.$$
+<p>The Fisher matrix need not be formed or inverted. Any least-squares solver will do, and samples of $(s,a)$ with estimates of $Q^{\pi_\theta}(s,a)$ or $A^{\pi_\theta}(s,a)$ are enough.</p>
+<div class="thm"><p><strong>Rate of improvement.</strong> Along the NPG direction the directional derivative of the value is</p>
+$$\nabla_\theta V^{\pi_\theta}(\rho)^\top F_\rho(\theta)^\dagger\nabla_\theta V^{\pi_\theta}(\rho)=\frac{\mathbb E[\widehat A^{\pi_\theta}(s,a)^2]}{(1-\gamma)^2}.$$
+<p>So $\nabla_\theta V^{\pi_\theta}(\rho)=0$ if and only if $\widehat A^{\pi_\theta}=0$ on all visited pairs.</p></div>
+<p><em>Proof.</em> By (5) and (6) the left side is $\frac{1}{(1-\gamma)^2}(w^\star)^\top Fw^\star=\frac1{(1-\gamma)^2}\mathbb E[(w^\star\cdot x)^2]$. If the gradient is zero this is zero, so $\widehat A=0$ wherever the weight is positive. If $\widehat A=0$ on visited pairs, Lemma 13.1 gives a zero gradient. $\blacksquare$</p>
+<p>A stationary point is therefore a policy whose advantages are orthogonal to every direction the class offers. The advantages themselves may be large. (The source does not state this rate; it follows from its two lemmas.)</p>
+
+<h4>One knob for two states</h4>
+<div class="ex"><p><strong>The running example with a class that is too small.</strong> Recall $\gamma=0.9$, states $w$ (weak) and $h$ (strong), actions $a$ (collect) and $b$ (build). The optimal policy builds in $w$ and collects in $h$, with $V^\star=(6.1644,7.5342)$. Let the class have a single parameter:</p>
+$$\pi_\theta(b\mid w)=\pi_\theta(b\mid h)=p=\frac{e^\theta}{1+e^\theta}.$$
+<p>The same probability of building must be used in both states. Start in $h$. The score is $x(s,b)=1-p$ and $x(s,a)=-p$, in either state.</p>
+<p><em>The regression by hand.</em> Let $\Delta_s=Q^{\pi_\theta}(s,b)-Q^{\pi_\theta}(s,a)$. With two actions, $A^{\pi_\theta}(s,b)=(1-p)\Delta_s$ and $A^{\pi_\theta}(s,a)=-p\Delta_s$, that is, $A^{\pi_\theta}(s,a)=\Delta_s\,x(s,a)$. In each state the advantage is an exact multiple of the score, but the multiple differs between states. The variance of the score is $p(1-p)$ in both states, so least squares returns the visit-weighted average:</p>
+$$w^\star=\sum_sd_h^{\pi_\theta}(s)\,\Delta_s.$$
+<p><em>At $p=0.9$.</em> The policy is mostly in the strong state: $d_h^{\pi_\theta}=(0.0344,0.9656)$. The gaps are $\Delta_w=0.2249$ and $\Delta_h=-0.1901$. So $w^\star=0.0344\cdot0.2249-0.9656\cdot0.1901=-0.1758$: build less. Formula (5) gives the gradient $\frac{1}{1-\gamma}F\,w^\star=10\cdot0.09\cdot(-0.1758)=-0.1582$, and a finite difference of the exact value function gives the same number. In (4), $\mathbb E[A^2]=0.00330$ and the residual is $0.00051$. The regression explains $84\%$.</p>
+<p><em>At $p=0.5$.</em> Now $d_h^{\pi_\theta}=(0.2169,0.7831)$, $\Delta_w=0.4048$, $\Delta_h=-0.1181$, and the two contributions almost cancel: $w^\star=0.0878-0.0925=-0.0047$. Here $\mathbb E[A^2]=0.0116$ and practically all of it is residual (the regression explains $0.05\%$). Large advantages are available in both states. They call for opposite moves, and the class has one knob.</p>
+<p><em>Where NPG ends.</em> With rescaled step $\eta=1$ from $p=0.5$, the iterates settle at $p=0.4923$, which a direct search confirms as the best policy in the class for start state $h$. Its value there is $6.5905$ against $V^\star(h)=7.5342$. An agnostic guarantee can promise the first number and not the second.</p></div>
+
+<h3>Examples: NPG and Q-NPG (§13.2)</h3>
+<p>The classes used in practice have softmax form</p>
+$$\pi_\theta(a\mid s)=\frac{\exp(f_\theta(s,a))}{\sum_{a'\in\mathcal A}\exp(f_\theta(s,a'))},\tag{7}$$
+<p>with $f_\theta$ differentiable in $\theta$. The tabular softmax is $f_\theta(s,a)=\theta_{s,a}$. The two cases of interest are $f_\theta$ linear in $\theta$ and $f_\theta$ a neural network.</p>
+<div class="thm"><p><strong>Score of a softmax class.</strong> For (7), $\ \nabla_\theta\log\pi_\theta(a\mid s)=\nabla_\theta f_\theta(s,a)-\mathbb E_{a'\sim\pi_\theta(\cdot\mid s)}[\nabla_\theta f_\theta(s,a')]$.</p></div>
+<p><em>Proof.</em> $\log\pi_\theta(a\mid s)=f_\theta(s,a)-\log\sum_{a'}e^{f_\theta(s,a')}$. The gradient of the second term is $\sum_{a'}\frac{e^{f_\theta(s,a')}}{\sum_{a''}e^{f_\theta(s,a'')}}\nabla_\theta f_\theta(s,a')$, which is the stated average. $\blacksquare$</p>
+
+<h3>Log-linear policies and soft policy iteration (§13.2.1)</h3>
+<p>Let $\phi_{s,a}\in\mathbf R^d$ be a feature vector for each pair and $f_\theta(s,a)=\theta\cdot\phi_{s,a}$. The score is the feature vector centred within the state:</p>
+$$\nabla_\theta\log\pi_\theta(a\mid s)=\overline\phi^{\,\theta}_{s,a}:=\phi_{s,a}-\mathbb E_{a'\sim\pi_\theta(\cdot\mid s)}[\phi_{s,a'}].$$
+<p>For a general policy $\pi$ write $\overline\phi^{\,\pi}$ for the same centring with $\pi$. By Lemma 13.2, with the step size rescaled so that it absorbs $1/(1-\gamma)$,</p>
+$$\textbf{NPG:}\quad\theta\leftarrow\theta+\eta w_\star,\qquad w_\star\in\operatorname*{argmin}_w\ \mathbb E_{s\sim d_\rho^{\pi_\theta},a\sim\pi_\theta(\cdot\mid s)}\Big[\big(A^{\pi_\theta}(s,a)-w\cdot\overline\phi^{\,\theta}_{s,a}\big)^2\Big].\tag{8}$$
+<p>The regression is solved again at every step, because the target, the features and the weights all depend on $\theta$. The variant called Q-NPG regresses the action value on the raw features:</p>
+$$\textbf{Q-NPG:}\quad\theta\leftarrow\theta+\eta w_\star,\qquad w_\star\in\operatorname*{argmin}_w\ \mathbb E_{s\sim d_\rho^{\pi_\theta},a\sim\pi_\theta(\cdot\mid s)}\Big[\big(Q^{\pi_\theta}(s,a)-w\cdot\phi_{s,a}\big)^2\Big].\tag{9}$$
+<p>Nothing is centred in (9), and $Q^{\pi_\theta}$ does not average to zero over actions.</p>
+
+<h4>The same updates written on policies</h4>
+<div class="thm"><p><strong>Soft policy iteration form.</strong> For the log-linear class, $\theta\leftarrow\theta+\eta w$ is the same as</p>
+$$\pi(a\mid s)\leftarrow\frac{\pi(a\mid s)\exp(\eta\,w\cdot\phi_{s,a})}{Z_s}=\frac{\pi(a\mid s)\exp(\eta\,w\cdot\overline\phi^{\,\pi}_{s,a})}{Z'_s},\tag{10}$$
+<p>where $Z_s$ and $Z'_s$ normalise. In particular the update does not change if $\phi_{s,a}$ is replaced by $\phi_{s,a}+c_s$ for any vector $c_s$ that depends on $s$ only.</p></div>
+<p><em>Proof.</em> $\exp((\theta+\eta w)\cdot\phi_{s,a})=\exp(\theta\cdot\phi_{s,a})\exp(\eta w\cdot\phi_{s,a})$, and $\exp(\theta\cdot\phi_{s,a})$ equals $\pi_\theta(a\mid s)$ times a factor that depends on $s$ only. Normalising removes that factor. Adding $c_s$ multiplies every action's weight in state $s$ by $e^{\eta w\cdot c_s}$, which normalising also removes. The centred form is the case $c_s=-\mathbb E_{a'\sim\pi}[\phi_{s,a'}]$. $\blacksquare$</p>
+<p>(The two displays of this form in the 2022 draft omit $\eta$ in the exponent. The 2026 draft has it.)</p>
+<p>Policy iteration puts all probability on the best action according to $Q^\pi$. Update (10) multiplies the odds by the exponential of a fitted value. For large $\eta$ it approaches the greedy policy of the fitted function, for small $\eta$ it moves slowly. In the tabular case $\phi_{s,a}$ is the unit vector of the pair $(s,a)$. The regression in (8) is then exact on visited states, $w_\star\cdot\overline\phi^{\,\pi}_{s,a}=A^\pi(s,a)$, and (10) is the multiplicative update of Lemma 12.6 in an earlier module, again with $1/(1-\gamma)$ absorbed in $\eta$.</p>
+<p>The null-space question for (6) is also settled here. If $v\in\ker F_\rho(\theta)$, then $v\cdot\phi_{s,a}$ does not depend on $a$ in visited states, so adding $v$ to $w$ does not change (10) there.</p>
+
+<h4>When are NPG and Q-NPG the same?</h4>
+<p>The 2022 draft remarks that the two algorithms are equivalent if the compatible function approximation error is zero. With the error defined by (2), as in §13.1, this is not correct. The 2026 draft leaves the remark out. The condition must be placed on the regression of $Q$.</p>
+<div class="thm"><p><strong>Equivalence, corrected.</strong> If the minimum in the Q-NPG regression (9) is zero, NPG and Q-NPG make the same policy update in every visited state. A zero minimum in the NPG regression (8) does not suffice.</p></div>
+<p><em>Proof.</em> If the minimum in (9) is zero, then $Q^\pi(s,a)=w\cdot\phi_{s,a}$ in visited states. Average over $a\sim\pi(\cdot\mid s)$ and subtract: $A^\pi(s,a)=w\cdot\overline\phi^{\,\pi}_{s,a}$. So the same $w$ has zero error in (8), and by the null-space remark every minimiser of (8) gives the same update as $w$. The next example proves the second claim. $\blacksquare$</p>
+<div class="ex"><p><strong>Two knobs, zero NPG error, and Q-NPG goes to the wrong policy.</strong> Give each state its own parameter: $\phi_{w,b}=(1,0)$, $\phi_{h,b}=(0,1)$ and $\phi_{w,a}=\phi_{h,a}=0$. The class contains every policy with positive probabilities, and $A^\pi(s,a)=\Delta_s\,\overline\phi^{\,\pi}_{s,a}$ in the relevant coordinate, so the error in (8) is zero for every $\pi$.</p>
+<ul>
+<li><em>NPG.</em> The coefficients are $w_\star=(\Delta_w,\Delta_h)$, the differences $Q^\pi(s,b)-Q^\pi(s,a)$.</li>
+<li><em>Q-NPG.</em> The feature is zero for action $a$, so those observations have no influence, and the fit to action $b$ alone gives $w_\star=(Q^\pi(w,b),Q^\pi(h,b))$. Action values are positive here. Both logits rise at every step, whatever the value of action $a$.</li>
+</ul>
+<p>From $\pi(b\mid w)=\pi(b\mid h)=0.5$ with $\eta=1$, started in $h$:</p>
+<table><thead><tr><th>Step</th><th>NPG: $\pi(b\mid w),\ \pi(b\mid h)$</th><th>$V(h)$</th><th>Q-NPG: $\pi(b\mid w),\ \pi(b\mid h)$</th><th>$V(h)$</th></tr></thead><tbody>
+<tr><td>0</td><td>0.500, 0.500</td><td>6.5904</td><td>0.500, 0.500</td><td>6.5904</td></tr>
+<tr><td>1</td><td>0.600, 0.471</td><td>6.7008</td><td>0.995, 0.999</td><td>6.0030</td></tr>
+<tr><td>10</td><td>0.965, 0.186</td><td>7.2865</td><td>1.000, 1.000</td><td>6.0000</td></tr>
+<tr><td>50</td><td>1.000, 0.000</td><td>7.5337</td><td>1.000, 1.000</td><td>6.0000</td></tr>
+</tbody></table>
+<p>NPG tends to the optimal policy. Q-NPG tends to $(b,b)$: since $Q^\pi(h,b)\ge0.6$ and $Q^\pi(w,b)\ge0.9\cdot0.5\cdot0.6$ for every $\pi$, both logits grow without bound.</p></div>
+<p>This does not contradict the guarantee for Q-NPG in the next lesson. That guarantee charges for the error in fitting $Q$, and here the fitted value of action $a$ is zero while the true one starts at $4.8$ in $w$ and $6.6$ in $h$. The cause is a missing intercept. Update (10) is unaffected by $\phi_{s,a}\to\phi_{s,a}+c_s$, but regression (9) is not. Two feature maps that define the same policy class can therefore give different Q-NPG algorithms. For the one-knob class at $p=0.9$, the features $(\phi_a,\phi_b)=(0,1)$ give $w_\star=6.13$ and $(-\tfrac12,\tfrac12)$ give $w_\star=9.78$. NPG gives $-0.176$ for both. A repair makes the relation exact.</p>
+<div class="thm"><p><strong>State intercepts turn Q-NPG into NPG.</strong> Consider the regression with a free intercept for each state,</p>
+$$\min_{w,\,b}\ \mathbb E\big[(Q^\pi(s,a)-b(s)-w\cdot\phi_{s,a})^2\big].$$
+<p>Its minimisers $w$ are exactly those of the NPG regression (8).</p></div>
+<p><em>Proof.</em> For fixed $w$, each $b(s)$ appears only in the terms of state $s$, and the best value is the conditional mean $b(s)=\mathbb E_{a\sim\pi}[Q^\pi(s,a)-w\cdot\phi_{s,a}]=V^\pi(s)-w\cdot\mathbb E_{a\sim\pi}[\phi_{s,a}]$. Substitute it. The residual becomes $A^\pi(s,a)-w\cdot\overline\phi^{\,\pi}_{s,a}$. $\blacksquare$</p>
+<p>This is the Frisch–Waugh theorem with state fixed effects, and it is not in the source. It says that NPG is Q-NPG with a perfect state-dependent baseline. Adding the state indicators to $\phi$ leaves the policy class unchanged, since they cancel in the softmax. With many states one uses a parametric $b(s)$ instead, which is a value network.</p>
+
+<h3>Neural policies (§13.2.2)</h3>
+<p>Let $f_\theta$ in (7) be a neural network with parameters $\theta\in\mathbf R^d$. The score is the centred network gradient</p>
+$$g_\theta(s,a)=\nabla_\theta f_\theta(s,a)-\mathbb E_{a'\sim\pi_\theta(\cdot\mid s)}[\nabla_\theta f_\theta(s,a')],$$
+<p>and the two updates are (8) and (9) with $g_\theta$ and $\nabla_\theta f_\theta$ as features:</p>
+$$\textbf{NPG:}\quad\theta\leftarrow\theta+\eta w_\star,\qquad w_\star\in\operatorname*{argmin}_w\ \mathbb E_{s\sim d_\rho^{\pi_\theta},a\sim\pi_\theta(\cdot\mid s)}\big[(A^{\pi_\theta}(s,a)-w\cdot g_\theta(s,a))^2\big],$$
+$$\textbf{Q-NPG:}\quad\theta\leftarrow\theta+\eta w_\star,\qquad w_\star\in\operatorname*{argmin}_w\ \mathbb E_{s\sim d_\rho^{\pi_\theta},a\sim\pi_\theta(\cdot\mid s)}\big[(Q^{\pi_\theta}(s,a)-w\cdot\nabla_\theta f_\theta(s,a))^2\big].$$
+<p>The regression is still linear, in $w$, however nonlinear the network is. What is lost is the exact form (10). If $f_\theta$ is twice continuously differentiable,</p>
+$$\log\frac{\pi_{\theta+\eta w}(a\mid s)}{\pi_\theta(a\mid s)}=\eta\,w\cdot g_\theta(s,a)+O(\eta^2),\tag{11}$$
+<p>so the update is a multiplicative-weights step to first order only. For log-linear policies the second-order term comes from the normalisation alone. For a network it also contains the curvature of $f_\theta$. This is why the analysis in the next lesson assumes that $\log\pi_\theta$ is smooth in $\theta$, and why practical algorithms limit the step.</p>
+<table><thead><tr><th>Class</th><th>Features for NPG</th><th>Step on policies</th><th>Error in (2)</th></tr></thead><tbody>
+<tr><td>Tabular softmax</td><td>Centred unit vectors</td><td>$\pi\,e^{\eta A^\pi}/Z$, exact</td><td>0</td></tr>
+<tr><td>Log-linear</td><td>$\overline\phi^{\,\theta}_{s,a}$</td><td>$\pi\,e^{\eta w\cdot\phi}/Z$, exact</td><td>Part of $A^\pi$ outside the span of $\overline\phi^{\,\theta}$</td></tr>
+<tr><td>Neural</td><td>$g_\theta(s,a)$</td><td>As log-linear, to first order in $\eta$</td><td>Part of $A^\pi$ outside the span of $g_\theta$ at the current $\theta$</td></tr>
+</tbody></table>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Read the regression as a cross-sectional regression.</strong> States play the part of dates and actions the part of assets. The advantage is the return in excess of what the policy already earns at that date. NPG regresses it, with state fixed effects, on the exposures the policy can change. $\widehat A$ is the part of the opportunity that the parametrisation can express, and the compatible error is the part lost to constraints. In the one-knob example a rule that must use the same trading speed in all regimes sees almost no gradient at $p=0.5$, although each regime on its own calls for a clear change. A flat gradient is evidence about the class as much as about the policy. Checking $\mathbb E[\widehat A^2]/\mathbb E[A^2]$, or simply the average advantage within known regimes, separates the two.</p>
+<p><strong>Intercepts matter.</strong> Leaving out the baseline in a value-based update is the same mistake as regressing total returns on a characteristic without a date effect. The coefficient then reflects the level of the market.</p>
+<p><strong>Sampling.</strong> With $N$ sampled pairs the empirical Fisher matrix has rank at most $N$. For a network with more parameters than samples the regression is underdetermined, and the solution depends on the ridge term or on how many conjugate-gradient steps are taken. TRPO, treated in a later lesson, solves (5) in this way with a limited number of steps. In such a setting the damping is part of the algorithm.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The score $\nabla_\theta\log\pi_\theta(a\mid s)$ is the feature vector that belongs to a policy class. Regressing $A^{\pi_\theta}$ on it gives $\widehat A^{\pi_\theta}$, and replacing $A$ by $\widehat A$ leaves the policy gradient unchanged (Lemma 13.1).</li>
+<li>The regression coefficient is the NPG direction up to the factor $1/(1-\gamma)$ (Lemma 13.2). With a singular Fisher matrix the pseudoinverse picks the minimiser of smallest norm. All minimisers change visited action probabilities equally to first order, and exactly equally for log-linear classes.</li>
+<li>$\mathbb E[A^2]=\mathbb E[\widehat A^2]+$ compatible error. The first term is the rate of improvement (times $(1-\gamma)^2$). The second is what the class cannot express. A gradient of zero means $\widehat A=0$, not $A=0$.</li>
+<li>For log-linear policies NPG and Q-NPG are soft policy iteration: multiply $\pi(a\mid s)$ by $\exp(\eta w_\star\cdot\phi_{s,a})$ and normalise. For neural policies this holds to first order.</li>
+<li>NPG and Q-NPG coincide when $Q^\pi$ is exactly linear in the features. Zero error in the advantage regression alone is not enough. With a free intercept per state the two regressions have the same coefficients.</li>
+</ul>

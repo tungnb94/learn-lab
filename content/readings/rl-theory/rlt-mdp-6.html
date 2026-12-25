@@ -1,0 +1,145 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, the January 2022 draft, §1.3.4, in the source's notation. $\mathcal S$ and $\mathcal A$ are finite and $\gamma\lt1$ throughout.</p>
+
+<h3>The linear programming approach (§1.3.4)</h3>
+<p>Value iteration and policy iteration work through the Bellman equation. The same problem can be written as a linear program. This gives an algorithm with a different kind of runtime guarantee. It also gives a dual problem whose variables, the discounted visit frequencies, turn a policy optimisation problem into a linear one.</p>
+<p><strong>Why another algorithm.</strong> Suppose $P$, $r$ and $\gamma$ are rational numbers and $L(P,r,\gamma)$ is the number of bits needed to write them down. An algorithm is polynomial if its runtime is polynomial in $|\mathcal S|$, $|\mathcal A|$ and $L(P,r,\gamma)$. The bounds for the iterative algorithms contain a factor $1/(1-\gamma)$. For $1-\gamma=2^{-b}$, writing down $\gamma$ takes about $b$ bits, while $1/(1-\gamma)=2^b$. A runtime proportional to $1/(1-\gamma)$ can therefore be exponential in the length of the input. (Both drafts say that a rational $1-\gamma$ needs only $O(\log\frac1{1-\gamma})$ bits. That is true of numbers such as $2^{-b}$, not of all rationals, but one such family is enough for the point.) A linear program avoids this factor.</p>
+
+<h4>Notation</h4>
+<p>For a stationary policy $\pi$, let $\bar P^\pi$ be the $|\mathcal S|\times|\mathcal S|$ matrix of <em>state</em> transitions, $\bar P^\pi(s,s')=\sum_a\pi(a\mid s)P(s'\mid s,a)$, and $r^\pi(s)=\sum_a\pi(a\mid s)r(s,a)$. The bar separates it from the source's $P^\pi$, which acts on state-action pairs. Then $V^\pi=r^\pi+\gamma\bar P^\pi V^\pi$. As in the earlier lessons, $\gamma\lt1$ makes $I-\gamma\bar P^\pi$ invertible, with</p>
+$$(I-\gamma\bar P^\pi)^{-1}=\sum_{t=0}^\infty\gamma^t(\bar P^\pi)^t\ge0\quad\text{(every entry nonnegative)}.\tag{1}$$
+
+<h3>The primal LP and a polynomial time algorithm (§1.3.4, first part)</h3>
+<p>The primal problem has one variable $V(s)$ per state and one constraint per state-action pair:</p>
+$$\begin{array}{ll}\text{minimise} & \sum_s\mu(s)V(s)\\ \text{subject to} & V(s)\ge r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)V(s'),\quad\forall a\in\mathcal A,\ s\in\mathcal S.\end{array}\tag{P}$$
+<p>The Bellman optimality equation $V(s)=\max_a\{\cdots\}$ is not linear. The constraints relax "$=\max$" to "$\ge$ each term", which is linear. Minimising then pushes $V$ down until the relaxation is tight.</p>
+<div class="thm"><p><strong>Theorem (the primal LP).</strong></p>
+<ol>
+<li>Every feasible $V$ satisfies $V\ge V^\star$ in every state.</li>
+<li>$V^\star$ is feasible. So $V^\star$ is an optimal solution of (P) for every $\mu$, and the optimal value is $V^\star(\mu)=\sum_s\mu(s)V^\star(s)$.</li>
+<li>If $\mu(s)\gt0$ for every $s$ (full support), $V^\star$ is the unique optimal solution.</li>
+</ol></div>
+<p><em>Proof.</em> (1) Let $V$ be feasible and let $\pi$ be a deterministic stationary optimal policy, which exists by an earlier lesson. Use only the constraints for the pairs $(s,\pi(s))$: they say $V\ge r^\pi+\gamma\bar P^\pi V$. Subtract $V^\pi=r^\pi+\gamma\bar P^\pi V^\pi$:</p>
+$$(I-\gamma\bar P^\pi)(V-V^\pi)\ge0.$$
+<p>Multiply by $(I-\gamma\bar P^\pi)^{-1}$. Its entries are nonnegative by (1), so the inequality is preserved and $V-V^\pi\ge0$. Since $V^\pi=V^\star$, we get $V\ge V^\star$.</p>
+<p>(2) By the Bellman optimality equation $V^\star(s)=\max_a\{r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)V^\star(s')\}$, which is at least each term in the maximum. So $V^\star$ is feasible. By part (1) and $\mu\ge0$, every feasible $V$ has $\sum_s\mu(s)V(s)\ge\sum_s\mu(s)V^\star(s)$.</p>
+<p>(3) Let $V$ be optimal. Then $\sum_s\mu(s)(V(s)-V^\star(s))=0$. Every term is nonnegative by part (1), so every term is zero. As $\mu(s)\gt0$, $V(s)=V^\star(s)$ for all $s$. $\blacksquare$</p>
+<p><strong>Added in the 2026 draft.</strong> The 2022 draft states only part 3. The 2026 draft also states part 1 in the form "$V^\star$ is the componentwise smallest feasible vector", and it writes the flow balance equation used below for a fixed start state before averaging over $\mu$. Neither is proved there.</p>
+<p>Here $\gamma\lt1$ was used through the nonnegative inverse (1). The feasible set is never empty: the constant vector $V=\frac1{1-\gamma}\mathbf 1$ is feasible because $r\le1$.</p>
+<div class="ex"><p><strong>The primal for the running example.</strong> States $w$, $h$; $\gamma=0.9$. Writing the four constraints and collecting terms:</p>
+<ul>
+<li>$(w,a)$: $V(w)\ge0.3+0.9V(w)$, that is $V(w)\ge3$.</li>
+<li>$(w,b)$: $V(w)\ge0.45V(w)+0.45V(h)$, that is $V(w)\ge\frac9{11}V(h)$.</li>
+<li>$(h,a)$: $V(h)\ge1+0.72V(h)+0.18V(w)$, that is $0.28V(h)\ge1+0.18V(w)$.</li>
+<li>$(h,b)$: $V(h)\ge0.6+0.9V(h)$, that is $V(h)\ge6$.</li>
+</ul>
+<p>Choosing one constraint per state and making both tight is the same as choosing a deterministic policy and solving its Bellman equation. The four choices give the four policy values: $(a,a)$: $(3,5.5)$; $(a,b)$: $(3,6)$; $(b,b)$: $(\frac{54}{11},6)$; $(b,a)$: $(\frac{450}{73},\frac{550}{73})\approx(6.1644,7.5342)$. Only the last satisfies all four constraints. For example $(a,a)$ violates $(w,b)$, since $3\lt\frac9{11}(5.5)=4.5$. The feasible set is the cone with corner $V^\star$ between the lines $V(w)=\frac9{11}V(h)$ and $0.28V(h)=1+0.18V(w)$, opening upwards. The minimum of any objective with nonnegative weights is at the corner.</p></div>
+<p><strong>When $\mu$ does not have full support</strong>, $V^\star$ is still optimal but need not be the only solution. Change one number in the example: $r(h,b)=0.9$ instead of $0.6$. Now building in $h$ forever is worth $9$, and $V^\star=(\frac{81}{11},9)\approx(7.3636,9)$ with optimal policy $(b,b)$. Put all of $\mu$ on $h$. The objective is $V(h)$ alone. At $V(h)=9$ the constraints on $V(w)$ are $V(w)\ge\frac{81}{11}$ from $(w,b)$ and $V(w)\le(0.28\cdot9-1)/0.18=\frac{76}9\approx8.4444$ from $(h,a)$. Every value in between is optimal, because the optimal policy started in $h$ never visits $w$ and the objective does not notice it.</p>
+
+<h4>Computational complexity</h4>
+<p>A linear program with rational data can be solved exactly in time polynomial in its description length. The description length of (P) is that of the MDP, so planning is polynomial in $|\mathcal S|$, $|\mathcal A|$ and $L(P,r,\gamma)$, with no factor $1/(1-\gamma)$. Table 0.1 of the 2022 draft (Table 1.1 in the 2026 draft, same entries) lists, up to constants:</p>
+<table><thead><tr><th></th><th>Value iteration</th><th>Policy iteration</th><th>LP algorithms</th></tr></thead><tbody>
+<tr><td>Bound using $L=L(P,r,\gamma)$</td><td>$|\mathcal S|^2|\mathcal A|\dfrac{L\log\frac1{1-\gamma}}{1-\gamma}$</td><td>$(|\mathcal S|^3+|\mathcal S|^2|\mathcal A|)\dfrac{L\log\frac1{1-\gamma}}{1-\gamma}$</td><td>$|\mathcal S|^3|\mathcal A|L$</td></tr>
+<tr><td>Bound without $L$</td><td>none</td><td>$(|\mathcal S|^3+|\mathcal S|^2|\mathcal A|)\min\Big\{\dfrac{|\mathcal A|^{|\mathcal S|}}{|\mathcal S|},\dfrac{|\mathcal S|^2|\mathcal A|\log\frac{|\mathcal S|^2}{1-\gamma}}{1-\gamma}\Big\}$</td><td>$|\mathcal S|^4|\mathcal A|^4\log\dfrac{|\mathcal S|}{1-\gamma}$</td></tr>
+</tbody></table>
+<p>These are quoted, not proved, in both drafts; §1.6 gives the references (Ye 2005 for the interior-point method in the last cell, Ye 2011 for policy iteration). One caution about the last cell. Both drafts define strongly polynomial as depending only on the number of states and actions, but this bound still contains $\log\frac1{1-\gamma}$. It meets the definition only for a fixed $\gamma$, as policy iteration does. The gain is that the dependence on $1/(1-\gamma)$ is logarithmic instead of linear.</p>
+<p>In practice value iteration and policy iteration are usually simpler and faster at moderate discount factors. The value of the LP lies mainly in its dual.</p>
+
+<h3>The dual LP and the state-action polytope (§1.3.4, second part)</h3>
+<h4>Deriving the dual</h4>
+<p>Write (P) in the standard form of convex optimisation: minimise $f_0(V)=\sum_s\mu(s)V(s)$ subject to $f_{s,a}(V)=r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)V(s')-V(s)\le0$. Give each constraint a multiplier $\lambda(s,a)\ge0$. The Lagrangian, with the coefficients of each $V(s)$ collected, is</p>
+$$L(V,\lambda)=\sum_{s,a}\lambda(s,a)r(s,a)+\sum_sV(s)\Big[\mu(s)+\gamma\sum_{s',a'}P(s\mid s',a')\lambda(s',a')-\sum_a\lambda(s,a)\Big].$$
+<p>It is affine in $V$, so its infimum over $V\in\mathbf R^{|\mathcal S|}$ is $-\infty$ unless every bracket vanishes. The dual problem is therefore to maximise $\sum\lambda r$ over $\lambda\ge0$ with all brackets zero. Rescale by $d=(1-\gamma)\lambda$:</p>
+$$\begin{array}{ll}\text{maximise} & \dfrac1{1-\gamma}\sum_{s,a}d(s,a)r(s,a)\\ \text{subject to} & d\in\mathcal K_\mu,\end{array}\tag{D}$$
+<div class="thm"><p><strong>Definition (state-action polytope).</strong></p>
+$$\mathcal K_\mu=\Big\{d\in\mathbf R^{|\mathcal S||\mathcal A|}\ \Big|\ d\ge0,\ \sum_ad(s,a)=(1-\gamma)\mu(s)+\gamma\sum_{s',a'}P(s\mid s',a')d(s',a')\ \ \forall s\in\mathcal S\Big\}.\tag{2}$$</div>
+<p>(The 2022 draft's objective has $d_\mu(s,a)$ where the variable $d(s,a)$ is meant; the 2026 draft prints $d(s,a)$.) The equality is a flow balance: the mass at $s$ equals the mass injected there plus the discounted mass arriving from all pairs. The rescaling is chosen so that $d$ is a probability distribution. Sum the balance over $s$ and use $\sum_s\mu(s)=1$ and $\sum_sP(s\mid s',a')=1$:</p>
+$$\sum_{s,a}d(s,a)=(1-\gamma)+\gamma\sum_{s',a'}d(s',a')\quad\Longrightarrow\quad\sum_{s,a}d(s,a)=1,$$
+<p>where the last step divides by $1-\gamma\gt0$. So $\mathcal K_\mu$ is bounded. It is cut out by finitely many linear equalities and inequalities, hence it is a polytope and "maximise" in (D) is justified.</p>
+
+<h4>Occupancy measures</h4>
+<div class="thm"><p><strong>Definition (discounted state-action visitation, or occupancy measure).</strong> For a policy $\pi$ started at $s_0$,</p>
+$$d_{s_0}^\pi(s,a)=(1-\gamma)\sum_{t=0}^\infty\gamma^t\,\Pr{}^\pi(s_t=s,a_t=a\mid s_0),\qquad d_\mu^\pi(s,a)=\mathbb E_{s_0\sim\mu}\big[d_{s_0}^\pi(s,a)\big].$$</div>
+<p>The series converges because $\gamma\lt1$ and probabilities are at most one. All terms are nonnegative, so sums may be exchanged: $\sum_{s,a}d_\mu^\pi(s,a)=(1-\gamma)\sum_t\gamma^t\cdot1=1$. It is a distribution. For the same reason, and because $r$ is bounded,</p>
+$$V^\pi(\mu):=\sum_s\mu(s)V^\pi(s)=\sum_{t=0}^\infty\gamma^t\sum_{s,a}\Pr{}^\pi(s_t=s,a_t=a)\,r(s,a)=\frac1{1-\gamma}\sum_{s,a}d_\mu^\pi(s,a)\,r(s,a).\tag{3}$$
+<p>This is exactly the objective of (D). The value of a policy is <em>linear</em> in its occupancy measure, though it is a nonlinear function of $\pi$ itself.</p>
+<div class="thm"><p><strong>Lemma (flow balance).</strong> For every policy $\pi\in\Pi$, history-dependent or not, $d_\mu^\pi\in\mathcal K_\mu$.</p></div>
+<p><em>Proof.</em> Let $p_t(s,a)=\Pr^\pi(s_t=s,a_t=a)$ with $s_0\sim\mu$. At time zero $\sum_ap_0(s,a)=\Pr(s_0=s)=\mu(s)$. By the Markov property of the dynamics, the law of $s_{t+1}$ given the history and $a_t$ depends only on $(s_t,a_t)$, so</p>
+$$\sum_ap_{t+1}(s,a)=\Pr{}^\pi(s_{t+1}=s)=\sum_{s',a'}P(s\mid s',a')\,p_t(s',a').$$
+<p>This holds even if $\pi$ looks at the whole past. Now split off the term $t=0$ and shift the index in the rest:</p>
+$$\begin{aligned}\sum_ad_\mu^\pi(s,a)&=(1-\gamma)\mu(s)+(1-\gamma)\sum_{t=0}^\infty\gamma^{t+1}\sum_{s',a'}P(s\mid s',a')p_t(s',a')\\&=(1-\gamma)\mu(s)+\gamma\sum_{s',a'}P(s\mid s',a')\,d_\mu^\pi(s',a').\end{aligned}$$
+<p>Nonnegativity is clear. $\blacksquare$</p>
+
+<h4>The polytope is the set of occupancy measures</h4>
+<div class="thm"><p><strong>Proposition 1.15.</strong> $d\in\mathcal K_\mu$ if and only if there is a stationary (possibly randomised) policy $\pi$ with $d_\mu^\pi=d$. Such a policy is</p>
+$$\pi(a\mid s)=\begin{cases}\dfrac{d(s,a)}{\sum_{a'}d(s,a')} & \text{if }\sum_{a'}d(s,a')\gt0,\\[2ex] \text{any distribution on }\mathcal A & \text{if }\sum_{a'}d(s,a')=0.\end{cases}\tag{4}$$</div>
+<p>Both drafts state this without proof (they refer to Puterman's book). The formula (4) for zero-mass states is added here; the drafts write the ratio only for an optimal $d^\star$, and the 2026 draft adds there that the policy is arbitrary at states with zero occupancy.</p>
+<p><em>Proof.</em> "If" is the lemma above. For "only if", let $d\in\mathcal K_\mu$, write $m(s)=\sum_ad(s,a)$ for the mass at $s$, and define $\pi$ by (4). We claim</p>
+$$d(s,a)=m(s)\,\pi(a\mid s)\qquad\text{for all }(s,a).\tag{5}$$
+<p>If $m(s)\gt0$ this is the definition of $\pi$. If $m(s)=0$, then $d(s,a)=0$ for every $a$, because $d\ge0$ and the entries sum to zero, so both sides vanish whatever $\pi(\cdot\mid s)$ is. Substitute (5) into the balance equation:</p>
+$$m(s)=(1-\gamma)\mu(s)+\gamma\sum_{s'}m(s')\sum_{a'}\pi(a'\mid s')P(s\mid s',a')=(1-\gamma)\mu(s)+\gamma\big((\bar P^\pi)^Tm\big)(s).$$
+<p>So $m$ solves the linear system $(I-\gamma\bar P^\pi)^Tm=(1-\gamma)\mu$. Let $m^\pi(s)=\sum_ad_\mu^\pi(s,a)$ be the state marginal of the true occupancy measure of $\pi$. As $\pi$ is stationary, $\Pr^\pi(s_t=s,a_t=a)=\Pr^\pi(s_t=s)\pi(a\mid s)$ for every $t$, and so $d_\mu^\pi(s,a)=m^\pi(s)\pi(a\mid s)$. By the lemma $d_\mu^\pi\in\mathcal K_\mu$, and the same substitution shows that $m^\pi$ solves the same system. The matrix is invertible because $\gamma\lt1$, so $m=m^\pi$. By (5), $d(s,a)=m(s)\pi(a\mid s)=m^\pi(s)\pi(a\mid s)=d_\mu^\pi(s,a)$. $\blacksquare$</p>
+<p><strong>States with zero mass.</strong> If $m(s)=0$, every term on the right of the balance equation at $s$ must be zero. So $\mu(s)=0$, and $P(s\mid s',a')=0$ for every pair with $d(s',a')\gt0$. The policy neither starts at $s$ nor ever enters it. This is why its actions there are irrelevant to $d$, and also why $d$ carries no information about them. If $\mu$ has full support, $m(s)\ge(1-\gamma)\mu(s)\gt0$ for every $s$. The case never arises, and $\pi\leftrightarrow d$ is a bijection between stationary policies and $\mathcal K_\mu$.</p>
+<div class="thm"><p><strong>Corollary.</strong> For every history-dependent policy $\pi$ and every $\mu$ there is a stationary policy with the same occupancy measure, hence with the same value $V(\mu)$, for this and for any other reward function.</p></div>
+<p><em>Proof.</em> The lemma puts $d_\mu^\pi$ in $\mathcal K_\mu$. The proposition finds the stationary policy. Equation (3) gives the values. $\blacksquare$</p>
+<div class="ex"><p><strong>Mixing occupancies is not mixing policies.</strong> In the running example take $\mu=(\frac12,\frac12)$. The policies $(a,a)$ and $(b,a)$ have state masses at $w$ of $\frac{23}{28}$ and $\frac{23}{73}$. The average of their occupancy measures is in $\mathcal K_\mu$, since $\mathcal K_\mu$ is convex. The stationary policy it comes from plays $a$ in $h$, and in $w$ it plays $b$ with probability</p>
+$$\frac{\frac12\cdot\frac{23}{73}}{\frac12\cdot\frac{23}{28}+\frac12\cdot\frac{23}{73}}=\frac{28}{101}\approx0.277,$$
+<p>not $\frac12$. Its value is $5.5497$, the average of $4.25$ and $\frac{500}{73}$. The policy that plays $b$ in $w$ with probability $\frac12$ has value $6.1287$. The value is linear along segments of $\mathcal K_\mu$ and not along segments of policies.</p></div>
+
+<h4>Strong duality and complementary slackness</h4>
+<p>For linear programs strong duality follows from feasibility alone. Here it can also be read off directly, because we know both solutions. The key is an identity that holds for arbitrary $V$, feasible or not.</p>
+<div class="thm"><p><strong>Duality gap identity.</strong> For every $V\in\mathbf R^{|\mathcal S|}$ and every $d\in\mathcal K_\mu$,</p>
+$$\sum_s\mu(s)V(s)-\frac1{1-\gamma}\sum_{s,a}d(s,a)r(s,a)=\frac1{1-\gamma}\sum_{s,a}d(s,a)\Big[V(s)-r(s,a)-\gamma\sum_{s'}P(s'\mid s,a)V(s')\Big].\tag{6}$$</div>
+<p><em>Proof.</em> Multiply the balance equation in (2) by $V(s)$, sum over $s$ and rename the summation indices in the last term:</p>
+$$\sum_{s,a}d(s,a)V(s)=(1-\gamma)\sum_s\mu(s)V(s)+\gamma\sum_{s,a}d(s,a)\sum_{s'}P(s'\mid s,a)V(s').$$
+<p>Solve for $\sum_s\mu(s)V(s)$ and subtract $\frac1{1-\gamma}\sum dr$. $\blacksquare$</p>
+<div class="thm"><p><strong>Theorem (duality for the MDP linear programs).</strong></p>
+<ol>
+<li>(Weak duality) If $V$ is feasible for (P) and $d\in\mathcal K_\mu$, the dual objective at $d$ is at most the primal objective at $V$.</li>
+<li>(Strong duality) Both optimal values equal $V^\star(\mu)$. They are attained at $V^\star$ and at $d_\mu^{\pi}$ for any optimal policy $\pi$.</li>
+<li>(Complementary slackness) Feasible $V$ and $d$ are both optimal if and only if for every $(s,a)$
+$$d(s,a)\Big[V(s)-r(s,a)-\gamma\sum_{s'}P(s'\mid s,a)V(s')\Big]=0.\tag{7}$$</li>
+</ol></div>
+<p><em>Proof.</em> (1) On the right of (6), $d\ge0$ and each bracket is nonnegative when $V$ is feasible. (2) $V^\star$ is feasible with objective $V^\star(\mu)$. For an optimal policy $\pi$, $d_\mu^\pi$ is feasible by the lemma, with objective $V^\pi(\mu)=V^\star(\mu)$ by (3). Two feasible points with equal objectives are both optimal, by (1). (3) By strong duality, $V$ and $d$ are both optimal exactly when their objectives agree, that is, when the right side of (6) is zero. It is a sum of nonnegative terms, so it is zero exactly when each term is. $\blacksquare$</p>
+<p>In the notation of Boyd and Vandenberghe, (7) is $\lambda_i^\star f_i(x^\star)=0$. It has a concrete reading here. Take $V=V^\star$. The bracket is $V^\star(s)-Q^\star(s,a)\ge0$, the regret of $a$ at $s$. Complementary slackness says that an optimal occupancy measure puts mass only on pairs with zero regret. A pair with positive slack is never visited; a pair that is visited has a tight constraint, and its action is greedy for $Q^\star$. The multiplier $d(s,a)/(1-\gamma)$ is also a shadow price: raising $r(s,a)$ by a small $\epsilon$ raises the optimal value by $\epsilon\,d^\star(s,a)/(1-\gamma)$ when the dual solution is unique.</p>
+
+<h4>Recovering an optimal policy</h4>
+<div class="thm"><p><strong>Result.</strong> Let $d^\star$ solve (D) and let $\mu$ have full support. Then both $\pi^\star(a\mid s)=d^\star(s,a)/\sum_{a'}d^\star(s,a')$ and the deterministic policy $s\mapsto\operatorname{argmax}_ad^\star(s,a)$ are optimal from every state. They coincide if the optimal policy is unique.</p></div>
+<p><em>Proof.</em> Every state has positive mass, so $\pi^\star$ is well defined. For each $s$ the actions with $\pi^\star(a\mid s)\gt0$, and the action $\operatorname{argmax}_ad^\star(s,a)$, all have $d^\star(s,a)\gt0$. By (7) with $V=V^\star$ they satisfy $r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)V^\star(s')=V^\star(s)$. Averaging over the actions of either policy $\pi$ gives $V^\star=r^\pi+\gamma\bar P^\pi V^\star$. The solution of that system is unique ($\gamma\lt1$) and equals $V^\pi$. So $V^\pi=V^\star$. If the optimal policy is unique, only one action per state attains $\max_aQ^\star(s,a)$, for otherwise another choice would give a second optimal policy. Then $d^\star$ has one positive entry per state and the two policies are the same. $\blacksquare$</p>
+<p><strong>Without full support</strong> the conclusion is weaker. The argument above works on the set of states with $m(s)\gt0$. That set is closed under $\pi^\star$, since a positive-mass pair never leads to a zero-mass state, so the linear system restricted to it is still a policy evaluation equation. Hence $V^{\pi^\star}(s)=V^\star(s)$ for every $s$ with positive mass, and in particular $V^{\pi^\star}(\mu)=V^\star(\mu)$. At zero-mass states nothing is guaranteed.</p>
+<div class="ex"><p><strong>Zero mass in numbers.</strong> Return to $r(h,b)=0.9$ and $\mu$ concentrated on $h$. The dual solution is $d^\star(h,b)=1$ and zero elsewhere. State $w$ has no mass. Filling in $\pi(w)=b$ gives $V(w)=\frac{81}{11}\approx7.36$; filling in $\pi(w)=a$ gives $V(w)=3$. Both have the same $d$ and the same value $9$ from $h$. The remedy is to compute $V^\star$ and act greedily at such states, or to solve (D) with a $\mu$ that has full support.</p></div>
+<div class="ex"><p><strong>The dual for the running example</strong> (original rewards, $\mu=(\frac12,\frac12)$). For $(b,a)$ the state masses satisfy $m(w)=0.05+0.45m(w)+0.18m(h)$ and $m(w)+m(h)=1$, so $0.73\,m(w)=0.23$ and $m=(\frac{23}{73},\frac{50}{73})$. Only $(h,a)$ earns a reward, so the dual objective is $10\cdot\frac{50}{73}=\frac{500}{73}\approx6.8493$. The primal objective at $V^\star$ is $\frac12\big(\frac{450}{73}+\frac{550}{73}\big)=\frac{500}{73}$. The gap is zero, which certifies that both are optimal without any reference to the Bellman equation. The slacks at $V^\star$ are $0.3164$ for $(w,a)$ and $0.1534$ for $(h,b)$, the two pairs with zero mass, and zero for the two visited pairs.</p></div>
+
+<h4>Vertices are deterministic policies</h4>
+<p>The 2022 draft remarks that policy iteration is the simplex method with block pivots; the 2026 draft says more cautiously that it can be read as a pivoting method with a known link to simplex-type methods. To see why, look at the vertices of $\mathcal K_\mu$. This part completes the remark; both drafts give only the reference.</p>
+<div class="thm"><p><strong>Result.</strong> If $\mu$ has full support, the extreme points of $\mathcal K_\mu$ are exactly the occupancy measures of the $|\mathcal A|^{|\mathcal S|}$ deterministic stationary policies.</p></div>
+<p><em>Proof.</em> Write the balance equations as $Md=(1-\gamma)\mu$. The matrix $M$ has $|\mathcal S|$ rows, and its column for $(s,a)$ is $e_s-\gamma P(\cdot\mid s,a)$. We use a standard fact: a point $d$ of $\{d\ge0,\,Md=c\}$ is extreme if and only if the columns of $M$ on its support are linearly independent. (If they are dependent, there is $z\ne0$ supported there with $Mz=0$, and $d\pm\epsilon z$ are both in the set for small $\epsilon$, so $d$ is a midpoint. If they are independent and $d=\frac12(d_1+d_2)$, then $d_1$, $d_2$ vanish off the support of $d$ and $M(d_1-d_2)=0$, so $d_1=d_2$.)</p>
+<p>Let $d$ be extreme. Its support has at most $|\mathcal S|$ elements, since the columns live in $\mathbf R^{|\mathcal S|}$. But every state has positive mass, hence at least one supported action. So each state has exactly one, and the policy (4) is deterministic. Conversely let $\pi$ be deterministic. The support of $d_\mu^\pi$ is $\{(s,\pi(s))\}$, and the corresponding columns form the matrix $(I-\gamma\bar P^\pi)^T$, which is invertible. So $d_\mu^\pi$ is extreme. $\blacksquare$</p>
+<p>A linear function on a polytope attains its maximum at an extreme point. This gives a second proof that some deterministic stationary policy is optimal among all policies.</p>
+<p><strong>Policy iteration as simplex.</strong> A basis of (D) picks one action per state, that is, a deterministic policy $\pi$. The simplex prices $y$ solve $y(s)-\gamma\sum_{s'}P(s'\mid s,\pi(s))y(s')=\frac1{1-\gamma}r(s,\pi(s))$ for all $s$, so $y=\frac1{1-\gamma}V^\pi$. The reduced cost of a pair $(s,a)$ is</p>
+$$\frac{r(s,a)}{1-\gamma}-y(s)+\gamma\sum_{s'}P(s'\mid s,a)y(s')=\frac1{1-\gamma}\big(Q^\pi(s,a)-V^\pi(s)\big).$$
+<p>Computing prices is policy evaluation. A pair may enter the basis if $Q^\pi(s,a)\gt V^\pi(s)$. Since every basis has one action per state, the variable that leaves is $(s,\pi(s))$. Ordinary simplex makes one such switch per pivot. Policy iteration switches in every state where an improvement exists, all at once: a block pivot. Simplex in general is not strongly polynomial, but Ye (2011) proved that policy iteration is, for a fixed discount factor.</p>
+<div class="ex"><p><strong>The two paths differ.</strong> The four vertices, with $\mu=(\frac12,\frac12)$:</p>
+<table><thead><tr><th>Policy</th><th>$d(w,a)$</th><th>$d(w,b)$</th><th>$d(h,a)$</th><th>$d(h,b)$</th><th>Value $V^\pi(\mu)$</th></tr></thead><tbody>
+<tr><td>$(a,a)$</td><td>23/28</td><td>0</td><td>5/28</td><td>0</td><td>4.25</td></tr>
+<tr><td>$(a,b)$</td><td>1/2</td><td>0</td><td>0</td><td>1/2</td><td>4.5</td></tr>
+<tr><td>$(b,b)$</td><td>0</td><td>1/11</td><td>0</td><td>10/11</td><td>5.4545</td></tr>
+<tr><td>$(b,a)$</td><td>0</td><td>23/73</td><td>50/73</td><td>0</td><td>6.8493</td></tr>
+</tbody></table>
+<p>Four variables and two equations leave a two-dimensional polytope, a quadrilateral. Start at $(a,a)$, where $Q^\pi-V^\pi$ is $0.825$ at $(w,b)$ and $0.05$ at $(h,b)$. Policy iteration makes both switches, crosses the quadrilateral to $(b,b)$, and needs one more round to undo the switch in $h$. Simplex with the largest-reduced-cost rule switches only $w$ and lands on the optimum $(b,a)$ after one pivot. This is one instance and says nothing about the general ranking of the two methods.</p></div>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Constraints on behaviour are linear in $d$.</strong> Let $c(s,a)$ be the turnover, the gross exposure or the risk used by an action. The discounted average of $c$ under a policy is $\sum_{s,a}d(s,a)c(s,a)$. A budget on it adds one linear inequality to (D), and the problem stays a linear program. In the space of policies the same constraint is awkward. This is the starting point of the constrained-MDP literature, the framework in which papers such as <em>Constrained Policy Optimization</em> work. The multiplier of the budget row is the shadow price of turnover, which one can use as a cost parameter in an ordinary unconstrained problem.</p>
+<p><strong>Randomisation can become necessary.</strong> With one extra constraint row, an extreme point can have up to $|\mathcal S|+1$ positive entries. With a full-support $\mu$, that means at most one state where the policy mixes two actions. With no constraint a deterministic policy is enough; with a binding budget it may not be.</p>
+<p><strong>Where the proposition is used.</strong> Imitation methods match the occupancy measure of an expert rather than the actions state by state; the GAIL paper relies on the correspondence between policies and occupancy measures proved here. Offline methods of the DICE family estimate the ratio of $d^\pi$ to the data distribution, starting from the balance equations in (2).</p>
+<p><strong>A warning about zero mass.</strong> A policy read off from $d$ is defined only where $d$ has mass. If the live portfolio reaches a state that the optimisation never visited, such as a drawdown or an illiquid regime, the policy there is whatever default the code filled in.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The primal LP minimises $\mu^TV$ over $V(s)\ge r(s,a)+\gamma\sum P V$. Every feasible $V$ dominates $V^\star$, so $V^\star$ is optimal, and it is the only solution when $\mu$ has full support.</li>
+<li>LP algorithms give a planning time polynomial in the bit length of the MDP, without the factor $1/(1-\gamma)$.</li>
+<li>The dual variables, scaled by $1-\gamma$, are occupancy measures. $\mathcal K_\mu$ equals the set of $d_\mu^\pi$ over stationary policies, and it contains the occupancy measures of all history-dependent policies too.</li>
+<li>The policy is recovered by $\pi(a\mid s)=d(s,a)/\sum_{a'}d(s,a')$. At zero-mass states any choice gives the same $d$, and optimality there is not guaranteed.</li>
+<li>Strong duality is the statement $V^\star(\mu)=\frac1{1-\gamma}\sum d_\mu^{\pi^\star}r$. Complementary slackness says that optimal policies put mass only on actions with $Q^\star(s,a)=V^\star(s)$.</li>
+<li>With full support, vertices of $\mathcal K_\mu$ are deterministic policies, reduced costs are $\frac1{1-\gamma}(Q^\pi-V^\pi)$, and policy iteration is simplex with block pivots.</li>
+</ul>

@@ -1,0 +1,171 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, the January 2022 draft, §6.2 and §6.3, with Lemma A.9 of its Appendix A proved in full. In the June 2026 draft of the book the same material is §5.2 and §5.3; where that draft differs on a point raised here, this is said. Companions: Stanford CS234 (Winter 2026), lecture 12 slides 30–34 (contextual and linear bandits). Constants were checked against Lattimore &amp; Szepesvári, <em>Bandit Algorithms</em>, chapters 19, 20 and 24, and Abbasi-Yadkori, Pál &amp; Szepesvári (2011). All vector norms without a subscript are Euclidean. For $M\succ0$, $\|x\|_M=\sqrt{x^\top Mx}$.</p>
+
+<h3>Linear bandits: large action spaces (§6.2)</h3>
+<p>The regret of UCB grows with the number of arms, because each arm is learned separately. With thousands of arms, or a continuum, that is useless. If arms have features and similar arms have similar means, one play should teach something about many arms. The simplest such structure is linear.</p>
+<p>Let $D\subset\mathbf R^d$ be a compact set of decisions. In round $t=0,1,\dots$ the learner chooses $x_t\in D$ and receives</p>
+$$r_t=\mu^\star\cdot x_t+\eta_t,$$
+<p>with $\mu^\star\in\mathbf R^d$ unknown. The assumptions, each of which is used below:</p>
+<ul>
+<li><strong>Linear mean.</strong> $\mathbb E[r_t\mid\text{past},x_t]=\mu^\star\cdot x_t$, with the same $\mu^\star$ in every round.</li>
+<li><strong>Bounded mean.</strong> $|\mu^\star\cdot x|\le1$ for all $x\in D$. So the regret of one round is at most $2$.</li>
+<li><strong>Bounded sizes.</strong> $\|\mu^\star\|\le W$ and $\|x\|\le B$ for $x\in D$, with $W$ and $B$ known.</li>
+<li><strong>Sub-Gaussian noise.</strong> Let $\mathcal F_t$ contain $x_0,\eta_0,\dots,x_{t-1},\eta_{t-1}$ and $x_t$, that is, everything known just before the reward of round $t$. Then $\mathbb E[e^{s\eta_t}\mid\mathcal F_t]\le e^{s^2\sigma^2/2}$ for all $s\in\mathbf R$. This implies $\mathbb E[\eta_t\mid\mathcal F_t]=0$: the noise is a martingale difference sequence, not necessarily independent. If rewards lie in $[-1,1]$, Hoeffding's lemma allows $\sigma=1$.</li>
+</ul>
+<p>Let $x^\star\in\operatorname{argmax}_{x\in D}\mu^\star\cdot x$, which exists because $D$ is compact. The regret is</p>
+$$R_T=T\,\mu^\star\cdot x^\star-\sum_{t=0}^{T-1}\mu^\star\cdot x_t=\sum_{t=0}^{T-1}\mathrm{regret}_t,\qquad \mathrm{regret}_t=\mu^\star\cdot x^\star-\mu^\star\cdot x_t.$$
+<p>As for $K$ arms, the regret uses mean rewards. The realised total $\sum_tr_t$ differs from $\sum_t\mu^\star\cdot x_t$ by the martingale $\sum_t\eta_t$, which the Azuma–Hoeffding inequality bounds by a multiple of $\sigma\sqrt{T\ln(1/\delta)}$. The regret is random all the same, because the decisions depend on earlier noise.</p>
+<p>The $K$-armed bandit is the case $D=\{e_1,\dots,e_K\}$, $d=K$, $\mu^\star=(\mu_1,\dots,\mu_K)$.</p>
+
+<h3>The LinUCB algorithm (§6.2.1)</h3>
+<p>LinUCB keeps a set of parameters that are still plausible, and acts as if the most favourable of them were true. The centre of the set is the ridge regression estimate, with $\lambda\gt0$:</p>
+$$\hat\mu_t=\operatorname*{argmin}_\mu\sum_{\tau=0}^{t-1}(\mu\cdot x_\tau-r_\tau)^2+\lambda\|\mu\|^2=\Sigma_t^{-1}\sum_{\tau=0}^{t-1}r_\tau x_\tau,\qquad\Sigma_t=\lambda I+\sum_{\tau=0}^{t-1}x_\tau x_\tau^\top.$$
+<p>(Set the gradient $2\sum_\tau(\mu\cdot x_\tau-r_\tau)x_\tau+2\lambda\mu$ to zero.) The plausible set is an ellipsoid:</p>
+$$\mathrm{BALL}_t=\big\{\mu:\ (\hat\mu_t-\mu)^\top\Sigma_t(\hat\mu_t-\mu)\le\beta_t\big\}.$$
+<div class="thm"><p><strong>Algorithm (LinUCB).</strong> In round $t$ play $x_t\in\operatorname{argmax}_{x\in D}\ \max_{\mu\in\mathrm{BALL}_t}\mu\cdot x$, observe $r_t$, update $\Sigma_{t+1}$ and $\hat\mu_{t+1}$.</p></div>
+<p>The matrix $\Sigma_t$ is a precision matrix. In directions that were played often it is large and the ellipsoid is thin; in directions never played it is $\lambda$ and the ellipsoid is wide. The inner maximum has a closed form that shows the link to UCB.</p>
+<div class="thm"><p><strong>Result (index form).</strong> For every $x$, $\displaystyle\max_{\mu\in\mathrm{BALL}_t}\mu\cdot x=\hat\mu_t\cdot x+\sqrt{\beta_t}\,\|x\|_{\Sigma_t^{-1}}.$</p></div>
+<p><em>Proof.</em> Write $\mu=\hat\mu_t+\Sigma_t^{-1/2}u$ with $\|u\|^2\le\beta_t$. Then $\mu\cdot x=\hat\mu_t\cdot x+u\cdot\Sigma_t^{-1/2}x$. By Cauchy–Schwarz the last term is at most $\sqrt{\beta_t}\,\|\Sigma_t^{-1/2}x\|$, with equality when $u$ points along $\Sigma_t^{-1/2}x$. $\blacksquare$</p>
+<p>The index is an estimate plus a bonus. For unit-vector arms $\|e_a\|_{\Sigma_t^{-1}}=1/\sqrt{\lambda+N_a^t}$, the bonus of an earlier lesson.</p>
+<div class="ex"><p><strong>One step by hand (an addition).</strong> Let $d=2$, $\lambda=1$, $\sqrt{\beta_t}=1$ and $D=\{e_1,e_2,x\}$ with $x=(\frac35,\frac45)$. Suppose $e_1$ was played twice and paid $0.6$ each time. Then $\Sigma_t=\operatorname{diag}(3,1)$ and $\hat\mu_t=(1.2/3,0)=(0.4,0)$. The indices are</p>
+<ul>
+<li>$e_1$: $0.4+1/\sqrt3=0.977$,</li>
+<li>$e_2$: $0+1=1$,</li>
+<li>$x$: $0.24+\sqrt{0.36/3+0.64}=0.24+0.872=1.112$.</li>
+</ul>
+<p>LinUCB plays $x$, an arm it has never tried. The arm borrows a good estimate from $e_1$ and is uncertain in the second coordinate. After the play $\det\Sigma$ goes from $3$ to $3(1+0.76)=5.28$; the factor $1+\|x\|^2_{\Sigma_t^{-1}}$ is the subject of a lemma below.</p></div>
+<p><strong>Computation.</strong> With a small finite $D$, compute the index of each $x$. In general the outer problem maximises $\hat\mu_t\cdot x+\sqrt{\beta_t}\|x\|_{\Sigma_t^{-1}}$, a <em>convex</em> function of $x$. Even when $D$ is a polytope, where a linear objective is easy, this is NP-hard in general. A way out is to replace the ellipsoid by a larger set that is a rotated $\ell_1$ ball. Its $2d$ vertices can be tried one by one, each needing one linear maximisation over $D$; the regret bound becomes worse by a factor of order $\sqrt d$ (Dani, Hayes &amp; Kakade 2008).</p>
+
+<h3>Upper and lower bounds (§6.2.2)</h3>
+<p>Define the information term</p>
+$$\Lambda_t=d\ln\Big(1+\frac{tB^2}{d\lambda}\Big).$$
+<div class="thm"><p><strong>Theorem 6.3 (LinUCB, corrected).</strong> Let $\lambda=\sigma^2/W^2$, so that $\Lambda_t=d\ln\big(1+\frac{tB^2W^2}{d\sigma^2}\big)$, and let</p>
+$$\beta_t=\sigma^2\big(2+4\Lambda_t+8\ln(4/\delta)\big).$$
+<p>With probability at least $1-\delta$, simultaneously for all $T\ge1$,</p>
+$$R_T\le\sqrt{8\,T\,\max\{1,\beta_T\}\,\Lambda_T}.\tag{1}$$
+<p>If $\beta_T\ge1$, for example if $\sigma\ge0.28$, then $R_T\le7\,\sigma\sqrt T\,\big(\Lambda_T+\ln(4/\delta)\big)$.</p></div>
+<p>Up to logarithms the regret is $d\sqrt T$. The number of decisions $|D|$ does not appear.</p>
+<p><strong>Two corrections.</strong> First, in the 2022 draft $\beta_t$ has $\ln(1+tB^2W^2/d)$: the $\sigma^2$ in the denominator, which its own regret bound contains and which the proof of Proposition 6.6 needs when $\sigma\lt1$, is missing. The 2026 draft has it. Second, both drafts claim $R_T\le c\,\sigma\sqrt T(\Lambda_T+\ln(4/\delta))$ with an absolute constant $c$ for every $\sigma$ (Theorem 5.4 in the 2026 draft). This fails for small noise.</p>
+<div class="ex"><p><strong>Counterexample.</strong> Take $d=1$, $D=\{-1,1\}$, $W=B=1$, $\mu^\star=\pm1$ and $T=1$. The first decision is made with no information, so for one of the two signs it is wrong with probability at least $\frac12$, and the regret is then $2$. But $c\,\sigma\big(\ln(1+\sigma^{-2})+\ln(4/\delta)\big)\to0$ as $\sigma\to0$, so no constant $c$ works when $\delta\lt\frac12$. Without noise there is still the unavoidable cost of trying each direction once.</p></div>
+<p>The step that fails in the drafts' proof is the use of Proposition 6.7, which assumes $\beta_t\ge1$, while the prescribed $\beta_t$ is below $1$ when $\sigma$ is small. The maximum with $1$ in (1) repairs this. A sharper repair is given after the proof.</p>
+
+<h4>Removing $B$ and $W$: optimal design</h4>
+<p>The sizes $B$ and $W$ depend on the coordinates, while the regret does not. If $D$ spans $\mathbf R^d$, choose coordinates in which both are controlled. The $D$-optimal design (Theorem 3.2 of the 2022 draft, stated there without proof; Theorem 3.1 in the 2026 draft) is a distribution $\rho$ on $D$ such that $\Sigma_D=\mathbb E_{x\sim\rho}[xx^\top]$ satisfies $\|x\|_{\Sigma_D^{-1}}^2\le d$ for all $x\in D$. Set</p>
+$$\tilde x=\Sigma_D^{-1/2}x,\qquad\tilde\mu^\star=\Sigma_D^{1/2}\mu^\star.$$
+<p>Then $\tilde\mu^\star\cdot\tilde x=\mu^\star\cdot x$, so it is the same problem. The new sizes are $\|\tilde x\|=\|x\|_{\Sigma_D^{-1}}\le\sqrt d$ and $\|\tilde\mu^\star\|^2=\mu^{\star\top}\Sigma_D\mu^\star=\mathbb E_{x\sim\rho}[(\mu^\star\cdot x)^2]\le1$, using the bounded mean. (The 2022 draft writes $\|\tilde x\|=\|x\|_{\Sigma_D}\le d$; it should be the inverse matrix and $\sqrt d$, as its next line uses. The 2026 draft has the correct form.)</p>
+<div class="thm"><p><strong>Corollary 6.5 (corrected).</strong> Run LinUCB in the coordinates $\tilde x$ with $\lambda=\sigma^2$ and $\beta_t=\sigma^2\big(2+4d\ln(1+t/\sigma^2)+8\ln(4/\delta)\big)$. Then (1) holds with $\Lambda_T=d\ln(1+T/\sigma^2)$.</p></div>
+<p><em>Proof.</em> Put $B^2=d$ and $W=1$ in Theorem 6.3. $\blacksquare$ (Both drafts have $\ln(1+t)$ in $\beta_t$ here, without the $\sigma^2$; it is Corollary 5.6 in the 2026 draft.)</p>
+
+<h4>The lower bound</h4>
+<div class="thm"><p><strong>Theorem 6.4 (lower bound; statement only).</strong> There is a distribution over linear bandit problems, with rewards bounded by $1$ in magnitude and $\sigma^2\le1$, such that for every (randomised) algorithm and all $T\ge\max\{256,d^2/16\}$, $\ \mathbb E_{\mu^\star}\mathbb E[R_T]\ge\frac1{2500}\,d\sqrt T$.</p></div>
+<p>The result is due to Dani, Hayes &amp; Kakade (2008). Their construction takes $D$ to be a product of $d/2$ circles and draws $\mu^\star$ at random. A condition such as $T\ge d^2/16$ is needed: the regret is at most $2T$, so a bound $c\,d\sqrt T$ cannot hold when $\sqrt T$ is small compared with $d$. (The conference version of their paper states the bound with constant $\frac1{10}$ for every $T\ge1$. In their construction the regret of a round is at most $1$, so that statement cannot hold when $T\lt d^2/100$. The longer version of the paper has the condition $T\ge\max\{256,d^2/16\}$ and the constant $\frac1{2304}$.)</p>
+<p><strong>The idea, on a simpler set.</strong> Neither draft proves the lower bound; this sketch is an addition. Lattimore &amp; Szepesvári (Theorem 24.1) use the cube $D=[-1,1]^d$, unit Gaussian noise and $\mu^\star\in\{-T^{-1/2},T^{-1/2}\}^d$. For every policy some such $\mu^\star$ has $\mathbb E[R_T]\ge\frac{e^{-2}}8d\sqrt T$. The argument has three steps.</p>
+<ol>
+<li><em>One coordinate is hard.</em> Flip the sign of one coordinate of $\mu^\star$. The mean reward changes by at most $2T^{-1/2}$ per round. The Kullback–Leibler divergence between the two data distributions is at most $\frac12\,T\,(2T^{-1/2})^2=2$, however the policy plays. Data at a bounded divergence cannot separate the two cases reliably.</li>
+<li><em>Mistakes cost.</em> So, for one of the two signs, with a probability bounded below, the policy plays the wrong sign of this coordinate in at least half of the rounds. Each such round costs at least $T^{-1/2}$ in this coordinate, about $\sqrt T/2$ in total.</li>
+<li><em>Coordinates add up.</em> Rewards are linear and the cube is a product, so the losses of the $d$ coordinates add: $d\sqrt T$ up to a constant. Averaging over all sign patterns shows that one $\mu^\star$ is bad for all coordinates on average.</li>
+</ol>
+<p>So LinUCB is optimal in $d$ and $T$ up to logarithms, over all decision sets. For a <em>finite</em> $D$ with $K$ elements better rates are possible, of order $\sqrt{dT\ln K}$ up to logarithms, by other algorithms. There is no contradiction: the corners of the cube number $K=2^d$, and then $\sqrt{dT\ln K}\approx d\sqrt T$.</p>
+
+<h3>The analysis in two propositions (§6.3)</h3>
+<div class="thm"><p><strong>Proposition 6.6 (confidence).</strong> With $\lambda$ and $\beta_t$ as in Theorem 6.3, $\Pr(\forall t\ge0:\ \mu^\star\in\mathrm{BALL}_t)\ge1-\delta$.</p></div>
+<div class="thm"><p><strong>Proposition 6.7 (sum of squared regrets).</strong> Let $\|x\|\le B$ on $D$, let $\beta_t$ be nondecreasing with $\beta_t\ge1$, and suppose $\mu^\star\in\mathrm{BALL}_t$ for all $t\lt T$. Then $\displaystyle\sum_{t=0}^{T-1}\mathrm{regret}_t^2\le8\beta_T\Lambda_T.$</p></div>
+<p><em>Proof of Theorem 6.3 from the propositions.</em> If $\beta_t\lt1$ for some $t$, replace $\beta_t$ in the <em>analysis</em> by $\bar\beta_t=\max\{1,\beta_t\}$: the algorithm is unchanged, and the only use of $\beta_t$ in the proof of Proposition 6.7 is the bound $\mathrm{regret}_t\le2\sqrt{\beta_t}w_t\le2\sqrt{\bar\beta_t}w_t$. By Cauchy–Schwarz, on the event of Proposition 6.6,</p>
+$$R_T=\sum_{t=0}^{T-1}1\cdot\mathrm{regret}_t\le\sqrt{T\sum_{t=0}^{T-1}\mathrm{regret}_t^2}\le\sqrt{8T\bar\beta_T\Lambda_T},$$
+<p>which is (1). For the last claim write $\ell=\ln(4/\delta)\ge\ln4$. Then $\beta_T\ge\sigma^2(2+8\ln4)\ge13\sigma^2$, which is at least $1$ for $\sigma\ge0.28$. Since $2\le1.45\,\ell$, we get $\Lambda_T(2+4\Lambda_T+8\ell)\le4\Lambda_T^2+9.45\Lambda_T\ell\le(2\Lambda_T+2.4\ell)^2$, and $\sqrt8\,(2\Lambda_T+2.4\ell)\le7(\Lambda_T+\ell)$. $\blacksquare$</p>
+
+<h3>Regret analysis (§6.3.1)</h3>
+<p>The plan has two halves. On the good event, the regret of a round is at most the width of the ellipsoid in the direction played. And the widths in the directions played cannot stay large, because every play in a wide direction makes the ellipsoid thinner there.</p>
+<div class="thm"><p><strong>Lemma 6.8 (width).</strong> If $\mu\in\mathrm{BALL}_t$, then $|(\mu-\hat\mu_t)\cdot x|\le\sqrt{\beta_t}\,\|x\|_{\Sigma_t^{-1}}$ for every $x$.</p></div>
+<p><em>Proof.</em> $(\mu-\hat\mu_t)\cdot x=\big(\Sigma_t^{1/2}(\mu-\hat\mu_t)\big)\cdot\big(\Sigma_t^{-1/2}x\big)$. Apply Cauchy–Schwarz; the first factor has norm at most $\sqrt{\beta_t}$. $\blacksquare$</p>
+<p>Let $w_t=\|x_t\|_{\Sigma_t^{-1}}$, the normalised width in the direction played.</p>
+<div class="thm"><p><strong>Lemma 6.9 (regret of a round).</strong> If $\mu^\star\in\mathrm{BALL}_t$, then $\mathrm{regret}_t\le2\min\{\sqrt{\beta_t}\,w_t,1\}$. If moreover $1\le\beta_t\le\beta_T$, then $\mathrm{regret}_t\le2\sqrt{\beta_T}\min\{w_t,1\}$.</p></div>
+<p><em>Proof.</em> Let $\tilde\mu\in\mathrm{BALL}_t$ <em>maximise</em> $\mu\cdot x_t$ over the ball (the 2022 draft says "minimizes", a slip that the 2026 draft corrects). By the choice of $x_t$, and because $\mu^\star$ is one of the candidates,</p>
+$$\tilde\mu\cdot x_t=\max_{x\in D}\max_{\mu\in\mathrm{BALL}_t}\mu\cdot x\ge\mu^\star\cdot x^\star.$$
+<p>This is optimism. Hence</p>
+$$\mathrm{regret}_t\le(\tilde\mu-\mu^\star)\cdot x_t=(\tilde\mu-\hat\mu_t)\cdot x_t+(\hat\mu_t-\mu^\star)\cdot x_t\le2\sqrt{\beta_t}\,w_t$$
+<p>by Lemma 6.8, used twice. The bounded mean gives $\mathrm{regret}_t\le2$. For the last claim, $\min\{\sqrt{\beta_t}w_t,1\}\le\sqrt{\beta_t}\min\{w_t,1\}$ when $\beta_t\ge1$. $\blacksquare$</p>
+
+<h4>The elliptical potential lemma</h4>
+<p>The potential is $\ln\det\Sigma_t$. Its growth measures how much volume the ellipsoid has lost.</p>
+<div class="thm"><p><strong>Lemma 6.10.</strong> $\displaystyle\det\Sigma_T=\det\Sigma_0\prod_{t=0}^{T-1}(1+w_t^2).$</p></div>
+<p><em>Proof.</em> $\Sigma_{t+1}=\Sigma_t+x_tx_t^\top=\Sigma_t^{1/2}(I+vv^\top)\Sigma_t^{1/2}$ with $v=\Sigma_t^{-1/2}x_t$ and $\|v\|^2=w_t^2$. The matrix $I+vv^\top$ has eigenvalue $1+w_t^2$ in the direction $v$ and $1$ in the $d-1$ directions orthogonal to it. So $\det\Sigma_{t+1}=(1+w_t^2)\det\Sigma_t$. Multiply over $t$. $\blacksquare$</p>
+<div class="thm"><p><strong>Lemma 6.11.</strong> For every sequence with $\|x_t\|\le B$, $\displaystyle\ln\frac{\det\Sigma_T}{\det\Sigma_0}\le d\ln\Big(1+\frac{TB^2}{d\lambda}\Big)=\Lambda_T.$</p></div>
+<p><em>Proof.</em> Let $s_1,\dots,s_d\ge0$ be the eigenvalues of $\sum_{t\lt T}x_tx_t^\top$. Their sum is the trace, $\sum_t\|x_t\|^2\le TB^2$. The ratio of determinants is $\prod_i(1+s_i/\lambda)$, and by the inequality of arithmetic and geometric means it is at most $\big(\frac1d\sum_i(1+s_i/\lambda)\big)^d\le\big(1+\frac{TB^2}{d\lambda}\big)^d$. $\blacksquare$</p>
+<p>(The 2022 draft has $\det\Sigma_{T-1}$ on the left, here and in the proof of Proposition 6.7. With $T$ decisions the matrix is $\Sigma_T$, as in the 2026 draft.)</p>
+<div class="thm"><p><strong>Elliptical potential lemma.</strong> For every sequence with $\|x_t\|\le B$, $\displaystyle\sum_{t=0}^{T-1}\min\{w_t^2,1\}\le2\ln\frac{\det\Sigma_T}{\det\Sigma_0}\le2\Lambda_T.$</p></div>
+<p><em>Proof.</em> For $0\le y\le1$ we have $\ln(1+y)\ge y/2$: the left side is concave, both sides are $0$ at $y=0$, and at $y=1$ it is $\ln2\gt\frac12$. So $\min\{w_t^2,1\}\le2\ln(1+\min\{w_t^2,1\})\le2\ln(1+w_t^2)$. Sum over $t$ and use Lemmas 6.10 and 6.11. $\blacksquare$</p>
+<p>No probability is involved, and nothing is assumed about how the $x_t$ were chosen. The lemma says that no sequence can be surprising for long. It is used well beyond bandits, in online regression and in RL with linear function approximation.</p>
+<p><em>Proof of Proposition 6.7.</em> By Lemma 6.9 and the potential lemma,</p>
+$$\sum_{t=0}^{T-1}\mathrm{regret}_t^2\le4\beta_T\sum_{t=0}^{T-1}\min\{w_t^2,1\}\le8\beta_T\Lambda_T.\qquad\blacksquare$$
+<p><strong>A sharper form for small noise (an addition).</strong> The condition $\beta_t\ge1$ can be avoided. A round with $w_t\gt1$ contributes more than $\ln2$ to $\ln(\det\Sigma_T/\det\Sigma_0)\le\Lambda_T$, so there are at most $\Lambda_T/\ln2$ such rounds, and each costs at most $2$. In the other rounds $\mathrm{regret}_t\le2\sqrt{\beta_T}\,w_t$ with $w_t\le1$. Cauchy–Schwarz on these gives, for every $\sigma\gt0$,</p>
+$$R_T\le\sqrt{8T\beta_T\Lambda_T}+2.9\,\Lambda_T.$$
+<p>The first term vanishes with the noise. The second is the cost of trying the directions.</p>
+
+<h3>Confidence analysis (§6.3.2)</h3>
+<p>It remains to show that the ellipsoid contains $\mu^\star$ at all times. The difficulty is that of the last lesson: the $x_\tau$ depend on earlier noise, so $\sum_\tau\eta_\tau x_\tau$ is not a sum of independent vectors, and its natural scale $\Sigma_t$ is random too. A bound in which the sum is measured by its own random scale is called <em>self-normalised</em>.</p>
+<p>Both drafts quote the bound that does this, Lemma A.9, without proof. The proof below is the method of mixtures of the original paper, with a maximal inequality in place of that paper's stopping-time construction.</p>
+<div class="thm"><p><strong>Ville's inequality.</strong> Let $M_0,M_1,\dots$ be a nonnegative supermartingale with $\mathbb E[M_0]\le1$. Then $\Pr(\exists t:\ M_t\ge1/\delta)\le\delta$.</p></div>
+<p><em>Proof.</em> Let $\tau$ be the first $t$ with $M_t\ge1/\delta$, or $\infty$. Stopping a supermartingale at a stopping time gives a supermartingale, so $\mathbb E[M_{\min(\tau,n)}]\le1$ for each $n$. On $\{\tau\le n\}$ the stopped value is at least $1/\delta$, and it is nonnegative otherwise. So $\Pr(\tau\le n)\le\delta$. Let $n\to\infty$. $\blacksquare$</p>
+<div class="thm"><p><strong>Lemma A.9 (self-normalised bound; Abbasi-Yadkori, Pál &amp; Szepesvári 2011).</strong> Let $x_t$ be $\mathcal F_t$-measurable and $\eta_t$ conditionally $\sigma$-sub-Gaussian given $\mathcal F_t$, as assumed above. Let $S_t=\sum_{\tau\lt t}\eta_\tau x_\tau$ and $\Sigma_t=\Sigma_0+\sum_{\tau\lt t}x_\tau x_\tau^\top$ with a fixed $\Sigma_0\succ0$. With probability at least $1-\delta$, for all $t\ge0$,</p>
+$$\|S_t\|^2_{\Sigma_t^{-1}}\le\sigma^2\ln\frac{\det\Sigma_t}{\det\Sigma_0}+2\sigma^2\ln\frac1\delta.\tag{2}$$</div>
+<p>The decision $x_t$ must be fixed <em>before</em> its noise $\eta_t$: in the notation of the original paper, $X_t$ is $\mathcal F_{t-1}$-measurable and $\varepsilon_t$ is $\mathcal F_t$-measurable. Both drafts are loose on this point. The 2022 draft writes "$X_i$ being $\mathcal F_t$ measurable", which does not say it, and the 2026 draft asks only that $X_t$ be adapted, that is $\mathcal F_t$-measurable, which allows $X_t$ to depend on $\varepsilon_t$. Read that way the lemma is false: in one dimension take $\varepsilon_t=\pm1$ with probability $\frac12$ each and $X_t=\varepsilon_t$. Then $S_t=t$ and $\|S_t\|^2_{\Sigma_t^{-1}}=t^2/(\lambda+t)$ grows linearly, while the right side of (2) grows like $\ln t$. Both drafts apply the lemma correctly, with $X$ the decision made before the noise is drawn.</p>
+<p><em>Proof.</em></p>
+<p><em>Step 1: a supermartingale for each fixed direction.</em> Let $V_t=\Sigma_t-\Sigma_0$. For a fixed $z\in\mathbf R^d$ put</p>
+$$M_t(z)=\exp\Big(\tfrac1\sigma\,z\cdot S_t-\tfrac12z^\top V_tz\Big),\qquad M_0(z)=1.$$
+<p>Going from $t$ to $t+1$ multiplies it by $\exp\big(\frac{z\cdot x_t}\sigma\eta_t-\frac12(z\cdot x_t)^2\big)$. Given $\mathcal F_t$ the number $z\cdot x_t$ is known, and the sub-Gaussian assumption with $s=z\cdot x_t/\sigma$ shows that the conditional mean of this factor is at most $1$. So $M_t(z)$ is a nonnegative supermartingale.</p>
+<p><em>Step 2: why one direction is not enough.</em> The largest value of the exponent over $z$ is $\frac1{2\sigma^2}\|S_t\|^2_{V_t^{-1}}$ (when $V_t$ is invertible), which is the quantity we want. But the maximiser depends on the data, and the maximum of supermartingales is not a supermartingale. The remedy is to average over $z$ instead of maximising. An average that puts enough weight near the maximiser is nearly as large.</p>
+<p><em>Step 3: average.</em> Let $h$ be the density of $N(0,\Sigma_0^{-1})$ and $\bar M_t=\int M_t(z)h(z)\,dz$. All terms are nonnegative, so by Tonelli the conditional expectation passes through the integral. So $\bar M_t$ is a nonnegative supermartingale with $\bar M_0=1$.</p>
+<p><em>Step 4: compute the average.</em> The two quadratic forms combine, because $V_t+\Sigma_0=\Sigma_t$:</p>
+$$\bar M_t=\frac{(\det\Sigma_0)^{1/2}}{(2\pi)^{d/2}}\int\exp\Big(\tfrac1\sigma z\cdot S_t-\tfrac12z^\top\Sigma_tz\Big)dz.$$
+<p>Complete the square: the exponent is $\frac1{2\sigma^2}\|S_t\|^2_{\Sigma_t^{-1}}-\frac12\big\|z-\frac1\sigma\Sigma_t^{-1}S_t\big\|^2_{\Sigma_t}$. The Gaussian integral that remains is $(2\pi)^{d/2}(\det\Sigma_t)^{-1/2}$. So</p>
+$$\bar M_t=\Big(\frac{\det\Sigma_0}{\det\Sigma_t}\Big)^{1/2}\exp\Big(\frac1{2\sigma^2}\|S_t\|^2_{\Sigma_t^{-1}}\Big).$$
+<p><em>Step 5: Ville.</em> With probability at least $1-\delta$ we have $\bar M_t\lt1/\delta$ for all $t$. Take logarithms and multiply by $2\sigma^2$. $\blacksquare$</p>
+<p>In one dimension with $x_\tau=\mathbf 1\{I_\tau=a\}$ and $\Sigma_0=\lambda$, this bounds the sum of the noise of arm $a$ by $\sigma\sqrt{(N_a^t+\lambda)\big(2\ln\frac1\delta+\ln(1+N_a^t/\lambda)\big)}$ at all times. This is the correct martingale route to the last lesson's lemma. The random count is allowed, and its price is the extra $\ln(1+N_a^t/\lambda)$.</p>
+
+<h4>The ellipsoid contains the truth</h4>
+<p><em>Proof of Proposition 6.6.</em> Insert $r_\tau=x_\tau\cdot\mu^\star+\eta_\tau$ in $\hat\mu_t$ and use $\sum_{\tau\lt t}x_\tau x_\tau^\top=\Sigma_t-\lambda I$:</p>
+$$\hat\mu_t-\mu^\star=\Sigma_t^{-1}(\Sigma_t-\lambda I)\mu^\star-\mu^\star+\Sigma_t^{-1}S_t=-\lambda\Sigma_t^{-1}\mu^\star+\Sigma_t^{-1}S_t.$$
+<p>The first term is the bias of ridge regression, the second the noise. (The 2022 draft has a plus sign on the bias, which does no harm because only its norm is used; the 2026 draft has the minus sign.) Multiply by $\Sigma_t^{1/2}$ and use the triangle inequality. Since $\Sigma_t\succeq\lambda I$, $\|\Sigma_t^{-1/2}\mu^\star\|\le\|\mu^\star\|/\sqrt\lambda$. With Lemma A.9 for $\Sigma_0=\lambda I$, with probability at least $1-\delta$, for all $t$ at once,</p>
+$$\|\hat\mu_t-\mu^\star\|_{\Sigma_t}\le\sqrt\lambda\,W+\|S_t\|_{\Sigma_t^{-1}}\le\sqrt\lambda\,W+\sigma\sqrt{\ln\tfrac{\det\Sigma_t}{\det\Sigma_0}+2\ln\tfrac1\delta}.\tag{3}$$
+<p>Now $\sqrt\lambda\,W=\sigma$ and $\ln\frac{\det\Sigma_t}{\det\Sigma_0}\le\Lambda_t$. By $(p+q)^2\le2p^2+2q^2$ the square of the right side is at most $\sigma^2\big(2+2\Lambda_t+4\ln\frac1\delta\big)\le\beta_t$. $\blacksquare$</p>
+<p><strong>What differs from the drafts.</strong> The 2022 draft applies Lemma A.9 separately at each $t$ with failure probability $\delta_t=\frac{3}{\pi^2t^2}\delta$ and adds these up. That is unnecessary, since the lemma holds for all $t$ at once. It also does not give the stated $\beta_t$ in general: $\ln(1/\delta_t)$ contains $2\ln t$, which $8\ln(4/\delta)$ cannot cover for all $t$, so $\Lambda_t$ would have to absorb it, and in low dimension it does not. For $d=1$, $B=W=\sigma=1$ and $\delta=0.05$ the radius which that proof obtains, $\sigma\big(1+\sqrt{2\Lambda_t+2\ln(1/\delta_t)}\big)$, is larger than $\sqrt{\beta_t}$ from $t=917$ on. The proposition itself is true. The 2026 draft uses the lemma for all $t$ at once, as is done here, and with it the stated $\beta_t$ is valid with room to spare.</p>
+<p>In code, use the right side of (3) as the radius $\sqrt{\beta_t}$. It is smaller, needs no worst case over the $x_t$, and $\ln\det\Sigma_t$ is updated by adding $\ln(1+w_t^2)$. The regret bound holds for it as well, because (3) is all the proof needs, together with an upper bound for the radius that is nondecreasing in $t$.</p>
+
+<h4>A simulation</h4>
+<p>This experiment is an addition. $K$ random unit vectors in $\mathbf R^d$, $\|\mu^\star\|=W=1$, Gaussian noise with $\sigma=1$, $T=5000$, $\delta=0.05$, radius (3). UCB on the same arms ignores the features and uses the bonus $\sqrt{2\ln(2TK/\delta)/N}$. Averages over $60$ runs.</p>
+<table><thead><tr><th>$d$</th><th>$K$</th><th>LinUCB regret</th><th>UCB regret</th><th>Uniform random play</th><th>$\sum\min\{w_t^2,1\}$</th><th>$2\Lambda_T$</th><th>Bound (1) with radius (3)</th></tr></thead><tbody>
+<tr><td>5</td><td>20</td><td>320</td><td>636</td><td>3922</td><td>31.1</td><td>69.1</td><td>8659</td></tr>
+<tr><td>5</td><td>200</td><td>390</td><td>3091</td><td>4664</td><td>33.1</td><td>69.1</td><td>8659</td></tr>
+<tr><td>5</td><td>2000</td><td>488</td><td>4542</td><td>4894</td><td>33.0</td><td>69.1</td><td>8659</td></tr>
+<tr><td>10</td><td>200</td><td>808</td><td>2974</td><td>3789</td><td>62.8</td><td>124.3</td><td>14,595</td></tr>
+<tr><td>20</td><td>200</td><td>1313</td><td>2471</td><td>2891</td><td>116.4</td><td>221.0</td><td>24,796</td></tr>
+</tbody></table>
+<p>(In the bound, $\ln\det$ is replaced by its limit $\Lambda_T$.)</p>
+<ul>
+<li>A hundred times more arms raise the LinUCB regret by half. For UCB, $2000$ arms in $5000$ rounds is close to random play.</li>
+<li>The regret grows with $d$, as the bound says, and with $\sqrt T$: for $d=5$, $K=200$ and $T=20{,}000$ it was $790$, about twice the value at $5000$.</li>
+<li>The potential lemma is within a factor of about two. The regret bound is larger than the regret by a factor of about $18$ to $27$, and here larger than the regret of random play. It is a statement about rates, not a forecast.</li>
+<li>The ellipsoid contained $\mu^\star$ at all $5000$ times in $299$ of the $300$ runs (in all $300$ in a second set of runs). With the radius multiplied by $0.3$, the regret for $d=5$, $K=200$ fell from $390$ to $153$. That is the usual practical choice, and the usual loss of the guarantee.</li>
+</ul>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Signals as features.</strong> Let $x_t$ be the weights on $d$ uncorrelated signal portfolios, each with unit daily volatility, $\|x_t\|\le1$, and let $r_t$ be the daily return, so $\sigma=1$. Suppose the best combination has an annual Sharpe ratio of at most $2$. Then $W=2/\sqrt{252}=0.126$, and the theorem's ridge penalty is $\lambda=\sigma^2/W^2=63$: sixty-three days of prior data saying that every signal is worth zero. Low signal-to-noise appears directly as heavy shrinkage.</p>
+<p><strong>The guarantee is empty at this scale.</strong> For $d=10$ and ten years ($T=2520$), $\Lambda_T=16.1$, and (1) with the radius (3) and $\delta=0.05$ gives $3247$ units of daily volatility (with the theorem's own $\beta_T$ it gives $5737$). Holding nothing for ten years has regret at most $TW=317$. The bound falls below that only after some $21{,}000$ years ($5{,}200$ for $d=5$). What survives is the design: shrink by $\sigma^2/W^2$, measure uncertainty by $\|x\|_{\Sigma_t^{-1}}$, and count effective dimensions with $\ln\det$.</p>
+<p><strong>Assumptions to question.</strong></p>
+<ul>
+<li><em>Feedback.</em> If the return of every signal is observed each day, regress on all of them. The bandit bonus then buys nothing. It matters when only the traded combination is measured, as with execution cost.</li>
+<li><em>Linearity.</em> With a risk penalty or impact the objective is not linear in $x$.</li>
+<li><em>One fixed $\mu^\star$.</em> Signals decay. Old data then add bias, while $\Sigma_t$ keeps growing and the ellipsoid keeps shrinking around the wrong point.</li>
+</ul>
+<p><strong>Changing menus.</strong> The proof never used that $D$ is the same in each round. If the set $D_t$ is known before round $t$ and $x^\star_t$ is its best element, every step holds as written. This is the contextual linear bandit of most applications.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>LinUCB plays $\operatorname{argmax}_x\hat\mu_t\cdot x+\sqrt{\beta_t}\|x\|_{\Sigma_t^{-1}}$: ridge estimate plus uncertainty in the direction $x$.</li>
+<li>Regret of a round $\le2\sqrt{\beta_t}\,w_t$ (optimism), $\sum\min\{w_t^2,1\}\le2d\ln(1+\frac{TB^2}{d\lambda})$ (elliptical potential, deterministic), then Cauchy–Schwarz: $\tilde O(d\sqrt T)$, with no dependence on $|D|$.</li>
+<li>The confidence set rests on the self-normalised bound: exponential supermartingale for each direction, Gaussian average over directions, Ville's inequality. It holds for all times at once and allows adaptively chosen $x_t$.</li>
+<li>The theorem as both drafts state it needs $\max\{1,\beta_T\}$ or an additive $\Lambda_T$ term; without it the bound is false for small noise.</li>
+<li>The lower bound $\Omega(d\sqrt T)$: $d$ signs, each worth $T^{-1/2}$ per round, cannot be learned in $T$ rounds.</li>
+<li>With daily-return noise the guarantee says nothing for thousands of years. The shrinkage and the uncertainty measure are the useful parts.</li>
+</ul>

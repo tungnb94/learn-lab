@@ -1,0 +1,153 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, the January 2022 draft, §1.4 and §1.5, in the source's notation. $\mathcal S$ and $\mathcal A$ are finite, $r\in[0,1]$ and $\gamma\lt1$ throughout.</p>
+
+<h3>Sample complexity and sampling models (§1.4)</h3>
+<p>So far $P$ and $r$ were known and the question was how to compute. In reinforcement learning the MDP is unknown, and information about it comes from samples. The question becomes how many samples are needed to find a near-optimal policy: the <em>sample complexity</em>. The answer depends first of all on how samples may be obtained. The source uses three models. The long-run aim is results that also apply when the state and action spaces are very large. That is the analogue of generalisation in supervised learning, and it turns out to be harder, because the distribution of the data depends on the policy.</p>
+
+<h4>The episodic setting</h4>
+<p>In every episode the learner starts from $s_0\sim\mu$, acts for finitely many steps, observes the trajectory, and is then reset to a new $s_0\sim\mu$. It cannot choose where to start.</p>
+<ul>
+<li><strong>Finite horizon.</strong> Each episode lasts $H$ steps.</li>
+<li><strong>Infinite horizon.</strong> Episodes must still end. Either the learner may stop when it likes, or the episode stops after each step with probability $1-\gamma$. The second rule is more than a convenience, as the next result shows.</li>
+</ul>
+<div class="thm"><p><strong>Result (random termination replaces discounting).</strong> Run $\pi$ from $s_0\sim\mu$. After each step, stop with probability $1-\gamma$, independently of everything else. Let $T\ge1$ be the number of steps taken. Then</p>
+$$\mathbb E\Big[\sum_{t=0}^{T-1}r(s_t,a_t)\Big]=V^\pi(\mu),\qquad \Pr(s_{T-1}=s,\,a_{T-1}=a)=d_\mu^\pi(s,a).$$</div>
+<p><em>Proof.</em> Step $t$ is taken if and only if the episode survived the $t$ coin flips before it, so $\Pr(T\gt t)=\gamma^t$, independently of the trajectory the policy would generate. Write the reward sum as $\sum_{t\ge0}\mathbf 1\{T\gt t\}\,r(s_t,a_t)$. Rewards are nonnegative, so expectation and infinite sum may be exchanged:</p>
+$$\mathbb E\Big[\sum_{t=0}^{\infty}\mathbf 1\{T\gt t\}\,r(s_t,a_t)\Big]=\sum_{t=0}^\infty\gamma^t\,\mathbb E[r(s_t,a_t)]=V^\pi(\mu).$$
+<p>For the second claim, the last step is step $t$ with probability $\gamma^t(1-\gamma)$, again independently of the trajectory. Summing $\gamma^t(1-\gamma)\Pr^\pi(s_t=s,a_t=a)$ over $t$ gives the definition of $d_\mu^\pi(s,a)$. $\blacksquare$</p>
+<p>Both drafts state the first claim without proof. The second is worth keeping: it shows how to draw an exact sample from the occupancy measure $d_\mu^\pi$, which policy gradient methods need. The convention matters. If the coin were flipped <em>before</em> the first step as well, the mean would be $\gamma V^\pi(\mu)$.</p>
+<div class="ex"><p><strong>Check on the running example.</strong> Policy $(b,a)$ from $w$: four million simulated episodes gave a mean undiscounted reward of $6.160$ (standard error $0.0035$) against the exact $V^\star(w)=\frac{450}{73}\approx6.164$. The final state was $w$ in $38.34\%$ of episodes, against $d_w^{(b,a)}(w)=\frac{28}{73}\approx38.36\%$. The standard deviation of a single episode's reward was $6.97$, larger than the mean. Unbiased does not mean precise.</p></div>
+<p>Two kinds of guarantee are studied in this setting.</p>
+<ul>
+<li><strong>PAC</strong> (probably approximately correct): the number of episodes after which the learner outputs, with probability at least $1-\delta$, a policy with $V^\pi(\mu)\ge V^\star(\mu)-\epsilon$.</li>
+<li><strong>Regret</strong>: if policy $\pi_k$ is played in episode $k$, the total shortfall $\sum_{k=1}^K\big(V^\star(\mu)-V^{\pi_k}(\mu)\big)$. Here the learner pays for the mistakes it makes while learning.</li>
+</ul>
+<p>Both are statistical questions, about samples and not about computing time.</p>
+<p><strong>Why it is hard: exploration.</strong> The learner sees a state only if its own policy leads there. Acting at random is not enough. Picture a chain in which one of two actions moves forward, the other returns to the start, and the only reward lies $n$ forward moves away. A policy that picks uniformly at random reaches the end in $n$ steps with probability $2^{-n}$. With $n=30$ that is less than one in a billion. Exploration has to be deliberate; the source takes this up in chapter 7 of the 2022 draft (chapter 6 of the June 2026 draft).</p>
+
+<h4>The generative model setting</h4>
+<p>A <em>generative model</em> is a simulator that can be queried anywhere. Given any pair $(s,a)$ it returns a sample $s'\sim P(\cdot\mid s,a)$ and the reward $r(s,a)$ (or a sample of it). There is no trajectory and no exploration problem: to learn about $(s,a)$, ask. Calling it $N$ times for each pair costs $N|\mathcal S||\mathcal A|$ samples and gives an empirical model $\hat P$. How large $N$ must be for the policy that is optimal in $\hat P$ to be nearly optimal in $P$ is the subject of a later module. The model is a clean way to study statistical difficulty apart from exploration, and it is realistic whenever a true simulator exists.</p>
+
+<h4>The offline setting</h4>
+<p>Here the data are fixed before learning starts. The dataset consists of tuples $(s,a,s',r)$ with $s'\sim P(\cdot\mid s,a)$ and $r=r(s,a)$, produced by some earlier policy or collection of policies. The simplest assumption is that the pairs $(s,a)$ are drawn independently from a fixed distribution $\nu$ on $\mathcal S\times\mathcal A$. The learner cannot query and cannot explore, so everything depends on what $\nu$ covers.</p>
+<div class="ex"><p><strong>No coverage, no answer.</strong> In the running example let the old policy never have built in the weak state, so $\nu(w,b)=0$. Compare the true MDP with a second one in which $(w,b)$ also has reward $0$ but stays in $w$ with probability one. Datasets from the two have the same distribution, whatever their size. Yet in the first MDP the optimal policy is $(b,a)$ with $V^\star=(6.1644,7.5342)$, and in the second it is $(a,b)$ with $V^\star=(3,6)$. In the first MDP, $(a,b)$ is worth $3$ from $w$, less than half of the optimum. No algorithm can tell the two apart, so a guarantee must assume coverage or must be stated relative to what the data cover.</p></div>
+<table><thead><tr><th>Setting</th><th>What the learner controls</th><th>Main difficulty</th></tr></thead><tbody>
+<tr><td>Generative model</td><td>Every query $(s,a)$</td><td>Estimation error only</td></tr>
+<tr><td>Episodic</td><td>The policy, not the start state</td><td>Exploration, then estimation</td></tr>
+<tr><td>Offline</td><td>Nothing</td><td>Coverage of $\nu$, then estimation</td></tr>
+</tbody></table>
+<p>The table is ordered from more control to less. A generative model can simulate episodes, if $\mu$ is known or can be sampled. Episodes can be stored as an offline dataset, although pairs within one episode are dependent, so the independence assumption is then a simplification. The reverse directions are not available.</p>
+
+<h3>Advantages and the performance difference lemma (§1.5)</h3>
+<p>For a distribution $\mu$ over states write $V^\pi(\mu)=\mathbb E_{s\sim\mu}[V^\pi(s)]$.</p>
+
+<h4>The advantage function</h4>
+<div class="thm"><p><strong>Definition (advantage).</strong> For a stationary policy $\pi$, $A^\pi(s,a)=Q^\pi(s,a)-V^\pi(s)$.</p></div>
+<p>It is the gain from playing $a$ once at $s$ and following $\pi$ afterwards, compared with following $\pi$ from the start. Three facts follow at once.</p>
+<ul>
+<li>$\sum_a\pi(a\mid s)A^\pi(s,a)=0$ for every $s$, because $V^\pi(s)=\sum_a\pi(a\mid s)Q^\pi(s,a)$. A policy has zero average advantage over itself.</li>
+<li>$|A^\pi(s,a)|\le\frac1{1-\gamma}$, because $Q^\pi$ and $V^\pi$ both lie in $[0,\frac1{1-\gamma}]$ (bounded rewards).</li>
+<li>For an optimal policy, $A^\star(s,a):=A^{\pi^\star}(s,a)=Q^\star(s,a)-\max_{a'}Q^\star(s,a')\le0$ for every pair.</li>
+</ul>
+<table><thead><tr><th>Policy $\pi$</th><th>$V^\pi(w)$</th><th>$V^\pi(h)$</th><th>$A^\pi(w,a)$</th><th>$A^\pi(w,b)$</th><th>$A^\pi(h,a)$</th><th>$A^\pi(h,b)$</th></tr></thead><tbody>
+<tr><td>$(a,a)$</td><td>3</td><td>5.5</td><td>0</td><td>0.825</td><td>0</td><td>0.05</td></tr>
+<tr><td>$(b,b)$</td><td>4.9091</td><td>6</td><td>−0.1909</td><td>0</td><td>0.2036</td><td>0</td></tr>
+<tr><td>$(b,a)$, optimal</td><td>6.1644</td><td>7.5342</td><td>−0.3164</td><td>0</td><td>0</td><td>−0.1534</td></tr>
+</tbody></table>
+
+<h4>The state visitation distribution</h4>
+<p>The occupancy measure of an earlier lesson has a state-only version, written with the same letter:</p>
+$$d_{s_0}^\pi(s)=(1-\gamma)\sum_{t=0}^\infty\gamma^t\,\Pr{}^\pi(s_t=s\mid s_0),\qquad d_\mu^\pi(s)=\mathbb E_{s_0\sim\mu}\big[d_{s_0}^\pi(s)\big].$$
+<p>It is the marginal of the state-action version, and for a stationary $\pi$ the two are related by $d_\mu^\pi(s,a)=d_\mu^\pi(s)\,\pi(a\mid s)$.</p>
+<div class="thm"><p><strong>Lemma (sums along a trajectory).</strong> For every $f:\mathcal S\times\mathcal A\to\mathbf R$ and every policy $\pi$,</p>
+$$\mathbb E\Big[\sum_{t=0}^\infty\gamma^tf(s_t,a_t)\,\Big|\,\pi,s_0\sim\mu\Big]=\frac1{1-\gamma}\sum_{s,a}d_\mu^\pi(s,a)f(s,a).\tag{1}$$
+<p>For a stationary $\pi$ the right side is $\frac1{1-\gamma}\mathbb E_{s\sim d_\mu^\pi}\mathbb E_{a\sim\pi(\cdot\mid s)}[f(s,a)]$.</p></div>
+<p><em>Proof.</em> $\mathcal S\times\mathcal A$ is finite, so $|f|\le B$ for some $B$, and $\sum_t\gamma^t|f(s_t,a_t)|\le B/(1-\gamma)$ on every trajectory. By dominated convergence the expectation may be taken term by term. The term at $t$ is $\gamma^t\sum_{s,a}\Pr^\pi(s_t=s,a_t=a)f(s,a)$. Exchange the finite sum over pairs with the absolutely convergent sum over $t$ and use the definition of $d_\mu^\pi$. $\blacksquare$</p>
+
+<h4>The lemma</h4>
+<div class="thm"><p><strong>Lemma 1.16 (performance difference lemma).</strong> Let $\pi$ and $\pi'$ be stationary policies and $\mu$ a distribution over $\mathcal S$. Then</p>
+$$V^\pi(\mu)-V^{\pi'}(\mu)=\frac1{1-\gamma}\,\mathbb E_{s\sim d_\mu^\pi}\,\mathbb E_{a\sim\pi(\cdot\mid s)}\big[A^{\pi'}(s,a)\big].\tag{2}$$</div>
+<p>In words: follow the new policy $\pi$, and at every step record the advantage of its action as judged by the old policy $\pi'$. The discounted sum of these one-step gains is the whole difference in value.</p>
+<p><strong>Which policies are allowed.</strong> Both drafts say "for all policies". For $\pi$ that is right: it may be history-dependent, if the double expectation is read as an expectation over the pair $(s,a)\sim d_\mu^\pi$. But $\pi'$ must be stationary, because the proof needs $Q^{\pi'}(s,a)=r(s,a)+\gamma\,\mathbb E[V^{\pi'}(s')]$ with the same function $V^{\pi'}$ at every step. A counterexample follows the proof. (The 2022 draft's proof also has some leftover symbols: $\pi_\theta$ for $\pi$ in its identity for sums along a trajectory, and $\pi(\cdot\mid s)$ for $\pi(\cdot\mid s')$ in the last line. The 2026 draft corrects both and writes the right side as one expectation over $(s,a)\sim d_\mu^\pi$, the reading used here.)</p>
+<p><em>Proof.</em> Fix a start state $s_0=s$ and let $s_0,a_0,s_1,a_1,\dots$ be the trajectory generated by $\pi$. Write $V'=V^{\pi'}$ and $A'=A^{\pi'}$. We work with a finite number of steps $T$ first and take the limit at the end.</p>
+<p><em>Step 1: telescoping.</em> On every trajectory</p>
+$$\sum_{t=0}^{T-1}\gamma^t\big(\gamma V'(s_{t+1})-V'(s_t)\big)=\sum_{t=0}^{T-1}\big(\gamma^{t+1}V'(s_{t+1})-\gamma^tV'(s_t)\big)=\gamma^TV'(s_T)-V'(s_0).$$
+<p>Add the rewards to both sides:</p>
+$$\sum_{t=0}^{T-1}\gamma^t\big(r(s_t,a_t)+\gamma V'(s_{t+1})-V'(s_t)\big)=\sum_{t=0}^{T-1}\gamma^tr(s_t,a_t)+\gamma^TV'(s_T)-V'(s_0).\tag{3}$$
+<p>This is algebra with finite sums. Nothing has been assumed yet about $V'$.</p>
+<p><em>Step 2: the bracket is an advantage on average.</em> Condition on the history up to and including $a_t$. By the Markov property $s_{t+1}\sim P(\cdot\mid s_t,a_t)$, so</p>
+$$\mathbb E\big[r(s_t,a_t)+\gamma V'(s_{t+1})-V'(s_t)\,\big|\,s_0,a_0,\dots,s_t,a_t\big]=Q^{\pi'}(s_t,a_t)-V'(s_t)=A'(s_t,a_t).$$
+<p>The first equality is the Bellman consistency equation of $\pi'$. This is where stationarity of $\pi'$ is used. Take the expectation of (3), using the tower property term by term (finitely many terms):</p>
+$$\mathbb E\Big[\sum_{t=0}^{T-1}\gamma^tA'(s_t,a_t)\Big]=\mathbb E\Big[\sum_{t=0}^{T-1}\gamma^tr(s_t,a_t)\Big]+\gamma^T\,\mathbb E[V'(s_T)]-V'(s).\tag{4}$$
+<p><em>Step 3: the limit.</em> Let $T\to\infty$ in (4).</p>
+<ul>
+<li>On the left, $|A'|\le\frac1{1-\gamma}$, so the partial sums are bounded by $\frac1{(1-\gamma)^2}$ on every trajectory and converge there. By dominated convergence the left side tends to $\mathbb E[\sum_{t\ge0}\gamma^tA'(s_t,a_t)]$.</li>
+<li>In the first term on the right, $0\le r\le1$ and the partial sums are bounded by $\frac1{1-\gamma}$. The limit is $V^\pi(s)$, for the same reason.</li>
+<li>The remainder satisfies $0\le\gamma^T\,\mathbb E[V'(s_T)]\le\frac{\gamma^T}{1-\gamma}\to0$. Both bounded rewards and $\gamma\lt1$ are needed here.</li>
+</ul>
+<p>So $V^\pi(s)-V^{\pi'}(s)=\mathbb E\big[\sum_{t\ge0}\gamma^tA^{\pi'}(s_t,a_t)\,\big|\,\pi,s_0=s\big]$.</p>
+<p><em>Step 4: rewrite with the visitation distribution.</em> Average over $s\sim\mu$ and apply (1) with $f=A^{\pi'}$. $\blacksquare$</p>
+<p>Both drafts do the same calculation with infinite sums from the first line. Every rearrangement there is legitimate for the reason given in step 3. The 2022 draft does not state it; the 2026 draft notes that the telescoping sum converges because $V^{\pi'}$ is bounded and $\gamma\lt1$.</p>
+
+<h4>A second proof, from flow balance</h4>
+<p>The lemma can also be read off from the linear programming view. An earlier lesson showed that $d=d_\mu^\pi$ satisfies $\sum_ad(s,a)=(1-\gamma)\mu(s)+\gamma\sum_{s',a'}P(s\mid s',a')d(s',a')$. Multiply by $V^{\pi'}(s)$ and sum over $s$:</p>
+$$V^{\pi'}(\mu)=\frac1{1-\gamma}\sum_{s,a}d_\mu^\pi(s,a)\Big[V^{\pi'}(s)-\gamma\sum_{s'}P(s'\mid s,a)V^{\pi'}(s')\Big].$$
+<p>Subtract this from $V^\pi(\mu)=\frac1{1-\gamma}\sum_{s,a}d_\mu^\pi(s,a)r(s,a)$. The bracket combines with $r$ to give $Q^{\pi'}-V^{\pi'}=A^{\pi'}$, which is (2). So the lemma is the duality gap identity evaluated at $V=V^{\pi'}$. For $\pi'=\pi^\star$ it reads</p>
+$$V^\star(\mu)-V^\pi(\mu)=\frac1{1-\gamma}\,\mathbb E_{(s,a)\sim d_\mu^\pi}\big[-A^\star(s,a)\big],$$
+<p>the sum of (mass) × (slack) of complementary slackness: a policy loses exactly the regret it collects where it goes.</p>
+
+<h4>Why $\pi'$ must be stationary</h4>
+<div class="ex"><p><strong>Counterexample.</strong> Let $\pi'$ play $b$ at time $0$ and $a$ at every later time, in both states. Let $\pi$ always play $a$. After time $0$ the two are the same, so $Q^{\pi'}=Q^{(a,a)}$. Then $V^{\pi'}(w)=Q^{(a,a)}(w,b)=3.825$ and $V^{\pi'}(h)=Q^{(a,a)}(h,b)=5.55$. Start in $w$. The left side of (2) is $3-3.825=-0.825$. On the right, $\pi$ stays in $w$ and plays $a$, with $Q^{\pi'}(w,a)-V^{\pi'}(w)=3-3.825=-0.825$ at every step, so the right side is $10\times(-0.825)=-8.25$. The formula charges the loss at every step, although $\pi'$ has its edge only at time $0$.</p></div>
+
+<h4>Consequences</h4>
+<div class="thm"><p><strong>Corollary.</strong></p>
+<ol>
+<li>(Policy improvement) If $\sum_a\pi(a\mid s)A^{\pi'}(s,a)\ge0$ for every $s$, then $V^\pi\ge V^{\pi'}$ in every state. The improvement is strict at a start state $s_0$ if the sum is positive at some state with $d_{s_0}^\pi(s)\gt0$.</li>
+<li>(Optimality test) A stationary $\pi'$ is optimal from every state if and only if $A^{\pi'}(s,a)\le0$ for all $(s,a)$.</li>
+</ol></div>
+<p><em>Proof.</em> (1) Take $\mu$ concentrated at $s_0$. The right side of (2) is an average of nonnegative numbers, with positive weight on a positive one in the strict case. (2) If all advantages are nonpositive, (2) gives $V^\pi\le V^{\pi'}$ for every stationary $\pi$, and some stationary policy is optimal, so $\pi'$ is. Conversely an optimal policy has $A^\star\le0$, as noted above. $\blacksquare$</p>
+<p>The first part contains the monotone improvement of policy iteration: the greedy policy with respect to $Q^{\pi'}$ has $\sum_a\pi(a\mid s)A^{\pi'}(s,a)=\max_aA^{\pi'}(s,a)\ge0$.</p>
+
+<h4>Numerical check</h4>
+<div class="ex"><p><strong>From $(a,a)$ to $(b,a)$.</strong> Let $\pi=(b,a)$ be the new policy and $\pi'=(a,a)$ the old one. The new policy has advantage $A^{\pi'}(w,b)=0.825$ in $w$ and $A^{\pi'}(h,a)=0$ in $h$. We need the time that $\pi$ spends in $w$. Started in $w$, its state distribution satisfies</p>
+$$d(w)=0.1+0.9\big(0.5\,d(w)+0.2\,(1-d(w))\big)\ \Rightarrow\ 0.73\,d(w)=0.28\ \Rightarrow\ d_w^\pi(w)=\tfrac{28}{73}.$$
+<p>Then $10\cdot0.825\cdot\frac{28}{73}=\frac{231}{73}\approx3.1644$, and directly $V^\pi(w)-V^{\pi'}(w)=\frac{450}{73}-3=\frac{231}{73}$. Started in $h$, the injection term $0.1$ is absent, $0.73\,d(w)=0.18$, and $10\cdot0.825\cdot\frac{18}{73}\approx2.0342=\frac{550}{73}-5.5$.</p></div>
+<p>All pairs of deterministic policies of the example were checked by computer, and (2) holds to rounding error in each.</p>
+
+<h4>The asymmetry</h4>
+<p>The two policies do not play the same part in (2). The states are drawn from $d_\mu^\pi$, where the <em>new</em> policy goes. The advantages belong to the <em>old</em> policy. Exchanging the names gives another true identity, with $d_\mu^{\pi'}$ and $A^\pi$. What is false is the mixture that uses the old policy for both:</p>
+$$\mathcal L_{\pi'}(\pi):=\frac1{1-\gamma}\,\mathbb E_{s\sim d_\mu^{\pi'}}\,\mathbb E_{a\sim\pi(\cdot\mid s)}\big[A^{\pi'}(s,a)\big].\tag{5}$$
+<p>This quantity is attractive, because everything in it except $\pi(\cdot\mid s)$ can be estimated from data gathered under $\pi'$. But it is not the improvement.</p>
+<div class="ex"><p><strong>The wrong distribution can give the wrong sign.</strong> Let the old policy be $\pi'=(b,b)$, the new one $\pi=(a,a)$, and start in $h$.</p>
+<ul>
+<li>The old policy never leaves $h$, so $d_h^{\pi'}(h)=1$. Its data show only the advantage of collecting in $h$, $A^{\pi'}(h,a)=0.2036$. So (5) promises $10\times0.2036=+2.036$.</li>
+<li>The new policy does not stay in $h$. It falls to $w$ and remains there: $d_h^\pi(w)=\frac9{14}\approx0.643$, where its action has advantage $-0.1909$. The lemma gives $10\big(\frac9{14}(-0.1909)+\frac5{14}(0.2036)\big)=-1.2273+0.7273=-0.5$.</li>
+<li>Directly, $V^\pi(h)-V^{\pi'}(h)=5.5-6=-0.5$.</li>
+</ul>
+<p>The old data predicted a gain of $2.04$ and the switch loses $0.5$. The data were not noisy; they came from the wrong states.</p></div>
+
+<h4>Why this lemma is where TRPO and PPO begin</h4>
+<p>The lemma turns "find a better policy" into "find a policy with positive average advantage, on the states it will itself visit". The advantage of the current policy can be estimated from its own data. The future state distribution cannot. Algorithms in this family therefore optimise (5) in place of (2), and limit how far $\pi$ may move from $\pi'$, so that $d_\mu^\pi$ stays close to $d_\mu^{\pi'}$. Small steps help, as the same example shows. Let $\pi_\alpha$ play $(a,a)$ with probability $\alpha$ and $(b,b)$ with probability $1-\alpha$ at each step, and start in $h$:</p>
+<table><thead><tr><th>$\alpha$</th><th>Prediction (5)</th><th>True change</th><th>Error</th></tr></thead><tbody>
+<tr><td>0.01</td><td>0.0204</td><td>0.0202</td><td>−0.0001</td></tr>
+<tr><td>0.1</td><td>0.2036</td><td>0.1901</td><td>−0.0136</td></tr>
+<tr><td>0.5</td><td>1.0182</td><td>0.5904</td><td>−0.4278</td></tr>
+<tr><td>1</td><td>2.0364</td><td>−0.5000</td><td>−2.5364</td></tr>
+</tbody></table>
+<p>From $\alpha=0.01$ to $\alpha=0.1$ the prediction grows ten times and the error about a hundred times: the prediction is right to first order in $\alpha$. For small steps the predicted gain dominates; for the full step the error does. Conservative policy iteration, TRPO and PPO are different ways of choosing the step. The bounds that make this precise belong to a later module.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Research on historical data is the offline setting.</strong> A backtest of a trading policy uses data that some other process generated. If trades do not move prices, the market part of the state evolves the same way under every policy, and history covers it. The part that does depend on the policy, such as inventory, fills, borrow and impact, is covered only as far as past trading covered it. A proposal to trade ten times the old size asks about pairs with $\nu(s,a)=0$. The two-MDP example says that more history of the same kind does not help.</p>
+<p><strong>Old states, new policy.</strong> The sign example has a familiar form. A desk that always holds a position to its slow exit measures, on its own book, that taking profits early has positive value. It then takes profits everywhere, and finds itself mostly in the "waiting to re-enter" state, which its data hardly contained. A one-step signal evaluated on the old book is the estimate (5). The change in performance is (2).</p>
+<p><strong>Small samples.</strong> The factor $\frac1{1-\gamma}$ multiplies any average error in the advantage. At $\gamma=0.99$ a mean error of $0.01$ per step in $A$ can move the estimated change in value by up to $1$, on a scale whose maximum is $100$.</p>
+<p><strong>Reading papers.</strong> When a paper writes $\mathbb E_{s\sim\cdot}$ in front of an advantage, check two things: which policy generates the states, and which policy the advantage belongs to. TRPO opens with this identity and then replaces the state distribution; PPO inherits the replacement. In imitation learning the same check separates errors measured on the expert's states from errors measured on the learner's.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Sample complexity is studied under three access models: generative (query any pair), episodic (choose the policy, start from $\mu$) and offline (fixed data from $\nu$). The central difficulties are estimation, exploration and coverage.</li>
+<li>Stopping after each step with probability $1-\gamma$ makes the undiscounted episode reward an unbiased estimate of $V^\pi(\mu)$, and the last state-action pair an exact sample from $d_\mu^\pi$.</li>
+<li>$A^\pi=Q^\pi-V^\pi$ averages to zero under $\pi$ and is nonpositive for an optimal policy.</li>
+<li>$V^\pi(\mu)-V^{\pi'}(\mu)=\frac1{1-\gamma}\mathbb E_{s\sim d_\mu^\pi}\mathbb E_{a\sim\pi}[A^{\pi'}(s,a)]$. The proof telescopes a finite sum, applies the Markov property and the Bellman equation of $\pi'$, and lets $T\to\infty$ with remainder at most $\gamma^T/(1-\gamma)$.</li>
+<li>$\pi'$ must be stationary; $\pi$ need not be.</li>
+<li>The states come from the new policy and the advantages from the old one. Using the old policy's states is correct only to first order and can give the wrong sign for a large change. Controlling that error is the idea behind CPI, TRPO and PPO.</li>
+</ul>

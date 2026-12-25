@@ -1,0 +1,159 @@
+<p>This lesson covers §13.3–13.5 of Agarwal, Jiang, Kakade and Sun, <a href="https://rltheorybook.github.io/rltheorybook_AJKS_V3.pdf"><em>Reinforcement Learning: Theory and Algorithms</em></a> (AJKS, draft of 31 January 2022): Lemma 13.3, Assumptions 13.4 and 13.5, Theorem 13.6, Lemma 13.7, and the sample complexity of Q-NPG. In that draft (called "the source" or "the 2022 draft") the proof of Lemma 13.7 and the whole of §13.5 read "To be added". Both are filled in here and marked. The <a href="https://rltheorybook.github.io/rltheorybook_ABJKS.pdf">newer draft of 27 June 2026</a> treats the topic in §11.3–11.4 and drops these two parts. The Stanford companions do not treat this material.</p>
+
+<h3>What a guarantee for NPG must handle</h3>
+<p>In the tabular case an earlier module proved a rate of $O(1/T)$ for exact NPG. Two things change now. The direction $w^{(t)}$ comes from a regression on finite data, so it contains <em>estimation</em> error. And the class cannot represent every advantage function, so even the best $w$ leaves an <em>approximation</em> error. The programme of the source has two steps.</p>
+<ol>
+<li>A deterministic lemma for an arbitrary sequence of directions. All imperfections are collected in one number per step, $\text{err}_t$.</li>
+<li>A bound on $\text{err}_t$ for Q-NPG with log-linear policies, which separates the two kinds of error and shows how each is amplified.</li>
+</ol>
+<p>Notation: $\pi^{(t)}=\pi_{\theta^{(t)}}$, and $V^{(t)},Q^{(t)},A^{(t)}$ are its value functions. $\rho$ is the start distribution in which performance is measured. $\widetilde\pi$ is a fixed comparison policy and $\widetilde d=d_\rho^{\widetilde\pi}$ its state visitation distribution. $\pi_s$ is short for $\pi(\cdot\mid s)$. $\mathcal A$ is finite.</p>
+
+<h3>The NPG regret lemma (§13.3)</h3>
+<p>Consider the update rule</p>
+$$\theta^{(t+1)}=\theta^{(t)}+\eta\,w^{(t)},\tag{1}$$
+<p>where $w^{(t)}$ may be anything. It need not come from a regression. A function $f$ is $\beta$-smooth if $\|\nabla f(x)-\nabla f(x')\|_2\le\beta\|x-x'\|_2$ for all $x,x'$, and then</p>
+$$\big|f(x')-f(x)-\nabla f(x)\cdot(x'-x)\big|\le\frac\beta2\|x'-x\|_2^2.\tag{2}$$
+<div class="thm"><p><strong>Lemma 13.3 (NPG regret lemma).</strong> Fix a comparison policy $\widetilde\pi$ and a state distribution $\rho$. Assume that $\theta\mapsto\log\pi_\theta(a\mid s)$ is $\beta$-smooth for every $(s,a)$, that $\pi^{(0)}(\cdot\mid s)$ is uniform for every $s$, and that $\|w^{(t)}\|_2\le W$ for $t\lt T$. Define</p>
+$$\text{err}_t=\mathbb E_{s\sim\widetilde d}\,\mathbb E_{a\sim\widetilde\pi(\cdot\mid s)}\big[A^{(t)}(s,a)-w^{(t)}\cdot\nabla_\theta\log\pi^{(t)}(a\mid s)\big].\tag{3}$$
+<p>With $\eta=\sqrt{2\log|\mathcal A|/(\beta W^2T)}$,</p>
+$$\min_{t\lt T}\big\{V^{\widetilde\pi}(\rho)-V^{(t)}(\rho)\big\}\le\frac1{1-\gamma}\left(W\sqrt{\frac{2\beta\log|\mathcal A|}{T}}+\frac1T\sum_{t=0}^{T-1}\text{err}_t\right).$$</div>
+<p><em>Proof.</em> The potential is $\Phi_t=\mathbb E_{s\sim\widetilde d}[\mathrm{KL}(\widetilde\pi_s\|\pi^{(t)}_s)]$, the distance from the comparison policy to the iterate. It is nonnegative, and finite because $\log\pi_\theta$ is finite everywhere.</p>
+<p><em>Step 1: one step of log-probabilities.</em> Use the lower half of (2) with $f(\theta)=\log\pi_\theta(a\mid s)$ and $\theta^{(t+1)}-\theta^{(t)}=\eta w^{(t)}$:</p>
+$$\log\frac{\pi^{(t+1)}(a\mid s)}{\pi^{(t)}(a\mid s)}\ge\eta\,w^{(t)}\cdot\nabla_\theta\log\pi^{(t)}(a\mid s)-\frac{\eta^2\beta}2\|w^{(t)}\|_2^2.$$
+<p><em>Step 2: the drop in potential.</em> In $\Phi_t-\Phi_{t+1}$ the terms $\log\widetilde\pi$ cancel. Insert step 1, then add and subtract $A^{(t)}$:</p>
+$$\begin{aligned}\Phi_t-\Phi_{t+1}&=\mathbb E_{s\sim\widetilde d}\,\mathbb E_{a\sim\widetilde\pi_s}\Big[\log\frac{\pi^{(t+1)}(a\mid s)}{\pi^{(t)}(a\mid s)}\Big]\\&\ge\eta\,\mathbb E_{s\sim\widetilde d}\,\mathbb E_{a\sim\widetilde\pi_s}\big[w^{(t)}\cdot\nabla_\theta\log\pi^{(t)}(a\mid s)\big]-\frac{\eta^2\beta}2W^2\\&=\eta\,\mathbb E_{s\sim\widetilde d}\,\mathbb E_{a\sim\widetilde\pi_s}\big[A^{(t)}(s,a)\big]-\eta\,\text{err}_t-\frac{\eta^2\beta}2W^2.\end{aligned}$$
+<p><em>Step 3: the performance difference lemma.</em> With new policy $\widetilde\pi$ and old policy $\pi^{(t)}$ it says $\mathbb E_{s\sim\widetilde d}\,\mathbb E_{a\sim\widetilde\pi_s}[A^{(t)}(s,a)]=(1-\gamma)(V^{\widetilde\pi}(\rho)-V^{(t)}(\rho))$. This is an identity, so nothing is lost. The states are those of $\widetilde\pi$, which is why (3) is an average under $\widetilde d$. Rearranged:</p>
+$$V^{\widetilde\pi}(\rho)-V^{(t)}(\rho)\le\frac1{1-\gamma}\Big(\frac{\Phi_t-\Phi_{t+1}}\eta+\frac{\eta\beta W^2}2+\text{err}_t\Big).\tag{4}$$
+<p><em>Step 4: average over $t$.</em> The potential telescopes to $\Phi_0-\Phi_T\le\Phi_0$. Since $\pi^{(0)}$ is uniform, $\Phi_0=\log|\mathcal A|-\mathbb E_{s\sim\widetilde d}[\text{entropy of }\widetilde\pi_s]\le\log|\mathcal A|$. Therefore</p>
+$$\frac1T\sum_{t=0}^{T-1}\big(V^{\widetilde\pi}(\rho)-V^{(t)}(\rho)\big)\le\frac1{1-\gamma}\Big(\frac{\log|\mathcal A|}{\eta T}+\frac{\eta\beta W^2}2+\frac1T\sum_{t=0}^{T-1}\text{err}_t\Big).$$
+<p>The stated $\eta$ makes the first two terms equal, with sum $W\sqrt{2\beta\log|\mathcal A|/T}$. The minimum over $t$ is at most the average. $\blacksquare$</p>
+
+<h4>What the proof used, and what it did not</h4>
+<ul>
+<li><strong>No concavity of $V$.</strong> $V^{\pi_\theta}(\rho)$ is not concave in $\theta$. The performance difference lemma does the work that the inequality $f(x^\star)-f(x)\le\nabla f(x)\cdot(x^\star-x)$ does in convex optimisation: it writes the gap as a linear function of $\widetilde\pi$. The rest is the standard mirror descent proof with KL as the potential. That explains the name: per state, this is an expert algorithm whose gains are the advantages.</li>
+<li><strong>Bounded rewards</strong> are not used in the inequality itself. They matter for the size of $W$.</li>
+<li><strong>$\text{err}_t$ has a sign.</strong> It is a mean of errors, not of squared errors. It may be negative, and over-predicting the advantage of the comparator's actions does no harm. If $\text{err}_t\le0$, the lemma is as good as in the exact case.</li>
+<li><strong>The guarantee concerns the best iterate</strong> (or the average). It says nothing about the last one, and the lemma alone does not show monotone improvement.</li>
+<li><strong>The rate is $1/\sqrt T$</strong> even when $\text{err}_t=0$, slower than the $1/T$ of the exact tabular case. That proof used the exact form of the update to show improvement at every step. The source notes that recovering the faster rate with errors needs a more complicated dependence on $\text{err}_t$.</li>
+</ul>
+
+<h4>A dimension-free version for log-linear policies</h4>
+<p>The bound contains $W$, a Euclidean norm of the parameter. For the tabular softmax with $w^{(t)}=A^{(t)}$ that norm may be of order $\sqrt{|\mathcal S||\mathcal A|}/(1-\gamma)$. The dependence on dimension is an artefact of (2). The following refinement is not in the source.</p>
+<div class="thm"><p><strong>Result (range in place of norm).</strong> For log-linear policies let $R$ bound the range $\max_aw^{(t)}\cdot\phi_{s,a}-\min_aw^{(t)}\cdot\phi_{s,a}$ over all $s$ and $t\lt T$. With $\eta=\sqrt{8\log|\mathcal A|/(R^2T)}$ the first term in Lemma 13.3 can be replaced by $R\sqrt{\log|\mathcal A|/(2T)}$.</p></div>
+<p><em>Proof.</em> For log-linear policies step 1 is an equality with a known remainder:</p>
+$$\log\frac{\pi^{(t+1)}(a\mid s)}{\pi^{(t)}(a\mid s)}=\eta\,w^{(t)}\cdot\overline\phi^{\,(t)}_{s,a}-\log\mathbb E_{a'\sim\pi^{(t)}_s}\big[e^{\eta w^{(t)}\cdot\overline\phi^{\,(t)}_{s,a'}}\big].$$
+<p>The variable $w^{(t)}\cdot\overline\phi^{\,(t)}_{s,a'}$ has mean zero under $\pi^{(t)}_s$ and range at most $R$. Hoeffding's lemma says that a variable $X$ with mean zero and values in an interval of length $R$ has $\log\mathbb E[e^{\eta X}]\le\eta^2R^2/8$. So the logarithm in the last term is at most $\eta^2R^2/8$. Continue as before with $\eta^2R^2/8$ in place of $\eta^2\beta W^2/2$ and optimise $\eta$. $\blacksquare$</p>
+<p>If $\|\phi_{s,a}\|_2\le B$, then $R\le2BW$, and $\eta^2R^2/8\le\eta^2B^2W^2/2$, which is the source's constant with $\beta=B^2$. In the tabular case $R\le1/(1-\gamma)$, since values lie in $[0,1/(1-\gamma)]$, and the dimension has gone.</p>
+<div class="ex"><p><strong>Both bounds on the running example.</strong> Tabular softmax, exact $w^{(t)}=Q^{(t)}$, $\gamma=0.9$, start in $h$, comparator $\pi^\star$. All errors are zero. The first bound uses $\beta=1$, $W=20$ (four entries of at most $10$); the second uses $R=10$. Each run uses the step size of its own bound.</p>
+<table><thead><tr><th>$T$</th><th>Bound with $W$</th><th>Best gap, that $\eta$</th><th>Bound with $R$</th><th>Best gap, that $\eta$</th></tr></thead><tbody>
+<tr><td>100</td><td>23.5</td><td>0.879</td><td>5.89</td><td>0.708</td></tr>
+<tr><td>1,000</td><td>7.45</td><td>0.751</td><td>1.86</td><td>0.357</td></tr>
+<tr><td>10,000</td><td>2.35</td><td>0.443</td><td>0.589</td><td>0.031</td></tr>
+</tbody></table>
+<p>The bounds hold and are pessimistic. The step sizes are very small because the actual range is far below its worst case: the largest difference between two action values along the path was $0.40$, not $10$.</p></div>
+
+<h4>Reading $\text{err}_t$</h4>
+<div class="ex"><p><strong>One knob again.</strong> Return to the class with $\pi_\theta(b\mid w)=\pi_\theta(b\mid h)=p$ and start state $h$. NPG with exact regressions, $\eta=1$, runs from $p=0.5$ to the best policy of the class, $p=0.4923$, with $V(h)=6.5905$. With features $0$ and $1$ the smoothness constant is $\beta=\frac14$, the largest variance of a $0/1$ variable. $W$ is the largest $|w^{(t)}|$, here $0.0047$. Averages over $T=100$ steps, multiplied by $\frac1{1-\gamma}$. The bound is the right side of the averaged inequality in step 4 of the proof, with $\eta=1$:</p>
+<table><thead><tr><th>Comparator $\widetilde\pi$</th><th>Average gap</th><th>Error part</th><th>Bound</th></tr></thead><tbody>
+<tr><td>Optimal $(b,a)$, not in the class</td><td>0.9437</td><td>0.9429</td><td>1.0123</td></tr>
+<tr><td>$(a,a)$, a limit of the class</td><td>−1.0905</td><td>−1.0921</td><td>−1.0227</td></tr>
+<tr><td>$(b,b)$, a limit of the class</td><td>−0.5905</td><td>−0.5890</td><td>−0.5196</td></tr>
+</tbody></table>
+<p>There is no sampling here, so all of the error is approximation error. For the optimal comparator nearly the whole gap is $\text{err}_t$, and more iterations cannot reduce it. The lemma's accounting is tight; the class is the problem. For the other two comparators the error part is negative, and the lemma certifies that NPG beats them.</p></div>
+
+<h3>Q-NPG: performance bounds for log-linear policies (§13.4)</h3>
+<p>Now make $\text{err}_t$ explicit. For a distribution $\upsilon$ over state-action pairs define the regression loss</p>
+$$L(w;\theta,\upsilon)=\mathbb E_{(s,a)\sim\upsilon}\big[(Q^{\pi_\theta}(s,a)-w\cdot\phi_{s,a})^2\big].$$
+
+<h4>Starting from pairs</h4>
+<p>The version of Q-NPG analysed here differs from the earlier one in where the data come from. Let $\nu$ be a distribution over <em>pairs</em>. Draw $(s_0,a_0)\sim\nu$ and follow $\pi$ from then on:</p>
+$$d^\pi_{s_0,a_0}(s,a)=(1-\gamma)\sum_{t=0}^\infty\gamma^t\Pr{}^\pi(s_t=s,a_t=a\mid s_0,a_0),\qquad d^\pi_\nu=\mathbb E_{(s_0,a_0)\sim\nu}\big[d^\pi_{s_0,a_0}\big].$$
+<p>The first action comes from $\nu$, not from $\pi$. The term $t=0$ alone gives the inequality that carries the whole proof:</p>
+$$d^\pi_\nu(s,a)\ge(1-\gamma)\,\nu(s,a)\qquad\text{for every }\pi.\tag{5}$$
+<p>With an on-policy start, an action to which the current policy gives probability $10^{-6}$ is almost never sampled. By (5) it is sampled at least as often as $(1-\gamma)\nu$ prescribes. The purpose is the same as that of the log barrier in an earlier module: keep information about actions that the policy has nearly abandoned. Write $d^{(t)}=d_\nu^{\pi^{(t)}}$. The algorithm is</p>
+$$\theta^{(t+1)}=\theta^{(t)}+\eta w^{(t)},\qquad w^{(t)}\approx\operatorname*{argmin}_{\|w\|_2\le W}L(w;\theta^{(t)},d^{(t)}),\tag{6}$$
+<p>with $\|w^{(t)}\|_2\le W$. Let $w^{(t)}_\star$ be an exact minimiser over the ball.</p>
+
+<h4>Two errors, two assumptions</h4>
+$$L(w^{(t)};\theta^{(t)},d^{(t)})=\underbrace{L(w^{(t)};\theta^{(t)},d^{(t)})-L(w^{(t)}_\star;\theta^{(t)},d^{(t)})}_{\text{excess risk (statistical)}}+\underbrace{L(w^{(t)}_\star;\theta^{(t)},d^{(t)})}_{\text{approximation error}}.$$
+<div class="thm"><p><strong>Assumption 13.4.</strong> For all $t\lt T$ the excess risk is at most $\epsilon_{\text{stat}}$ and the approximation error is at most $\epsilon_{\text{approx}}$. (If the data are random, it is enough that both hold in expectation.)</p></div>
+<ul>
+<li>The <strong>statistical error</strong> falls with the number of samples. A rate $O(1/\sqrt N)$ is proved below.</li>
+<li>The <strong>approximation error</strong> does not fall with more data. It is zero for the tabular class if $W$ is large enough. It is also zero for linear MDPs (the source's chapter 8), where $Q^\pi$ is linear in known features for every $\pi$.</li>
+</ul>
+<p>Both are measured under $d^{(t)}$, where the data are. The regret lemma needs them under the comparator. Let $\pi^\star$ be the comparator (any policy, optimal or not) and set</p>
+$$d^\star(s,a)=d^{\pi^\star}_\rho(s)\cdot\frac1{|\mathcal A|}.$$
+<p>These are the comparator's states with uniform actions. Two numbers measure the distance from $\nu$ to $d^\star$:</p>
+$$\Big\|\frac{d^\star}\nu\Big\|_\infty=\max_{s,a}\frac{d^\star(s,a)}{\nu(s,a)},\qquad\kappa=\sup_{w\in\mathbf R^d}\frac{w^\top\Sigma_{d^\star}w}{w^\top\Sigma_\nu w},\qquad\Sigma_\upsilon=\mathbb E_{(s,a)\sim\upsilon}[\phi_{s,a}\phi_{s,a}^\top].$$
+<p>The first is a <em>concentrability</em> or distribution-mismatch coefficient. The second is the <em>relative condition number</em>. <strong>Assumption 13.5</strong> is that $\kappa$ is finite, that is, $\Sigma_{d^\star}\preceq\kappa\Sigma_\nu$.</p>
+<div class="thm"><p><strong>Theorem 13.6.</strong> Let $\|\phi_{s,a}\|_2\le B$ for all $(s,a)$, $\theta^{(0)}=0$ and $\eta=\sqrt{2\log|\mathcal A|/(B^2W^2T)}$. Under Assumptions 13.4 and 13.5, algorithm (6) satisfies</p>
+$$\mathbb E\Big[\min_{t\lt T}\big\{V^{\pi^\star}(\rho)-V^{(t)}(\rho)\big\}\Big]\le\frac{BW}{1-\gamma}\sqrt{\frac{2\log|\mathcal A|}T}+\sqrt{\frac{4|\mathcal A|}{(1-\gamma)^3}\Big(\kappa\,\epsilon_{\text{stat}}+\Big\|\frac{d^\star}\nu\Big\|_\infty\epsilon_{\text{approx}}\Big)}.$$</div>
+
+<h4>Analysis: full proof (§13.4.1)</h4>
+<p>One remark first. The 2022 draft bounds the two error terms by $2\sqrt{|\mathcal A|X}$ and $2\sqrt{|\mathcal A|Y}$ and then appeals to concavity of the square root. But $\sqrt X+\sqrt Y\le\sqrt{2(X+Y)}$, and the factor $2$ cannot be dropped, so that argument gives the theorem with $8|\mathcal A|$ in place of $4|\mathcal A|$. The 2026 draft (Theorem 11.6) avoids the problem by stating the two square roots separately, each with factor $2$. The constant of 2022 is nevertheless right, and it is the smaller of the two bounds. The Cauchy–Schwarz step in step 2 below is sharper by exactly the missing factor.</p>
+<p><em>Step 1: smoothness.</em> For log-linear policies $\nabla^2_\theta\log\pi_\theta(a\mid s)=-\mathrm{Cov}_{a'\sim\pi_\theta(\cdot\mid s)}(\phi_{s,a'})$. For a unit vector $u$, $u^\top\mathrm{Cov}\,u$ is the variance of $u\cdot\phi_{s,a'}\in[-B,B]$, which is at most $B^2$. The Hessian has norm at most $B^2$, so $\log\pi_\theta$ is $B^2$-smooth. Also $\theta^{(0)}=0$ gives the uniform policy. Lemma 13.3 with $\beta=B^2$ and $\widetilde\pi=\pi^\star$ yields the first term of the theorem plus $\frac1{(1-\gamma)T}\sum_t\text{err}_t$.</p>
+<p><em>Step 2: a transfer inequality.</em> For any function $h(s,a)$ and any two policies $\pi^\star,\pi$,</p>
+$$\mathbb E_{s\sim d_\rho^{\pi^\star}}\Big[\mathbb E_{a\sim\pi^\star(\cdot\mid s)}[h(s,a)]-\mathbb E_{a\sim\pi(\cdot\mid s)}[h(s,a)]\Big]\le\sqrt{2|\mathcal A|\,\mathbb E_{(s,a)\sim d^\star}[h(s,a)^2]}.\tag{7}$$
+<p>Indeed, for fixed $s$ the bracket is $\sum_a(\pi^\star(a\mid s)-\pi(a\mid s))h(s,a)\le\|\pi^\star_s-\pi_s\|_2\,\big(\sum_ah(s,a)^2\big)^{1/2}$. For two probability vectors $\|p-q\|_2^2=\|p\|_2^2+\|q\|_2^2-2p\cdot q\le2$. And $\sum_ah(s,a)^2=|\mathcal A|\,\mathbb E_{a\sim\text{Unif}}[h(s,a)^2]$. Average over $s$ and use Jensen's inequality for the square root.</p>
+<p><em>Step 3: split $\text{err}_t$.</em> The score is $\phi_{s,a}-\mathbb E_{a'\sim\pi^{(t)}_s}[\phi_{s,a'}]$, and $A^{(t)}(s,a)=Q^{(t)}(s,a)-\mathbb E_{a'\sim\pi^{(t)}_s}[Q^{(t)}(s,a')]$. So for every $w$</p>
+$$A^{(t)}(s,a)-w\cdot\nabla_\theta\log\pi^{(t)}(a\mid s)=h_w(s,a)-\mathbb E_{a'\sim\pi_s^{(t)}}[h_w(s,a')],\qquad h_w(s,a)=Q^{(t)}(s,a)-w\cdot\phi_{s,a}.$$
+<p>Write $h_{w^{(t)}}=h_{w^{(t)}_\star}+(w^{(t)}_\star-w^{(t)})\cdot\phi$ and apply (7) to each part:</p>
+$$\text{err}_t\le\sqrt{2|\mathcal A|\,L(w^{(t)}_\star;\theta^{(t)},d^\star)}+\sqrt{2|\mathcal A|\,\|w_\star^{(t)}-w^{(t)}\|^2_{\Sigma_{d^\star}}},\qquad\|x\|_M^2:=x^\top Mx.\tag{8}$$
+<p><em>Step 4: approximation term.</em> The integrand is a squared residual with no further structure, so the only way from $d^\star$ to $d^{(t)}$ is a density ratio. By (5),</p>
+$$L(w^{(t)}_\star;\theta^{(t)},d^\star)\le\Big\|\frac{d^\star}{d^{(t)}}\Big\|_\infty L(w^{(t)}_\star;\theta^{(t)},d^{(t)})\le\frac1{1-\gamma}\Big\|\frac{d^\star}\nu\Big\|_\infty L(w^{(t)}_\star;\theta^{(t)},d^{(t)}).$$
+<p><em>Step 5: statistical term.</em> This one is a quadratic form in the coefficient error, so matrices can be compared instead of densities. By the definition of $\kappa$, and then (5) in the form $\Sigma_{d^{(t)}}\succeq(1-\gamma)\Sigma_\nu$,</p>
+$$\|w^{(t)}_\star-w^{(t)}\|^2_{\Sigma_{d^\star}}\le\kappa\|w^{(t)}_\star-w^{(t)}\|^2_{\Sigma_\nu}\le\frac\kappa{1-\gamma}\|w^{(t)}_\star-w^{(t)}\|^2_{\Sigma_{d^{(t)}}}.$$
+<p>It remains to bound the coefficient error by the excess risk. Write $L(w)$ for $L(w;\theta^{(t)},d^{(t)})$. It is quadratic in $w$, so its expansion around $w_\star^{(t)}$ is exact:</p>
+$$L(w)-L(w^{(t)}_\star)=\|w-w_\star^{(t)}\|^2_{\Sigma_{d^{(t)}}}+(w-w_\star^{(t)})\cdot\nabla L(w_\star^{(t)})\ge\|w-w_\star^{(t)}\|^2_{\Sigma_{d^{(t)}}}\quad\text{for }\|w\|_2\le W.$$
+<p>The inequality is the first-order optimality condition for the minimiser of a convex function over a convex set: the directional derivative towards any feasible point is nonnegative. Since $\|w^{(t)}\|_2\le W$ it applies to $w=w^{(t)}$.</p>
+<p><em>Step 6: combine.</em> Put steps 4 and 5 into (8), take expectations with Jensen's inequality, and use Assumption 13.4 and $\sqrt X+\sqrt Y\le\sqrt{2(X+Y)}$:</p>
+$$\mathbb E[\text{err}_t]\le\sqrt{\frac{2|\mathcal A|}{1-\gamma}\Big\|\frac{d^\star}\nu\Big\|_\infty\epsilon_{\text{approx}}}+\sqrt{\frac{2|\mathcal A|}{1-\gamma}\,\kappa\,\epsilon_{\text{stat}}}\le\sqrt{\frac{4|\mathcal A|}{1-\gamma}\Big(\kappa\,\epsilon_{\text{stat}}+\Big\|\frac{d^\star}\nu\Big\|_\infty\epsilon_{\text{approx}}\Big)}.$$
+<p>Divide by $1-\gamma$, which becomes $(1-\gamma)^2$ under the root. $\blacksquare$</p>
+
+<h4>Reading the bound term by term</h4>
+<table><thead><tr><th>Term</th><th>What reduces it</th><th>Amplified by</th></tr></thead><tbody>
+<tr><td>Optimisation, $BW\sqrt{2\log|\mathcal A|/T}$</td><td>More iterations</td><td>$\frac1{1-\gamma}$</td></tr>
+<tr><td>Statistical, $\epsilon_{\text{stat}}$</td><td>More samples per iteration</td><td>$\kappa$, a comparison of second moments of features</td></tr>
+<tr><td>Approximation, $\epsilon_{\text{approx}}$</td><td>Better features only</td><td>$\|d^\star/\nu\|_\infty$, a comparison of densities over all pairs</td></tr>
+</tbody></table>
+<p><strong>Why the two amplifiers differ.</strong> Suppose the model is right and only the coefficients are uncertain. An error in $w$ then costs the same wherever the features are the same, and extrapolation to unseen states is legitimate. If the model is wrong, the residual in an unseen state can be anything, and only a density ratio controls it. In general $\kappa\le\|d^\star/\nu\|_\infty$, because $\Sigma_{d^\star}\preceq\|d^\star/\nu\|_\infty\Sigma_\nu$. The gap between them can be infinite.</p>
+<div class="ex"><p><strong>$\kappa=1$ and an infinite density ratio.</strong> In the running example let the features ignore the state: $\phi_{s,a}=(1,0)$ and $\phi_{s,b}=(0,1)$ for $s=w,h$. Let $\nu$ be uniform on $\{(w,a),(w,b)\}$, so the strong state is never a starting point. Take $\rho=h$ and $\pi^\star=(b,a)$, whose visitation from $h$ is $(\frac{18}{73},\frac{55}{73})$. Then $\Sigma_\nu=\Sigma_{d^\star}=\frac12I$ and $\kappa=1$: coefficients learned in $w$ carry over to $h$ without loss. But $d^\star(h,a)\gt0=\nu(h,a)$, so $\|d^\star/\nu\|_\infty=\infty$. That is as it should be. The features claim that $Q$ is the same in both states. This is false, and data from starts in $w$ alone need not reveal how false it is in $h$.</p></div>
+<p><strong>Transfer error.</strong> Step 4 is crude. What the proof needs is $L(w^{(t)}_\star;\theta^{(t)},d^\star)$: the regression fitted under $d^{(t)}$ must predict well under the one fixed distribution $d^\star$. If this <em>transfer error</em> is assumed to be at most $\epsilon_{\text{tr}}$, the term $\frac1{1-\gamma}\|d^\star/\nu\|_\infty\epsilon_{\text{approx}}$ is replaced by $\epsilon_{\text{tr}}$ and the density ratio is gone. In large problems the ratio is hopeless while the transfer error may be moderate. The source stresses this point.</p>
+<p><strong>Compared with value-based methods.</strong> The mismatch here is with a single distribution, that of the comparator. Guarantees for approximate value iteration (the source's chapter 4) need small errors under essentially every distribution that some policy can induce. This is the theoretical argument for direct policy optimisation when function approximation is imperfect.</p>
+<p><strong>Dimension.</strong> If $\Sigma_\nu$ is invertible, $\kappa\le B^2/\sigma_{\min}(\Sigma_\nu)$. With a good $\nu$ one can do better, without knowing the MDP.</p>
+<div class="thm"><p><strong>Lemma 13.7.</strong> Let $\Phi=\{\phi_{s,a}\}\subset\mathbf R^d$ be compact. There is a distribution $\nu$, supported on at most $d^2$ pairs and depending only on $\Phi$, such that $\kappa\le d$ for every MDP and every comparator.</p></div>
+<p>The 2022 draft points to the Löwner–John ellipsoid and leaves the proof open. The 2026 draft only mentions that such a $\nu$ can often be found. Here is a proof by optimal design, the dual view of the same ellipsoid.</p>
+<p><em>Proof.</em> Assume that $\Phi$ spans $\mathbf R^d$; otherwise work in its span. The set $\mathcal M=\{\Sigma_\nu\mid\nu\text{ a distribution on }\Phi\}$ is the convex hull of the compact set $\{\phi\phi^\top\mid\phi\in\Phi\}$, so it is compact and convex. The function $\log\det$ is concave and attains its maximum over $\mathcal M$ at some $\Sigma\succ0$, because $\mathcal M$ contains invertible matrices. For $\phi\in\Phi$ the matrix $(1-\tau)\Sigma+\tau\phi\phi^\top$ stays in $\mathcal M$ for $\tau\in[0,1]$, so the derivative of $\log\det$ at $\tau=0$ is at most zero:</p>
+$$\operatorname{tr}\big(\Sigma^{-1}(\phi\phi^\top-\Sigma)\big)=\phi^\top\Sigma^{-1}\phi-d\le0.$$
+<p>So $\phi^\top\Sigma^{-1}\phi\le d$ on all of $\Phi$. By Cauchy–Schwarz in the norm of $\Sigma$, $(w\cdot\phi)^2\le(w^\top\Sigma w)(\phi^\top\Sigma^{-1}\phi)\le d\,w^\top\Sigma w$. Average over $(s,a)\sim d^\star$: $w^\top\Sigma_{d^\star}w\le d\,w^\top\Sigma w$, so $\kappa\le d$. For the support, symmetric matrices form a space of dimension $d(d+1)/2$. By Carathéodory's theorem $\Sigma$ is a convex combination of at most $\frac{d(d+1)}2+1$ matrices $\phi\phi^\top$, which is at most $d^2$ for $d\ge2$. For $d=1$ a point of largest $|\phi|$ suffices. $\blacksquare$</p>
+<p>So with well-chosen starting pairs the statistical amplification is at most the number of features, however many states there are. Nothing similar holds for the approximation term.</p>
+
+<h3>Q-NPG sample complexity (§13.5)</h3>
+<p>The section is empty in the 2022 draft and absent from the 2026 draft. The following derivation is not from the source. It uses only standard tools and shows what order of sample size the theorem implies. The constants are not optimised.</p>
+<p><strong>Sampling.</strong> Random termination, from an earlier module, gives the two samples that the regression needs. (i) Draw $(s_0,a_0)\sim\nu$, follow $\pi^{(t)}$, and stop after each step with probability $1-\gamma$. The last pair $(s,a)$ is an exact draw from $d^{(t)}$. (ii) From $(s,a)$ continue with $\pi^{(t)}$ under a fresh stopping coin and let $\widehat Q$ be the undiscounted sum of rewards until the stop. Then $\mathbb E[\widehat Q\mid s,a]=Q^{(t)}(s,a)$. Each phase takes $\frac1{1-\gamma}$ steps on average.</p>
+<p><strong>Regression by projected SGD.</strong> Start at $w_0=0$. For $i=0,\dots,N-1$ draw $(s,a,\widehat Q)$ and set $w_{i+1}=\mathrm{Proj}_{\|w\|\le W}(w_i-\alpha g_i)$ with $g_i=2(w_i\cdot\phi_{s,a}-\widehat Q)\phi_{s,a}$. Output the average $w^{(t)}=\frac1N\sum_{i\lt N}w_i$.</p>
+<div class="thm"><p><strong>Result.</strong> With $\alpha=\frac W{G\sqrt N}$ and $G^2=8B^2\big(B^2W^2+\frac2{(1-\gamma)^2}\big)$, the expected excess risk satisfies $\epsilon_{\text{stat}}\le\frac{WG}{\sqrt N}$.</p></div>
+<p><em>Proof.</em> Given $w_i$, $\mathbb E[g_i]=\nabla L(w_i)$. For the second moment, $\|g_i\|^2\le4B^2(w_i\cdot\phi-\widehat Q)^2\le8B^2(B^2W^2+\widehat Q^2)$. The return $\widehat Q$ is at most the number of steps $H$, which is geometric with $\mathbb E[H^2]=\frac{1+\gamma}{(1-\gamma)^2}\le\frac2{(1-\gamma)^2}$. So $\mathbb E\|g_i\|^2\le G^2$. Projection on a convex set containing $w_\star$ does not increase the distance to $w_\star$, hence</p>
+$$\mathbb E\|w_{i+1}-w_\star\|^2\le\mathbb E\|w_i-w_\star\|^2-2\alpha\,\mathbb E[\nabla L(w_i)\cdot(w_i-w_\star)]+\alpha^2G^2.$$
+<p>By convexity $\nabla L(w_i)\cdot(w_i-w_\star)\ge L(w_i)-L(w_\star)$. Sum over $i$, use $\|w_0-w_\star\|\le W$, and apply Jensen's inequality to the average iterate: $\mathbb E[L(w^{(t)})]-L(w_\star)\le\frac{W^2}{2\alpha N}+\frac{\alpha G^2}2=\frac{WG}{\sqrt N}$. $\blacksquare$</p>
+<p><strong>Counting.</strong> Suppose $\epsilon_{\text{approx}}=0$ and each of the two remaining terms of Theorem 13.6 should be at most $\epsilon$. Solving for $T$ and $N$:</p>
+$$T=\frac{2B^2W^2\log|\mathcal A|}{(1-\gamma)^2\epsilon^2},\qquad N=\frac{16|\mathcal A|^2\kappa^2W^2G^2}{(1-\gamma)^6\epsilon^4}.$$
+<p>The total is $\frac{2TN}{1-\gamma}$ environment steps on average, of order $\epsilon^{-6}$, with a high power of the effective horizon. The number of states does not appear. If $\epsilon_{\text{approx}}\gt0$, the gap has a floor of $\sqrt{4|\mathcal A|\,\|d^\star/\nu\|_\infty\epsilon_{\text{approx}}/(1-\gamma)^3}$ that no sample size removes. Each iteration here draws fresh data. Reusing old samples makes the directions depend on them and needs a different argument.</p>
+<p><strong>What has been proved and what has not.</strong> Everything in this lesson is proved in full. Not treated: high-probability versions, sharper statistical rates when $\Sigma_{d^{(t)}}$ is well conditioned, and the corresponding theorem for NPG with neural policies. The source attributes these extensions to Agarwal et al. (2020) and gives no proof either.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Three separate questions.</strong> When a policy trained on simulated or historical data disappoints, the theorem says to ask: did the optimiser stop too early, was the value regression noisy, or can the features not represent the value function where a better policy would go? Longer training fixes only the first, more data only the second. The third looks like convergence. Loss curves are flat, the value fit is good on the policy's own states, and the gap remains.</p>
+<p><strong>The fit must hold where the better policy goes.</strong> A value model estimated on the book of a slow strategy can have an excellent $R^2$ on that book and be useless for a fast one. The relevant residual is the one under $d^\star$. The nearest observable substitute is a holdout set gathered under different behaviour: other sizes, other holding periods, randomised entries.</p>
+<p><strong>Exploratory starts are worth more than exploratory policies here.</strong> Condition (5) holds for every policy, because the starting pair is randomised. In a simulator this costs nothing. In live trading only the action half of $\nu$ can be randomised, and it costs money.</p>
+<p><strong>Orders of magnitude.</strong> With $\gamma=0.99$ the factor $(1-\gamma)^{-3}$ under the root is $10^6$. Such bounds rank error sources. They do not produce sample sizes for a project plan.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Regret lemma: for any directions $w^{(t)}$ with $\|w^{(t)}\|_2\le W$, the best iterate is within $\frac1{1-\gamma}\big(W\sqrt{2\beta\log|\mathcal A|/T}+\text{average err}_t\big)$ of any comparator. The proof uses KL to the comparator as potential, smoothness of $\log\pi_\theta$, and the performance difference lemma in place of concavity.</li>
+<li>$\text{err}_t$ is the signed error in predicting the current advantages, averaged over the comparator's states and actions.</li>
+<li>For log-linear Q-NPG the statistical error is amplified by the relative condition number $\kappa$, and the approximation error by the density ratio $\|d^\star/\nu\|_\infty$, or not at all if transfer error is assumed small directly. $\kappa\le\|d^\star/\nu\|_\infty$ always, and $\kappa\le d$ for an optimal-design $\nu$.</li>
+<li>Randomising the starting pair gives $d^{(t)}\ge(1-\gamma)\nu$ for every policy. Each change of distribution in the proof uses it.</li>
+<li>The proof in the 2022 draft yields the constant $8|\mathcal A|$. A sharper Cauchy–Schwarz step gives the stated $4|\mathcal A|$.</li>
+<li>With SGD regressions, $O(\epsilon^{-2})$ iterations of $O(\epsilon^{-4})$ samples suffice when the features are exact, independently of $|\mathcal S|$.</li>
+</ul>

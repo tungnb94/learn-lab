@@ -1,0 +1,109 @@
+<p>This lesson covers §2.2 of Agarwal, Jiang, Kakade and Sun, <a href="https://rltheorybook.github.io/"><em>Reinforcement Learning: Theory and Algorithms</em></a> (AJKS, draft of 31 January 2022): Proposition 2.4 and Lemma 2.5, with their proofs. It uses the simulation lemma, Hoeffding's inequality and the union bound from an earlier lesson.</p>
+
+<h3>Sublinear sample complexity (§2.2)</h3>
+<p>The naive approach estimates the whole model so well that <em>every</em> policy is valued accurately. That costs about $|\mathcal S|^2|\mathcal A|$ samples, one per parameter of $P$. But planning does not need every policy. It needs $Q^\star$. This section shows that $|\mathcal S||\mathcal A|$ samples, up to horizon and logarithmic factors, are enough for that. The number is <em>sublinear</em> in the size $|\mathcal S|^2|\mathcal A|$ of the model: with so few samples most rows of $\widehat P$ are badly wrong, and $\widehat Q^\star$ is still close to $Q^\star$.</p>
+<p>The setting is unchanged: a generative model called $N$ times at each pair, known deterministic rewards in $[0,1]$, finite $\mathcal S$ and $\mathcal A$, $0\lt\gamma\lt1$. The total number of samples is $|\mathcal S||\mathcal A|N$. Write $H_\gamma=1/(1-\gamma)$.</p>
+
+<h4>Why one function is cheaper than all functions</h4>
+<p>In the naive proof the factor $|\mathcal S|$ entered through Hölder's inequality: $|(P-\widehat P)V|\le\|P-\widehat P\|_1\|V\|_\infty$. The $\ell_1$ norm is the worst case over all functions bounded by one, and guarding against all of them costs $\log2^{|\mathcal S|}$ in the union bound. Now suppose $V$ is a single function, fixed before the samples are drawn. Then $(\widehat PV)(s,a)=\frac1N\sum_{i=1}^NV(s'_i)$ is an average of $N$ i.i.d. numbers in $[0,H_\gamma]$ with mean $(PV)(s,a)$. Estimating the mean of a bounded number has nothing to do with how many states there are. By Hoeffding the error is of order $H_\gamma/\sqrt N$, whatever $|\mathcal S|$ is.</p>
+<p>So the plan is to arrange the error analysis so that $P-\widehat P$ multiplies one fixed function only.</p>
+
+<h4>The coupling problem</h4>
+<p>The natural first attempt fails, and it is worth seeing why. We want to bound $Q^\star-\widehat Q^\star$, a difference between two <em>different</em> policies in two different models. Suppose we apply the simulation lemma to the policy $\widehat\pi^\star$ in the form that contains the empirical value function:</p>
+$$Q^{\widehat\pi^\star}-\widehat Q^\star=\gamma(I-\gamma P^{\widehat\pi^\star})^{-1}(P-\widehat P)\widehat V^\star.$$
+<p>The function multiplying $P-\widehat P$ is now $\widehat V^\star$, which was computed from $\widehat P$. The numbers $\widehat V^\star(s'_1),\dots,\widehat V^\star(s'_N)$ are not independent draws: changing one sample changes the function at which all of them are evaluated. Hoeffding does not apply. The other form, with $V^{\widehat\pi^\star}$ in place of $\widehat V^\star$, has the same defect. It is a true value function, but of a policy selected by the data.</p>
+<p>The dependence is real, not a gap in technique.</p>
+<div class="ex"><p><strong>The dependence in numbers.</strong> Take one state $x$ with reward 1 that repeats with probability $p=0.9$ and otherwise falls into a state worth 0 forever, with $\gamma=0.9$ and a single action. Then $V^\star(x)=1/(1-\gamma p)=1/0.19\approx5.263$ and $\widehat V^\star(x)=1/(1-\gamma\widehat p)$. Exact binomial sums give:</p>
+<table><thead><tr><th>$N$</th><th>$\mathbb E[(\widehat P-P)V^\star]$</th><th>$\mathbb E[(\widehat P-P)\widehat V^\star]$</th><th>$\mathbb E[\widehat V^\star(x)]$</th></tr></thead><tbody>
+<tr><td>20</td><td>0</td><td>0.1212</td><td>5.837</td></tr>
+<tr><td>50</td><td>0</td><td>0.0468</td><td>5.485</td></tr>
+<tr><td>200</td><td>0</td><td>0.0113</td><td>5.317</td></tr>
+<tr><td>1,000</td><td>0</td><td>0.0022</td><td>5.274</td></tr>
+</tbody></table>
+<p>With the fixed function $V^\star$ the error has mean zero. With $\widehat V^\star$ it has a positive mean: when $\widehat p$ is too high, $\widehat V^\star$ is too high as well, and the product favours the optimistic draws. With a single action the bias is only of order $1/N$. With several actions of nearly equal value, maximising over them adds a selection effect of the larger order $1/\sqrt N$.</p></div>
+<p>Three ways out exist.</p>
+<ul>
+<li><strong>Pay for all functions.</strong> Go back to $\|P-\widehat P\|_1$, or take a union bound over the value functions $V^\pi$ of all deterministic policies. There are $|\mathcal A|^{|\mathcal S|}$ of them, so the logarithm contributes $|\mathcal S|\log|\mathcal A|$ and the factor $|\mathcal S|$ is back.</li>
+<li><strong>Rearrange so that only $V^\star$ appears.</strong> $V^\star$ is unknown but not random. It depends on $M$, never on the samples. This is what §2.2 does.</li>
+<li><strong>Break the dependence.</strong> Replace $\widehat V^\star$ by a nearby function that does not depend on the row under study. A later lesson uses this for the quality of the policy $\widehat\pi^\star$.</li>
+</ul>
+
+<h3>The crude value bounds (§2.2, Proposition 2.4)</h3>
+<div class="thm"><p><strong>Proposition 2.4 (crude value bounds).</strong> Let $\delta\in(0,1)$ and</p>
+$$\Delta_{\delta,N}=\frac{\gamma}{(1-\gamma)^2}\sqrt{\frac{2\log(2|\mathcal S||\mathcal A|/\delta)}{N}}.$$
+<p>With probability at least $1-\delta$,</p>
+$$\|Q^\star-\widehat Q^\star\|_\infty\le\Delta_{\delta,N}\qquad\text{and}\qquad\|Q^\star-\widehat Q^{\pi^\star}\|_\infty\le\Delta_{\delta,N}.$$</div>
+<p>The first inequality compares the two optimal values. The second compares the values of the <em>same</em> policy $\pi^\star$ in the two models. There is no $|\mathcal S|$ outside the logarithm. For accuracy $\epsilon$ it suffices that</p>
+$$|\mathcal S||\mathcal A|N\ \ge\ \frac{2\gamma^2}{(1-\gamma)^4}\,\frac{|\mathcal S||\mathcal A|\log(2|\mathcal S||\mathcal A|/\delta)}{\epsilon^2}.$$
+<p>Compared with the naive bound, $|\mathcal S|^2|\mathcal A|$ has become $|\mathcal S||\mathcal A|$ and the power of the horizon is the same.</p>
+
+<h4>Component-wise bounds (Lemma 2.5)</h4>
+<p>The proof traps $Q^\star-\widehat Q^\star$ between two expressions that both contain $V^\star$. Vector inequalities are entry by entry.</p>
+<div class="thm"><p><strong>Lemma 2.5 (component-wise bounds).</strong></p>
+$$Q^\star-\widehat Q^\star\le\gamma(I-\gamma\widehat P^{\pi^\star})^{-1}(P-\widehat P)V^\star,$$
+$$Q^\star-\widehat Q^\star\ge\gamma(I-\gamma\widehat P^{\widehat\pi^\star})^{-1}(P-\widehat P)V^\star.$$</div>
+<p><em>Proof.</em> <em>Upper bound.</em> $\widehat\pi^\star$ is optimal in $\widehat M$, so $\widehat Q^\star=\widehat Q^{\widehat\pi^\star}\ge\widehat Q^{\pi^\star}$. (The 2022 draft names only the optimality of $\pi^\star$ in $M$, which gives $Q^\star=Q^{\pi^\star}$. The inequality itself needs the optimality of $\widehat\pi^\star$ in $\widehat M$. The 2026 draft says so.) Therefore</p>
+$$Q^\star-\widehat Q^\star\le Q^{\pi^\star}-\widehat Q^{\pi^\star}=\gamma(I-\gamma\widehat P^{\pi^\star})^{-1}(P-\widehat P)V^\star,$$
+<p>by the simulation lemma for the policy $\pi^\star$, whose value in $M$ is $V^{\pi^\star}=V^\star$.</p>
+<p><em>Lower bound.</em> Here the simulation lemma cannot be quoted, since the two sides use different policies, but its algebra still works. Write $\widehat Q^\star=(I-\gamma\widehat P^{\widehat\pi^\star})^{-1}r$ and $r=(I-\gamma P^{\pi^\star})Q^\star$. Then</p>
+$$\begin{aligned}Q^\star-\widehat Q^\star&=(I-\gamma\widehat P^{\widehat\pi^\star})^{-1}\big[(I-\gamma\widehat P^{\widehat\pi^\star})-(I-\gamma P^{\pi^\star})\big]Q^\star\\&=\gamma(I-\gamma\widehat P^{\widehat\pi^\star})^{-1}\big(P^{\pi^\star}-\widehat P^{\widehat\pi^\star}\big)Q^\star\\&\ge\gamma(I-\gamma\widehat P^{\widehat\pi^\star})^{-1}\big(P^{\pi^\star}-\widehat P^{\pi^\star}\big)Q^\star\\&=\gamma(I-\gamma\widehat P^{\widehat\pi^\star})^{-1}(P-\widehat P)V^\star.\end{aligned}$$
+<p>The inequality combines two facts. First, $\pi^\star$ is greedy for $Q^\star$, so from any next state $\sum_{a'}\widehat\pi^\star(a'|s')Q^\star(s',a')\le\max_{a'}Q^\star(s',a')=V^\star(s')$. Averaging over $s'\sim\widehat P(\cdot|s,a)$ gives $\widehat P^{\widehat\pi^\star}Q^\star\le\widehat P^{\pi^\star}Q^\star$. Second, the inverse $(I-\gamma\widehat P^{\widehat\pi^\star})^{-1}=\sum_{t\ge0}\gamma^t(\widehat P^{\widehat\pi^\star})^t$ has nonnegative entries, so multiplying by it preserves an entry-wise inequality. The last line uses $P^{\pi^\star}Q^\star=PV^\star$ and $\widehat P^{\pi^\star}Q^\star=\widehat PV^\star$. $\blacksquare$</p>
+<p>In the 2022 draft this display carries a stray factor $(1-\gamma)$, and the inverse is printed with $\widehat P^{\pi^\star}$ instead of $\widehat P^{\widehat\pi^\star}$. The statement of the lemma is correct, and the derivation above is the one that proves it. The 2026 draft has a corrected proof.</p>
+<p>The data still enter the right sides twice, through $P-\widehat P$ and through the resolvent. That does no harm. The resolvent is a nonnegative matrix whose rows sum to $1/(1-\gamma)$ whatever the data are, so it can be bounded without any probability. All randomness that needs a concentration inequality sits in $(P-\widehat P)V^\star$, where the function is fixed.</p>
+
+<h4>Proof of Proposition 2.4</h4>
+<p><em>Proof.</em> <em>Step 1: reduce to one vector.</em> The simulation lemma for $\pi^\star$ and the resolvent bound $\|(I-\gamma\widehat P^\pi)^{-1}v\|_\infty\le\|v\|_\infty/(1-\gamma)$ give</p>
+$$\|Q^\star-\widehat Q^{\pi^\star}\|_\infty\le\frac{\gamma}{1-\gamma}\|(P-\widehat P)V^\star\|_\infty.$$
+<p>In Lemma 2.5 both the upper and the lower expression have entries of absolute value at most $\frac{\gamma}{1-\gamma}\|(P-\widehat P)V^\star\|_\infty$. A number squeezed between two such numbers obeys the same bound, so</p>
+$$\|Q^\star-\widehat Q^\star\|_\infty\le\frac{\gamma}{1-\gamma}\|(P-\widehat P)V^\star\|_\infty.$$
+<p><em>Step 2: concentration.</em> $V^\star$ is a fixed function with values in $[0,\frac1{1-\gamma}]$, because rewards are in $[0,1]$. For each pair, $(\widehat PV^\star)(s,a)$ is an average of $N$ independent draws of $V^\star(s')$. Two-sided Hoeffding at each pair, and the union bound over the $|\mathcal S||\mathcal A|$ pairs, give with probability at least $1-\delta$</p>
+$$\|(P-\widehat P)V^\star\|_\infty\le\frac1{1-\gamma}\sqrt{\frac{\log(2|\mathcal S||\mathcal A|/\delta)}{2N}}\le\frac1{1-\gamma}\sqrt{\frac{2\log(2|\mathcal S||\mathcal A|/\delta)}{N}}.$$
+<p>Insert this into step 1. Both claims hold on the same event. $\blacksquare$</p>
+<p>The middle expression is what Hoeffding gives for a range of $1/(1-\gamma)$. Both drafts state the last one, which is twice as large. So Proposition 2.4 is true with $\frac12\Delta_{\delta,N}$, and the sufficient sample size above can be divided by four. We call $\frac12\Delta_{\delta,N}$ the <em>sharp crude bound</em>.</p>
+<p><strong>A shorter proof of the same bound.</strong> Let $\mathcal T$ and $\widehat{\mathcal T}$ be the Bellman optimality operators of $M$ and $\widehat M$. They have fixed points $Q^\star$ and $\widehat Q^\star$, and $\widehat{\mathcal T}$ is a $\gamma$-contraction. Hence</p>
+$$\|Q^\star-\widehat Q^\star\|_\infty\le\|\mathcal TQ^\star-\widehat{\mathcal T}Q^\star\|_\infty+\|\widehat{\mathcal T}Q^\star-\widehat{\mathcal T}\widehat Q^\star\|_\infty\le\gamma\|(P-\widehat P)V^\star\|_\infty+\gamma\|Q^\star-\widehat Q^\star\|_\infty,$$
+<p>and rearranging gives the bound of step 1. This shows most plainly why $V^\star$ appears: we compare one step of the two operators <em>at the true fixed point</em>. Lemma 2.5 is still worth having. It keeps the resolvent matrix, which the norm argument throws away, and the sharper analysis in a later lesson needs that matrix.</p>
+
+<h4>What each factor counts</h4>
+<ul>
+<li>One $1/(1-\gamma)$ is the range of $V^\star$, the possible spread of the quantity whose mean is estimated.</li>
+<li>One $1/(1-\gamma)$ is the row sum of the resolvent, the discounted number of times a one-step error is repeated.</li>
+<li>Squared, they give $1/(1-\gamma)^4$ in $N$. Both are worst cases that cannot normally happen at the same time: if $V^\star(s')$ swung over its whole range at every step, the return would have an impossibly large variance. That observation is what removes a horizon factor in a later lesson.</li>
+<li>The number of states appears only inside the logarithm, through the number of rows that must be accurate together.</li>
+</ul>
+
+<h3>From the value estimate to the policy (§2.2)</h3>
+<p>A good estimate $\widehat Q^\star$ is not the goal. We execute $\widehat\pi^\star$ in the real MDP and earn $Q^{\widehat\pi^\star}$. The policy $\widehat\pi^\star$ is greedy for $\widehat Q^\star$, so the $Q$-error amplification lemma of an earlier lesson applies: $V^{\widehat\pi^\star}\ge V^\star-\frac{2}{1-\gamma}\|\widehat Q^\star-Q^\star\|_\infty\mathbf 1$. Since $Q^\star-Q^{\widehat\pi^\star}=\gamma P(V^\star-V^{\widehat\pi^\star})$, on the event of Proposition 2.4,</p>
+$$\|Q^\star-Q^{\widehat\pi^\star}\|_\infty\le\frac{2\gamma}{1-\gamma}\,\Delta_{\delta,N}.$$
+<p>The 2022 draft prints this with $\widehat Q^{\widehat\pi^\star}$ on the left and without the factor 2; the 2026 draft has the display above. The hat must go: $\widehat Q^{\widehat\pi^\star}$ is $\widehat Q^\star$ itself, which the proposition already bounds without any loss. The amplification lemma as stated in both drafts does carry the 2.</p>
+<p>This route costs one more horizon factor in the error and so two more in the sample size: $N$ of order $1/((1-\gamma)^6\epsilon^2)$. The naive approach had no such loss, because it was accurate for $\widehat\pi^\star$ as well as for $\pi^\star$. For the policy, then, what we can prove so far is</p>
+<table><thead><tr><th>Route to a policy with loss of order $\epsilon$</th><th>$N$ per pair, up to constants and logarithms</th><th>What it needs</th></tr></thead><tbody>
+<tr><td>Uniform accuracy over all policies</td><td>$\dfrac{|\mathcal S|}{(1-\gamma)^4\epsilon^2}$</td><td>$\ell_1$ accuracy of every row</td></tr>
+<tr><td>$\widehat Q^\star$ plus amplification</td><td>$\dfrac{1}{(1-\gamma)^6\epsilon^2}$</td><td>accuracy at $V^\star$ only</td></tr>
+</tbody></table>
+<p>The second is better only when $|\mathcal S|$ exceeds about $1/(1-\gamma)^2$. The source notes that the amplification is an artefact of the argument and can be removed. A later lesson shows how, by solving the coupling problem for $\widehat V^\star$.</p>
+<div class="ex"><p><strong>Values are accurate while the model is not.</strong> We drew random MDPs with 4 actions, $\gamma=0.9$, uniform random rewards and each row of $P$ uniform on the simplex, then sampled only $N=100$ transitions per pair. Averages over 20 random MDPs for each size:</p>
+<table><thead><tr><th>$|\mathcal S|$</th><th>average row error $\|P-\widehat P\|_1$</th><th>worst row error</th><th>$\|Q^\star-\widehat Q^\star\|_\infty$</th><th>naive bound</th><th>sharp crude bound</th></tr></thead><tbody>
+<tr><td>10</td><td>0.21</td><td>0.36</td><td>0.051</td><td>23.5</td><td>17.3</td></tr>
+<tr><td>30</td><td>0.38</td><td>0.55</td><td>0.057</td><td>34.0</td><td>18.5</td></tr>
+<tr><td>100</td><td>0.70</td><td>0.87</td><td>0.055</td><td>56.3</td><td>19.8</td></tr>
+<tr><td>300</td><td>1.16</td><td>1.30</td><td>0.057</td><td>94.0</td><td>20.9</td></tr>
+<tr><td>1,000</td><td>1.65</td><td>1.73</td><td>0.055</td><td>168.9</td><td>22.0</td></tr>
+</tbody></table>
+<p>With 1,000 states, 100 draws can touch at most a tenth of the possible next states. The estimated rows are almost as far from the truth as two distributions can be (the maximum is 2). The value error has not moved. The naive bound grows like $\sqrt{|\mathcal S|}$, the crude bound only through its logarithm. Both numbers are far above the actual error, and both exceed the largest possible value 10, so at $N=100$ they are uninformative. What the experiment confirms is the <em>dependence on</em> $|\mathcal S|$, not the size. These MDPs are also easy ones: rows this spread out make $V^\star$ nearly flat (its range was below 1 on average at every size).</p></div>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Do not model what the decision ignores.</strong> A covariance matrix or a transition matrix can be hopeless as an estimate and good enough for one particular functional of it. Equity researchers know the static version: the variance of a <em>fixed</em> portfolio is easy to estimate from a sample covariance matrix that is singular. Proposition 2.4 is the dynamic version, with $V^\star$ in the role of the fixed portfolio.</p>
+<p><strong>The coupling problem is backtest overfitting.</strong> Evaluating a fixed strategy on data is Hoeffding with a fixed function. Evaluating the strategy that was <em>selected</em> on the same data is $(P-\widehat P)\widehat V^\star$: the error and the choice share the same noise, and the estimate leans upwards. The three remedies above have direct counterparts. A union bound over all strategies tried is a multiple-testing correction, whose price grows with the logarithm of the number of trials. Fresh data for the final evaluation make the function fixed again. The rearrangement to $V^\star$ is the subtle one: it controls the error of the <em>optimal value estimate</em>, and it does not certify the policy that was picked.</p>
+<p><strong>What does not carry over.</strong> The proposition needs $N$ independent draws at every pair. A history gives draws only where past behaviour went, and a rarely visited pair with a lucky sample is exactly what a maximiser finds. This is why offline RL methods penalise poorly covered actions. The result does not say that a small sample is enough for a large state space. It says $N$ need not grow with $|\mathcal S|$, while the total $|\mathcal S||\mathcal A|N$ still does.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Accuracy against all functions costs $|\mathcal S|$ per pair. Accuracy against one fixed function costs only a logarithm.</li>
+<li>Hoeffding applies to $(P-\widehat P)V^\star$ because $V^\star$ is not random. It does not apply to $(P-\widehat P)\widehat V^\star$ or $(P-\widehat P)V^{\widehat\pi^\star}$, where the function depends on the samples. That is the coupling problem.</li>
+<li>Lemma 2.5 traps $Q^\star-\widehat Q^\star$ between two resolvents applied to the same vector $(P-\widehat P)V^\star$. It uses the optimality of $\widehat\pi^\star$ in $\widehat M$ for one side, and greediness of $\pi^\star$ plus nonnegativity of the resolvent for the other.</li>
+<li>Crude bound: $\|Q^\star-\widehat Q^\star\|_\infty\le\frac{\gamma}{(1-\gamma)^2}\sqrt{\log(2|\mathcal S||\mathcal A|/\delta)/(2N)}$ with probability at least $1-\delta$. One horizon factor is the range of $V^\star$, the other the number of steps.</li>
+<li>The total sample size is of order $|\mathcal S||\mathcal A|/((1-\gamma)^4\epsilon^2)$ for the value: sublinear in the $|\mathcal S|^2|\mathcal A|$ parameters of the model.</li>
+<li>Passing to the policy through $Q$-error amplification multiplies the error by $2\gamma/(1-\gamma)$. This loss is avoidable.</li>
+</ul>

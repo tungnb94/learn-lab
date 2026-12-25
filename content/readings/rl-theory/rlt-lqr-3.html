@@ -1,0 +1,166 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, the January 2022 draft, §16.4, in the source's notation. The June 2026 draft has the same text as its §14.4, so a correction marked "both drafts" stands in the newer one too. The source follows Fazel, Ge, Kakade and Mesbahi (2018), called "the paper" below. It proves the Gauss–Newton rate only. Proofs for the other two methods, the stability lemma, the quadratic rate and the numeric comparison are added here.</p>
+
+<h3>Policy iteration, Gauss–Newton and NPG (§16.4)</h3>
+<p>The Riccati equation needs $A$ and $B$. Policy search needs only a way to evaluate a policy and its gradient. LQR is the cleanest continuous problem in which to ask whether that works: the policy class $u=-Kx$ contains the optimum, and everything has a closed form.</p>
+<p>The noise does not affect the optimal gain, so take $\sigma=0$. The total cost is then finite for good policies, and there is no need to average over time:</p>
+$$C(K)=\mathbb E_{x_0\sim\mathcal D}\Big[\sum_{t=0}^\infty(x_t^\top Qx_t+u_t^\top Ru_t)\Big],\qquad u_t=-Kx_t,\quad x_{t+1}=(A-BK)x_t.$$
+<p>(Both drafts print $H$ as the upper limit of the sum. It must be $\infty$.) The randomness is now only in $x_0$. Write</p>
+$$\Sigma_0=\mathbb E[x_0x_0^\top],\qquad\mu=\sigma_{\min}(\Sigma_0).$$
+<p><strong>Standing assumptions.</strong> $R\succ0$, $Q\succeq0$, $(A,B)$ stabilisable, $(A,Q^{1/2})$ detectable (automatic if $Q\succ0$, the source's case), and $\mu\gt0$. By the decay lemma of the first LQR lesson, $C(K)$ is finite exactly when $A-BK$ is stable: with $\mu\gt0$, finite average cost over $x_0$ means finite cost from a spanning set of starting points, hence from all. (Both drafts again say "controllable" for "$C(K^\star)$ is finite".)</p>
+<p>The condition $\mu\gt0$ is the counterpart of a start distribution with full support in the policy gradient lessons. If $x_0$ never points in some direction, the cost may carry no information about how the policy acts there.</p>
+
+<h4>The problem is not convex</h4>
+<div class="thm"><p><strong>Lemma 16.3 (non-convexity).</strong> There are LQR problems for which $C(K)$ is neither convex nor quasi-convex.</p></div>
+<p>The source states this for $d\ge3$, as the paper does, and leaves the example to the paper. The restriction is not needed: two states and two controls are enough, and the arithmetic can be done by hand.</p>
+<div class="ex"><p><strong>Example.</strong> $A=0$, $B=Q=R=\Sigma_0=I$ in dimension two. Then $x_{t+1}=-Kx_t$. Take</p>
+$$K_1=\begin{bmatrix}0&c\\0&0\end{bmatrix},\qquad K_2=\begin{bmatrix}0&0\\c&0\end{bmatrix}.$$
+<p>$K_1^2=0$, so the state is zero after two steps. The cost is $\|x_0\|^2+\|Kx_0\|^2$ at $t=0$ and $\|Kx_0\|^2$ at $t=1$. Taking expectations, $C(K_1)=C(K_2)=2+2c^2$.</p>
+<p>The midpoint $\bar K=\frac c2\begin{bmatrix}0&1\\1&0\end{bmatrix}$ has eigenvalues $\pm\frac c2$. Each step multiplies $\|x\|^2$ by $c^2/4$, so $C(\bar K)=\frac{2(1+c^2/4)}{1-c^2/4}$ for $c\lt2$ and $+\infty$ for $c\ge2$.</p>
+<ul>
+<li>$c=2$: both ends cost $10$, the midpoint costs $+\infty$. The set of stabilising gains is not convex.</li>
+<li>$c=1.5$: both ends cost $6.5$, the midpoint $7.14$. So $C$ is not quasi-convex, even where it is finite.</li>
+</ul></div>
+<p>Fazel et al. use $A=B=I$ in dimension three, with $K_1=\begin{bmatrix}1&0&-10\\-1&1&0\\0&0&1\end{bmatrix}$ and $K_2=\begin{bmatrix}1&-10&0\\0&1&0\\-1&0&1\end{bmatrix}$. All eigenvalues of $A-BK_1$ and $A-BK_2$ are zero, while the average gain gives $\pm2.236$ and $0$. Two dimensions are really needed: if $d=1$, with row vector $B$ and column vector $K$, $C(K)=\Sigma_0\frac{Q+K^\top RK}{1-(A-BK)^2}$ is a nonnegative convex function divided by a positive concave one. Its sublevel sets are convex, so it is quasi-convex.</p>
+<p>So there is no convexity in $K$. The previous lesson had convexity in $\Sigma$, but a gradient method moves $K$. What saves it is a different property, proved below: every stationary point is a global optimum, with a quantitative version.</p>
+
+<h3>Gradient expressions (§16.4.1)</h3>
+<p>Let $K$ have finite cost and $M=A-BK$. Define $P_K$ and $\Sigma_K$ by</p>
+$$P_K=Q+K^\top RK+M^\top P_KM,\qquad\Sigma_K=\mathbb E\sum_{t\ge0}x_tx_t^\top=\Sigma_0+M\Sigma_KM^\top.\tag{1}$$
+<p>$M$ is stable, so both equations have one solution. $x^\top P_Kx$ is the cost from $x$, and</p>
+$$C(K)=\operatorname{Trace}(P_K\Sigma_0)=\operatorname{Trace}\big((Q+K^\top RK)\Sigma_K\big).$$
+<p>$P_K$ is the value function. $\Sigma_K$ is the (unnormalised) state visitation measure, reduced to second moments. It satisfies $\Sigma_K\succeq\Sigma_0\succeq\mu I$: the first visit is always counted.</p>
+<div class="thm"><p><strong>Lemma 16.4 (policy gradient expression).</strong> With $E_K=(R+B^\top P_KB)K-B^\top P_KA$,</p>
+$$\nabla C(K)=2E_K\Sigma_K.$$</div>
+<p><em>Proof.</em> The source unrolls the identity $V_K(x_0)=x_0^\top(Q+K^\top RK)x_0+V_K((A-BK)x_0)$ and differentiates repeatedly. This takes for granted that $C$ is differentiable and that the remainder vanishes. Differentiating (1) settles both points. The set of stabilising gains is open, and $P_K$ solves a linear system whose coefficients are polynomials in $K$ and which is nonsingular there. So $P_K$ is a smooth function of $K$. Let $\dot K$ be a direction and $\dot P$ the derivative of $P_K$. From (1),</p>
+$$\dot P=\dot K^\top RK+K^\top R\dot K-\dot K^\top B^\top P_KM-M^\top P_KB\dot K+M^\top\dot PM.$$
+<p>Now $RK-B^\top P_K(A-BK)=E_K$, so $\dot P=\big(\dot K^\top E_K+E_K^\top\dot K\big)+M^\top\dot PM$. Iterate this and use stability: $\dot P=\sum_{t\ge0}(M^\top)^t(\dot K^\top E_K+E_K^\top\dot K)M^t$. Therefore</p>
+$$\dot C=\operatorname{Trace}(\dot P\Sigma_0)=\operatorname{Trace}\Big((\dot K^\top E_K+E_K^\top\dot K)\sum_tM^t\Sigma_0(M^\top)^t\Big)=2\operatorname{Trace}(\dot K^\top E_K\Sigma_K).$$
+<p>This is the inner product of $\dot K$ with $2E_K\Sigma_K$. $\blacksquare$</p>
+<p><strong>Reading it.</strong> $E_K$ is about one step: let $Q_K(x,u)=x^\top Qx+u^\top Ru+V_K(Ax+Bu)$, then $\nabla_uQ_K(x,u)$ at $u=-Kx$ is $-2E_Kx$. $\Sigma_K$ says how often each state direction is visited. The gradient is "local improvement, weighted by visits", as in the policy gradient theorem for finite MDPs. If $\Sigma_K$ is invertible, $\nabla C(K)=0$ forces $E_K=0$, which is the statement that $K$ is greedy with respect to its own value function. That is the Bellman equation, so $K=K^\star$.</p>
+
+<h4>The natural policy gradient</h4>
+<p>The natural policy gradient preconditions with the Fisher information, $\theta\leftarrow\theta-\eta F(\theta)^{-1}\nabla C(\theta)$, where $F(\theta)=\mathbb E\big[\sum_t\nabla\log\pi_\theta(u_t\mid x_t)\nabla\log\pi_\theta(u_t\mid x_t)^\top\big]$. This needs a randomised policy, so take $\pi_K(\cdot\mid x)=N(-Kx,s^2I)$. (Both drafts write the mean as $Kx$, against their own convention $u=-Kx$; the Fisher matrix is the same.)</p>
+<div class="thm"><p><strong>Result (NPG direction).</strong> If the Fisher matrix is taken over states with second-moment matrix $\Sigma_K$, then in matrix form $F^{-1}\nabla C(K)=s^2\,\nabla C(K)\,\Sigma_K^{-1}=2s^2E_K$.</p></div>
+<p><em>Proof.</em> $\log\pi_K(u\mid x)=-\frac1{2s^2}\|u+Kx\|^2+\text{const}$, so $\nabla_K\log\pi_K=-\frac1{s^2}(u+Kx)x^\top=-\frac1{s^2}\xi x^\top$ with $\xi=u+Kx\sim N(0,s^2I)$ independent of $x$. The entries indexed $(i,j)$ and $(i',j')$ have expected product $\frac1{s^4}\mathbb E[\xi_i\xi_{i'}]\,\mathbb E[x_jx_{j'}]=\frac1{s^2}\mathbf 1\{i=i'\}\,\mathbb E[x_jx_{j'}]$. Summing over visits, $F$ is block diagonal with one block $\frac1{s^2}\Sigma_K$ for each control coordinate, that is, for each row of $K$. Applying $F^{-1}$ multiplies each row of $\nabla C$ by $s^2\Sigma_K^{-1}$ on the right. $\blacksquare$</p>
+<p>The source gives the blocks as $\Sigma_K$. The factor $1/s^2$ is a constant and can be absorbed in $\eta$. The source also notes that the block form survives any diagonal noise covariance: with variance $s_i^2$ in control coordinate $i$, block $i$ is $\Sigma_K/s_i^2$. One more point: with noise in every action the state never settles, so the undiscounted total cost and the Fisher sum over an infinite horizon are both infinite. The clean reading is the one in the box: use the visit weights $\Sigma_K$ of the noise-free policy. (Or use the average-cost problem, where the same formula holds with stationary second moments.)</p>
+<p>The effect of the preconditioner is to remove $\Sigma_K$ from the gradient. The NPG direction $E_K$ does not depend on the start distribution at all, only on the value function. In the softmax case of an earlier module, NPG also cancels the visitation weights and leaves the advantage.</p>
+
+<h3>Convergence rates (§16.4.2)</h3>
+<h4>Three update rules, and a factor of two</h4>
+<p>Let $G_K=R+B^\top P_KB\succ0$. The rules are</p>
+$$\begin{aligned}\text{gradient descent:}\quad&K\leftarrow K-\eta\,\nabla C(K),\\ \text{natural policy gradient:}\quad&K\leftarrow K-\eta\,E_K=K-\tfrac\eta2\nabla C(K)\Sigma_K^{-1},\\ \text{Gauss–Newton:}\quad&K\leftarrow K-\eta\,G_K^{-1}E_K=K-\tfrac\eta2G_K^{-1}\nabla C(K)\Sigma_K^{-1}.\end{aligned}\tag{2}$$
+<p><strong>Both drafts print the last two rules without the $\frac12$, and that matters.</strong> The proof of Lemma 16.9 replaces $\nabla C(K)\Sigma_K^{-1}$ by $E_K$, although by Lemma 16.4 it equals $2E_K$. The same slip is in the paper, in its Gauss–Newton lemma and in its NPG lemma. We define the step by $E_K$, as the proofs do. Read literally with $\eta=1$, the printed Gauss–Newton rule moves twice as far as intended, and we will see that its cost then does not decrease at all.</p>
+<table><thead><tr><th>Method</th><th>What it needs</th><th>What it does</th></tr></thead><tbody>
+<tr><td>gradient descent</td><td>$\nabla C(K)$</td><td>step in $\nabla C=2E_K\Sigma_K$; slowest</td></tr>
+<tr><td>natural policy gradient</td><td>$\nabla C(K)$, $\Sigma_K$</td><td>removes the visit weights</td></tr>
+<tr><td>Gauss–Newton</td><td>$\nabla C(K)$, $\Sigma_K$, $G_K$</td><td>also removes the curvature in $u$; fastest</td></tr>
+</tbody></table>
+<div class="thm"><p><strong>Result (policy iteration).</strong> Gauss–Newton with $\eta=1$ is policy iteration: the new gain acts greedily with respect to $V_K$.</p></div>
+<p><em>Proof.</em> By the one-step identity of the first LQR lesson, $Q_K(x,u)$ is minimised at $u=-G_K^{-1}B^\top P_KAx$. And $K-G_K^{-1}E_K=K-K+G_K^{-1}B^\top P_KA=G_K^{-1}B^\top P_KA$. $\blacksquare$</p>
+<p><strong>Why the name.</strong> Differentiate $\nabla C=2E_K\Sigma_K$ once more. The second derivative of $C$ in direction $\Delta$ is</p>
+$$2\operatorname{Trace}(\Sigma_K\Delta^\top G_K\Delta)+4\operatorname{Trace}(\dot\Sigma_K\Delta^\top E_K),$$
+<p>where $\dot\Sigma_K$ is the derivative of $\Sigma_K$ in direction $\Delta$. (One way to see it is to expand Corollary 16.7 below to second order.) The second term contains the "residual" $E_K$, which vanishes at the optimum. Gauss–Newton methods drop such terms. Minimising the model $2\operatorname{Trace}(\Delta^\top E_K\Sigma_K)+\operatorname{Trace}(\Sigma_K\Delta^\top G_K\Delta)$ gives $\Delta=-G_K^{-1}E_K$. Since the dropped term is zero at $K^\star$, we can expect Newton-like speed close to it. This is confirmed below.</p>
+
+<div class="thm"><p><strong>Theorem 16.5 (global convergence).</strong> Let $C(K_0)$ be finite and $\mu\gt0$. With the rules (2):</p>
+<ul>
+<li><strong>Gauss–Newton</strong>, $\eta=1$: $C(K_N)-C(K^\star)\le\epsilon$ for $N\ge\dfrac{\|\Sigma_{K^\star}\|_2}\mu\log\dfrac{C(K_0)-C(K^\star)}\epsilon$.</li>
+<li><strong>NPG</strong>, $\eta=1\big/\big(\|R\|_2+\frac{\|B\|_2^2C(K_0)}\mu\big)$: the same for $N\ge\dfrac{\|\Sigma_{K^\star}\|_2}\mu\Big(\dfrac{\|R\|_2}{\sigma_{\min}(R)}+\dfrac{\|B\|_2^2C(K_0)}{\mu\,\sigma_{\min}(R)}\Big)\log\dfrac{C(K_0)-C(K^\star)}\epsilon$.</li>
+<li><strong>Gradient descent</strong>: for every $K_0$ there is a constant step size $\eta$, which may depend on $K_0$, such that $C(K_N)\to C(K^\star)$.</li>
+</ul></div>
+<p>All three converge from any stabilising start, although $C$ is not convex. The factor $\|\Sigma_{K^\star}\|_2/\mu$ is a distribution mismatch: how much the optimal policy visits the most visited direction, against how much the start distribution covers the least covered one. It plays the part of $\|d^{\pi^\star}/\mu\|_\infty$ in finite MDPs.</p>
+
+<h3>Gauss–Newton analysis (§16.4.3)</h3>
+<h4>Cost differences</h4>
+<p>Let $V_K(x)=x^\top P_Kx$, let $Q_K$ be as above, and define the advantage $A_K(x,u)=Q_K(x,u)-V_K(x)$. These are costs, so a <em>negative</em> advantage is good.</p>
+<div class="thm"><p><strong>Lemma 16.6 (cost difference).</strong> Let $K$ and $K'$ have finite cost, and let $x_t',u_t'$ be generated by $K'$ from $x_0'=x$. Then</p>
+$$V_{K'}(x)-V_K(x)=\sum_{t\ge0}A_K(x_t',u_t').$$
+<p>Moreover, for $u=-K'x$,</p>
+$$A_K(x,-K'x)=2x^\top(K'-K)^\top E_Kx+x^\top(K'-K)^\top G_K(K'-K)x.\tag{3}$$</div>
+<p>(Both drafts write $A_K(x,K'x)$ here, one more trace of the sign convention.)</p>
+<p><em>Proof.</em> By definition $A_K(x_t',u_t')=c_t'+V_K(x_{t+1}')-V_K(x_t')$, where $c_t'$ is the cost at step $t$. Sum over $t\lt T$: the result is $\sum_{t\lt T}c_t'+V_K(x_T')-V_K(x)$. $K'$ has finite cost, so $x_T'\to0$ and $V_K(x_T')\to0$. The remaining sum tends to $V_{K'}(x)$. The source's telescoping passes over this limit, and it needs $K'$ to be stabilising.</p>
+<p>For (3), $Q_K(x,u)$ is a quadratic in $u$ with second-order part $u^\top G_Ku$. Expand around $u_0=-Kx$, where $Q_K(x,u_0)=V_K(x)$ and $\nabla_uQ_K=-2E_Kx$. With $u-u_0=-(K'-K)x$ the first-order term is $2x^\top(K'-K)^\top E_Kx$ and the second-order term is $x^\top(K'-K)^\top G_K(K'-K)x$. $\blacksquare$</p>
+<div class="thm"><p><strong>Corollary 16.7 ("almost" smoothness).</strong> For $K,K'$ of finite cost,</p>
+$$C(K')-C(K)=2\operatorname{Trace}\big(\Sigma_{K'}(K'-K)^\top E_K\big)+\operatorname{Trace}\big(\Sigma_{K'}(K'-K)^\top G_K(K'-K)\big).\tag{4}$$</div>
+<p><em>Proof.</em> Insert (3) in the lemma, take expectations over $x_0$, and use $\mathbb E\sum_tx_t'x_t'^\top=\Sigma_{K'}$. $\blacksquare$</p>
+<p>A smooth function satisfies $C(K')-C(K)\le\langle\nabla C(K),K'-K\rangle+\frac L2\|K'-K\|_F^2$. Identity (4) has the same shape, with one difference: the weight is $\Sigma_{K'}$, the visits of the <em>new</em> policy. For $K'$ near $K$, $\Sigma_{K'}=\Sigma_K+O(\|K'-K\|)$ and the first term becomes $\langle\nabla C(K),K'-K\rangle$. No global constant $L$ exists, because $C$ blows up at the edge of the stable set. This is the performance difference lemma again, with its usual asymmetry: advantages of the old policy, states of the new one.</p>
+
+<h4>Gradient domination</h4>
+<div class="thm"><p><strong>Lemma 16.8 (gradient domination).</strong> Let $K$ have finite cost. Then</p>
+$$C(K)-C(K^\star)\le\|\Sigma_{K^\star}\|_2\operatorname{Trace}(E_K^\top G_K^{-1}E_K)\le\frac{\|\Sigma_{K^\star}\|_2}{4\mu^2\sigma_{\min}(R)}\|\nabla C(K)\|_F^2.$$</div>
+<p><em>Proof.</em> Complete the square in (3):</p>
+$$A_K(x,-K'x)=\big\|(K'-K+G_K^{-1}E_K)x\big\|_{G_K}^2-x^\top E_K^\top G_K^{-1}E_Kx\ \ge\ -x^\top E_K^\top G_K^{-1}E_Kx,\tag{5}$$
+<p>with equality for all $x$ when $K'=K-G_K^{-1}E_K$. Apply Lemma 16.6 with $K'=K^\star$ and take expectations:</p>
+$$C(K)-C(K^\star)=-\mathbb E\sum_tA_K(x_t^\star,u_t^\star)\le\operatorname{Trace}(\Sigma_{K^\star}E_K^\top G_K^{-1}E_K)\le\|\Sigma_{K^\star}\|_2\operatorname{Trace}(E_K^\top G_K^{-1}E_K).$$
+<p>For the second inequality, $G_K\succeq R$ gives $\|G_K^{-1}\|_2\le1/\sigma_{\min}(R)$. Also $E_K=\frac12\nabla C(K)\Sigma_K^{-1}$ and $\Sigma_K\succeq\mu I$, so $\|E_K\|_F^2\le\frac1{4\mu^2}\|\nabla C(K)\|_F^2$. $\blacksquare$</p>
+<p>Both drafts drop the factor $\frac14$ (their proof uses $E_K=\nabla C\,\Sigma_K^{-1}$). The printed bound is still true, only four times weaker. The first inequality compares the sum of <em>one-step</em> improvements with the <em>total</em> gap. The start distribution enters only in the second, where a small gradient must imply a small $E_K$. With $\mu=0$ the bound is empty, and a zero gradient says nothing about states that are never visited.</p>
+
+<h4>Descent steps stay stabilising</h4>
+<p>To apply (4) after an update we must know that the new gain has finite cost. Neither draft addresses this. (The paper has a continuity argument.) A short Lyapunov argument is enough.</p>
+<div class="thm"><p><strong>Lemma (improvement implies stability).</strong> Let $K$ have finite cost and let $K'$ satisfy $A_K(x,-K'x)\le0$ for all $x$. Then $A-BK'$ is stable and $V_{K'}\le V_K$.</p></div>
+<p><em>Proof.</em> The hypothesis says $c_t'+V_K(x_{t+1}')\le V_K(x_t')$. Sum over $t\lt T$ and drop $V_K(x_T')\ge0$: the cost of $K'$ over $T$ steps is at most $V_K(x)$, for every $T$ and $x$. So $K'$ has finite cost from everywhere, and by the decay lemma $A-BK'$ is stable. $\blacksquare$</p>
+<p>For $K'=K-\eta G_K^{-1}E_K$, (3) gives</p>
+$$A_K(x,-K'x)=-(2\eta-\eta^2)\,x^\top E_K^\top G_K^{-1}E_Kx,\tag{6}$$
+<p>which is at most zero for $0\le\eta\le2$. At $\eta=2$, the literal reading of the printed rule with $\eta=1$, it is exactly zero for every $x$. The lemma still makes the new gain stabilising, and Lemma 16.6 then gives $V_{K'}=V_K$: a full iteration with no progress. Moreover $P_{K'}=P_K$, so the greedy gain is the same at $K$ and at $K'$, and the next double step leads back to $K$. The iteration moves between two gains for ever. So the Gauss–Newton claim of Theorem 16.5 fails for the rule as printed, and holds for the rule in (2).</p>
+<div class="ex"><p><strong>Check on the scalar example</strong> $A=B=Q=1$, $R=2$, $\Sigma_0=1$. Here $P_K=\frac{1+2K^2}{1-(1-K)^2}$ for $0\lt K\lt2$. At $K=1$: $P=3$, $G=5$, $E=5-3=2$. The step $G^{-1}E=0.4$ gives $K'=0.6$ and $P=\frac{1.72}{0.84}=2.048$. The double step gives $K'=0.2$ and $P=\frac{1.08}{0.36}=3$: the same cost as before, and from $0.2$ it returns to $1$. The NPG step of the theorem is here $\eta=1/(2+3)=\frac15=1/G$, so the printed NPG rule makes the same double step and has the same two-point cycle.</p></div>
+
+<h4>The contraction</h4>
+<div class="thm"><p><strong>Lemma 16.9 (Gauss–Newton contraction).</strong> Let $K$ have finite cost and $K'=K-\eta G_K^{-1}E_K$ with $0\lt\eta\le1$. Then</p>
+$$C(K')-C(K^\star)\le\Big(1-\frac{\eta\mu}{\|\Sigma_{K^\star}\|_2}\Big)\big(C(K)-C(K^\star)\big).$$</div>
+<p><em>Proof.</em> $K'$ has finite cost by the lemma above. Insert $K'-K=-\eta G_K^{-1}E_K$ in (4), and use $2\eta-\eta^2\ge\eta$ for $\eta\le1$:</p>
+$$C(K')-C(K)=-(2\eta-\eta^2)\operatorname{Trace}(\Sigma_{K'}E_K^\top G_K^{-1}E_K)\le-\eta\mu\operatorname{Trace}(E_K^\top G_K^{-1}E_K)\le-\frac{\eta\mu}{\|\Sigma_{K^\star}\|_2}\big(C(K)-C(K^\star)\big).$$
+<p>The first inequality uses $\Sigma_{K'}\succeq\mu I$ and $\operatorname{Trace}(XY)\ge\sigma_{\min}(X)\operatorname{Trace}(Y)$ for PSD $X,Y$. The second is Lemma 16.8. Add $C(K)-C(K^\star)$ to both sides. $\blacksquare$</p>
+<p><em>Proof of Theorem 16.5, Gauss–Newton.</em> With $\eta=1$ and $\beta=\mu/\|\Sigma_{K^\star}\|_2\in(0,1]$ the gap after $N$ steps is at most $(1-\beta)^N\le e^{-\beta N}$ times the first gap. This is at most $\epsilon$ for the stated $N$. $\blacksquare$</p>
+
+<h4>The other two rates (proofs not in the source)</h4>
+<p><em>Proof of Theorem 16.5, NPG.</em> Put $K'-K=-\eta E_K$ in (3): $A_K(x,-K'x)=-2\eta\|E_Kx\|^2+\eta^2(E_Kx)^\top G_K(E_Kx)$. If $\eta\le1/\|G_K\|_2$, this is at most $-\eta\|E_Kx\|^2\le0$. So $K'$ has finite cost, and (4) gives</p>
+$$C(K')-C(K)\le-\eta\operatorname{Trace}(\Sigma_{K'}E_K^\top E_K)\le-\eta\mu\operatorname{Trace}(E_K^\top E_K)\le-\eta\mu\,\sigma_{\min}(R)\operatorname{Trace}(E_K^\top G_K^{-1}E_K).$$
+<p>The last step uses $E_K^\top G_K^{-1}E_K\preceq E_K^\top E_K/\sigma_{\min}(R)$. By Lemma 16.8 the gap contracts by the factor $1-\eta\mu\sigma_{\min}(R)/\|\Sigma_{K^\star}\|_2$. It remains to check the step size. From $C(K)=\operatorname{Trace}(P_K\Sigma_0)\ge\mu\operatorname{Trace}(P_K)\ge\mu\|P_K\|_2$ we get $\|G_K\|_2\le\|R\|_2+\|B\|_2^2C(K)/\mu$. The cost decreases along the iteration, so $C(K)\le C(K_0)$ and the fixed step $\eta$ of the theorem is always small enough. Inserting it gives the stated $N$. $\blacksquare$</p>
+<p><em>Proof of Theorem 16.5, gradient descent.</em> The obstacle is that $C$ is not smooth globally. It is enough to be smooth on a region that the iteration never leaves.</p>
+<ol>
+<li><em>The sublevel set $\mathcal S=\{K:C(K)\le C(K_0)\}$ is compact.</em> It is bounded, because $C(K)\ge\mu\operatorname{Trace}(K^\top RK)\ge\mu\sigma_{\min}(R)\|K\|_F^2$. It is closed: let $K_n\to K$ with $C(K_n)\le C(K_0)$. The matrices $P_{K_n}$ are bounded, so along a subsequence they converge to some $\bar P\succeq0$ with $\bar P=Q+K^\top RK+(A-BK)^\top\bar P(A-BK)$. Iterating this equation, the cost of $K$ from any $x$ is at most $x^\top\bar Px$. So $K$ is stabilising, and $C(K)\le C(K_0)$ by continuity.</li>
+<li><em>A safe step.</em> $\mathcal S$ is a compact subset of the open set of stabilising gains. So for some $\delta\gt0$ all points within $\delta$ of $\mathcal S$ form a compact set $\mathcal N$ of stabilising gains. Let $L$ bound the Hessian norm of $C$ on $\mathcal N$ and let $g$ bound $\|\nabla C\|_F$ on $\mathcal S$. Choose $0\lt\eta\le\min(1/L,\delta/g)$. For $K\in\mathcal S$ the segment from $K$ to $K'=K-\eta\nabla C(K)$ stays in $\mathcal N$, and Taylor's theorem gives $C(K')\le C(K)-\frac\eta2\|\nabla C(K)\|_F^2$. So $K'\in\mathcal S$.</li>
+<li><em>Rate.</em> By Lemma 16.8 the gap contracts at every step by the factor $1-\frac{2\eta\mu^2\sigma_{\min}(R)}{\|\Sigma_{K^\star}\|_2}\lt1$. $\blacksquare$</li>
+</ol>
+<p>This proves linear convergence, but the rate contains $\eta$, about which we know only that it is positive. The hard part of the paper is a step size that is an explicit polynomial in the problem data.</p>
+
+<h4>Near the optimum policy iteration is much faster</h4>
+<p><em>Not in the source.</em> The rate in Lemma 16.9 is a worst case. The next result, for $\eta=1$, goes back to Hewer (1971). The proof is a short use of (4).</p>
+<div class="thm"><p><strong>Result (quadratic convergence).</strong> Let $K'=K-G_K^{-1}E_K$. There is a constant $c$, valid on the sublevel set $\mathcal S$, with $C(K')-C(K^\star)\le c\,\big(C(K)-C(K^\star)\big)^2$.</p></div>
+<p><em>Proof.</em> Let $D=P_K-P_{K^\star}\succeq0$. We have $G_KK'=B^\top P_KA$. Also $G_KK^\star=G_{K^\star}K^\star+B^\top DBK^\star=B^\top P_{K^\star}A+B^\top DBK^\star$. Subtract: $K'-K^\star=G_K^{-1}B^\top D(A-BK^\star)$, which is linear in $D$. Now use (4) around $K^\star$, where $E_{K^\star}=0$: $C(K')-C(K^\star)=\operatorname{Trace}\big(\Sigma_{K'}(K'-K^\star)^\top G_{K^\star}(K'-K^\star)\big)\le c'\|D\|_2^2$, with $c'$ finite because $\Sigma_{K'}$ is bounded over the compact set $\mathcal S$. Finally $\mu\|D\|_2\le\mu\operatorname{Trace}(D)\le\operatorname{Trace}(D\Sigma_0)=C(K)-C(K^\star)$. $\blacksquare$</p>
+<div class="ex"><p><strong>Scalar example.</strong> Policy iteration from $K=1$ gives $K:1\to\frac35\to\frac{43}{85}\to\dots\to\frac12$ and $P_K:3\to\frac{43}{21}\to\frac{10923}{5461}\to\dots\to2$. The gap is $1,\ \frac1{21},\ \frac1{5461}$, then $2.8\cdot10^{-9}$. Each step roughly doubles the number of correct digits. Value iteration for the same problem reduces its error by a factor of about $\frac14=(A-BK^\star)^2$ per step.</p></div>
+
+<h3>A numeric comparison</h3>
+<p><em>This comparison is not from the source.</em> Take the tracking problem of the previous lesson: $A=\operatorname{diag}(1,0.8)$, $B=(1,0)^\top$, $Q=\begin{bmatrix}1&-1\\-1&1\end{bmatrix}$, $R=2$, now with $\Sigma_0=I$, so $\mu=1$. The optimum is $K^\star=(\frac12,-\frac13)$ with $C(K^\star)=\frac{287}{81}=3.5432$. Start from $K_0=(1,0)$: always sell the whole position and ignore the target. Then $C(K_0)=\frac{52}9=5.7778$, $E_{K_0}=(2,\ 0.8)$, $\Sigma_{K_0}=\operatorname{diag}(1,\ 2.7778)$, and the gradient $2E_{K_0}\Sigma_{K_0}=(4,\ 4.4444)$ agrees with finite differences.</p>
+<p>Cost gap $C(K_n)-C(K^\star)$, with exact gradients:</p>
+<table><thead><tr><th>Step $n$</th><th>Gauss–Newton, $\eta=1$</th><th>NPG, step of the theorem ($\eta=0.1286$)</th><th>Gradient descent, $\eta=0.03$</th></tr></thead><tbody>
+<tr><td>0</td><td>2.2346</td><td>2.2346</td><td>2.2346</td></tr>
+<tr><td>1</td><td>0.4605</td><td>0.9830</td><td>1.2648</td></tr>
+<tr><td>2</td><td>0.0085</td><td>0.4093</td><td>0.6399</td></tr>
+<tr><td>3</td><td>$5.9\cdot10^{-7}$</td><td>0.1433</td><td>0.2732</td></tr>
+<tr><td>5</td><td>below $10^{-12}$</td><td>0.0116</td><td>0.0358</td></tr>
+<tr><td>10</td><td>–</td><td>$9.7\cdot10^{-6}$</td><td>0.0010</td></tr>
+<tr><td>steps to a gap of $10^{-6}$</td><td>3</td><td>12</td><td>20</td></tr>
+<tr><td>bound of Theorem 16.5</td><td>56</td><td>216</td><td>no number</td></tr>
+</tbody></table>
+<ul>
+<li><strong>The bounds are safe and loose.</strong> Here $\|\Sigma_{K^\star}\|_2=3.794$, so the guaranteed Gauss–Newton factor is $0.736$. The observed factor in the first step is $0.206$, and it improves.</li>
+<li><strong>Tuning.</strong> NPG with $\eta=\frac14=1/G_{K^\star}$ needs 2 steps: with one control, $G_K$ is a number, and near the optimum this is Gauss–Newton. At $\eta=0.4=2/G_{K_0}$ it makes no progress: it cycles between $(1,0)$ and $(0.2,-0.32)$. Gradient descent needs 133 steps at $\eta=0.005$ and 11 at $\eta=0.05$. At $\eta=0.08$ it ends in a cycle and does not converge.</li>
+<li><strong>The factor of two.</strong> One literal step of the printed Gauss–Newton rule from $K_0$ gives $K=(0.2,-0.32)$ with cost $5.7778$, equal to $C(K_0)$ up to rounding, as (6) predicts.</li>
+</ul>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>What carries over to RL for trading.</strong> The gain vector of the tracking problem is a trading rule: how fast to trade and how much to shrink the target. Policy gradient on a simulator would find it from any start with finite cost. The theorem says why, and also what it needs: exact gradients, a policy class that contains the optimum, and a start distribution that covers every state direction. A set of simulated episodes that always starts flat ($x_0=0$ with only the target varying) has $\mu=0$. Whether the position is then visited depends on the policy. Under $K_0=(1,0)$, which ignores the target, the position stays at zero, $\Sigma_{K_0}$ is singular, and the gradient in the first coordinate is exactly zero although $K_0$ is far from optimal in it. Start the episodes from random positions.</p>
+<p><strong>Preconditioning.</strong> Signals have different scales and persistence, so $\Sigma_K$ is badly conditioned and plain gradient descent is slow in the rarely visited directions. NPG divides this out. It is the same reason why one regresses with $(X^\top X)^{-1}$ and does not use raw covariances as coefficients.</p>
+<p><strong>Finite-horizon evidence.</strong> Hambly, Xu and Yang (2021) prove global linear convergence of policy gradient for the noisy finite-horizon LQR and test it on optimal liquidation. They report that, under misspecification, the learned policy is more robust than one from a fitted model. Read this with their setting in mind: the policy is still linear, and the data are used directly.</p>
+<p><strong>When you know the model, solve it.</strong> With $A$, $B$ and the costs in hand the Riccati recursion needs a few lines and no step size. Policy search is for the case where only simulation or data are available.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>$C(K)=\operatorname{Trace}(P_K\Sigma_0)$ is not convex or quasi-convex in $K$ in general. Its gradient is $2E_K\Sigma_K$: one-step improvement times visits.</li>
+<li>NPG steps along $E_K$. Gauss–Newton steps along $G_K^{-1}E_K$, and with $\eta=1$ in this normalisation it is policy iteration. In terms of $\nabla C$ there is a factor $\frac12$ that both drafts and the paper miss.</li>
+<li>Cost difference lemma: $C(K')-C(K)$ is exactly quadratic in $K'-K$, weighted by $\Sigma_{K'}$.</li>
+<li>Gradient domination: the gap is at most $\|\Sigma_{K^\star}\|_2\operatorname{Trace}(E_K^\top G_K^{-1}E_K)$, so a stationary point is optimal if $\mu\gt0$.</li>
+<li>A step whose advantage is nonpositive in every state cannot destabilise the system. With gradient domination this gives linear rates for Gauss–Newton and NPG, and convergence of gradient descent with a small step.</li>
+<li>Policy iteration converges quadratically near the optimum.</li>
+</ul>

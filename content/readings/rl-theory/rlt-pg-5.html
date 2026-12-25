@@ -1,0 +1,151 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, §12.4, with the related remarks of §12.5. The derivation of mirror descent is ours; the source only points to multiplicative weights. Numbers of sections and results are those of the 2022 draft; in the 2026 draft the section is §10.4, Lemma 12.6 is Lemma 10.6, Lemma 12.8 is Lemma 10.7 and Theorem 12.7 is Theorem 10.8. Companions: CS234 (Winter 2026) <a href="https://web.stanford.edu/class/cs234/slides/lecture6post.pdf">lecture 6</a>, slide 31, and <a href="https://web.stanford.edu/class/cs234/slides/lecture7post.pdf">lecture 7</a>, slide 7, on parameter space against policy space, and §14.8.1 of Rao &amp; Jelvis, <a href="https://stanford.edu/~ashlearn/RLForFinanceBook/book.pdf"><em>Foundations of Reinforcement Learning with Applications in Finance</em></a>.</p>
+<p><strong>Notation.</strong> The tabular softmax policy is $\pi_\theta(a\mid s)=\exp(\theta_{s,a})/\sum_{a'}\exp(\theta_{s,a'})$, with score $\partial\log\pi_\theta(a\mid s)/\partial\theta_{s',a'}=\mathbf 1[s=s'](\mathbf 1[a=a']-\pi_\theta(a'\mid s))$ and gradient $\frac{\partial V^{\pi_\theta}(\rho)}{\partial\theta_{s,a}}=\frac1{1-\gamma}d_\rho^{\pi_\theta}(s)\pi_\theta(a\mid s)A^{\pi_\theta}(s,a)$. Write $\pi_s=\pi(\cdot\mid s)$ and $\mathrm{KL}(p\,\|\,q)=\sum_ap(a)\log\frac{p(a)}{q(a)}$. In this section the distribution used for training and the one used for evaluation are the same, $\rho$. Gradients are exact, $r\in[0,1]$, $\gamma\lt1$.</p>
+
+<h3>The Fisher information and the natural gradient (§12.4)</h3>
+<h4>What is wrong with the ordinary gradient</h4>
+<p>Gradient ascent takes the best step among those of equal Euclidean length in $\theta$. But the length of a step in $\theta$ says little about how much the policy changes. With two actions and a logit difference of $0$, raising it by $1$ moves the probability from $0.50$ to $0.73$. At a logit difference of $10$ the same step moves it from $0.99995$ to $0.99998$. A sensible rule would measure steps by the change in the <em>distributions</em> $\pi_\theta(\cdot\mid s)$. CS234 puts it as a warning: distance in parameter space is not distance in policy space.</p>
+<p>For a parametrised distribution $p_\theta$, the <em>Fisher information matrix</em> is $\mathbb E_{x\sim p_\theta}[\nabla\log p_\theta(x)\nabla\log p_\theta(x)^T]$. A policy is a family of distributions, one per state. The source averages over the states the policy visits:</p>
+<div class="thm"><p><strong>Definition (Fisher information of a policy, natural policy gradient).</strong></p>
+$$F_\rho(\theta)=\mathbb E_{s\sim d_\rho^{\pi_\theta}}\,\mathbb E_{a\sim\pi_\theta(\cdot\mid s)}\big[\nabla\log\pi_\theta(a\mid s)\,\nabla\log\pi_\theta(a\mid s)^T\big],$$
+$$\theta^{(t+1)}=\theta^{(t)}+\eta\,F_\rho(\theta^{(t)})^\dagger\,\nabla_\theta V^{(t)}(\rho),\tag{1}$$
+<p>where $F^\dagger$ is the Moore-Penrose pseudo-inverse.</p></div>
+<p><strong>Why this matrix.</strong> It is the local quadratic form of the KL divergence.</p>
+<div class="thm"><p><strong>Result (Fisher information is the curvature of KL).</strong> For $\delta\to0$,</p>
+$$\mathbb E_{s\sim d_\rho^{\pi_\theta}}\big[\mathrm{KL}(\pi_\theta(\cdot\mid s)\,\|\,\pi_{\theta+\delta}(\cdot\mid s))\big]=\tfrac12\,\delta^TF_\rho(\theta)\,\delta+o(\|\delta\|^2).$$
+<p>Among all $\delta$ with $\frac12\delta^TF_\rho(\theta)\delta\le\varepsilon$, a positive multiple of $F_\rho(\theta)^\dagger\nabla V^{\pi_\theta}(\rho)$ maximises $\nabla V^{\pi_\theta}(\rho)^T\delta$ (if the gradient is nonzero).</p></div>
+<p><em>Proof.</em> Fix $s$ and let $k(\delta)=-\sum_a\pi_\theta(a\mid s)\log\frac{\pi_{\theta+\delta}(a\mid s)}{\pi_\theta(a\mid s)}$. Then $k(0)=0$, and $\nabla k(0)=-\mathbb E_a[\nabla\log\pi_\theta]=0$. For the Hessian, $\nabla^2\log\pi=\frac{\nabla^2\pi}\pi-\nabla\log\pi\nabla\log\pi^T$. The first term averages to $\sum_a\nabla^2\pi_\theta(a\mid s)=\nabla^21=0$. So $\nabla^2k(0)=\mathbb E_a[\nabla\log\pi_\theta\nabla\log\pi_\theta^T]$. Average over $s$ and apply Taylor's formula.</p>
+<p>For the second claim write $g=\nabla V^{\pi_\theta}(\rho)$ and $F=F_\rho(\theta)$. By the policy gradient theorem $g$ is an average of scores multiplied by advantages, so it lies in the span of the scores that occur, which is the range of $F$. Hence $g=FF^\dagger g$, and by the Cauchy-Schwarz inequality in the form $F$, $g^T\delta=(F^\dagger g)^TF\delta\le\sqrt{g^TF^\dagger g}\,\sqrt{\delta^TF\delta}$, with equality for $\delta=cF^\dagger g$, $c\gt0$. $\blacksquare$</p>
+<p>So the natural gradient is the steepest ascent direction when steps are measured by how much the policy changes, on average over the states visited.</p>
+
+<h4>Why a pseudo-inverse is needed</h4>
+<p>For the softmax, $F_\rho(\theta)$ is block diagonal. Inserting the score, the block of state $s$ is</p>
+$$d_\rho^{\pi_\theta}(s)\big(\operatorname{diag}(\pi_s)-\pi_s\pi_s^T\big).\tag{2}$$
+<p>This is singular: applied to the all-ones vector it gives zero. The reason is the redundancy of the softmax. Adding a constant to all parameters of a state does not change the policy, so it has no KL cost. The pseudo-inverse picks, among all vectors $w$ with $Fw=g$, the one of minimum norm.</p>
+<p>A second source of singularity would be states with $d_\rho^{\pi_\theta}(s)=0$. Following the 2022 draft, we remove states that no policy reaches from $\rho$ (the 2026 draft does not mention the point). Every softmax policy gives all actions positive probability, so it reaches all remaining states, and $d_\rho^{\pi_\theta}(s)\gt0$ for all of them.</p>
+
+<h3>For the softmax, NPG is soft policy iteration (§12.4, Lemma 12.6)</h3>
+<div class="thm"><p><strong>Lemma 12.6.</strong> For the softmax class, update (1) is</p>
+$$\theta^{(t+1)}=\theta^{(t)}+\frac\eta{1-\gamma}A^{(t)}+\eta v,\qquad\pi^{(t+1)}(a\mid s)=\pi^{(t)}(a\mid s)\,\frac{\exp\big(\eta A^{(t)}(s,a)/(1-\gamma)\big)}{Z_t(s)},\tag{3}$$
+<p>with $Z_t(s)=\sum_a\pi^{(t)}(a\mid s)\exp(\eta A^{(t)}(s,a)/(1-\gamma))$. Here $v_{s,a}=c_s$ depends on the state only and has no effect on the policy.</p></div>
+<p><em>Proof.</em> Let $\pi=\pi_\theta$, $d=d_\rho^{\pi_\theta}$, and for a vector $w$ let $\bar w_s=\sum_a\pi(a\mid s)w_{s,a}$. By (2),</p>
+$$[F_\rho(\theta)w]_{s,a}=d(s)\,\pi(a\mid s)\,(w_{s,a}-\bar w_s).\tag{4}$$
+<p>We look for $w$ with $F_\rho(\theta)w=\nabla V^{\pi_\theta}(\rho)$, that is,</p>
+$$d(s)\,\pi(a\mid s)\,(w_{s,a}-\bar w_s)=\frac1{1-\gamma}\,d(s)\,\pi(a\mid s)\,A^{\pi_\theta}(s,a).$$
+<p>The vector $w=\frac1{1-\gamma}A^{\pi_\theta}$ solves this, because its mean $\bar w_s$ is zero. All other solutions differ from it by an element of the null space of $F_\rho(\theta)$. By (4), with $d(s)\gt0$ and $\pi(a\mid s)\gt0$, that null space consists of the $w$ with $w_{s,a}=\bar w_s$, constant in $a$. So the minimum-norm solution is $F_\rho(\theta)^\dagger\nabla V^{\pi_\theta}(\rho)=\frac1{1-\gamma}A^{\pi_\theta}+v$ with $v_{s,a}=c_s$. This is the first formula. For the second, exponentiate and normalise; the factor $e^{\eta c_s}$ cancels. $\blacksquare$</p>
+<p>The offset is easy to find. The minimum-norm solution is orthogonal to the null space, so its entries sum to zero in each state: $c_s=-\frac1{(1-\gamma)|\mathcal A|}\sum_aA^{\pi_\theta}(s,a)$. (The proof in the 2022 draft has two misprints: the step that drops $\bar w_s$ needs that it is "not a function of $a$", not "of $s$", and in the squared error the bracket should contain $\frac1{1-\gamma}A^{\pi_\theta}-w_{s,a}+\bar w_s$, with a plus sign. The 2026 draft has a new proof, close to the one above, without them.)</p>
+<div class="ex"><p><strong>Check.</strong> In the running example let $\pi(b\mid w)=\pi(a\mid h)=\frac34$. Its advantages are $A(w,\cdot)=(-0.2614,0.0871)$ and $A(h,\cdot)=(0.0352,-0.1055)$. The Fisher matrix has blocks $c\begin{pmatrix}1&-1\\-1&1\end{pmatrix}$ with $c=0.0770$ for $w$ and $0.1105$ for $h$ if $\rho=\delta_w$, and $c=0.0442$ and $0.1433$ if $\rho=\delta_h$. The gradients differ too. But numerically $F^\dagger\nabla V=(-1.7424,\,1.7424,\,0.7031,\,-0.7031)$ in both cases, which is $10A$ with the mean over actions removed.</p></div>
+<p><strong>What has disappeared.</strong> The ordinary gradient has three factors, $d(s)\,\pi(a\mid s)\,A(s,a)$, and the first two cause vanishing gradients. The Fisher matrix contains the same two factors, and its inverse cancels them. The update depends on the advantage alone: not on $\rho$, not on how often a state is visited, not on how small a probability is.</p>
+<p><strong>Why "soft policy iteration".</strong> Since $A^{(t)}$ and $Q^{(t)}$ differ by a function of the state, (3) is also $\pi^{(t+1)}(a\mid s)\propto\pi^{(t)}(a\mid s)\exp\big(\frac\eta{1-\gamma}Q^{(t)}(s,a)\big)$. Evaluate the policy, then shift weight towards actions with high $Q$. As $\eta\to\infty$ all weight goes to $\operatorname{argmax}_aQ^{(t)}(s,a)$, and this is policy iteration. Unrolling from a uniform start,</p>
+$$\pi^{(T)}(a\mid s)\propto\exp\Big(\frac\eta{1-\gamma}\sum_{t\lt T}Q^{(t)}(s,a)\Big).\tag{5}$$
+<p>The policy is a softmax of the <em>accumulated</em> action values, where policy iteration is a hard maximum of the last ones.</p>
+<div class="ex"><p><strong>One step by hand.</strong> From the uniform policy with $\eta=0.1$ the exponent $\eta A/(1-\gamma)$ is $A$ itself. Earlier values: $A(w,b)=0.2024=-A(w,a)$ and $A(h,a)=0.0590=-A(h,b)$. So $\pi^{(1)}(b\mid w)=\frac1{1+e^{-0.4048}}=0.5998$ and $\pi^{(1)}(a\mid h)=\frac1{1+e^{-0.1181}}=0.5295$. The values rise from $(5.0241,6.5904)$ to $(5.2140,6.7008)$.</p></div>
+
+<h3>The dimension-free convergence theorem (§12.4, Theorem 12.7)</h3>
+<div class="thm"><p><strong>Theorem 12.7 (global convergence of NPG).</strong> Run (1) with $\theta^{(0)}=0$ and any fixed $\eta\gt0$. For every $T\ge1$,</p>
+$$V^{(T)}(\rho)\ge V^\star(\rho)-\frac{\log|\mathcal A|}{\eta T}-\frac1{(1-\gamma)^2T}.$$</div>
+<p>With $\eta\ge(1-\gamma)^2\log|\mathcal A|$ both error terms are at most $\frac1{(1-\gamma)^2T}$, so $T=\frac2{(1-\gamma)^2\epsilon}$ iterations give an $\epsilon$-optimal policy. The numbers of states and actions do not appear, and there is no distribution mismatch coefficient.</p>
+<p>The proof rests on one identity. Taking the logarithm of (3),</p>
+$$\frac{A^{(t)}(s,a)}{1-\gamma}=\frac1\eta\log\frac{\pi^{(t+1)}(a\mid s)\,Z_t(s)}{\pi^{(t)}(a\mid s)}.\tag{6}$$
+<p>Advantages are what the performance difference lemma needs, and logarithms of probability ratios are what KL divergences are made of.</p>
+<div class="thm"><p><strong>Lemma 12.8 (improvement).</strong> For every start distribution $\mu$ over the remaining states,</p>
+$$V^{(t+1)}(\mu)-V^{(t)}(\mu)\ge\frac{1-\gamma}\eta\,\mathbb E_{s\sim\mu}[\log Z_t(s)]\ge0.$$</div>
+<p><em>Proof.</em> <em>$\log Z_t\ge0$.</em> The logarithm is concave, so by Jensen's inequality</p>
+$$\log Z_t(s)\ge\sum_a\pi^{(t)}(a\mid s)\,\frac{\eta A^{(t)}(s,a)}{1-\gamma}=0,$$
+<p>because the mean advantage of a policy over itself is zero.</p>
+<p><em>Improvement.</em> Use the performance difference lemma with new policy $\pi^{(t+1)}$ and old policy $\pi^{(t)}$, then (6):</p>
+$$\begin{aligned}V^{(t+1)}(\mu)-V^{(t)}(\mu)&=\frac1{1-\gamma}\mathbb E_{s\sim d_\mu^{(t+1)}}\sum_a\pi^{(t+1)}(a\mid s)A^{(t)}(s,a)\\&=\frac1\eta\mathbb E_{s\sim d_\mu^{(t+1)}}\big[\mathrm{KL}(\pi_s^{(t+1)}\,\|\,\pi_s^{(t)})+\log Z_t(s)\big]\\&\ge\frac1\eta\mathbb E_{s\sim d_\mu^{(t+1)}}[\log Z_t(s)]\ge\frac{1-\gamma}\eta\mathbb E_{s\sim\mu}[\log Z_t(s)].\end{aligned}$$
+<p>The first inequality drops a nonnegative KL. The second uses $d_\mu^{(t+1)}(s)\ge(1-\gamma)\mu(s)$, which is allowed because $\log Z_t\ge0$. $\blacksquare$</p>
+<p>With $\mu$ concentrated at one state this shows $V^{(t+1)}(s)\ge V^{(t)}(s)$ for <em>every</em> $s$ and every $\eta\gt0$. No small step is needed, in contrast to gradient ascent.</p>
+<p><em>Proof of Theorem 12.7.</em> Let $\pi^\star$ be an optimal stationary policy and $d^\star=d_\rho^{\pi^\star}$, a fixed distribution.</p>
+<p><em>Step 1: the gap at time $t$.</em> Performance difference lemma, then (6):</p>
+$$\begin{aligned}V^\star(\rho)-V^{(t)}(\rho)&=\frac1{1-\gamma}\mathbb E_{s\sim d^\star}\sum_a\pi^\star(a\mid s)A^{(t)}(s,a)\\&=\frac1\eta\mathbb E_{s\sim d^\star}\sum_a\pi^\star(a\mid s)\Big[\log\frac{\pi^\star(a\mid s)}{\pi^{(t)}(a\mid s)}-\log\frac{\pi^\star(a\mid s)}{\pi^{(t+1)}(a\mid s)}+\log Z_t(s)\Big]\\&=\frac1\eta\mathbb E_{s\sim d^\star}\big[\mathrm{KL}(\pi^\star_s\,\|\,\pi^{(t)}_s)-\mathrm{KL}(\pi^\star_s\,\|\,\pi^{(t+1)}_s)+\log Z_t(s)\big].\end{aligned}\tag{7}$$
+<p>(Where $\pi^\star(a\mid s)=0$ the term is zero. The KL divergences are finite, since softmax policies are positive.) The states are drawn from $d^\star$, which does not change with $t$. This makes the KL terms telescope.</p>
+<p><em>Step 2: the leftover term.</em> Lemma 12.8 with start distribution $d^\star$ gives $\frac1\eta\mathbb E_{s\sim d^\star}[\log Z_t(s)]\le\frac1{1-\gamma}\big(V^{(t+1)}(d^\star)-V^{(t)}(d^\star)\big)$. This telescopes as well.</p>
+<p><em>Step 3: sum.</em> Values increase with $t$, so the gap at $T-1$ is at most the average gap over $t=0,\dots,T-1$:</p>
+$$\begin{aligned}V^\star(\rho)-V^{(T-1)}(\rho)&\le\frac1T\sum_{t=0}^{T-1}\big(V^\star(\rho)-V^{(t)}(\rho)\big)\\&\le\frac{\mathbb E_{s\sim d^\star}\big[\mathrm{KL}(\pi^\star_s\,\|\,\pi^{(0)}_s)-\mathrm{KL}(\pi^\star_s\,\|\,\pi^{(T)}_s)\big]}{\eta T}+\frac{V^{(T)}(d^\star)-V^{(0)}(d^\star)}{(1-\gamma)T}\\&\le\frac{\log|\mathcal A|}{\eta T}+\frac1{(1-\gamma)^2T}.\end{aligned}$$
+<p>In the last line, $\pi^{(0)}$ is uniform, so $\mathrm{KL}(\pi^\star_s\,\|\,\pi_s^{(0)})=\log|\mathcal A|-H(\pi^\star_s)\le\log|\mathcal A|$. The second KL is nonnegative and is dropped. Values lie in $[0,\frac1{1-\gamma}]$ because rewards are in $[0,1]$. Finally $V^{(T)}(\rho)\ge V^{(T-1)}(\rho)$. $\blacksquare$</p>
+<p><strong>Remarks.</strong></p>
+<ul>
+<li><strong>Other starts.</strong> For any softmax $\pi^{(0)}$ the proof holds with $\log|\mathcal A|$ replaced by $\mathbb E_{s\sim d^\star}\mathrm{KL}(\pi_s^\star\,\|\,\pi_s^{(0)})$. For a deterministic $\pi^\star$ this is $\mathbb E_{s\sim d^\star}\log\frac1{\pi^{(0)}(a^\star(s)\mid s)}$. A bad initial probability costs its <em>logarithm</em>.</li>
+<li><strong>Why non-concavity does no harm.</strong> The gap in (7) is linear in $\pi^\star$ with weights $d^\star$ that do not depend on the iterate. In each state the algorithm plays a multiplicative weights game with rewards $Q^{(t)}(s,\cdot)$, and the global gap is the average, under $d^\star$, of the per-state regrets.</li>
+<li><strong>Faster than general online learning.</strong> For arbitrary reward sequences, multiplicative weights has average regret of order $1/\sqrt T$. Here the rate is $1/T$, because the $\log Z_t$ terms are paid for by actual improvement (Lemma 12.8).</li>
+<li><strong>Large $\eta$ is allowed.</strong> As $\eta\to\infty$ the bound tends to $\frac1{(1-\gamma)^2T}$, a (weak) bound for policy iteration. Large steps are safe because $Q^{(t)}$ is exact.</li>
+</ul>
+
+<h3>NPG is mirror descent with the KL divergence (derivation; AJKS only hints at it)</h3>
+<p>Take the probabilities $\pi(a\mid s)$ themselves as variables. In convex optimisation, <em>mirror ascent</em> on a function $f$ replaces the squared Euclidean distance of projected gradient ascent by a Bregman divergence $D$:</p>
+$$x^+=\operatorname*{argmax}_x\Big\{\langle\nabla f(x^{\mathrm{old}}),x\rangle-\frac1\eta D(x,x^{\mathrm{old}})\Big\},\qquad D(x,y)=\varphi(x)-\varphi(y)-\langle\nabla\varphi(y),x-y\rangle.$$
+<p>With $\varphi(x)=\frac12\|x\|^2$ this is projected gradient ascent. On the probability simplex the natural choice is the negative entropy $\varphi(p)=\sum_ap_a\log p_a$. Since $\nabla\varphi(q)_a=\log q_a+1$ and probabilities sum to one,</p>
+$$D(p,q)=\sum_ap_a\log p_a-\sum_aq_a\log q_a-\sum_a(\log q_a+1)(p_a-q_a)=\mathrm{KL}(p\,\|\,q).$$
+
+<h4>Step 1: the KL-regularised linear problem has an exponential solution</h4>
+<div class="thm"><p><strong>Lemma (Gibbs identity).</strong> Let $q$ be a positive probability vector, $x\in\mathbf R^{|\mathcal A|}$, $Z=\sum_aq_ae^{x_a}$ and $p^+_a=q_ae^{x_a}/Z$. For every probability vector $p$,</p>
+$$\langle x,p\rangle-\mathrm{KL}(p\,\|\,q)=\log Z-\mathrm{KL}(p\,\|\,p^+).\tag{8}$$
+<p>So $p^+$ is the unique maximiser of the left side, and the maximum is $\log Z$.</p></div>
+<p><em>Proof.</em> By definition $\log p_a^+=\log q_a+x_a-\log Z$. Hence $\mathrm{KL}(p\,\|\,p^+)=\sum_ap_a(\log p_a-\log q_a-x_a+\log Z)=\mathrm{KL}(p\,\|\,q)-\langle x,p\rangle+\log Z$. The divergence $\mathrm{KL}(p\,\|\,p^+)$ is nonnegative and zero only for $p=p^+$. $\blacksquare$</p>
+
+<h4>Step 2: apply it state by state</h4>
+<p>Put $q=\pi_s^{(t)}$ and $x=\frac\eta{1-\gamma}Q^{(t)}(s,\cdot)$. Then $p^+$ is exactly the NPG policy:</p>
+$$\pi_s^{(t+1)}=\operatorname*{argmax}_{p\in\Delta(\mathcal A)}\Big\{\frac1{1-\gamma}\big\langle Q^{(t)}(s,\cdot),p\big\rangle-\frac1\eta\,\mathrm{KL}(p\,\|\,\pi_s^{(t)})\Big\}.\tag{9}$$
+<p>Using $A^{(t)}$ in place of $Q^{(t)}$ changes the objective by a constant and not the maximiser. Update (9), $p^+\propto q\,e^{\text{step}\times\text{gradient}}$, is known as <em>exponentiated gradient</em>.</p>
+
+<h4>Step 3: which function is being ascended</h4>
+<p>It remains to check that (9) is mirror ascent on the value function itself. In the direct parametrisation $\frac{\partial V^\pi(\rho)}{\partial\pi(a\mid s)}=\frac1{1-\gamma}d_\rho^\pi(s)Q^\pi(s,a)$, by the policy gradient theorem. As distance between policies take the KL averaged over the states the current policy visits,</p>
+$$D_t(\pi,\pi^{(t)})=\sum_sd_\rho^{(t)}(s)\,\mathrm{KL}(\pi_s\,\|\,\pi^{(t)}_s),$$
+<p>which is the Bregman divergence of the weighted negative entropy $\sum_sd_\rho^{(t)}(s)\sum_a\pi(a\mid s)\log\pi(a\mid s)$.</p>
+<div class="thm"><p><strong>Theorem (NPG is mirror ascent).</strong> For the tabular softmax with $d_\rho^{(t)}(s)\gt0$ for all $s$, the NPG policy is</p>
+$$\pi^{(t+1)}=\operatorname*{argmax}_\pi\Big\{\big\langle\nabla_\pi V^{(t)}(\rho),\pi-\pi^{(t)}\big\rangle-\frac1\eta D_t(\pi,\pi^{(t)})\Big\}.\tag{10}$$</div>
+<p><em>Proof.</em> Insert the gradient and the divergence. Up to a constant the objective is</p>
+$$\sum_sd_\rho^{(t)}(s)\Big[\frac1{1-\gamma}\big\langle Q^{(t)}(s,\cdot),\pi_s\big\rangle-\frac1\eta\mathrm{KL}(\pi_s\,\|\,\pi_s^{(t)})\Big].$$
+<p>There is no constraint linking different states, so the maximum is taken separately for each $s$. A positive factor $d_\rho^{(t)}(s)$ does not change a maximiser. What is left is (9), whose solution is (3) by the Gibbs identity. $\blacksquare$</p>
+<p><strong>Where the state distribution went.</strong> The gradient weights each state by $d_\rho^{(t)}(s)$ and so does the distance, and the two cancel. This is the mirror form of the cancellation by $F^\dagger$. If one uses the unweighted distance $\sum_s\mathrm{KL}(\pi_s\,\|\,\pi_s^{(t)})$ instead, the step in state $s$ becomes $\eta\,d_\rho^{(t)}(s)$: rarely visited states learn slowly again.</p>
+
+<h4>Step 4: logits are the dual variables</h4>
+<p>Mirror ascent has a second description. Map the point to dual coordinates by $\nabla\varphi$, add the gradient there, map back. Here $\nabla\varphi(\pi_s)=\log\pi_s+1$, and $\log\pi_\theta(a\mid s)=\theta_{s,a}-\log\sum_{a'}e^{\theta_{s,a'}}$. So the softmax parameters <em>are</em> the dual coordinates, up to a constant per state. NPG adds $\frac\eta{1-\gamma}Q^{(t)}(s,\cdot)$ to the logits: a plain gradient step in dual space. The softmax maps back to the simplex.</p>
+<p>The Fisher matrix fits in as well. The Hessian of $\varphi$ is $\operatorname{diag}(1/p_a)$, which is the Fisher information of a distribution in the coordinates $p$. Natural gradient uses this Hessian as a <em>local</em> metric; mirror descent uses the divergence it comes from. (For the metric the order of the arguments of KL is immaterial: $\mathrm{KL}(\pi_\theta\,\|\,\pi_{\theta+\delta})$ and $\mathrm{KL}(\pi_{\theta+\delta}\,\|\,\pi_\theta)$ have the same second-order term. For the exact step it matters, and (9) has the new policy first.) In general the two agree only to first order in $\eta$. For the tabular softmax they agree exactly, because $\theta$ is the dual coordinate system, in which the mirror step is a straight line. With a neural network this is no longer true.</p>
+<p><strong>The proof of Theorem 12.7, reread.</strong> Set $p=\pi_s^\star$, $q=\pi_s^{(t)}$ and $x=\frac\eta{1-\gamma}A^{(t)}(s,\cdot)$ in (8). The result is (7) before averaging. It is the standard first line of a mirror descent analysis: progress towards the comparator in KL equals the gain of the comparator minus $\log Z_t$.</p>
+
+<h3>Vanilla gradient against NPG, computed</h3>
+<div class="ex"><p><strong>Running example.</strong> $\rho=\mu$ uniform, exact gradients. The entries are iterations until $V^\star(\mu)-V^{(t)}(\mu)\le0.1$, $0.01$, $0.001$. Three starts: uniform; and the bad policy $(a,b)$ with probability $0.01$ or $0.0001$ left on each of the two optimal actions.</p>
+<table><thead><tr><th>Method</th><th>From uniform</th><th>Optimal actions at $10^{-2}$</th><th>Optimal actions at $10^{-4}$</th></tr></thead><tbody>
+<tr><td>Gradient, $\eta=0.0005$ (safe step)</td><td>24,702 / 209,185 / &gt;300,000</td><td>119,515 / &gt;300,000 / –</td><td>&gt;300,000 / – / –</td></tr>
+<tr><td>Gradient, $\eta=1$</td><td>12 / 103 / 1,004</td><td>62 / 152 / 1,053</td><td>4,052 / 4,102 / 4,847</td></tr>
+<tr><td>NPG, $\eta=(1-\gamma)^2\log2=0.0069$</td><td>224 / 438 / 655</td><td>649 / 870 / 1,087</td><td>1,083 / 1,304 / 1,521</td></tr>
+<tr><td>NPG, $\eta=0.1$</td><td>16 / 31 / 46</td><td>46 / 61 / 76</td><td>76 / 91 / 106</td></tr>
+<tr><td>NPG, $\eta=1$</td><td>2 / 4 / 5</td><td>6 / 7 / 9</td><td>8 / 10 / 11</td></tr>
+</tbody></table></div>
+<p>The step sizes of the two methods are not comparable, so compare the <em>patterns</em>.</p>
+<ul>
+<li><strong>Along a row, by accuracy.</strong> Each further digit costs the gradient method ten times more iterations (its rate is $1/t$). It costs NPG a constant number. Near the optimum the probability of a wrong action shrinks by the factor $\exp(-\frac\eta{1-\gamma}\,\text{gap})$ per step, where the gap is $Q^\star$ of the best minus the second-best action. The smaller gap here is $0.1534$ (in $h$), so with $\eta=0.1$ one digit costs $\log10/0.1534=15$ steps, as observed.</li>
+<li><strong>Across starts.</strong> From $10^{-2}$ to $10^{-4}$ the gradient method (with $\eta=1$) needs about $4{,}000$ more iterations, order $1/\pi^{(0)}(a^\star)$. NPG needs a fixed number more, order $\log(1/\pi^{(0)}(a^\star))$, as the remark on starts predicts.</li>
+</ul>
+<table><thead><tr><th>$T$ (NPG, $\eta=0.0069$, uniform start)</th><th>True gap</th><th>Bound of Theorem 12.7</th></tr></thead><tbody>
+<tr><td>100</td><td>0.373</td><td>2.0</td></tr>
+<tr><td>200</td><td>0.128</td><td>1.0</td></tr>
+<tr><td>500</td><td>0.0052</td><td>0.40</td></tr>
+<tr><td>1,000</td><td>0.000025</td><td>0.20</td></tr>
+</tbody></table>
+<div class="ex"><p><strong>The chain with vanishing gradients.</strong> On the chain of an earlier lesson ($H+2$ states, reward only at the far end, $\gamma=\frac H{H+1}$), start from the uniform policy at $s_0$ and count iterations until $V(s_0)\ge\frac12V^\star(s_0)$.</p>
+<table><thead><tr><th>$H$</th><th>Gradient, $\eta=1$, $\mu=\delta_{s_0}$</th><th>NPG, $\eta=(1-\gamma)^2\log4$</th><th>Theorem 12.7: $\frac2{(1-\gamma)^2\epsilon}$</th></tr></thead><tbody>
+<tr><td>5</td><td>67</td><td>11</td><td>72</td></tr>
+<tr><td>10</td><td>2,201</td><td>19</td><td>126</td></tr>
+<tr><td>20</td><td>not run: initial gradient norm $1.2\times10^{-8}$</td><td>36</td><td>234</td></tr>
+</tbody></table></div>
+<p>NPG is not slowed down by a gradient of size $10^{-8}$, since it divides the visitation probability out. But this must not be misread. The table assumes that $A^{(t)}(s,a)$ is known <em>exactly in every state</em>, including states that the current policy reaches once in billions of attempts. Dimension-free means that the <em>optimisation</em> is easy once policy evaluation is done. The exploration problem has not been solved; it has been moved into the evaluation step. How errors in $A^{(t)}$ enter, and how a mismatch coefficient returns with them, is the subject of a later module.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>TRPO and PPO.</strong> TRPO replaces the penalty in (10) by a constraint on the average KL and computes $F^{-1}g$ approximately. One of PPO's two variants keeps the KL penalty; the other clips probability ratios and uses no KL at all. The theorem here covers neither: it needs tabular policies and exact advantages. It explains why limiting the change in the policy is the sensible design, not why a given implementation works.</p>
+<p><strong>Language models.</strong> The Gibbs identity with one "state" (the prompt) and $x=r/\beta$ says that maximising expected reward minus $\beta$ times the KL to a reference model gives $\pi\propto\pi_{\mathrm{ref}}\,e^{r/\beta}$. It is one NPG step from the reference model. Actions with reference probability zero stay at zero, and unlikely ones need a large reward. GRPO takes many small clipped steps with sampled advantages, a noisy relative of the same update.</p>
+<p><strong>Portfolios.</strong> Exponentiated gradient on portfolio weights is an old idea in online portfolio selection (Helmbold, Schapire, Singer &amp; Warmuth, 1998): multiply each weight by $e^{\eta\times\text{relative return}}$ and normalise.</p>
+<p><strong>Noise.</strong> By (5) the logits are $\frac\eta{1-\gamma}$ times a sum of estimated action values. If the true gap between two actions is $\Delta$ and each estimate has an independent error of standard deviation $\sigma$ in that gap, then after $T$ steps the signal is proportional to $T\Delta$ and the noise to $\sqrt T\sigma$. The step size cancels. The sign is reliable only once $T\gg(\sigma/\Delta)^2$, whatever $\eta$ is; a smaller $\eta$ only prevents premature commitment while the evidence accumulates. And the averaging works only if each iteration brings <em>new</em> data. Iterating on one backtest repeats the same error $T$ times, and NPG then converges quickly and confidently to the best policy for the noise. With daily returns this is the normal situation. A fast optimiser does not help there; the KL penalty to a sensible prior policy, kept at a fixed total budget, does.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The Fisher information averaged over $d_\rho^{\pi_\theta}$ is the second-order term of the average KL between nearby policies. $F^\dagger\nabla V$ is steepest ascent in that metric. The pseudo-inverse is needed because the softmax has redundant directions.</li>
+<li>For the tabular softmax, $F^\dagger\nabla V=\frac1{1-\gamma}A^{\pi_\theta}$ plus an irrelevant state offset. The factors $d(s)$ and $\pi(a\mid s)$ cancel, and $\pi^{(t+1)}\propto\pi^{(t)}\exp(\eta A^{(t)}/(1-\gamma))$, a soft form of policy iteration.</li>
+<li>Theorem 12.7: from the uniform policy, $V^\star(\rho)-V^{(T)}(\rho)\le\frac{\log|\mathcal A|}{\eta T}+\frac1{(1-\gamma)^2T}$ for every $\eta\gt0$. The proof writes advantages as log ratios, telescopes KL to $\pi^\star$ under the fixed distribution $d^\star$, and pays for $\log Z_t$ with the improvement of the value.</li>
+<li>The same update is mirror ascent on $V(\rho)$ with the KL divergence weighted by $d_\rho^{(t)}$. It separates into one exponentiated gradient step per state; logits are the dual variables.</li>
+<li>In computations, one more digit of accuracy costs the ordinary gradient ten times the iterations and NPG a constant number. A bad start costs $1/\pi^{(0)}(a^\star)$ against $\log(1/\pi^{(0)}(a^\star))$.</li>
+<li>All this presupposes exact advantages in every state. Estimation and exploration are separate problems.</li>
+</ul>

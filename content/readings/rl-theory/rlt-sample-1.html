@@ -1,0 +1,156 @@
+<p>This lesson covers the opening of Chapter 2 and §2.1 of Agarwal, Jiang, Kakade and Sun, <a href="https://rltheorybook.github.io/"><em>Reinforcement Learning: Theory and Algorithms</em></a> (AJKS, draft of 31 January 2022), together with the part of its Appendix A that the chapter needs (Lemma A.1 to Proposition A.8). Companion slides: <a href="https://web.stanford.edu/class/cs234/slides/lecture3post.pdf">CS234 lecture 3</a>, slide 43 (planning in the maximum likelihood model) and <a href="https://web.stanford.edu/class/cs234/slides/lecture12post.pdf">CS234 lecture 12</a>, slides 15–16 (the simulation lemma).</p>
+
+<h3>The question and the notation (Chapter 2, introduction)</h3>
+<p>Planning, treated in earlier lessons, takes the transition model $P$ as given. Now $P$ is unknown and must be estimated from samples. How many observed transitions are needed to estimate $Q^\star$, or to find a near optimal policy? That number is the <em>sample complexity</em>.</p>
+<p>The setting removes every difficulty except estimation:</p>
+<ul>
+<li><strong>Generative model.</strong> We may query any pair $(s,a)$ as often as we like. Each query returns an independent draw $s'\sim P(\cdot|s,a)$. There is no exploration problem, because we never have to travel to a state in order to sample from it.</li>
+<li><strong>Known deterministic reward.</strong> $r(s,a)\in[0,1]$ is a known number. Only $P$ is estimated. The effect of an estimated reward is worked out after the simulation lemma.</li>
+<li>$\mathcal S$ and $\mathcal A$ are finite and $0\lt\gamma\lt1$.</li>
+</ul>
+<p>Call the generative model $N$ times at every pair and set</p>
+$$\widehat P(s'|s,a)=\frac{\mathrm{count}(s',s,a)}{N}.$$
+<p>The total number of samples is $|\mathcal S||\mathcal A|N$. Like $P$, the matrix $\widehat P$ has $|\mathcal S||\mathcal A|$ rows and $|\mathcal S|$ columns, and each row is a probability distribution. The <strong>empirical MDP</strong> $\widehat M$ is $M$ with $\widehat P$ in place of $P$ and everything else unchanged. Hats mark quantities computed in $\widehat M$: $\widehat V^\pi$, $\widehat Q^\pi$, $\widehat Q^\star$, and $\widehat\pi^\star$ for an optimal policy of $\widehat M$. The plug-in, or certainty-equivalent, method plans in $\widehat M$ as if it were the truth and then uses $\widehat\pi^\star$ in $M$.</p>
+<p>Three objects must be kept apart: $\widehat Q^\star$ is what the model promises, $Q^{\widehat\pi^\star}$ is what the chosen policy really earns, and $Q^\star$ is the best achievable. We write $H_\gamma=1/(1-\gamma)$ for the effective horizon. Since rewards lie in $[0,1]$, all values lie in $[0,H_\gamma]$.</p>
+
+<h3>Hoeffding's inequality (Appendix A, Lemma A.1)</h3>
+<p>The first tool says how far an average of bounded variables can be from its mean.</p>
+<div class="thm"><p><strong>Lemma A.1 (Hoeffding).</strong> Let $X_1,\dots,X_n$ be i.i.d. with mean $\mu$ and $X_i\in[b_-,b_+]$ with probability 1, and let $\bar X_n=\frac1n\sum_iX_i$. For every $\epsilon\gt0$,</p>
+$$\Pr(\bar X_n\ge\mu+\epsilon)\le e^{-2n\epsilon^2/(b_+-b_-)^2},\qquad\Pr(\bar X_n\le\mu-\epsilon)\le e^{-2n\epsilon^2/(b_+-b_-)^2}.$$</div>
+<p>The source states it without proof. The proof has two steps: control the moment generating function of one variable, then optimise an exponential Markov inequality.</p>
+<p><em>Proof.</em> Let $Y=X-\mu$, which lies in an interval of length $R=b_+-b_-$ and has mean zero. Put $\psi(\lambda)=\log\mathbb E[e^{\lambda Y}]$. Differentiating twice (allowed because $Y$ is bounded),</p>
+$$\psi'(\lambda)=\frac{\mathbb E[Ye^{\lambda Y}]}{\mathbb E[e^{\lambda Y}]},\qquad\psi''(\lambda)=\frac{\mathbb E[Y^2e^{\lambda Y}]}{\mathbb E[e^{\lambda Y}]}-\Big(\frac{\mathbb E[Ye^{\lambda Y}]}{\mathbb E[e^{\lambda Y}]}\Big)^2.$$
+<p>The second expression is the variance of $Y$ under the reweighted law with density $e^{\lambda Y}/\mathbb E[e^{\lambda Y}]$. A variable confined to an interval of length $R$ has variance at most $R^2/4$: the variance is the smallest mean squared distance to a constant, and the distance to the midpoint is at most $R/2$. So $\psi''\le R^2/4$. Since $\psi(0)=0$ and $\psi'(0)=\mathbb E[Y]=0$, Taylor's formula gives</p>
+$$\mathbb E[e^{\lambda Y}]\le e^{\lambda^2R^2/8}\qquad\text{for all }\lambda\in\mathbf R.$$
+<p>For $\lambda\gt0$, Markov's inequality applied to $e^{\lambda\sum_iY_i}$ and independence give</p>
+$$\Pr(\bar X_n-\mu\ge\epsilon)\le e^{-\lambda n\epsilon}\prod_{i=1}^n\mathbb E[e^{\lambda Y_i}]\le e^{-\lambda n\epsilon+n\lambda^2R^2/8}.$$
+<p>The exponent is smallest at $\lambda=4\epsilon/R^2$, where it equals $-2n\epsilon^2/R^2$. The lower tail is the upper tail of $-X_i$. $\blacksquare$</p>
+<p>The proof uses boundedness (for $R$) and independence (for the product). Identical distribution is not needed beyond a common range.</p>
+<p><strong>Inverting the bound.</strong> Set the right side equal to $\delta$ and solve for $\epsilon$. With probability at least $1-\delta$,</p>
+$$\bar X_n-\mu\le(b_+-b_-)\sqrt{\frac{\log(1/\delta)}{2n}}.$$
+<p>For a two-sided statement replace $\delta$ by $\delta/2$, so that each tail gets half of the allowed failure probability.</p>
+
+<h3>The union bound</h3>
+<p>Every theorem of this chapter needs many deviation inequalities to hold at the same time. For any events $E_1,\dots,E_K$, independent or not,</p>
+$$\Pr\Big(\bigcup_{k=1}^KE_k\Big)\le\sum_{k=1}^K\Pr(E_k).$$
+<p>If each of $K$ inequalities is required to fail with probability at most $\delta/K$, all of them hold together with probability at least $1-\delta$. In an exponential bound the price is small: $\log(1/\delta)$ becomes $\log(K/\delta)$. For $f:\mathcal S\to[0,B]$ <em>chosen before seeing the data</em>, two-sided Hoeffding at each of the $|\mathcal S||\mathcal A|$ pairs gives, with probability at least $1-\delta$,</p>
+$$\max_{s,a}\big|\big((P-\widehat P)f\big)(s,a)\big|\le B\sqrt{\frac{\log(2|\mathcal S||\mathcal A|/\delta)}{2N}}.$$
+<p>The words "before seeing the data" carry weight. Hoeffding needs the variables $f(s'_1),\dots,f(s'_N)$ to be independent. If $f$ was itself computed from the samples, they are not. A later lesson is built around this point.</p>
+
+<h3>Sub-Gaussian variables and martingales (Appendix A, A.2 to A.5)</h3>
+<p>The proof of Hoeffding used only the bound on $\mathbb E[e^{\lambda Y}]$. That property has a name.</p>
+<div class="thm"><p><strong>Definition A.2 (sub-Gaussian).</strong> $X$ is $\sigma$-sub-Gaussian if $\mathbb E[e^{\lambda X}]\le e^{\lambda^2\sigma^2/2}$ for all $\lambda\in\mathbf R$.</p></div>
+<p>The definition forces $\mathbb E[X]=0$ (compare the first-order terms in $\lambda$ on both sides near zero). A centred Gaussian with standard deviation $\sigma$ satisfies it with equality, by completing the square. A centred variable with range $R$ is $R/2$-sub-Gaussian, by the step above.</p>
+<div class="thm"><p><strong>Theorem A.3 and Lemma A.4.</strong> If $X$ is $\sigma$-sub-Gaussian then $\Pr(X\ge\epsilon)\le e^{-\epsilon^2/(2\sigma^2)}$ for $\epsilon\gt0$, and $cX$ is $|c|\sigma$-sub-Gaussian. If $X_1,X_2$ are independent and $\sigma_1$-, $\sigma_2$-sub-Gaussian, then $X_1+X_2$ is $\sqrt{\sigma_1^2+\sigma_2^2}$-sub-Gaussian.</p></div>
+<p><em>Proof.</em> Markov gives $\Pr(X\ge\epsilon)\le e^{-\lambda\epsilon+\lambda^2\sigma^2/2}$; take $\lambda=\epsilon/\sigma^2$. For scaling, replace $\lambda$ by $c\lambda$ in the definition. For the sum, independence factorises the moment generating function and the exponents add. $\blacksquare$</p>
+<div class="thm"><p><strong>Theorem A.5 (Hoeffding–Azuma).</strong> Let $X_1,X_2,\dots$ be a martingale difference sequence for a filtration $(\mathcal F_i)$, and let each $X_i$ be $\sigma_i$-sub-Gaussian <em>conditionally on</em> $\mathcal F_{i-1}$, with $\sigma_i$ non-random. Then for all $\epsilon\gt0$ and $n\ge1$, $\Pr(\sum_{i=1}^nX_i\ge\epsilon)\le\exp\big(-\epsilon^2/(2\sum_{i=1}^n\sigma_i^2)\big)$.</p></div>
+<p>The 2022 draft omits the word "conditionally" (the June 2026 draft of the book adds it). The proof needs it, and the bound can fail without it. Let $X_1=\pm1$ with equal probability, and let $X_2=\pm2$ with equal probability if $X_1=1$ and $X_2=0$ otherwise. Then $X_1$ is 1-sub-Gaussian and $X_2$ is a martingale difference with $\mathbb E[e^{\lambda X_2}]=\frac12+\frac12\cosh(2\lambda)=\cosh^2\lambda\le e^{\lambda^2}$, so it is $\sqrt2$-sub-Gaussian. But $\Pr(X_1+X_2\ge3)=\frac14$, above $e^{-9/6}\approx0.223$.</p>
+<p><em>Proof.</em> Condition on $\mathcal F_{n-1}$. The partial sum $S_{n-1}$ is then fixed, so $\mathbb E[e^{\lambda S_n}]=\mathbb E\big[e^{\lambda S_{n-1}}\,\mathbb E[e^{\lambda X_n}|\mathcal F_{n-1}]\big]\le e^{\lambda^2\sigma_n^2/2}\,\mathbb E[e^{\lambda S_{n-1}}]$. Repeat down to $n=1$, and finish as in Theorem A.3. $\blacksquare$</p>
+<p>This version is the one to reach for when data arrive along a trajectory, because then the samples are not independent.</p>
+
+<h3>Bernstein's inequality (Appendix A, Lemmas A.6 and A.7)</h3>
+<p>Hoeffding knows only the range. A variable that almost never moves has a small variance, and its average is much more accurate than its range suggests. Bernstein's inequality uses the variance.</p>
+<div class="thm"><p><strong>Lemma A.6 (Bernstein).</strong> Let $X_1,\dots,X_n$ be independent with $X_i-\mathbb E[X_i]\le b$, where $b\gt0$, and let $\mu=\mathbb E[\bar X_n]$. For $\epsilon\gt0$,</p>
+$$\Pr(\bar X_n\ge\mu+\epsilon)\le\exp\left[-\frac{n^2\epsilon^2}{2\sum_{i=1}^n\mathrm{Var}(X_i)+2nb\epsilon/3}\right].$$
+<p>If all variances equal $\mathrm{Var}(X)$, then with probability at least $1-\delta$,</p>
+$$\bar X_n-\mu\le\sqrt{\frac{2\,\mathrm{Var}(X)\log(1/\delta)}{n}}+\frac{2b\log(1/\delta)}{3n}.$$</div>
+<p>The source gives only the statement. The proof is short, so here it is.</p>
+<p><em>Proof.</em> Write $e^y=1+y+y^2g(y)$ with $g(y)=\int_0^1(1-t)e^{ty}\,dt$. The function $g$ is increasing, and for $0\le y\lt3$ its series $g(y)=\sum_{k\ge0}y^k/(k+2)!$ is at most $\frac12\sum_k(y/3)^k=\frac{1}{2(1-y/3)}$, because $(k+2)!\ge2\cdot3^k$. Let $Y_i=X_i-\mathbb E[X_i]\le b$ and $0\lt\lambda\lt3/b$. Then $g(\lambda Y_i)\le g(\lambda b)$, so</p>
+$$\mathbb E[e^{\lambda Y_i}]\le1+\lambda^2\,\mathrm{Var}(X_i)\,g(\lambda b)\le\exp\left(\frac{\lambda^2\,\mathrm{Var}(X_i)}{2(1-\lambda b/3)}\right).$$
+<p>Let $v=\frac1n\sum_i\mathrm{Var}(X_i)$, and suppose $v\gt0$ (otherwise the average equals $\mu$ almost surely). As in Hoeffding's proof, $\Pr(\bar X_n-\mu\ge\epsilon)\le\exp\big(-n\lambda\epsilon+\frac{n\lambda^2v}{2(1-\lambda b/3)}\big)$. Choose $\lambda=\epsilon/D$ with $D=v+b\epsilon/3$. Then $\lambda b\lt3$ and $1-\lambda b/3=v/D$, so the exponent is $-n\epsilon^2/D+n\epsilon^2/(2D)=-n\epsilon^2/(2D)$, which is the claim.</p>
+<p>For the second form, put $\ell=\log(1/\delta)$ and solve $n\epsilon^2=2\ell(v+b\epsilon/3)$. The positive root is $\epsilon=\frac{b\ell}{3n}+\sqrt{\big(\frac{b\ell}{3n}\big)^2+\frac{2v\ell}{n}}\le\frac{2b\ell}{3n}+\sqrt{\frac{2v\ell}{n}}$, using $\sqrt{x+y}\le\sqrt x+\sqrt y$. $\blacksquare$</p>
+<p>The first term is the central limit scale with the true variance. The second, of order $1/n$, is the price for possible rare large values. Bernstein beats Hoeffding when the variance is well below $(\text{range})^2/4$ and $n$ is large enough for the $1/n$ term to be small.</p>
+<p><strong>Martingale version (Lemma A.7).</strong> For a martingale difference sequence with $|X_i|\le B$, both drafts write a bound whose right side contains $\sum_i\mathbb E[X_i^2|X_{\lt i}]$. That sum is random in general, so the statement makes sense as written only when the conditional variances are non-random (or are replaced by a fixed upper bound). The general form, due to Freedman, fixes a level $v$: $\Pr\big(\sum_{i\le n}X_i\ge t\ \text{and}\ \sum_{i\le n}\mathbb E[X_i^2|\mathcal F_{i-1}]\le v\big)\le\exp\big(-\frac{t^2/2}{v+Bt/3}\big)$. It is not used in this module. Lemma A.9 onwards serves bandits and regression, which belong to later modules.</p>
+
+<h3>The $\ell_1$ error of an empirical distribution (Appendix A, Proposition A.8)</h3>
+<p>One row of $\widehat P$ is the empirical distribution of $N$ draws from a distribution $q$ on $d$ points. We need its total $\ell_1$ error. The following route needs nothing beyond Hoeffding and the union bound.</p>
+<div class="thm"><p><strong>Proposition ($\ell_1$ deviation).</strong> Let $q$ be a distribution on $\{1,\dots,d\}$, $d\ge2$, and $\widehat q$ the empirical distribution of $N$ i.i.d. draws. For every $\epsilon\gt0$,</p>
+$$\Pr\big(\|\widehat q-q\|_1\ge\epsilon\big)\le(2^d-2)\,e^{-N\epsilon^2/2}.$$
+<p>So with probability at least $1-\delta$, $\|\widehat q-q\|_1\le\sqrt{\dfrac{2(d\log2+\log(1/\delta))}{N}}$.</p></div>
+<p><em>Proof.</em> The entries of $\widehat q-q$ sum to zero, so the positive entries add up to the same amount as the negative ones, namely $\frac12\|\widehat q-q\|_1$. With $B^+=\{j:\widehat q_j\gt q_j\}$,</p>
+$$\|\widehat q-q\|_1=2\sum_{j\in B^+}(\widehat q_j-q_j)=2\max_{B\subseteq\{1,\dots,d\}}\big(\widehat q(B)-q(B)\big).$$
+<p>The empty set and the full set give zero. So if $\|\widehat q-q\|_1\ge\epsilon\gt0$, one of the $2^d-2$ other subsets satisfies $\widehat q(B)-q(B)\ge\epsilon/2$. For a fixed $B$, $\widehat q(B)$ is an average of $N$ independent indicators with mean $q(B)$, and Hoeffding with range 1 bounds this probability by $e^{-2N(\epsilon/2)^2}=e^{-N\epsilon^2/2}$. Sum over the subsets. $\blacksquare$</p>
+<p>The set $B^+$ depends on the data, so Hoeffding cannot be applied to it directly. The union bound over <em>all</em> subsets repairs that, and its price $\log(2^d)=d\log2$ is exactly where the dimension enters.</p>
+<p><strong>The source's version.</strong> Proposition A.8 of the 2022 draft states $\Pr(\|\widehat q-q\|_2\ge1/\sqrt N+\epsilon)\le e^{-N\epsilon^2}$, and hence $\Pr(\|\widehat q-q\|_1\ge\sqrt d(1/\sqrt N+\epsilon))\le e^{-N\epsilon^2}$. The route: the mean satisfies $\mathbb E\|\widehat q-q\|_2\le\big(\sum_jq_j(1-q_j)/N\big)^{1/2}\le1/\sqrt N$ by Jensen. Changing one of the $N$ draws moves $\widehat q$ by at most $\sqrt2/N$ in $\ell_2$, so McDiarmid's inequality (Hoeffding's bound for functions with bounded differences) gives $\exp\big(-2\epsilon^2/(N\cdot2/N^2)\big)=e^{-N\epsilon^2}$. Cauchy–Schwarz, $\|x\|_1\le\sqrt d\|x\|_2$, finishes. Both versions say that the $\ell_1$ error is of order $\sqrt{d/N}$. The second multiplies $\log(1/\delta)$ by $d$, the first does not. (The 2026 draft prints the deviation term as $\sqrt{\log(1/\delta)/(2N)}$, that is, a tail $e^{-2N\epsilon^2}$. Bounded differences of size $\sqrt2/N$ do not give this, and it fails for a fair coin: with $N=100$ and $\epsilon=0.5$ the exact probability is about $1.1\cdot10^{-9}$, while $e^{-2N\epsilon^2}\approx1.9\cdot10^{-22}$. Use the 2022 form.)</p>
+
+<h3>The simulation lemma (§2.1, Lemmas 2.2 and 2.3)</h3>
+<p>The next tool is an exact identity: it converts an error in the model into an error in the value of a policy. For a policy $\pi$, $P^\pi$ is the square matrix on state-action pairs with entries $P(s'|s,a)\pi(a'|s')$, so that $P^\pi Q^\pi=PV^\pi$ and $Q^\pi=(I-\gamma P^\pi)^{-1}r$.</p>
+<div class="thm"><p><strong>Lemma 2.2 (simulation lemma).</strong> For every stationary policy $\pi$,</p>
+$$Q^\pi-\widehat Q^\pi=\gamma(I-\gamma\widehat P^\pi)^{-1}(P-\widehat P)V^\pi.$$</div>
+<p><em>Proof.</em> Both inverses exist because $\gamma\lt1$ and $P^\pi,\widehat P^\pi$ are row-stochastic. In $\widehat M$ the reward is the same, so $\widehat Q^\pi=(I-\gamma\widehat P^\pi)^{-1}r$. In $M$, $r=(I-\gamma P^\pi)Q^\pi$. Insert the second into the first and write $Q^\pi=(I-\gamma\widehat P^\pi)^{-1}(I-\gamma\widehat P^\pi)Q^\pi$:</p>
+$$\begin{aligned}Q^\pi-\widehat Q^\pi&=(I-\gamma\widehat P^\pi)^{-1}\big[(I-\gamma\widehat P^\pi)-(I-\gamma P^\pi)\big]Q^\pi\\&=\gamma(I-\gamma\widehat P^\pi)^{-1}(P^\pi-\widehat P^\pi)Q^\pi\\&=\gamma(I-\gamma\widehat P^\pi)^{-1}(P-\widehat P)V^\pi.\end{aligned}$$
+<p>The last step uses $P^\pi Q^\pi=PV^\pi$ and $\widehat P^\pi Q^\pi=\widehat PV^\pi$: averaging $Q^\pi(s',\cdot)$ over $\pi(\cdot|s')$ gives $V^\pi(s')$ whichever model produced $s'$. $\blacksquare$</p>
+<p><strong>Reading it.</strong> The vector $(P-\widehat P)V^\pi$ is a one-step error: how wrong the predicted average next value is at each pair. The matrix $(I-\gamma\widehat P^\pi)^{-1}=\sum_t\gamma^t(\widehat P^\pi)^t$ adds these one-step errors along the trajectory that $\pi$ follows in $\widehat M$. Two features matter later.</p>
+<ul>
+<li>The model error is measured only through its action on one function, $V^\pi$. An error in $\widehat P$ that does not change the mean of $V^\pi$ costs nothing.</li>
+<li>The two models enter unevenly: the resolvent is that of $\widehat M$, the value function that of $M$. The argument is symmetric in the two models, so we may exchange them:</li>
+</ul>
+$$Q^\pi-\widehat Q^\pi=\gamma(I-\gamma P^\pi)^{-1}(P-\widehat P)\widehat V^\pi.$$
+<p>Both forms are true. Which one is useful depends on which factor should be free of the data.</p>
+<p><strong>If the reward is estimated too.</strong> With $\widehat r$ in place of $r$ in $\widehat M$, the same algebra gives $Q^\pi-\widehat Q^\pi=(I-\gamma\widehat P^\pi)^{-1}\big[(r-\widehat r)+\gamma(P-\widehat P)V^\pi\big]$. CS234 lecture 12, slide 16, has the resulting norm bound for a reward error $\alpha$ and an $\ell_1$ transition error $\beta$, namely $(\alpha+\gamma V_{\max}\beta)/(1-\gamma)$, proved by a recursion instead of matrix algebra.</p>
+<div class="thm"><p><strong>Lemma 2.3.</strong> For any policy $\pi$, any MDP and any $v\in\mathbf R^{|\mathcal S||\mathcal A|}$, $\ \|(I-\gamma P^\pi)^{-1}v\|_\infty\le\|v\|_\infty/(1-\gamma)$.</p></div>
+<p><em>Proof.</em> Let $w=(I-\gamma P^\pi)^{-1}v$, so $v=w-\gamma P^\pi w$. Each entry of $P^\pi w$ is an average of entries of $w$, so $\|P^\pi w\|_\infty\le\|w\|_\infty$. The triangle inequality gives $\|v\|_\infty\ge\|w\|_\infty-\gamma\|w\|_\infty=(1-\gamma)\|w\|_\infty$. Divide by $1-\gamma\gt0$. $\blacksquare$</p>
+<div class="ex"><p><strong>The simulation lemma by hand.</strong> Take the two-state example of the earlier lessons: $\gamma=0.9$, optimal policy $\pi=(b,a)$, $P(h|w,b)=0.5$, $P(h|h,a)=0.8$, and $V^\pi=(\tfrac{450}{73},\tfrac{550}{73})\approx(6.1644,7.5342)$. Suppose sampling gave $\widehat P(h|w,b)=0.6$ and $\widehat P(h|h,a)=0.7$.</p>
+<p><em>One-step errors.</em> In a two-state model $\big((P-\widehat P)V\big)=(p-\widehat p)\,(V(h)-V(w))$ with $p$ the probability of $h$. Here $V(h)-V(w)=\tfrac{100}{73}$, so the errors at $(w,b)$ and $(h,a)$ are $-\tfrac{10}{73}$ and $+\tfrac{10}{73}$, about $\mp0.1370$.</p>
+<p><em>Resolvent.</em> Restricted to the pairs that $\pi$ uses, $\widehat P^\pi$ is the state chain with rows $(0.4,0.6)$ and $(0.3,0.7)$, and</p>
+$$(I-0.9\,\widehat P^\pi)^{-1}=\frac1{91}\begin{pmatrix}370&540\\270&640\end{pmatrix}.$$
+<p>Each row sums to $910/91=10=1/(1-\gamma)$, as it must.</p>
+<p><em>Result.</em></p>
+$$V^\pi-\widehat V^\pi=0.9\cdot\frac1{91}\begin{pmatrix}370&540\\270&640\end{pmatrix}\begin{pmatrix}-10/73\\10/73\end{pmatrix}=\frac1{6643}\begin{pmatrix}1530\\3330\end{pmatrix}\approx\begin{pmatrix}0.2303\\0.5013\end{pmatrix}.$$
+<p>Solving $\widehat M$ directly gives $\widehat V^\pi=(\tfrac{540}{91},\tfrac{640}{91})\approx(5.9341,7.0330)$, and the differences agree exactly. The two one-step errors have opposite signs and partly cancel. The norm bound through Lemma 2.3 ignores the cancellation and gives $\frac{0.9}{0.1}\cdot0.1370\approx1.233$. Replacing $V^\pi$ by its largest possible size, as the next proof does, gives $\frac{0.9}{0.1^2}\cdot0.2=18$, larger than any value in the problem.</p></div>
+
+<h3>The naive model-based bound (§2.1, Proposition 2.1)</h3>
+<p>$P$ has $|\mathcal S||\mathcal A|(|\mathcal S|-1)$ free parameters, so one expects about $|\mathcal S|^2|\mathcal A|$ samples to suffice for an accurate model. An accurate model then values every policy accurately, and planning in it is safe.</p>
+<div class="thm"><p><strong>Proposition 2.1 (naive model-based approach).</strong> Let $|\mathcal S|\ge2$, $\delta\in(0,1)$, $\epsilon\gt0$, and suppose</p>
+$$|\mathcal S||\mathcal A|N\ \ge\ \frac{1}{(1-\gamma)^4}\,\frac{|\mathcal S|^2|\mathcal A|\log(4|\mathcal S||\mathcal A|/\delta)}{\epsilon^2}.$$
+<p>Then with probability at least $1-\delta$ all of the following hold.</p>
+<ul><li><strong>Model accuracy.</strong> $\max_{s,a}\|P(\cdot|s,a)-\widehat P(\cdot|s,a)\|_1\le(1-\gamma)^2\epsilon$.</li>
+<li><strong>Uniform value accuracy.</strong> $\|Q^\pi-\widehat Q^\pi\|_\infty\le\epsilon$ for all policies $\pi$.</li>
+<li><strong>Near optimal planning.</strong> $\|Q^\star-\widehat Q^\star\|_\infty\le\epsilon$ and $\|Q^\star-Q^{\widehat\pi^\star}\|_\infty\le2\epsilon$.</li></ul></div>
+<p>The 2022 draft has an extra factor $\gamma$ in the numerator of the sample size (removed in the 2026 draft). With that factor the model accuracy claim is not justified for small $\gamma$ (it holds only with $(1-\gamma)^2\epsilon/\sqrt\gamma$ on the right), while the other claims survive. The source also restricts $\epsilon$ to $(0,\frac1{1-\gamma})$, which only excludes trivial cases.</p>
+<p><em>Proof.</em> <em>Model accuracy.</em> Apply the $\ell_1$ proposition to each row with failure probability $\delta/(|\mathcal S||\mathcal A|)$ and take the union bound over the rows. With probability at least $1-\delta$, for all $(s,a)$,</p>
+$$\|P(\cdot|s,a)-\widehat P(\cdot|s,a)\|_1\le\sqrt{\frac{2|\mathcal S|\log2+2\log(|\mathcal S||\mathcal A|/\delta)}{N}}\le\sqrt{\frac{|\mathcal S|\log(4|\mathcal S||\mathcal A|/\delta)}{N}}.$$
+<p>The second step uses $2\le|\mathcal S|$ and $2\log2=\log4$. By the assumption on $N$ the right side is at most $(1-\gamma)^2\epsilon$. Everything below is deterministic on this event.</p>
+<p><em>Uniform value accuracy.</em> For any $\pi$, use the simulation lemma, Lemma 2.3 in $\widehat M$, and Hölder's inequality $|x^Ty|\le\|x\|_1\|y\|_\infty$ row by row:</p>
+$$\|Q^\pi-\widehat Q^\pi\|_\infty\le\frac{\gamma}{1-\gamma}\|(P-\widehat P)V^\pi\|_\infty\le\frac{\gamma}{1-\gamma}\max_{s,a}\|P(\cdot|s,a)-\widehat P(\cdot|s,a)\|_1\,\|V^\pi\|_\infty\le\frac{\gamma}{(1-\gamma)^2}\max_{s,a}\|P(\cdot|s,a)-\widehat P(\cdot|s,a)\|_1.$$
+<p>The last step uses bounded rewards, $\|V^\pi\|_\infty\le1/(1-\gamma)$. The right side is at most $\gamma\epsilon\le\epsilon$. The event does not mention $\pi$, so the bound holds for all policies at once.</p>
+<p><em>Near optimal planning, first part.</em> For bounded functions, $|\sup_xf(x)-\sup_xg(x)|\le\sup_x|f(x)-g(x)|$: from $f\le g+\sup|f-g|$ take suprema, then exchange $f$ and $g$. A stationary policy attains the best value from every pair at once (an earlier lesson), so $Q^\star(s,a)=\sup_\pi Q^\pi(s,a)$ and $\widehat Q^\star(s,a)=\sup_\pi\widehat Q^\pi(s,a)$ over stationary policies. Hence $|\widehat Q^\star(s,a)-Q^\star(s,a)|\le\sup_\pi|\widehat Q^\pi(s,a)-Q^\pi(s,a)|\le\epsilon$.</p>
+<p><em>Second part</em> (left as an exercise in the 2022 draft). Add and subtract values in $\widehat M$:</p>
+$$Q^\star-Q^{\widehat\pi^\star}=\underbrace{(Q^{\pi^\star}-\widehat Q^{\pi^\star})}_{\le\epsilon}+\underbrace{(\widehat Q^{\pi^\star}-\widehat Q^{\widehat\pi^\star})}_{\le0}+\underbrace{(\widehat Q^{\widehat\pi^\star}-Q^{\widehat\pi^\star})}_{\le\epsilon}\le2\epsilon.$$
+<p>The middle term is nonpositive because $\widehat\pi^\star$ is optimal in $\widehat M$. The outer terms use uniform accuracy. The left side is nonnegative because $Q^\star$ is optimal, so its norm is at most $2\epsilon$. $\blacksquare$</p>
+
+<h4>What each factor counts</h4>
+<p>Written as an error for a given $N$, and ignoring constants and logarithms, the proposition says</p>
+$$\|Q^\pi-\widehat Q^\pi\|_\infty\ \lesssim\ \gamma\cdot\underbrace{\frac1{1-\gamma}}_{\text{steps}}\cdot\underbrace{\frac1{1-\gamma}}_{\text{size of }V}\cdot\underbrace{\sqrt{\frac{|\mathcal S|}{N}}}_{\text{row error}}.$$
+<ul>
+<li>One factor $1/(1-\gamma)$ comes from the resolvent. The one-step error is made again at every step of the trajectory, and there are $1/(1-\gamma)$ discounted steps.</li>
+<li>The other is the size of $V^\pi$. Misplacing a small probability costs the difference in value between the right and the wrong next state, which can be of order $1/(1-\gamma)$.</li>
+<li>The error falls like $1/\sqrt N$, so solving for $N$ squares everything: two horizon factors in the error become $1/(1-\gamma)^4$ in the sample size.</li>
+<li>The leading $\gamma$ is there because the immediate reward is known. Nothing is wrong until the first transition.</li>
+<li>$|\mathcal S|$ comes from the union bound over all subsets, that is, from asking the row to be accurate against <em>every</em> function. In total there are $|\mathcal S||\mathcal A|N\sim|\mathcal S|^2|\mathcal A|$ samples, one per parameter of the model.</li>
+</ul>
+<p><strong>A free factor of two.</strong> Rows of $P-\widehat P$ sum to zero, so $(P-\widehat P)V=(P-\widehat P)(V-c\mathbf 1)$ for every constant $c$. Taking $c$ as the midpoint of $[0,\frac1{1-\gamma}]$ halves the bound on the function: $\|Q^\pi-\widehat Q^\pi\|_\infty\le\frac{\gamma}{2(1-\gamma)^2}\max_{s,a}\|P(\cdot|s,a)-\widehat P(\cdot|s,a)\|_1$. The numbers below use this version.</p>
+<div class="ex"><p><strong>How loose is it?</strong> We drew $\widehat P$ for the two-state example 4,000 times for each $N$ and planned in each $\widehat M$. The table shows 95% quantiles of the realised errors next to the bounds at $\delta=0.05$. The value bound uses the $\ell_1$ proposition with its exact factor $2^{|\mathcal S|}-2$ and the free factor of two.</p>
+<table><thead><tr><th>$N$ per pair</th><th>$\max\|P-\widehat P\|_1$, 95% quantile</th><th>$\ell_1$ bound</th><th>$\|Q^\star-\widehat Q^\star\|_\infty$, 95% quantile</th><th>value bound</th></tr></thead><tbody>
+<tr><td>100</td><td>0.200</td><td>0.319</td><td>0.824</td><td>14.34</td></tr>
+<tr><td>1,000</td><td>0.064</td><td>0.101</td><td>0.254</td><td>4.53</td></tr>
+<tr><td>10,000</td><td>0.021</td><td>0.032</td><td>0.081</td><td>1.43</td></tr>
+<tr><td>100,000</td><td>0.0065</td><td>0.010</td><td>0.025</td><td>0.45</td></tr>
+</tbody></table>
+<p>The $\ell_1$ bound is within a factor of about 1.6 of the truth. The value bound is 17 to 18 times too large. The loss happens after the concentration step: the proof lets $V$ range over $[0,10]$ while the two optimal values here differ by only $1.37$, and it lets all one-step errors push the same way.</p></div>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p>The simulation lemma is the standard argument for trusting, or distrusting, a simulator. Whenever a trading or execution policy is trained in a fitted model of the market, $\widehat M$ is that simulator, and the lemma names the only quantity that matters: the simulator's error in the expected next-step <em>value</em>, multiplied by the effective horizon. A simulator can fit return distributions badly in directions the value function ignores and still rank policies well. It can also match many summary statistics and fail because it is slightly wrong exactly where $V$ varies.</p>
+<p>The counts are sobering. Suppose market conditions are cut into 5 states with 3 actions, and 20 years of daily data (5,040 days) are spread evenly over the 15 pairs. That is 336 observations per pair. At 95% confidence the $\ell_1$ bound for all rows is $0.233$. With 20 years of monthly data there are 16 observations per pair and the bound is $1.07$, where 2 is the largest possible distance between two distributions. For comparison, if the true rows are uniform, the simulated average of the worst of the 15 row errors is $0.149$ and $0.670$. Monthly data do not identify even this small model, and the bound is not the culprit.</p>
+<p>These counts also assume independent draws from a fixed $P$. Historical data come as one trajectory, chosen actions are not spread evenly, and the law drifts. Each of these makes the usable sample smaller. A generative model is a best case, and a bound that is already empty there will not improve on real data.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Hoeffding: an average of $n$ independent variables with range $R$ is within $R\sqrt{\log(2/\delta)/(2n)}$ of its mean with probability at least $1-\delta$. Bernstein replaces the range by the standard deviation, plus a term of order $1/n$.</li>
+<li>The union bound turns $\log(1/\delta)$ into $\log(K/\delta)$ for $K$ simultaneous statements. It needs no independence between them.</li>
+<li>$\|\widehat q-q\|_1$ is twice a maximum over subsets. Hoeffding over $2^d-2$ subsets gives an error of order $\sqrt{d/N}$: the dimension is the logarithm of the number of subsets.</li>
+<li>Simulation lemma: $Q^\pi-\widehat Q^\pi=\gamma(I-\gamma\widehat P^\pi)^{-1}(P-\widehat P)V^\pi$, exactly. One-step errors in the mean of $V^\pi$, added along the trajectory.</li>
+<li>Naive bound: with about $|\mathcal S|^2|\mathcal A|/((1-\gamma)^4\epsilon^2)$ samples, up to logarithms, the model is accurate, every policy is valued within $\epsilon$, and the plug-in policy loses at most $2\epsilon$.</li>
+<li>In the error, one factor $1/(1-\gamma)$ counts steps and one is the size of $V$. Solving for $N$ squares both.</li>
+</ul>

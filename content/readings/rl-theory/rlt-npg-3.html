@@ -1,0 +1,127 @@
+<p>This lesson covers the opening of Chapter 14 and §14.1 of Agarwal, Jiang, Kakade and Sun, <a href="https://rltheorybook.github.io/rltheorybook_AJKS_V3.pdf"><em>Reinforcement Learning: Theory and Algorithms</em></a> (AJKS, draft of 31 January 2022, "the source"): Lemma 14.1 and Theorems 14.2–14.4. In the <a href="https://rltheorybook.github.io/rltheorybook_ABJKS.pdf">newer draft of 27 June 2026</a> they are Lemma 12.1 and Theorems 12.2–12.4 of §12.1. The algorithm is due to Kakade and Langford (2002). Companion slides: <a href="https://web.stanford.edu/class/cs234/slides/lecture6post.pdf">CS234 lecture 6</a>, slides 33–38, for the step from the performance difference lemma to an objective that old data can estimate.</p>
+
+<h3>Why small steps (Chapter 14, introduction)</h3>
+<p>Policy iteration with exact values switches to the greedy policy in every state and improves in every state. With a restricted policy class or estimated values, that is no longer safe. The greedy step is judged on the states that the old policy visits, and the new policy may go elsewhere. The source calls the family that takes the full step <em>approximate policy iteration</em> (API). Conservative policy iteration (CPI) and TRPO limit the step so that the state distribution changes little. CPI does it by mixing policies, TRPO by a KL constraint.</p>
+<div class="ex"><p><strong>API that never settles.</strong> Take the running example ($\gamma=0.9$) with start state $h$ and the class $\Pi=\{(a,a),(b,b)\}$: one action for both states. At each round API switches to the member of $\Pi$ with the largest average advantage on the current policy's states.</p>
+<ul>
+<li>At $(b,b)$ all time is spent in $h$, where $A^{(b,b)}(h,a)=0.2036$. The average advantage of $(a,a)$ is $+0.2036$, so API switches to $(a,a)$. The value from $h$ falls from $6$ to $5.5$.</li>
+<li>At $(a,a)$ the visitation is $(\frac9{14},\frac5{14})$, and the advantages of building are $0.825$ and $0.05$. The average advantage of $(b,b)$ is $\frac9{14}(0.825)+\frac5{14}(0.05)=0.548$, so API switches back.</li>
+</ul>
+<p>The values run $6,5.5,6,5.5,\dots$ for ever. Every switch looks good on the data that justified it, although the data contain no noise. A mixture of the two policies reaches $6.59$, as shown below.</p></div>
+
+<h3>Conservative policy iteration (§14.1)</h3>
+<p><strong>Setting.</strong> $\rho$ is the start distribution in which performance is measured. As in policy gradient methods, episodes may be started from another distribution $\mu$, the <em>restart distribution</em>. Write $d_\mu^\pi$ for the state visitation distribution from $\mu$, and $V^\pi(\mu)$, $V^\pi(\rho)$ for the values (the source writes $V^\pi_\mu$ and $V^\pi$). Actions are finite. $\mathcal S$ is written as finite, but the arguments carry over to densities. Rewards lie in $[0,1]$, so $V^\pi\in[0,\frac1{1-\gamma}]$ and $|A^\pi|\le\frac1{1-\gamma}$. $\Pi$ is a class of deterministic policies.</p>
+<div class="thm"><p><strong>Definition ($\varepsilon$-approximate greedy policy selector).</strong> $\mathcal G_\varepsilon(\pi,\Pi,\mu)$ returns some $\widehat\pi\in\Pi$ with</p>
+$$\mathbb E_{s\sim d_\mu^\pi}\big[A^\pi(s,\widehat\pi(s))\big]\ge\max_{\widetilde\pi\in\Pi}\mathbb E_{s\sim d_\mu^\pi}\big[A^\pi(s,\widetilde\pi(s))\big]-\varepsilon.$$</div>
+<p>This is a supervised learning problem. The states are a sample from $d_\mu^\pi$, the "label costs" of the actions are estimated advantages, and one looks for the classifier in $\Pi$ with the best average score. The source's chapter 4 gives two implementations: a reduction to cost-sensitive classification, and a regression of the advantage followed by a greedy choice. Trees, linear rules and networks all qualify. Nothing has to be differentiable.</p>
+
+<h3>The CPI algorithm (§14.1.1)</h3>
+<div class="thm"><p><strong>Algorithm 8 (CPI).</strong> Input: $\pi^0\in\Pi$ and $\varepsilon\gt0$. For $t=0,1,2,\dots$</p>
+<ol>
+<li>$\pi'=\mathcal G_\varepsilon(\pi^t,\Pi,\mu)$, and $\mathbb A_t=\mathbb E_{s\sim d_\mu^{\pi^t}}[A^{\pi^t}(s,\pi'(s))]$.</li>
+<li>If $\mathbb A_t\le\varepsilon$, return $\pi^t$.</li>
+<li>Otherwise $\pi^{t+1}=(1-\alpha)\pi^t+\alpha\pi'$ with some $\alpha\in(0,1]$.</li>
+</ol></div>
+<p>The mixture is taken at each step: in every state, independently, play $\pi'$ with probability $\alpha$. This is not the same as choosing one of the two policies at the start of the episode. The iterates $\pi^1,\pi^2,\dots$ are randomised and lie outside $\Pi$ in general. They are mixtures of all policies selected so far.</p>
+<p><strong>What has to be controlled.</strong> Apply the performance difference lemma with $\pi^{t+1}$ as the new policy. Since $\sum_a\pi^t(a\mid s)A^{\pi^t}(s,a)=0$, only the $\alpha$ part of the mixture contributes:</p>
+$$V^{\pi^{t+1}}(\mu)-V^{\pi^t}(\mu)=\frac\alpha{1-\gamma}\,\mathbb E_{s\sim d_\mu^{\pi^{t+1}}}\big[A^{\pi^t}(s,\pi'(s))\big].\tag{1}$$
+<p>This is exact, but the states are those of $\pi^{t+1}$. The selector maximised the average over $d_\mu^{\pi^t}$. The question is how far the two distributions are apart.</p>
+
+<h4>Similar policies visit similar states</h4>
+<div class="thm"><p><strong>Lemma 14.1.</strong> For every $t$,</p>
+$$\|\pi^{t+1}(\cdot\mid s)-\pi^t(\cdot\mid s)\|_1\le2\alpha\ \text{ for all }s,\qquad\big\|d_\mu^{\pi^{t+1}}-d_\mu^{\pi^t}\big\|_1\le\frac{2\alpha\gamma}{1-\gamma}.$$</div>
+<p><em>Proof.</em> <em>First claim.</em> $\pi^{t+1}-\pi^t=\alpha(\pi'-\pi^t)$, and two probability vectors differ by at most $2$ in the $\ell_1$ norm.</p>
+<p><em>Second claim.</em> Let $\mathbb P_h^\pi$ be the distribution of $s_h$ when $s_0\sim\mu$. Then $\mathbb P_0^{\pi^{t+1}}=\mathbb P_0^{\pi^t}=\mu$. For $h\ge1$, split the change into "same states, different actions" and "different states, same actions":</p>
+$$\begin{aligned}\mathbb P_h^{\pi^{t+1}}(s')-\mathbb P_h^{\pi^t}(s')={}&\sum_s\mathbb P_{h-1}^{\pi^{t+1}}(s)\sum_a\big(\pi^{t+1}(a\mid s)-\pi^t(a\mid s)\big)P(s'\mid s,a)\\&+\sum_s\big(\mathbb P_{h-1}^{\pi^{t+1}}(s)-\mathbb P_{h-1}^{\pi^t}(s)\big)\sum_a\pi^t(a\mid s)P(s'\mid s,a).\end{aligned}$$
+<p>Take absolute values and sum over $s'$. Transition probabilities sum to one, so the first line contributes at most $2\alpha$ and the second at most $\|\mathbb P_{h-1}^{\pi^{t+1}}-\mathbb P_{h-1}^{\pi^t}\|_1$. By induction $\|\mathbb P_h^{\pi^{t+1}}-\mathbb P_h^{\pi^t}\|_1\le2\alpha h$. Finally $d_\mu^\pi=(1-\gamma)\sum_h\gamma^h\mathbb P_h^\pi$, and $\sum_h h\gamma^h=\frac\gamma{(1-\gamma)^2}$, which gives $(1-\gamma)\cdot2\alpha\cdot\frac{\gamma}{(1-\gamma)^2}$. $\blacksquare$</p>
+<p>One factor $\frac1{1-\gamma}$ appears because deviations accumulate over an effective horizon. The $\gamma$ in the numerator is there because the first state does not depend on the policy.</p>
+<p><strong>A shorter proof and a stronger statement</strong> (not in the source). Let $\pi,\widetilde\pi$ be any stationary policies with state transition matrices $P_\pi,P_{\widetilde\pi}$, and treat $d=d_\mu^\pi$ and $\widetilde d=d_\mu^{\widetilde\pi}$ as row vectors. Flow balance says $d=(1-\gamma)\mu+\gamma dP_\pi$, and the same for $\widetilde d$. Subtract:</p>
+$$\widetilde d-d=\gamma(\widetilde d-d)P_{\widetilde\pi}+\gamma\,d\,(P_{\widetilde\pi}-P_\pi).$$
+<p>A stochastic matrix does not increase the $\ell_1$ norm of a row vector, and $\|d(P_{\widetilde\pi}-P_\pi)\|_1\le\mathbb E_{s\sim d}\|\widetilde\pi(\cdot\mid s)-\pi(\cdot\mid s)\|_1$. Solving for the norm:</p>
+$$\big\|d_\mu^{\widetilde\pi}-d_\mu^\pi\big\|_1\le\frac\gamma{1-\gamma}\,\mathbb E_{s\sim d_\mu^\pi}\big\|\widetilde\pi(\cdot\mid s)-\pi(\cdot\mid s)\big\|_1.\tag{2}$$
+<p>This contains the lemma. It holds for any two policies, not only mixtures, and it needs closeness only on average over the <em>old</em> policy's states, which can be estimated from old data. The next lesson uses it for TRPO.</p>
+
+<h4>Monotone improvement</h4>
+<div class="thm"><p><strong>Theorem 14.2.</strong> Let $\mathbb A=\mathbb E_{s\sim d_\mu^{\pi^t}}[A^{\pi^t}(s,\pi'(s))]$. For every $\alpha\in[0,1]$,</p>
+$$V^{\pi^{t+1}}(\mu)-V^{\pi^t}(\mu)\ge\frac\alpha{1-\gamma}\Big(\mathbb A-\frac{2\alpha\gamma}{(1-\gamma)^2}\Big).\tag{3}$$
+<p>If $\mathbb A\gt0$ and $\alpha=\frac{\mathbb A(1-\gamma)^2}{4\gamma}\le1$, then</p>
+$$V^{\pi^{t+1}}(\mu)-V^{\pi^t}(\mu)\ge\frac{\mathbb A^2(1-\gamma)}{8\gamma}.\tag{4}$$</div>
+<p><em>Proof.</em> Let $f(s)=A^{\pi^t}(s,\pi'(s))$. Then $|f|\le\frac1{1-\gamma}$. In (1), replace the average over the new states by the average over the old ones and bound the difference with $|\mathbb E_{P_1}f-\mathbb E_{P_2}f|\le\sup|f|\,\|P_1-P_2\|_1$ and Lemma 14.1:</p>
+$$\mathbb E_{s\sim d_\mu^{\pi^{t+1}}}[f(s)]\ge\mathbb E_{s\sim d_\mu^{\pi^t}}[f(s)]-\frac1{1-\gamma}\cdot\frac{2\alpha\gamma}{1-\gamma}=\mathbb A-\frac{2\alpha\gamma}{(1-\gamma)^2}.$$
+<p>Multiply by $\frac\alpha{1-\gamma}$ to get (3). The right side of (3) is a concave quadratic in $\alpha$ with maximiser $\frac{\mathbb A(1-\gamma)^2}{4\gamma}$, where the bracket equals $\mathbb A/2$. The value is $\frac{1}{1-\gamma}\cdot\frac{\mathbb A(1-\gamma)^2}{4\gamma}\cdot\frac{\mathbb A}2$. $\blacksquare$</p>
+<p>The gain is linear in $\alpha$ and the error is quadratic: one factor $\alpha$ because the policies differ in an $\alpha$ part of the actions, a second because the states differ by $O(\alpha)$. So a small enough step always improves if $\mathbb A\gt0$. Both factors come from closeness in <em>every</em> state. If the policies were close only on average over old states, $\max_s|\sum_a\pi^{t+1}(a\mid s)A^{\pi^t}(s,a)|$ need not be small and the error could be linear in $\alpha$. The 2026 draft stresses this, and the next lesson shows an example.</p>
+<p><strong>The condition $\alpha\le1$.</strong> The 2022 draft does not mention it. The 2026 draft assumes $\gamma\ge\frac12$, which is sufficient. Since $\mathbb A\le\frac1{1-\gamma}$, the prescribed step is at most $\frac{1-\gamma}{4\gamma}$, which is at most $1$ whenever $\gamma\ge\frac15$. For smaller $\gamma$ take $\alpha=\min\{1,\frac{\mathbb A(1-\gamma)^2}{4\gamma}\}$. If the minimum is $1$, then $\frac{2\gamma}{(1-\gamma)^2}\le\frac{\mathbb A}2$, and (3) gives an improvement of at least $\frac{\mathbb A}{2(1-\gamma)}$.</p>
+
+<h4>How small is the step?</h4>
+<div class="ex"><p><strong>Steps of several sizes.</strong> Current policy $\pi^t=(b,b)$, selected policy $\pi'=(a,a)$, start state $h$. Then $\mathbb A=0.2036$ and Theorem 14.2 prescribes $\alpha=\frac{0.2036\cdot0.01}{3.6}=0.00057$. The prediction is $\frac{\alpha\mathbb A}{1-\gamma}$, the first-order gain. The last column repeats the proof with the actual $\max_s|A^{\pi^t}(s,\pi'(s))|=0.2036$ in place of its worst case $\frac1{1-\gamma}=10$.</p>
+<table><thead><tr><th>$\alpha$</th><th>Prediction</th><th>True change</th><th>Bound (3)</th><th>Bound with actual maximum</th></tr></thead><tbody>
+<tr><td>0.00057</td><td>0.00115</td><td>0.00115</td><td>0.00058</td><td>0.00114</td></tr>
+<tr><td>0.001</td><td>0.0020</td><td>0.0020</td><td>0.0002</td><td>0.0020</td></tr>
+<tr><td>0.01</td><td>0.0204</td><td>0.0202</td><td>−0.160</td><td>0.0167</td></tr>
+<tr><td>0.05</td><td>0.1018</td><td>0.0985</td><td>−4.40</td><td>0.0102</td></tr>
+<tr><td>0.1</td><td>0.2036</td><td>0.1901</td><td>−17.8</td><td>−0.163</td></tr>
+<tr><td>0.5</td><td>1.0182</td><td>0.5904</td><td>−449</td><td>−8.15</td></tr>
+<tr><td>1</td><td>2.0364</td><td>−0.5000</td><td>−1798</td><td>−34.6</td></tr>
+</tbody></table>
+<p>The bound is valid everywhere and useful only below $\alpha\approx0.001$. The true change grows up to about $\alpha=0.51$ and is still positive at $\alpha=0.85$. The guaranteed step is roughly $900$ times shorter than the best one. The visitation bound is loose as well: at $\alpha=0.1$ Lemma 14.1 allows $\|d_\mu^{\pi^{t+1}}-d_\mu^{\pi^t}\|_1\le1.8$, and the actual distance is $0.069$.</p></div>
+<p>The two improvements in the last column are worth separating. Replacing $\frac1{1-\gamma}$ by an observed maximum advantage is legitimate when that maximum is known, and gives the step $\alpha=\frac{\mathbb A(1-\gamma)}{4\gamma\max_s|A^{\pi^t}(s,\pi'(s))|}$. Taking a much larger step because the bound is pessimistic is a heuristic. The table shows that it usually works, and its last row shows how it fails.</p>
+
+<h4>Termination and local optimality</h4>
+<div class="thm"><p><strong>Theorem 14.3 (corrected).</strong> Let $\gamma\ge\frac15$. CPI with the step of Theorem 14.2 stops after at most $\frac{8\gamma}{\varepsilon^2(1-\gamma)^2}$ updates and returns a policy $\pi^t$ with</p>
+$$\max_{\pi\in\Pi}\mathbb E_{s\sim d_\mu^{\pi^t}}\big[A^{\pi^t}(s,\pi(s))\big]\le2\varepsilon.$$</div>
+<p>The 2022 draft states $8\gamma/\varepsilon^2$ updates. Its own proof gives the additional factor $(1-\gamma)^{-2}$, and the smaller number is false, as the example after the proof shows. The 2026 draft (Theorem 12.3) has the corrected bound.</p>
+<p><em>Proof.</em> If the algorithm does not stop at $t$, then $\mathbb A_t\gt\varepsilon$ and by (4) $V^{\pi^{t+1}}(\mu)\ge V^{\pi^t}(\mu)+\frac{\varepsilon^2(1-\gamma)}{8\gamma}$. All values lie in $[0,\frac1{1-\gamma}]$, so the number of updates is at most</p>
+$$\frac1{1-\gamma}\Big/\frac{\varepsilon^2(1-\gamma)}{8\gamma}=\frac{8\gamma}{\varepsilon^2(1-\gamma)^2}.$$
+<p>At termination the selected policy satisfies $\mathbb A_t\le\varepsilon$, and by the definition of the selector the maximum over $\Pi$ is at most $\mathbb A_t+\varepsilon\le2\varepsilon$. $\blacksquare$</p>
+<div class="ex"><p><strong>One state is enough to see the missing factor.</strong> Take a single state with $r(a)=0$, $r(b)=1$ and $\gamma=0.9$. Start with $a$ and use an exact selector. If $\pi^t$ plays $b$ with probability $p$, then $V=\frac p{1-\gamma}$ and $\mathbb A_t=1+\gamma V-V=1-p$, so $1-p$ shrinks by the factor $1-\alpha=1-\frac{(1-p)(1-\gamma)^2}{4\gamma}$ per update. With $\varepsilon=0.05$ the algorithm needs $6838$ updates. The bound of the 2022 draft is $8\gamma/\varepsilon^2=2880$. The corrected bound is $288{,}000$.</p></div>
+<p>The result is a <em>local</em> guarantee: no policy in $\Pi$ has a one-step advantage of more than $2\varepsilon$ on the states that the returned policy visits. It is the analogue of a small gradient. It does not say that $V^{\pi^t}$ is close to $V^\star$.</p>
+<div class="ex"><p><strong>CPI where API cycled.</strong> Same class $\Pi=\{(a,a),(b,b)\}$, start $(b,b)$, $\mu=\rho=h$. The iterates are mixtures that build with one probability $p$ in both states, the one-knob class of an earlier lesson, whose best value is $6.5905$ at $p=0.492$.</p>
+<table><thead><tr><th>$\varepsilon$</th><th>Step rule</th><th>Updates</th><th>Final $p$</th><th>$V(h)$</th></tr></thead><tbody>
+<tr><td>0.05</td><td>Theorem 14.2</td><td>1588</td><td>0.639</td><td>6.5305</td></tr>
+<tr><td>0.05</td><td>Actual maximum advantage</td><td>33</td><td>0.636</td><td>6.5326</td></tr>
+<tr><td>0.01</td><td>Theorem 14.2</td><td>4588</td><td>0.525</td><td>6.5874</td></tr>
+<tr><td>0.01</td><td>Actual maximum advantage</td><td>94</td><td>0.525</td><td>6.5874</td></tr>
+</tbody></table>
+<p>Where API oscillates between $6$ and $5.5$, CPI climbs steadily past both. Using the observed maximum in place of $\frac1{1-\gamma}$ keeps the guarantee and is about fifty times faster.</p></div>
+
+<h4>From local to global</h4>
+<div class="thm"><p><strong>Theorem 14.4 (global guarantee).</strong> Let $\pi$ be the policy returned by CPI, $\pi^\star$ an optimal policy, and define the class error at $\pi$</p>
+$$\epsilon_\Pi=\mathbb E_{s\sim d_\mu^\pi}\big[\max_{a\in\mathcal A}A^\pi(s,a)\big]-\max_{\widetilde\pi\in\Pi}\mathbb E_{s\sim d_\mu^\pi}\big[A^\pi(s,\widetilde\pi(s))\big]\ \ge0.$$
+<p>If $\big\|\frac{d_\rho^{\pi^\star}}\mu\big\|_\infty\lt\infty$, then</p>
+$$V^\star(\rho)-V^\pi(\rho)\le\frac{2\varepsilon+\epsilon_\Pi}{(1-\gamma)^2}\,\Big\|\frac{d_\rho^{\pi^\star}}\mu\Big\|_\infty.$$</div>
+<p><em>Proof.</em> Let $g(s)=\max_aA^\pi(s,a)$. Since $\sum_a\pi(a\mid s)A^\pi(s,a)=0$, the maximum is nonnegative: $g\ge0$. By the performance difference lemma with new policy $\pi^\star$ and start $\rho$,</p>
+$$V^\star(\rho)-V^\pi(\rho)=\frac1{1-\gamma}\mathbb E_{s\sim d_\rho^{\pi^\star}}\mathbb E_{a\sim\pi^\star(\cdot\mid s)}[A^\pi(s,a)]\le\frac1{1-\gamma}\mathbb E_{s\sim d_\rho^{\pi^\star}}[g(s)].$$
+<p>Change the distribution. This step needs $g\ge0$, since a density ratio can be replaced by its maximum only in front of a nonnegative function:</p>
+$$\mathbb E_{s\sim d_\rho^{\pi^\star}}[g(s)]\le\Big\|\frac{d_\rho^{\pi^\star}}{d_\mu^\pi}\Big\|_\infty\mathbb E_{s\sim d_\mu^\pi}[g(s)]\le\frac1{1-\gamma}\Big\|\frac{d_\rho^{\pi^\star}}\mu\Big\|_\infty\mathbb E_{s\sim d_\mu^\pi}[g(s)].$$
+<p>The second inequality is $d_\mu^\pi\ge(1-\gamma)\mu$, the $t=0$ term of the visitation. Finally $\mathbb E_{s\sim d_\mu^\pi}[g(s)]=\epsilon_\Pi+\max_{\widetilde\pi\in\Pi}\mathbb E_{s\sim d_\mu^\pi}[A^\pi(s,\widetilde\pi(s))]\le\epsilon_\Pi+2\varepsilon$ by Theorem 14.3. $\blacksquare$</p>
+<p>The structure is the one met for policy gradients. Small local improvement, times a mismatch coefficient, times two powers of the horizon. Three separate things must be good: the optimisation ($\varepsilon$), the class ($\epsilon_\Pi$), and the restart distribution $\mu$, which must cover the states that an <em>optimal</em> policy visits. No condition is placed on states that only bad policies visit.</p>
+<div class="ex"><p><strong>Without coverage CPI can stop at once.</strong> Let $\Pi$ contain all four deterministic policies, so $\epsilon_\Pi=0$, and start from $\pi^0=(a,b)$: collect in $w$, build in $h$. Its values are $V=(3,6)$. With $\mu=\rho=h$ the weak state is never visited. In $h$, $A^{\pi^0}(h,a)=1+0.9(0.8\cdot6+0.2\cdot3)-6=-0.14$. No policy has a positive average advantage, so $\mathbb A_0=0$ and CPI returns $\pi^0$. But $V^\star(h)=7.5342$. The advantage of building in $w$ is $1.05$, and nobody measured it. The theorem is silent: $\mu(w)=0$ while $d_h^{\pi^\star}(w)=\frac{18}{73}$, so the ratio is infinite.</p>
+<p>With $\mu=(\frac12,\frac12)$ the same policy has $\mathbb A_0=\frac12\cdot1.05=0.525$ and the algorithm moves on.</p></div>
+<div class="ex"><p><strong>The size of the global bound.</strong> Full class, $\mu$ uniform, $\rho=h$, start $(b,b)$. The mismatch coefficient is $\frac{55/73}{1/2}=1.507$. With $\varepsilon=0.05$ CPI stops after $3914$ updates with $V(h)=7.037$: the gap is $0.497$ and the bound is $15.1$, above the largest possible value of $10$. With $\varepsilon=0.01$ it takes $30{,}381$ updates, the gap is $0.108$ and the bound is $3.01$. The bound is off by a factor of about $30$ in both cases, and it scales with $\varepsilon$ roughly as the truth does.</p></div>
+
+<h4>CPI and policy gradient methods compared</h4>
+<table><thead><tr><th></th><th>Policy gradient, NPG</th><th>CPI</th></tr></thead><tbody>
+<tr><td>What the class must allow</td><td>$\theta\mapsto\pi_\theta$ differentiable and smooth</td><td>Maximising an average advantage (supervised learning)</td></tr>
+<tr><td>Where locality is imposed</td><td>In parameters: step size $\eta$</td><td>In action probabilities: mixing weight $\alpha$</td></tr>
+<tr><td>Local guarantee</td><td>Small gradient norm</td><td>No policy in $\Pi$ with advantage above $2\varepsilon$</td></tr>
+<tr><td>Global guarantee</td><td colspan="2">Local guarantee, plus an expressive class, plus coverage by $\mu$</td></tr>
+<tr><td>Cost in memory</td><td>One parameter vector</td><td>All selected policies and their weights</td></tr>
+</tbody></table>
+<p>A small step in parameters can be a large step in the policy, and then the state distribution can move a lot. CPI controls the distribution directly. This idea, separated from the mixture policy, is what later methods took over. The price is the last row: after $k$ updates one must store $k$ policies. With neural networks this is impractical, and it is one motivation for TRPO and PPO.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Blending is a CPI step.</strong> Running a new model at $10\%$ weight next to the old one looks like $\pi^{t+1}=0.9\pi^t+0.1\pi'$. Two differences matter. CPI randomises decision by decision within one book, so the new rule acts in states that the mixture creates. Giving $10\%$ of the capital to a separate book lets the new policy live in its own states. That is a direct test of $\pi'$, and the performance difference lemma then has no old-state problem. The two designs answer different questions.</p>
+<p><strong>The quadratic term is a holding-period effect.</strong> In a stateless signal test, a forecast's value does not depend on yesterday's action, and larger steps do no harm. The penalty $\frac{2\alpha^2\gamma}{(1-\gamma)^3}$ exists because actions change inventory and so change the states in which later decisions are made. With $\gamma\to0$ it vanishes. The longer positions are held, the less an improvement measured on the current book says about the improved book.</p>
+<p><strong>The bound is a design principle, not a tuning rule.</strong> At $\gamma=0.99$ and $\mathbb A=0.1$ the step of Theorem 14.2 is $2.5\times10^{-6}$. What survives in practice is the procedure: change the policy a little, collect data under the new policy, estimate the advantages again.</p>
+<p><strong>Reading papers.</strong> When a paper cites Kakade and Langford for "monotonic improvement", check whether its method mixes policies, bounds the step by an estimate of the worst state, or only resembles such a method. The theorem covers the first. The next lesson extends it to the second.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>CPI mixes the current policy with an approximately greedy one: $\pi^{t+1}=(1-\alpha)\pi^t+\alpha\pi'$. The selector needs only supervised learning on states from $d_\mu^{\pi^t}$.</li>
+<li>If two policies differ by $2\alpha$ in $\ell_1$ in every state, their visitation distributions differ by at most $\frac{2\alpha\gamma}{1-\gamma}$. More generally the bound is $\frac\gamma{1-\gamma}$ times the average difference on the old policy's states.</li>
+<li>Improvement is at least $\frac\alpha{1-\gamma}\big(\mathbb A-\frac{2\alpha\gamma}{(1-\gamma)^2}\big)$: gain linear in $\alpha$, error quadratic. The best $\alpha$ guarantees $\frac{\mathbb A^2(1-\gamma)}{8\gamma}$.</li>
+<li>CPI stops within $\frac{8\gamma}{\varepsilon^2(1-\gamma)^2}$ updates; the 2022 draft lacks the factor $(1-\gamma)^{-2}$, the 2026 draft has it. The output is locally optimal up to $2\varepsilon$.</li>
+<li>The global gap is at most $\frac{2\varepsilon+\epsilon_\Pi}{(1-\gamma)^2}\|d_\rho^{\pi^\star}/\mu\|_\infty$. Without coverage of the optimal policy's states, CPI can stop immediately at a poor policy.</li>
+<li>The guaranteed step is far shorter than the best step. TRPO and PPO keep the idea and give up part of the guarantee.</li>
+</ul>

@@ -1,0 +1,121 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), <em>Reinforcement Learning: Theory and Algorithms</em>, §12.3. One supplementary part, on gradient domination, is marked: its part (a) is Lemma 4.1 of the paper behind the chapter, Agarwal et al. (<a href="https://arxiv.org/abs/1908.00261">arXiv 1908.00261</a>), and its part (b) is Lemma 8 of Mei et al. (<a href="https://arxiv.org/abs/2005.06392">arXiv 2005.06392</a>), relaxed by $d_\mu^{\pi_\theta}\ge(1-\gamma)\mu$. Numbers of sections and results are those of the 2022 draft; in the 2026 draft the section is §10.3, with Theorem 10.4 and Corollary 10.5.</p>
+<p><strong>Notation.</strong> The tabular softmax policy is $\pi_\theta(a\mid s)=\exp(\theta_{s,a})/\sum_{a'}\exp(\theta_{s,a'})$. For it, by an earlier lesson, $\frac{\partial V^{\pi_\theta}(\mu)}{\partial\theta_{s,a}}=\frac1{1-\gamma}d_\mu^{\pi_\theta}(s)\pi_\theta(a\mid s)A^{\pi_\theta}(s,a)$. We optimise from $\mu$, with $\mu(s)\gt0$ for all $s$, and measure performance from $\rho$. $\mathcal S,\mathcal A$ are finite, $r\in[0,1]$, $\gamma\lt1$, gradients are exact.</p>
+
+<h3>What a gradient can say about optimality (supplement to §12.3)</h3>
+<p>For a concave function a small gradient means a small gap to the maximum. The policy objective is not concave, yet something similar holds. The reason is the performance difference lemma, which writes the global gap as an average of the <em>local</em> quantities $A^\pi$. An inequality "gap $\le$ constant $\times$ size of the gradient" is called <em>gradient domination</em>.</p>
+<div class="thm"><p><strong>Definition (distribution mismatch coefficient).</strong> For an optimal stationary policy $\pi^\star$,</p>
+$$\kappa:=\left\|\frac{d_\rho^{\pi^\star}}\mu\right\|_\infty=\max_s\frac{d_\rho^{\pi^\star}(s)}{\mu(s)}.$$</div>
+<p>It is large if an optimal policy, started from $\rho$, spends much time in states to which $\mu$ gives little weight. Both are probability distributions, so $\kappa\ge1$. For any policy, $d_\mu^\pi(s)\ge(1-\gamma)\mu(s)$, from the term $t=0$ in the definition of $d_\mu^\pi$. Hence $\|d_\rho^{\pi^\star}/d_\mu^\pi\|_\infty\le\frac\kappa{1-\gamma}$.</p>
+<div class="thm"><p><strong>Result (gradient domination).</strong> Let $\pi^\star$ be deterministic with action $a^\star(s)$ in state $s$.</p>
+<p>(a) Direct parametrisation: for every $\pi$,</p>
+$$V^\star(\rho)-V^\pi(\rho)\le\frac\kappa{1-\gamma}\,\max_{\bar\pi}\,\big\langle\nabla_\pi V^\pi(\mu),\,\bar\pi-\pi\big\rangle,\tag{1}$$
+<p>where the maximum is over all stationary policies $\bar\pi$.</p>
+<p>(b) Softmax parametrisation: for every $\theta$,</p>
+$$V^\star(\rho)-V^{\pi_\theta}(\rho)\le\frac{\kappa\sqrt{|\mathcal S|}}{1-\gamma}\cdot\frac{\big\|\nabla_\theta V^{\pi_\theta}(\mu)\big\|_2}{\min_s\pi_\theta(a^\star(s)\mid s)}.\tag{2}$$</div>
+<p><em>Proof.</em> Both start from the performance difference lemma,</p>
+$$V^\star(\rho)-V^\pi(\rho)=\frac1{1-\gamma}\sum_sd_\rho^{\pi^\star}(s)\,A^\pi(s,a^\star(s)).$$
+<p><em>Direct case.</em> Replace $A^\pi(s,a^\star(s))$ by $\max_aA^\pi(s,a)$, which is at least as large and is nonnegative because the mean advantage is zero. For nonnegative terms we may change the weights at the cost of the largest ratio: $\sum_sd_\rho^{\pi^\star}(s)m(s)\le\frac\kappa{1-\gamma}\sum_sd_\mu^\pi(s)m(s)$ if $m\ge0$. The components of the gradient are $\frac1{1-\gamma}d_\mu^\pi(s)Q^\pi(s,a)$, so $\langle\nabla_\pi V^\pi(\mu),\bar\pi-\pi\rangle=\frac1{1-\gamma}\sum_sd_\mu^\pi(s)\sum_a\bar\pi(a\mid s)A^\pi(s,a)$. Its maximum over $\bar\pi$ is $\frac1{1-\gamma}\sum_sd_\mu^\pi(s)\max_aA^\pi(s,a)$. This gives (1).</p>
+<p><em>Softmax case.</em> Solve the gradient formula for the advantage:</p>
+$$\frac1{1-\gamma}A^{\pi_\theta}(s,a^\star(s))=\frac1{d_\mu^{\pi_\theta}(s)\,\pi_\theta(a^\star(s)\mid s)}\,\frac{\partial V^{\pi_\theta}(\mu)}{\partial\theta_{s,a^\star(s)}}.$$
+<p>Insert this, bound the ratio of distributions by $\frac\kappa{1-\gamma}$ and the probability by its minimum, and use $\sum_s|x_s|\le\sqrt{|\mathcal S|}\,\|x\|_2$. $\blacksquare$</p>
+<p>In the direct parametrisation the only obstacle is $\kappa$. The softmax has a second one: the smallest probability of an optimal action. Along the path of gradient ascent nothing explicit prevents it from being tiny, and then (2) is worthless. Regularisation is a way to keep probabilities away from zero.</p>
+
+<h3>The log barrier objective (§12.3)</h3>
+<p>For distributions $p,q$ on a finite set, $\mathrm{KL}(p,q)=\mathbb E_{x\sim p}[-\log(q(x)/p(x))]=\sum_xp(x)\log\frac{p(x)}{q(x)}\ge0$. Let $\mathrm{Unif}$ be the uniform distribution. The regularised objective is</p>
+$$\begin{aligned}L_\lambda(\theta)&=V^{\pi_\theta}(\mu)-\lambda\,\mathbb E_{s\sim\mathrm{Unif}_{\mathcal S}}\big[\mathrm{KL}(\mathrm{Unif}_{\mathcal A},\pi_\theta(\cdot\mid s))\big]\\&=V^{\pi_\theta}(\mu)+\frac\lambda{|\mathcal S||\mathcal A|}\sum_{s,a}\log\pi_\theta(a\mid s)+\lambda\log|\mathcal A|.\end{aligned}\tag{3}$$
+<p>The second line follows from $\mathrm{KL}(\mathrm{Unif}_{\mathcal A},p)=\sum_a\frac1{|\mathcal A|}\big(-\log|\mathcal A|-\log p(a)\big)$. The constant $\lambda\log|\mathcal A|$ does not affect optimisation. The middle term is the logarithmic barrier of interior-point methods for the constraints $\pi(a\mid s)\gt0$: it tends to $-\infty$ when any probability tends to zero. As there, $\lambda$ controls how closely the regularised solution may approach the boundary, where the true solution lies.</p>
+<p>The gradient needs the score once more. From $\partial\log\pi_\theta(a'\mid s)/\partial\theta_{s,a}=\mathbf 1[a=a']-\pi_\theta(a\mid s)$, summed over $a'$,</p>
+$$\frac{\partial L_\lambda(\theta)}{\partial\theta_{s,a}}=\frac1{1-\gamma}d_\mu^{\pi_\theta}(s)\pi_\theta(a\mid s)A^{\pi_\theta}(s,a)+\frac\lambda{|\mathcal S|}\Big(\frac1{|\mathcal A|}-\pi_\theta(a\mid s)\Big).\tag{4}$$
+<p>The first term vanishes when $\pi_\theta(a\mid s)\to0$. The second does not: it tends to $\frac\lambda{|\mathcal S||\mathcal A|}$. So wherever an action is nearly extinct, the gradient is not small. It pushes the action back.</p>
+
+<h3>Near-stationary points are near-optimal (§12.3, Theorem 12.4)</h3>
+<div class="thm"><p><strong>Theorem 12.4 (log barrier regularisation).</strong> Let $\mu(s)\gt0$ for all $s$, and let $\theta$ satisfy</p>
+$$\|\nabla_\theta L_\lambda(\theta)\|_2\le\epsilon_{\mathrm{opt}}\qquad\text{with}\qquad\epsilon_{\mathrm{opt}}\le\frac\lambda{2|\mathcal S||\mathcal A|}.$$
+<p>Then for every start distribution $\rho$,</p>
+$$V^{\pi_\theta}(\rho)\ge V^\star(\rho)-\frac{2\lambda}{1-\gamma}\left\|\frac{d_\rho^{\pi^\star}}\mu\right\|_\infty.$$</div>
+<p>(The 2022 draft announces the result for "the entropy-regularized objective". It means (3); the entropy is a different regulariser, compared below. The 2026 draft no longer uses the phrase. The positivity of $\mu$ is implicit in both drafts.)</p>
+<p><em>Proof.</em> The plan is to show that no action has a large advantage:</p>
+$$\max_aA^{\pi_\theta}(s,a)\le\frac{2\lambda}{\mu(s)|\mathcal S|}\qquad\text{for every }s.\tag{5}$$
+<p><em>Step 1: (5) is sufficient.</em> By the performance difference lemma, with $\max_aA^{\pi_\theta}(s,a)\ge0$,</p>
+$$\begin{aligned}V^\star(\rho)-V^{\pi_\theta}(\rho)&=\frac1{1-\gamma}\sum_{s,a}d_\rho^{\pi^\star}(s)\pi^\star(a\mid s)A^{\pi_\theta}(s,a)\le\frac1{1-\gamma}\sum_sd_\rho^{\pi^\star}(s)\max_aA^{\pi_\theta}(s,a)\\&\le\frac{2\lambda}{1-\gamma}\sum_s\frac1{|\mathcal S|}\,\frac{d_\rho^{\pi^\star}(s)}{\mu(s)}\le\frac{2\lambda}{1-\gamma}\max_s\frac{d_\rho^{\pi^\star}(s)}{\mu(s)}.\end{aligned}$$
+<p>The last step bounds an average over states by the maximum.</p>
+<p><em>Step 2: a promising action is not rare.</em> To prove (5), take a pair with $A^{\pi_\theta}(s,a)\gt0$; for the others there is nothing to show. Each component of the gradient is at most its norm. In (4) the first term is nonnegative for this pair and may be dropped:</p>
+$$\epsilon_{\mathrm{opt}}\ge\frac{\partial L_\lambda(\theta)}{\partial\theta_{s,a}}\ge\frac\lambda{|\mathcal S|}\Big(\frac1{|\mathcal A|}-\pi_\theta(a\mid s)\Big).$$
+<p>Rearrange and use the assumption on $\epsilon_{\mathrm{opt}}$:</p>
+$$\pi_\theta(a\mid s)\ge\frac1{|\mathcal A|}-\frac{\epsilon_{\mathrm{opt}}|\mathcal S|}\lambda\ge\frac1{2|\mathcal A|}.\tag{6}$$
+<p>This is the role of the barrier. If a good action were rare, both terms of its gradient component would push it up, and the barrier's push alone would exceed the allowed gradient.</p>
+<p><em>Step 3: solve for the advantage.</em> From (4),</p>
+$$A^{\pi_\theta}(s,a)=\frac{1-\gamma}{d_\mu^{\pi_\theta}(s)}\left(\frac1{\pi_\theta(a\mid s)}\frac{\partial L_\lambda(\theta)}{\partial\theta_{s,a}}+\frac\lambda{|\mathcal S|}\Big(1-\frac1{\pi_\theta(a\mid s)|\mathcal A|}\Big)\right).$$
+<p>Bound the first term with (6) by $2|\mathcal A|\epsilon_{\mathrm{opt}}\le\frac\lambda{|\mathcal S|}$, and the second by $\frac\lambda{|\mathcal S|}$, dropping the negative part. So $A^{\pi_\theta}(s,a)\le\frac{1-\gamma}{d_\mu^{\pi_\theta}(s)}\cdot\frac{2\lambda}{|\mathcal S|}$. Finally $d_\mu^{\pi_\theta}(s)\ge(1-\gamma)\mu(s)$, which gives (5). $\blacksquare$</p>
+<p><strong>Reading the proof.</strong></p>
+<ul>
+<li>Bounded rewards are not used explicitly, and concavity not at all. The performance difference lemma does the global work, the gradient formula the local work.</li>
+<li>The threshold on $\epsilon_{\mathrm{opt}}$ is needed only for (6). At an exact stationary point the first term in step 3 is zero, and the bound improves to $\frac\lambda{1-\gamma}\kappa$.</li>
+<li>The estimate (6) concerns only pairs with positive advantage. Bad actions are allowed to be rare, and must be for the policy to be good.</li>
+<li>Compare with (2). The unbounded factor $1/\min_s\pi_\theta(a^\star(s)\mid s)$ has been replaced by $2|\mathcal A|$, at the price of a bias of order $\lambda$.</li>
+</ul>
+<div class="ex"><p><strong>Computed example.</strong> The running example with $\gamma=0.9$, $\mu$ uniform on $\{w,h\}$ and $\rho=\delta_w$. The optimal policy $(b,a)$ has $d_w^{\pi^\star}=(\frac{28}{73},\frac{45}{73})$, so $\kappa=\frac{45/73}{1/2}=\frac{90}{73}\approx1.233$. For each $\lambda$ the maximiser of $L_\lambda$ was found numerically.</p>
+<table><thead><tr><th>$\lambda$</th><th>$\pi(b\mid w)$</th><th>$\pi(a\mid h)$</th><th>$V^\star(w)-V^{\pi}(w)$</th><th>Bound $\frac{\lambda\kappa}{1-\gamma}$ (stationary)</th><th>Bound $\frac{2\lambda\kappa}{1-\gamma}$ (theorem)</th></tr></thead><tbody>
+<tr><td>1</td><td>0.8186</td><td>0.8076</td><td>0.4067</td><td>12.3</td><td>24.7</td></tr>
+<tr><td>0.1</td><td>0.9758</td><td>0.9766</td><td>0.0516</td><td>1.23</td><td>2.47</td></tr>
+<tr><td>0.01</td><td>0.9975</td><td>0.9976</td><td>0.00528</td><td>0.123</td><td>0.247</td></tr>
+<tr><td>0.001</td><td>0.9997</td><td>0.9998</td><td>0.000529</td><td>0.0123</td><td>0.0247</td></tr>
+</tbody></table>
+<p>For small $\lambda$ the gap is nearly proportional to $\lambda$, which is the scaling of the bound. The constant is about $23$ times smaller than in the stationary bound.</p></div>
+<div class="ex"><p><strong>What the barrier does on a plateau.</strong> Take the bad, nearly deterministic policy $(a,b)$: give those two actions a logit advantage of $K$. With $\mu$ uniform the values stay about $(3.2,1.5)$ below the optimum.</p>
+<table><thead><tr><th>$K$</th><th>$\|\nabla V^{\pi_\theta}(\mu)\|$</th><th>$\|\nabla L_\lambda(\theta)\|$, $\lambda=0.01$</th><th>Threshold $\frac\lambda{2|\mathcal S||\mathcal A|}$</th></tr></thead><tbody>
+<tr><td>5</td><td>4.7e-2</td><td>5.0e-2</td><td>0.00125</td></tr>
+<tr><td>10</td><td>3.4e-4</td><td>5.2e-3</td><td>0.00125</td></tr>
+<tr><td>20</td><td>1.5e-8</td><td>5.0e-3</td><td>0.00125</td></tr>
+</tbody></table>
+<p>Without the barrier the gradient cannot tell this policy from an optimal one. With it, the gradient stays four times above the threshold however large $K$ is.</p></div>
+
+<h3>How many iterations (§12.3, Corollary 12.5)</h3>
+<p>Gradient ascent on (3) is $\theta^{(t+1)}=\theta^{(t)}+\eta\nabla_\theta L_\lambda(\theta^{(t)})$. An earlier lesson showed that for a $\beta$-smooth objective some iterate among the first $T$ has squared gradient at most $2\beta(\sup L_\lambda-L_\lambda(\theta^{(0)}))/T$. Together with Theorem 12.4 this gives a rate.</p>
+<div class="thm"><p><strong>Lemma (smoothness of $L_\lambda$).</strong> $L_\lambda$ is $\beta_\lambda$-smooth with $\beta_\lambda=\dfrac2{(1-\gamma)^3}+\dfrac\lambda{2|\mathcal S|}$.</p></div>
+<p><em>Proof.</em> The value part was bounded by $\frac2{(1-\gamma)^3}$ in an earlier lesson. For the barrier, differentiate the second term of (4). The Hessian is block diagonal with one block $-\frac\lambda{|\mathcal S|}(\operatorname{diag}(p)-pp^T)$ per state, $p=\pi_\theta(\cdot\mid s)$. For a unit vector $u$, $u^T(\operatorname{diag}(p)-pp^T)u=\operatorname{Var}_p(u)$. A variance is at most a quarter of the squared range, and $(u_i-u_j)^2\le2(u_i^2+u_j^2)\le2$. So $\operatorname{Var}_p(u)\le\frac12$. $\blacksquare$</p>
+<div class="thm"><p><strong>Corollary 12.5, corrected (iteration complexity with the log barrier).</strong> Fix $\rho$ and $0\lt\epsilon\le\frac1{1-\gamma}$. Let $\kappa=\|d_\rho^{\pi^\star}/\mu\|_\infty$, $\lambda=\frac{\epsilon(1-\gamma)}{2\kappa}$ and $\eta=1/\beta_\lambda$. Start from the uniform policy, $\theta^{(0)}=0$. Then</p>
+$$\min_{t\lt T}\big\{V^\star(\rho)-V^{(t)}(\rho)\big\}\le\epsilon\qquad\text{whenever}\qquad T\ge\frac{80\,|\mathcal S|^2|\mathcal A|^2}{(1-\gamma)^6\,\epsilon^2}\,\kappa^2.$$</div>
+<p><em>Proof.</em> By Theorem 12.4 and the choice of $\lambda$, an iterate with $\|\nabla L_\lambda\|_2\le\frac\lambda{2|\mathcal S||\mathcal A|}$ has gap at most $\frac{2\lambda\kappa}{1-\gamma}=\epsilon$. It remains to count iterations. Since $\mathrm{KL}\ge0$, $L_\lambda\le V^{\pi_\theta}(\mu)\le\frac1{1-\gamma}$. At the uniform policy the regulariser is zero, so $L_\lambda(\theta^{(0)})=V^{(0)}(\mu)\ge0$. Hence</p>
+$$\min_{t\lt T}\|\nabla L_\lambda(\theta^{(t)})\|_2^2\le\frac{2\beta_\lambda}{(1-\gamma)T},$$
+<p>which is at most $\big(\frac\lambda{2|\mathcal S||\mathcal A|}\big)^2$ as soon as $T\ge\frac{8\beta_\lambda|\mathcal S|^2|\mathcal A|^2}{(1-\gamma)\lambda^2}$. Because $\kappa\ge1$ and $\epsilon\le\frac1{1-\gamma}$, we have $\lambda\le\frac12$. So</p>
+$$\frac{8\beta_\lambda|\mathcal S|^2|\mathcal A|^2}{(1-\gamma)\lambda^2}=\frac{16|\mathcal S|^2|\mathcal A|^2}{(1-\gamma)^4\lambda^2}+\frac{4|\mathcal S||\mathcal A|^2}{(1-\gamma)\lambda}\le\frac{20|\mathcal S|^2|\mathcal A|^2}{(1-\gamma)^4\lambda^2}=\frac{80|\mathcal S|^2|\mathcal A|^2\kappa^2}{(1-\gamma)^6\epsilon^2}.\qquad\blacksquare$$
+<p><strong>What was corrected.</strong></p>
+<ul>
+<li><strong>The start.</strong> The 2022 draft, like the paper, allows any $\theta^{(0)}$ and bounds $L_\lambda(\theta^\star)-L_\lambda(\theta^{(0)})$ by $\frac1{1-\gamma}$. That ignores the regulariser at the start, $\lambda\,\mathbb E_s\mathrm{KL}(\mathrm{Unif},\pi^{(0)}(\cdot\mid s))$, which is unbounded in $\theta^{(0)}$. No bound independent of $\theta^{(0)}$ can hold: the gradient of $L_\lambda$ is bounded, so each step moves $\theta$ by a bounded amount, and from a wrong start with logits of size $K$ at least of order $K$ steps are needed. For a general start replace $\frac1{1-\gamma}$ by $\frac1{1-\gamma}+\lambda\,\mathbb E_s\mathrm{KL}(\mathrm{Unif},\pi^{(0)}(\cdot\mid s))$. The 2026 draft corrects this: its Corollary 10.5 starts from the uniform policy, as here.</li>
+<li><strong>The smoothness constant.</strong> Both drafts print $\beta_\lambda=\frac{8\gamma}{(1-\gamma)^3}+\frac{2\lambda}{|\mathcal S|}$; the 2022 draft leaves the proof as an exercise, the 2026 draft takes the bound as a hypothesis of the corollary. The factor $\gamma$ cannot be right in general: at $\gamma=0$ and $\lambda=0$ it would make $V^{\pi_\theta}(\mu)=\sum_s\mu(s)\sum_a\pi_\theta(a\mid s)r(s,a)$ linear in $\theta$. (For $\gamma\ge\frac14$ the printed value is a valid bound, because then $8\gamma\ge2$.) It is a slip that is already in the corollary of the paper, whose own smoothness lemma (Lemma D.4 there) has $\frac8{(1-\gamma)^3}+\frac{2\lambda}{|\mathcal S|}$, without the $\gamma$. With that value the calculation of both drafts goes through and gives their constant $320$. That constant is not wrong, only larger than necessary: the $80$ here comes from the sharper smoothness bound.</li>
+<li><strong>The order of quantifiers.</strong> The 2022 draft claims the bound "for all starting state distributions $\rho$"; the 2026 draft has dropped these words. $\lambda$ depends on $\kappa$ and so on $\rho$. One run is good for one $\rho$, or for all $\rho$ if $\kappa$ is replaced by its largest possible value, at most $1/\min_s\mu(s)$.</li>
+</ul>
+<div class="ex"><p><strong>Numbers.</strong> In the running example with $\epsilon=0.1$: $\lambda=0.00406$, and the corollary asks for $T\approx1.9\times10^{11}$ ($7.8\times10^{11}$ with the constant $320$ of both drafts). In fact, with $\eta=1/\beta_\lambda$ the gradient falls below the threshold $\lambda/8$ after $1{,}601{,}284$ iterations, and with $\eta=1$, two thousand times the safe step, after $798$. In both cases the gap from $w$ is then $0.0027$, far less than $\epsilon$. From a wrong start, logit $K$ on $(w,a)$ and $(h,b)$, with $\eta=1$, the counts are $2{,}230$ for $K=10$, $21{,}927$ for $K=50$ and $46{,}585$ for $K=100$: linear in $K$, as the correction says.</p></div>
+<p><strong>What the corollary is worth.</strong> The number is useless as a prediction. The statement is still important. The bound is <em>polynomial</em> in $|\mathcal S|$, $|\mathcal A|$, $\frac1{1-\gamma}$, $\frac1\epsilon$ and $\kappa$, for a non-concave problem. For plain softmax gradient ascent this is impossible in general, by the lower bound cited in an earlier lesson. And $\kappa$ shows what must be paid for a poor choice of $\mu$. On the exponential chain of an earlier lesson, with $\mu$ concentrated at $s_0$, $\kappa=\infty$ and the theorem is silent. With uniform $\mu$, $\kappa\le|\mathcal S|$.</p>
+
+<h3>Entropy or log barrier (§12.3)</h3>
+<p>The regulariser most used in practice is the entropy,</p>
+$$\frac1{|\mathcal S|}\sum_sH(\pi_\theta(\cdot\mid s))=\frac1{|\mathcal S|}\sum_s\sum_a-\pi_\theta(a\mid s)\log\pi_\theta(a\mid s).$$
+<p>Both are relative entropies, in opposite directions. The log barrier is $-\mathrm{KL}(\mathrm{Unif},\pi)$; and $H(\pi)=\log|\mathcal A|-\mathrm{KL}(\pi,\mathrm{Unif})$. The first averages $\log\pi(a\mid s)$ with uniform weights, the second with weights $\pi(a\mid s)$. An action about to disappear has large weight in the first and none in the second. So the entropy lies between $0$ and $\log|\mathcal A|$, while the barrier is unbounded.</p>
+<p>For optimisation the gradient matters. In one state,</p>
+$$\frac{\partial H(\pi_\theta)}{\partial\theta_a}=-\pi_\theta(a)\big(\log\pi_\theta(a)+H(\pi_\theta)\big),\qquad\frac\partial{\partial\theta_a}\Big[\frac1{|\mathcal A|}\sum_{a'}\log\pi_\theta(a')\Big]=\frac1{|\mathcal A|}-\pi_\theta(a).$$
+<table><thead><tr><th>Probability of the rare action (of two)</th><th>Entropy push</th><th>Barrier push</th></tr></thead><tbody>
+<tr><td>0.1</td><td>0.198</td><td>0.400</td></tr>
+<tr><td>0.01</td><td>0.0455</td><td>0.490</td></tr>
+<tr><td>0.001</td><td>0.0069</td><td>0.499</td></tr>
+<tr><td>0.0001</td><td>0.00092</td><td>0.500</td></tr>
+</tbody></table>
+<p>The entropy gradient contains the factor $\pi_\theta(a)$ again, and vanishes on the same plateaus as the policy gradient. Step 2 of the proof would fail: a small gradient of the entropy-regularised objective does not prevent a good action from being rare. A theorem of the form of 12.4, with a polynomial threshold on the gradient, is therefore not available for it.</p>
+<p>This does not make the entropy useless. The factor is $\pi\log\frac1\pi$ and not $\pi$, so close enough to zero it beats a fixed advantage. Mei et al. (<a href="https://arxiv.org/abs/2005.06392">arXiv 2005.06392</a>) prove that with exact gradients the entropy-regularised method converges at a linear (geometric) rate to its own, regularised optimum, with constants that depend on the problem and the start. Both drafts comment, in their bibliographic remarks, that rates polynomial in $|\mathcal S|$, $|\mathcal A|$, $\frac1{1-\gamma}$ and the mismatch coefficient are unlikely for it. Both also describe the result of Mei et al. for the entropy-regularised method as an asymptotic rate $O(1/t)$. That is true but weaker than what the paper states: $O(1/t)$ is its rate for the unregularised method, and the regularised one gets the linear rate. (In §12.3 of the 2022 draft the rate is printed as "$O(1\epsilon)$", a misprint for $O(1/\epsilon)$; the 2026 draft has removed that sentence.)</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Regularisation as exploration insurance.</strong> PPO's published objective includes an entropy bonus. By the comparison above, it is good at slowing the loss of randomness and poor at restoring an action that has nearly disappeared. If a policy has collapsed, raising the entropy coefficient acts slowly. A floor on the probabilities, or the log barrier, acts at once. For a language model the uniform distribution over tokens is a senseless reference, so the KL to a reference model is used in its place. The logic is the same: the optimum moves by an amount proportional to the weight, and the weight must be tuned against the reward scale.</p>
+<p><strong>The bias is explicit.</strong> At an optimum of $L_\lambda$ every action keeps some probability. For a trading policy this means a permanent cost for trying inferior actions, of order $\lambda$, paid in turnover. The usual interior-point advice applies: solve for a moderate $\lambda$, then reduce it, starting each time from the last solution.</p>
+<p><strong>Noise.</strong> The theorem needs the gradient itself below $\frac\lambda{2|\mathcal S||\mathcal A|}$, so its estimation error must be of that size too. In the example above the threshold is $0.0005$. An earlier lesson found a variance near $2.5$ for one trajectory with a value baseline at the uniform policy. At that variance, about $10^7$ trajectories would be needed to verify the condition once. On real data the condition cannot be checked. The lesson to take is structural: keep good actions alive, and train from a distribution that covers the states an optimal policy visits.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The performance difference lemma turns a bound on advantages into a bound on the global gap. That is why first-order conditions can say something global here (gradient domination).</li>
+<li>For the softmax the constant contains $1/\min_s\pi_\theta(a^\star(s)\mid s)$, which can be arbitrarily large.</li>
+<li>The log barrier adds $\frac\lambda{|\mathcal S|}(\frac1{|\mathcal A|}-\pi_\theta(a\mid s))$ to the gradient. This does not vanish for rare actions, so at a near-stationary point every action with positive advantage has probability at least $\frac1{2|\mathcal A|}$.</li>
+<li>Theorem 12.4: if $\|\nabla L_\lambda\|\le\frac\lambda{2|\mathcal S||\mathcal A|}$, then the gap is at most $\frac{2\lambda}{1-\gamma}\|d_\rho^{\pi^\star}/\mu\|_\infty$.</li>
+<li>From the uniform policy, $T$ of order $\frac{|\mathcal S|^2|\mathcal A|^2\kappa^2}{(1-\gamma)^6\epsilon^2}$ iterations suffice. The 2022 draft's claim for an arbitrary start is not correct: the regulariser at the start must be added. The 2026 draft starts from the uniform policy.</li>
+<li>The entropy gradient vanishes for rare actions and the log barrier gradient does not. That difference is what the polynomial rate rests on.</li>
+</ul>

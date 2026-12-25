@@ -1,0 +1,133 @@
+<p>This lesson covers Agarwal, Jiang, Kakade &amp; Sun (AJKS), the January 2022 draft, the opening of §1.1, then §1.1.1 and §1.1.2, in the book's notation. Where the June 2026 draft of the book differs on a point raised here, this is said. Both drafts leave two of the proofs here as exercises (Lemmas 1.4 and 1.6); both are written out below.</p>
+
+<h3>Discounted Markov decision processes (§1.1)</h3>
+<div class="thm"><p><strong>Definition (discounted MDP).</strong> An infinite-horizon discounted Markov decision process is a tuple $M=(\mathcal S,\mathcal A,P,r,\gamma,\mu)$ with</p>
+<ul>
+<li>a state space $\mathcal S$ and an action space $\mathcal A$;</li>
+<li>a transition function $P:\mathcal S\times\mathcal A\to\Delta(\mathcal S)$, where $\Delta(\mathcal S)$ is the set of probability distributions on $\mathcal S$. $P(s'|s,a)$ is the probability of moving to $s'$ after taking action $a$ in state $s$, and $P_{s,a}$ is the vector $P(\cdot|s,a)$;</li>
+<li>a reward function $r:\mathcal S\times\mathcal A\to[0,1]$;</li>
+<li>a discount factor $\gamma\in[0,1)$;</li>
+<li>an initial state distribution $\mu\in\Delta(\mathcal S)$.</li>
+</ul></div>
+<p>The book allows $\mathcal S$ to be countably infinite and takes $\mathcal A$ finite. In this module both are finite, so functions on $\mathcal S$ and on $\mathcal S\times\mathcal A$ are ordinary vectors and $P$ is an ordinary matrix. The reward could also be random with a law depending on $(s,a)$. For everything in this module only its mean matters, so $r(s,a)$ is taken to be deterministic. Often the start is a fixed state $s_0$, which means that $\mu$ puts all its mass there.</p>
+<p>Two features of the definition do most of the work later. First, $P$ and $r$ depend on the current pair $(s,a)$ only, not on the past and not on the date. Second, $r$ is bounded and $\gamma\lt1$, so infinite sums of discounted rewards converge.</p>
+<div class="ex"><p><strong>Running example.</strong> Two states, $w$ ("weak") and $h$ ("strong"), two actions, $a$ ("collect") and $b$ ("build"), and $\gamma=0.9$.</p>
+<table><thead><tr><th>state, action</th><th>reward</th><th>next state</th></tr></thead><tbody>
+<tr><td>$(w,a)$</td><td>$0.3$</td><td>$w$ with probability $1$</td></tr>
+<tr><td>$(w,b)$</td><td>$0$</td><td>$h$ with probability $0.5$, $w$ with $0.5$</td></tr>
+<tr><td>$(h,a)$</td><td>$1$</td><td>$h$ with probability $0.8$, $w$ with $0.2$</td></tr>
+<tr><td>$(h,b)$</td><td>$0.6$</td><td>$h$ with probability $1$</td></tr>
+</tbody></table>
+<p>In each state, $a$ pays more now and $b$ gives a better chance of being in $h$ next. A deterministic policy is written $(\pi(w),\pi(h))$, so $(b,a)$ builds in the weak state and collects in the strong one.</p></div>
+
+<h3>The objective, policies and values (§1.1.1)</h3>
+<p><strong>Protocol.</strong> The agent starts in $s_0\sim\mu$. At each time $t=0,1,2,\dots$ it takes an action $a_t$, receives $r_t=r(s_t,a_t)$ and observes $s_{t+1}\sim P(\cdot|s_t,a_t)$. The record $\tau_t=(s_0,a_0,r_0,s_1,\dots,s_t,a_t,r_t)$ is called a <em>trajectory</em>.</p>
+<div class="thm"><p><strong>Definition (policy).</strong> A general policy maps the history available when the action is chosen to a distribution over actions. It may depend on the whole past and it may randomise. A <em>stationary</em> policy uses only the current state: $\pi:\mathcal S\to\Delta(\mathcal A)$ and $a_t\sim\pi(\cdot|s_t)$. A <em>deterministic</em> stationary policy is a map $\pi:\mathcal S\to\mathcal A$.</p></div>
+<p>A small point of notation: the 2022 draft defines a general policy as a map on the set of trajectories $\tau_t$, but $\tau_t$ already contains $a_t$ and $r_t$. The 2026 draft corrects this by letting the history end in $s_t$. What the policy sees at time $t$ is $h_t=(s_0,a_0,r_0,\dots,s_{t-1},a_{t-1},r_{t-1},s_t)$, a history that ends in a state. We write $\pi(a|h_t)$ for the probability of action $a$.</p>
+<p><strong>The law of the process.</strong> Fix a policy and a start $s_0=s$. The probability of a finite path is the product of the choices of the policy and the moves of the environment:</p>
+$$\mathbb P^\pi(a_0,s_1,a_1,\dots,s_T,a_T\mid s_0=s)=\pi(a_0|h_0)\prod_{t=1}^{T}P(s_t|s_{t-1},a_{t-1})\,\pi(a_t|h_t).\tag{1}$$
+<p>These finite-path probabilities are consistent with each other as $T$ grows, so they define one probability law on infinite paths (the Ionescu-Tulcea extension theorem). All expectations below are under this law.</p>
+<div class="thm"><p><strong>Definition (value functions).</strong> For a policy $\pi$,</p>
+$$V^\pi_M(s)=\mathbb E\Big[\sum_{t=0}^\infty\gamma^tr(s_t,a_t)\,\Big|\,\pi,s_0=s\Big],\qquad Q^\pi_M(s,a)=\mathbb E\Big[\sum_{t=0}^\infty\gamma^tr(s_t,a_t)\,\Big|\,\pi,s_0=s,a_0=a\Big].$$
+<p>$V^\pi$ is the value function and $Q^\pi$ the action-value function. The subscript $M$ is dropped when the MDP is clear.</p></div>
+<p>In $Q^\pi(s,a)$ the first action is set to $a$ whether or not $\pi$ would ever choose it. If $\pi(a|s)=0$, conditioning on $a_0=a$ would mean conditioning on an event of probability zero, so read the definition as follows: put $a_0=a$ by hand, and let $\pi$ choose every action from time $1$ on. In terms of (1), drop the factor $\pi(a_0|h_0)$.</p>
+<p><strong>Boundedness.</strong> Since $0\le r\le1$ and $\gamma\lt1$, every path gives a sum between $0$ and $\sum_t\gamma^t=1/(1-\gamma)$. Hence</p>
+$$0\le V^\pi(s)\le\frac1{1-\gamma},\qquad 0\le Q^\pi(s,a)\le\frac1{1-\gamma}.$$
+<p>The infinite sum is the uniform limit of its partial sums, with error at most $\gamma^T/(1-\gamma)$ after $T$ terms. So sums and expectations can be exchanged freely. Both facts need $\gamma\lt1$ <em>and</em> bounded rewards. With $\gamma=0.9$ the bound is $10$.</p>
+<p><strong>Goal.</strong> Given the start $s$, the agent wants to solve</p>
+$$\max_\pi V^\pi(s),$$
+<p>over all policies, including history-dependent and randomised ones. As written, the problem depends on $s$, and there is no reason yet to expect one policy to solve it for all $s$ at once, or the maximum to be attained at all. The next lesson proves that a single deterministic stationary policy does both. Until then the correct symbol is $\sup$. (The 2022 draft writes $\max$ here; the 2026 draft writes $\sup$.)</p>
+
+<h4>Three examples from the book</h4>
+<div class="ex"><p><strong>Navigation.</strong> The state is a location, the actions are one step north, south, east or west, and moves are deterministic. The reward is $0$ until the goal state $g$ is reached and $1$ on reaching it. Because $\gamma\lt1$, arriving sooner is worth more, so optimal behaviour is a shortest path. Both drafts give the value of a state as $\gamma^d$, where $d$ is the number of steps the policy needs.</p>
+<p>That formula fixes a timing convention. It is right if the reward $1$ is paid once, at time $d$, when the agent is <em>in</em> $g$, and nothing is paid afterwards. If the reward is instead attached to the move that enters $g$, it is paid at time $d-1$ and the value is $\gamma^{d-1}$. If $g$ kept paying $1$ forever, the value would be $\gamma^d/(1-\gamma)$. The optimal path is the same in all three cases.</p></div>
+<div class="ex"><p><strong>Conversational agent.</strong> The state is the transcript so far plus any context, such as what is known about the user. The action is the next statement. For task-oriented agents the task often reduces to filling slots (for travel: dates, origin, destination, mode of transport), and an action may be a question that fills one of them. The reward may be binary (was the trip booked?), refined by quality or price, or, for open conversation, whether the other party was satisfied. The example shows how a state is made Markov: by putting everything relevant about the past into it.</p></div>
+<div class="ex"><p><strong>Strategic games.</strong> In backgammon, Go, chess or poker the state is the board, the action is a move and the reward is the final win or loss, or a finer score. These are really multi-agent problems, yet the algorithms used are often single-agent ones.</p></div>
+
+<h3>Bellman consistency equations for stationary policies (§1.1.2)</h3>
+<p>For a stationary policy the future after one step looks like a fresh start from the new state. This gives a linear system for the values.</p>
+<div class="thm"><p><strong>Lemma 1.4 (Bellman consistency).</strong> Let $\pi$ be a stationary policy. For all $s\in\mathcal S$, $a\in\mathcal A$,</p>
+$$V^\pi(s)=\mathbb E_{a\sim\pi(\cdot|s)}\big[Q^\pi(s,a)\big],\qquad Q^\pi(s,a)=r(s,a)+\gamma\,\mathbb E_{s'\sim P(\cdot|s,a)}\big[V^\pi(s')\big].$$</div>
+<p>The 2022 draft writes the first equation as $V^\pi(s)=Q^\pi(s,\pi(s))$. That is literally correct for a deterministic $\pi$. For a randomised $\pi$ it has to be read as the average above. The 2022 draft also puts $a\sim\pi(\cdot|s)$ under the expectation in the second equation; the action there is already fixed, so only $s'$ is averaged. The 2026 draft states the lemma in the form given here.</p>
+<p><em>Proof.</em> <em>First equation.</em> Condition on the first action. By (1), $a_0=a$ has probability $\pi(a|s)$, and the law of the rest of the path given $a_0=a$ is the one that defines $Q^\pi(s,a)$. So $V^\pi(s)=\sum_a\pi(a|s)Q^\pi(s,a)$. Stationarity is not needed here.</p>
+<p><em>Second equation.</em> Start from $s_0=s$, $a_0=a$. The first reward is $r(s,a)$, so</p>
+$$Q^\pi(s,a)=r(s,a)+\gamma\,\mathbb E\Big[\sum_{t=1}^\infty\gamma^{t-1}r(s_t,a_t)\,\Big|\,\pi,s_0=s,a_0=a\Big].$$
+<p>Condition on $s_1=s'$, which has probability $P(s'|s,a)$. By (1), the conditional probability of the continuation $(a_1,s_2,a_2,\dots,s_T,a_T)$ is</p>
+$$\pi(a_1|s')\prod_{t=2}^{T}P(s_t|s_{t-1},a_{t-1})\,\pi(a_t|s_t).$$
+<p>Two properties were used to write this. The transition factors do not involve $(s,a)$ or the date: that is the Markov property with time-homogeneous $P$. The policy factors do not involve them either: that is stationarity of $\pi$. After renaming $t\to t-1$, this is formula (1) for a process started at $s'$. The conditional law of $(s_1,a_1,s_2,a_2,\dots)$ is therefore the law of $(s_0,a_0,s_1,a_1,\dots)$ under $\pi$ from $s_0=s'$, and since $r$ does not depend on the date,</p>
+$$\mathbb E\Big[\sum_{t=1}^\infty\gamma^{t-1}r(s_t,a_t)\,\Big|\,\pi,s_0=s,a_0=a,s_1=s'\Big]=V^\pi(s').$$
+<p>Average over $s'$ to finish. The conditional expectations are all finite because values are bounded. $\blacksquare$</p>
+<p>For a history-dependent policy the second equation fails in general: after one step the policy may remember $(s,a)$ and behave differently from a fresh start. The next lesson repairs it with an "offset" policy.</p>
+
+<h4>Matrix form</h4>
+<p>View $V^\pi$ as a vector of length $|\mathcal S|$, and $Q^\pi$ and $r$ as vectors of length $|\mathcal S||\mathcal A|$. Use $P$ also for the $(|\mathcal S||\mathcal A|)\times|\mathcal S|$ matrix with entries $P_{(s,a),s'}=P(s'|s,a)$. For a stationary $\pi$ define the transition matrix on state-action pairs</p>
+$$P^\pi_{(s,a),(s',a')}:=P(s'|s,a)\,\pi(a'|s').$$
+<p>For a deterministic policy the entry is $P(s'|s,a)$ if $a'=\pi(s')$ and $0$ otherwise. $P^\pi$ is square, its entries are nonnegative, and each row sums to $\sum_{s'}P(s'|s,a)\sum_{a'}\pi(a'|s')=1$. It is the transition matrix of the Markov chain $(s_t,a_t)$ under $\pi$.</p>
+<p>The lemma now reads</p>
+$$Q^\pi=r+\gamma PV^\pi,\qquad Q^\pi=r+\gamma P^\pi Q^\pi.$$
+<p>The first is the second equation of Lemma 1.4. For the second, substitute the first equation of the lemma: $(PV^\pi)(s,a)=\sum_{s'}P(s'|s,a)\sum_{a'}\pi(a'|s')Q^\pi(s',a')=(P^\pi Q^\pi)(s,a)$.</p>
+<div class="thm"><p><strong>Corollary 1.5.</strong> For a stationary policy $\pi$ the matrix $I-\gamma P^\pi$ is invertible and</p>
+$$Q^\pi=(I-\gamma P^\pi)^{-1}r.$$</div>
+<p><em>Proof.</em> Let $x\in\mathbf R^{|\mathcal S||\mathcal A|}$ be nonzero. Each entry of $P^\pi x$ is a weighted average of entries of $x$, because the rows of $P^\pi$ are probability vectors. So $\|P^\pi x\|_\infty\le\|x\|_\infty$. By the triangle inequality,</p>
+$$\|(I-\gamma P^\pi)x\|_\infty\ge\|x\|_\infty-\gamma\|P^\pi x\|_\infty\ge(1-\gamma)\|x\|_\infty\gt0,\tag{2}$$
+<p>where the last step uses $\gamma\lt1$. So $(I-\gamma P^\pi)x\ne0$ for every $x\ne0$: the matrix has trivial null space. It is square and finite, so it is invertible. (With infinitely many states a trivial null space would not be enough; the series in the next lemma does the job instead.) Rearranging $Q^\pi=r+\gamma P^\pi Q^\pi$ gives $(I-\gamma P^\pi)Q^\pi=r$, and multiplying by the inverse finishes the proof. $\blacksquare$</p>
+<p>The corollary says more than the formula. The equation $Q=r+\gamma P^\pi Q$ has exactly <em>one</em> solution, so any vector that satisfies it must be $Q^\pi$. The next lesson uses it in this form. Inequality (2) also bounds the inverse. Put $x=(I-\gamma P^\pi)^{-1}y$:</p>
+$$\|(I-\gamma P^\pi)^{-1}y\|_\infty\le\frac{\|y\|_\infty}{1-\gamma}.$$
+<p>An error of size $\epsilon$ in the rewards moves the action values by at most $\epsilon/(1-\gamma)$.</p>
+<p><strong>The smaller system.</strong> The same can be done on states only. With $r^\pi(s)=\sum_a\pi(a|s)r(s,a)$ and $P_\pi(s'|s)=\sum_a\pi(a|s)P(s'|s,a)$, combining the two equations of the lemma gives $V^\pi=r^\pi+\gamma P_\pi V^\pi$, that is, $V^\pi=(I-\gamma P_\pi)^{-1}r^\pi$. The proof of invertibility is unchanged. This system has $|\mathcal S|$ unknowns instead of $|\mathcal S||\mathcal A|$, and it is what one solves in practice.</p>
+
+<h4>The inverse as a discounted visitation distribution</h4>
+<div class="thm"><p><strong>Lemma 1.6.</strong> For a stationary policy $\pi$,</p>
+$$\big[(1-\gamma)(I-\gamma P^\pi)^{-1}\big]_{(s,a),(s',a')}=(1-\gamma)\sum_{t=0}^\infty\gamma^t\,\mathbb P^\pi(s_t=s',a_t=a'\mid s_0=s,a_0=a).$$
+<p>Each row of this matrix is a probability distribution over state-action pairs.</p></div>
+<p><em>Proof.</em> <em>Step 1: powers of $P^\pi$.</em> We show by induction on $t$ that</p>
+$$\big[(P^\pi)^t\big]_{(s,a),(s',a')}=\mathbb P^\pi(s_t=s',a_t=a'\mid s_0=s,a_0=a).$$
+<p>For $t=0$ both sides are the identity matrix. Suppose it holds for $t$. By the Markov property and stationarity of $\pi$, given $(s_t,a_t)=(x,c)$ the next pair is $(s',a')$ with probability $P(s'|x,c)\pi(a'|s')=P^\pi_{(x,c),(s',a')}$, whatever happened before. Summing over $(x,c)$ gives the matrix product $(P^\pi)^tP^\pi$.</p>
+<p><em>Step 2: the Neumann series.</em> For any $T$, the sum telescopes:</p>
+$$(I-\gamma P^\pi)\sum_{t=0}^{T-1}\gamma^t(P^\pi)^t=I-\gamma^T(P^\pi)^T.$$
+<p>The entries of $(P^\pi)^T$ are probabilities, so they lie in $[0,1]$, and $\gamma^T\to0$ because $\gamma\lt1$. The partial sums converge entrywise for the same reason. Let $T\to\infty$: $(I-\gamma P^\pi)\sum_{t\ge0}\gamma^t(P^\pi)^t=I$. So the inverse is $\sum_{t\ge0}\gamma^t(P^\pi)^t$. Insert step 1 and multiply by $1-\gamma$.</p>
+<p><em>Step 3: rows are distributions.</em> The entries are sums of nonnegative terms. The row sum is $(1-\gamma)\sum_t\gamma^t\cdot1=1$. $\blacksquare$</p>
+<p>So $(1-\gamma)Q^\pi(s,a)$ is the average reward under this row. It is the reward seen at a random time $T$ with $\mathbb P(T=t)=(1-\gamma)\gamma^t$, independent of the path. The mean of $T+1$ is $1/(1-\gamma)$, which is why this number is called the <em>effective horizon</em>.</p>
+<p>Two consequences are used repeatedly in later lessons:</p>
+<ul>
+<li>$(I-\gamma P^\pi)^{-1}$ has <strong>nonnegative</strong> entries. So $x\le y$ entrywise implies $(I-\gamma P^\pi)^{-1}x\le(I-\gamma P^\pi)^{-1}y$. The entries need not be strictly positive: a pair that is never visited has entry $0$.</li>
+<li>Rewards can be replaced by any vector: $(I-\gamma P^\pi)^{-1}y$ is the expected discounted sum of $y(s_t,a_t)$ under $\pi$.</li>
+</ul>
+
+<h4>Everything on the running example</h4>
+<div class="ex"><p><strong>The policy $(a,a)$, by hand.</strong> Always collect. In $w$ the state never changes, so $V(w)=0.3+0.9V(w)$ and $V(w)=0.3/0.1=3$. In $h$,</p>
+$$V(h)=1+0.9\,(0.8V(h)+0.2\cdot3)=1.54+0.72V(h)\ \Longrightarrow\ V(h)=\frac{1.54}{0.28}=5.5.$$
+<p>The action values follow from $Q^\pi=r+\gamma PV^\pi$:</p>
+$$\begin{aligned}Q(w,a)&=0.3+0.9\cdot3=3, & Q(w,b)&=0+0.9\cdot\tfrac12(3+5.5)=3.825,\\ Q(h,a)&=1+0.9(0.8\cdot5.5+0.2\cdot3)=5.5, & Q(h,b)&=0.6+0.9\cdot5.5=5.55.\end{aligned}$$
+<p>As the lemma requires, $V(w)=Q(w,a)$ and $V(h)=Q(h,a)$. In both states the action the policy does <em>not</em> take has the larger $Q$: a first sign that $(a,a)$ can be improved.</p></div>
+<div class="ex"><p><strong>The matrix and its inverse.</strong> Order the pairs as $(w,a),(w,b),(h,a),(h,b)$. For $(a,a)$,</p>
+$$P^\pi=\begin{pmatrix}1&0&0&0\\0.5&0&0.5&0\\0.2&0&0.8&0\\0&0&1&0\end{pmatrix},\qquad (1-\gamma)(I-\gamma P^\pi)^{-1}\approx\begin{pmatrix}1&0&0&0\\0.7393&0.1&0.1607&0\\0.6429&0&0.3571&0\\0.5786&0&0.3214&0.1\end{pmatrix}.$$
+<p>Read the second row: start in $w$ and build once, then collect forever. The starting pair has weight $1-\gamma=0.1$ and is never visited again. The rest splits into $0.7393$ on $(w,a)$ and $0.1607$ on $(h,a)$. The row sums to one, and it reproduces the action value: $(0.7393\cdot0.3+0.1607\cdot1)/0.1=3.825$.</p>
+<p>The entry $0.3571$ can be found by hand. Starting in $(h,a)$, the discounted weight $x$ of $(h,a)$ satisfies $x=0.1+0.9\cdot0.8\,x$, so $x=0.1/0.28=5/14$. Note the zeros. Once the policy is in $w$ it never returns to $h$, so the first row puts no weight there.</p></div>
+<div class="ex"><p><strong>A randomised policy.</strong> Let $\pi$ choose $a$ or $b$ with probability $\tfrac12$ in each state. Then $r^\pi=(0.15,0.8)$, and the state chain goes from $w$ to $h$ with probability $0.25$ and from $h$ to $w$ with $0.1$. The $2\times2$ system</p>
+$$V(w)=0.15+0.9(0.75V(w)+0.25V(h)),\qquad V(h)=0.8+0.9(0.1V(w)+0.9V(h))$$
+<p>has the solution $V=(417/83,547/83)\approx(5.0241,6.5904)$. The action values are $Q\approx(4.8217,5.2265,6.6494,6.5313)$, and $V(w)$ is the average of the first two, $V(h)$ the average of the last two. No single action gives $V(s)=Q(s,\cdot)$ here, which is why the averaged form of the first Bellman equation is the right one.</p></div>
+<p>The four deterministic policies, each from its own $2\times2$ system:</p>
+<table><thead><tr><th>policy $(\pi(w),\pi(h))$</th><th>$V^\pi(w)$</th><th>$V^\pi(h)$</th></tr></thead><tbody>
+<tr><td>$(a,a)$</td><td>$3$</td><td>$5.5$</td></tr>
+<tr><td>$(a,b)$</td><td>$3$</td><td>$6$</td></tr>
+<tr><td>$(b,b)$</td><td>$54/11\approx4.9091$</td><td>$6$</td></tr>
+<tr><td>$(b,a)$</td><td>$450/73\approx6.1644$</td><td>$550/73\approx7.5342$</td></tr>
+</tbody></table>
+<p>One policy, $(b,a)$, is best from <em>both</em> starting states. The next lesson shows that this is no accident of the example.</p>
+
+<h3>What it means in practice</h3>
+<p>This section is not from the source.</p>
+<p><strong>The state must be Markov, and position is part of it.</strong> In a trading problem with transaction costs, today's cost depends on yesterday's holdings. If the state contains only signals, the reward is not a function of $(s,a)$ and the proof of Lemma 1.4 breaks at the step where the continuation forgets the past. Adding current holdings to the state repairs it. The price is a larger state space.</p>
+<p><strong>Rewards in $[0,1]$ are a normalisation.</strong> If rewards lie in $[l,u]$, replace $r$ by $(r-l)/(u-l)$. Every value becomes $(V^\pi-l/(1-\gamma))/(u-l)$, the same increasing transformation for every policy, so comparisons between policies do not change. Error bounds do scale: a statement "within $\epsilon$" for normalised rewards means "within $\epsilon(u-l)$" in original units. This matters when a paper's bound is applied to returns in basis points.</p>
+<p><strong>The discount sets the memory of the problem.</strong> With daily steps, $\gamma=0.99$ gives an effective horizon of $100$ days; with monthly steps, $\gamma=0.9$ gives $10$ months. The factor $1/(1-\gamma)$ also bounds how much an error in the rewards moves the values. A persistent bias of $\epsilon$ per step in an alpha or cost model can shift a policy's value by up to $\epsilon/(1-\gamma)$.</p>
+<p><strong>Where it appears in papers.</strong> The identity $Q^\pi=(I-\gamma P^\pi)^{-1}r$ is the starting point for model-error bounds and for off-policy evaluation. The rows from Lemma 1.6 are the state-action distributions that appear in policy gradient formulas, treated in a later module.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>An MDP is $M=(\mathcal S,\mathcal A,P,r,\gamma,\mu)$. A general policy may use the whole history and randomise; a stationary one uses only the current state.</li>
+<li>Bounded rewards and $\gamma\lt1$ give $0\le V^\pi,Q^\pi\le1/(1-\gamma)$.</li>
+<li>For stationary $\pi$: $V^\pi(s)=\sum_a\pi(a|s)Q^\pi(s,a)$ and $Q^\pi=r+\gamma PV^\pi=r+\gamma P^\pi Q^\pi$. The proof uses the Markov property, time-homogeneous $P$ and $r$, and stationarity of $\pi$.</li>
+<li>$I-\gamma P^\pi$ is invertible because averaging cannot increase the sup norm and $\gamma\lt1$. So $Q^\pi=(I-\gamma P^\pi)^{-1}r$ is the <em>only</em> solution of the consistency equation.</li>
+<li>$(I-\gamma P^\pi)^{-1}=\sum_t\gamma^t(P^\pi)^t$ has nonnegative entries and row sums $1/(1-\gamma)$. After multiplication by $1-\gamma$ its rows are discounted visitation distributions.</li>
+</ul>

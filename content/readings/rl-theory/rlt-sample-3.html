@@ -1,0 +1,213 @@
+<p>This lesson covers §2.3 to §2.6 of Agarwal, Jiang, Kakade and Sun, <a href="https://rltheorybook.github.io/"><em>Reinforcement Learning: Theory and Algorithms</em></a> (AJKS, draft of 31 January 2022). It uses the simulation lemma, the component-wise bounds and the concentration inequalities of the two earlier lessons on sampling.</p>
+<p>The crude bound of an earlier lesson needs $1/(1-\gamma)^4$ samples per pair. The truth is $1/(1-\gamma)^3$, from above and from below. The factor saved comes from one fact: the variances of the successive steps of a trajectory must add up to the variance of the return, so they cannot all be large.</p>
+<p>Notation: $H_\gamma=1/(1-\gamma)$ is the effective horizon, $N$ the number of samples per pair, and hats denote quantities of the empirical MDP $\widehat M$. Rewards are known, deterministic and in $[0,1]$, and $0\lt\gamma\lt1$. The letter $c$ is an absolute constant that may change from line to line.</p>
+
+<h3>Minimax optimal sample complexity: the discounted case (§2.3.1)</h3>
+
+<h4>Upper bounds</h4>
+<div class="thm"><p><strong>Theorem 2.6.</strong> Let $\delta\in(0,1)$. For an appropriate absolute constant $c$:</p>
+<ul><li><strong>Value estimation.</strong> With probability at least $1-\delta$,</li></ul>
+$$\|Q^\star-\widehat Q^\star\|_\infty\le\gamma\sqrt{\frac{c}{(1-\gamma)^3}\frac{\log(c|\mathcal S||\mathcal A|/\delta)}{N}}+\frac{c\gamma}{(1-\gamma)^3}\frac{\log(c|\mathcal S||\mathcal A|/\delta)}{N}.$$
+<ul><li><strong>Sub-optimality.</strong> If $N\ge\frac1{(1-\gamma)^2}$, then with probability at least $1-\delta$,</li></ul>
+$$\|Q^\star-Q^{\widehat\pi^\star}\|_\infty\le\gamma\sqrt{\frac{c}{(1-\gamma)^3}\frac{\log(c|\mathcal S||\mathcal A|/\delta)}{N}}.$$</div>
+<p>The first claim is proved in full below, in §2.4. The second is quoted. The source attributes it to Agarwal, Kakade and Yang (<a href="https://arxiv.org/abs/1906.03804">arXiv 1906.03804</a>). Their Theorem 1 has $\log\big(c|\mathcal S||\mathcal A|(1-\gamma)^{-1}\delta^{-1}\big)$ inside the bound and assumes $\gamma\ge1/2$. The version above, which is the one in both the 2022 and the 2026 draft, drops the extra $(1-\gamma)^{-1}$ in the logarithm, so when citing the result use the paper's form.</p>
+<div class="thm"><p><strong>Corollary 2.7.</strong> Suppose</p>
+$$|\mathcal S||\mathcal A|N\ \ge\ \frac{c\,|\mathcal S||\mathcal A|}{(1-\gamma)^3}\,\frac{\log(c|\mathcal S||\mathcal A|/\delta)}{\epsilon^2}.$$
+<p>If $\epsilon\le1$, then with probability at least $1-\delta$, $\|Q^\star-\widehat Q^\star\|_\infty\le\epsilon$. If $\epsilon\le\sqrt{1/(1-\gamma)}$, then with probability at least $1-\delta$, $\|Q^\star-Q^{\widehat\pi^\star}\|_\infty\le\epsilon$ (with the same caveat on the logarithm).</p></div>
+<p><em>Where the ranges of $\epsilon$ come from.</em> Let $c_0$ be the constant of Theorem 2.6 and write $\ell$ for the logarithm. With $N=c\,\ell/((1-\gamma)^3\epsilon^2)$ the first term in the value bound is at most $\sqrt{c_0/c}\,\epsilon$. The second is $\gamma(c_0/c)\,\epsilon^2$, which is below a multiple of $\epsilon$ only if $\epsilon\lesssim1$. For the policy, the condition $N\ge1/(1-\gamma)^2$ becomes $\epsilon^2\le c\,\ell/(1-\gamma)$, which holds when $\epsilon\le\sqrt{1/(1-\gamma)}$ and $c\,\ell\ge1$. These restrictions matter. Values run up to $1/(1-\gamma)$, so for $\gamma=0.99$ the first claim speaks only about errors of 1 on a scale of 100.</p>
+
+<h4>The policy claim: how the coupling is broken</h4>
+<p>Why is the second claim harder than the first? Split the loss of $\widehat\pi^\star$ as before, using $\widehat Q^{\pi^\star}\le\widehat Q^\star$:</p>
+$$0\le Q^\star-Q^{\widehat\pi^\star}\le\big(Q^\star-\widehat Q^{\pi^\star}\big)+\big(\widehat Q^\star-Q^{\widehat\pi^\star}\big).$$
+<p>The first bracket contains only $V^\star$. The second, by the simulation lemma with the roles of the models exchanged, equals $\gamma(I-\gamma P^{\widehat\pi^\star})^{-1}(\widehat P-P)\widehat V^\star$, and $\widehat V^\star$ depends on the samples. Going through $Q$-error amplification avoids the second bracket at the price of a factor $1/(1-\gamma)$.</p>
+<p>The idea of Agarwal, Kakade and Yang is to make $\widehat V^\star$ almost independent of one row at a time, by turning the state of that row into an absorbing state. The source does not reproduce it. The simplest version already removes the amplification and has a short complete proof. We give it with Hoeffding, so it carries the crude horizon power.</p>
+<div class="thm"><p><strong>Policy loss without amplification (crude form; not in the source).</strong> Suppose the samples drawn at different states are independent. Then with probability at least $1-\delta$,</p>
+$$\|Q^\star-Q^{\widehat\pi^\star}\|_\infty\le\frac{2\gamma}{(1-\gamma)^2}\sqrt{\frac{\log(2|\mathcal S||\mathcal A|(N+1)/\delta)}{2N}}+\frac{\gamma}{(1-\gamma)^2N}.$$</div>
+<p><em>Proof.</em> <em>The absorbing model.</em> Fix a state $s$ and a number $u\in[0,H_\gamma]$. Let $\widehat V_{s,u}$ be the solution of</p>
+$$\widehat V_{s,u}(s)=u,\qquad\widehat V_{s,u}(x)=\max_a\Big\{r(x,a)+\gamma\sum_{y}\widehat P(y|x,a)\widehat V_{s,u}(y)\Big\}\quad(x\ne s).$$
+<p>The right side is a $\gamma$-contraction in the sup norm, so there is exactly one solution, and it lies in $[0,H_\gamma]$. It has three properties.</p>
+<ul>
+<li><em>Independence.</em> It uses only the rows of $\widehat P$ at states other than $s$. So it is independent of the samples drawn at $s$.</li>
+<li><em>Exactness.</em> For $u=\widehat V^\star(s)$, the function $\widehat V^\star$ satisfies the equations. By uniqueness $\widehat V_{s,u}=\widehat V^\star$.</li>
+<li><em>Stability.</em> $\|\widehat V_{s,u}-\widehat V_{s,u'}\|_\infty\le|u-u'|$. At $s$ the difference is $|u-u'|$. At any other state it is at most $\gamma\|\widehat V_{s,u}-\widehat V_{s,u'}\|_\infty$. So the norm is at most the larger of the two, and since $\gamma\lt1$ this forces the claim.</li>
+</ul>
+<p><em>A net in one dimension.</em> The right value $u=\widehat V^\star(s)$ is random, but it is only one number. Let $U$ be $N$ equally spaced points of $[0,H_\gamma]$ such that every point of the interval is within $H_\gamma/(2N)$ of $U$. For each pair $(s,a)$ apply two-sided Hoeffding to the $N+1$ functions $V^\star$ and $\widehat V_{s,u}$, $u\in U$. For the latter, condition on the samples at the other states: the function is then fixed and the $N$ draws at $(s,a)$ are still i.i.d. from $P(\cdot|s,a)$. A union bound over $|\mathcal S||\mathcal A|(N+1)$ cases shows that with probability at least $1-\delta$ every one of these deviations is at most $\beta=H_\gamma\sqrt{\log(2|\mathcal S||\mathcal A|(N+1)/\delta)/(2N)}$.</p>
+<p><em>Conclusion.</em> On this event take $u\in U$ nearest to $\widehat V^\star(s)$. By exactness and stability $\|\widehat V^\star-\widehat V_{s,u}\|_\infty\le H_\gamma/(2N)$, and $\|P(\cdot|s,a)-\widehat P(\cdot|s,a)\|_1\le2$, so</p>
+$$\big|\big((P-\widehat P)\widehat V^\star\big)(s,a)\big|\le\beta+2\cdot\frac{H_\gamma}{2N}=\beta+\frac{H_\gamma}N.$$
+<p>The two brackets in the split are now at most $\gamma H_\gamma\beta$ and $\gamma H_\gamma(\beta+H_\gamma/N)$, by the resolvent bound. Add them. $\blacksquare$</p>
+<p>The loss of the policy is now of the same order as the error of the value: $1/(1-\gamma)^4$ samples per pair instead of $1/(1-\gamma)^6$. For 50 states, 4 actions, $\gamma=0.9$, $N=10^4$ and $\delta=0.05$, the bound is 5.44, against 34.3 from the sharp crude bound with amplification. To reach Theorem 2.6, the paper runs the same decoupling with Bernstein's inequality and the variance lemmas below.</p>
+<p><strong>What fails without the assumption.</strong> Nothing before this point used independence <em>between</em> pairs, because a union bound does not need it. Here it is essential. If the samples at different states come from one trajectory, or from days on which all states share the same shock, then $\widehat V_{s,u}$ is not independent of the row at $s$ and the argument stops.</p>
+
+<h4>Lower bounds</h4>
+<p>Call an estimation algorithm (a map from samples to an estimate $\widehat Q$) <em>$(\epsilon,\delta)$-good</em> on $M$ if $\|Q^\star-\widehat Q\|_\infty\le\epsilon$ with probability at least $1-\delta$.</p>
+<div class="thm"><p><strong>Theorem 2.8 (lower bound).</strong> There are constants $\epsilon_0,\delta_0,c\gt0$ and a set $\mathcal M$ of MDPs such that for $\epsilon\in(0,\epsilon_0)$ and $\delta\in(0,\delta_0)$, any algorithm that is $(\epsilon,\delta)$-good on every $M\in\mathcal M$ must use at least</p>
+$$\frac{c}{(1-\gamma)^3}\,\frac{|\mathcal S||\mathcal A|\log(c|\mathcal S||\mathcal A|/\delta)}{\epsilon^2}$$
+<p>samples from the generative model.</p></div>
+<p>The source quotes this from Azar, Munos and Kappen (2013, <em>Machine Learning</em> 91). With Corollary 2.7 it says that the plug-in method is minimax optimal for estimating $Q^\star$ when $\epsilon$ is small: no method does better on all MDPs by more than a constant.</p>
+<p><strong>The main idea, computed for one pair.</strong> Take a state $x$ with reward 1 that repeats with probability $q$ and otherwise falls into a state worth 0 forever. Its value is $V_q=1/(1-\gamma q)$. Compare $q=p$ with $q=p+\alpha$, where $\gamma\ge\frac12$ and</p>
+$$p=\frac{4\gamma-1}{3\gamma},\qquad\text{so that}\quad1-\gamma p=\tfrac43(1-\gamma),\quad V_p=\tfrac34H_\gamma,\quad1-p=\frac{1-\gamma}{3\gamma}.$$
+<ul>
+<li><em>Sensitivity.</em> $V_{p+\alpha}-V_p=\gamma\alpha V_pV_{p+\alpha}\gt\frac9{16}\gamma\alpha H_\gamma^2$. The choice $\alpha=\dfrac{32\,\epsilon}{9\gamma H_\gamma^2}$ makes the gap larger than $2\epsilon$. No estimate can then be within $\epsilon$ of both values, so an $(\epsilon,\delta)$-good algorithm must tell the two models apart.</li>
+<li><em>Noise.</em> The samples are coin flips that fail with probability $1-p\approx\frac13(1-\gamma)$, a small variance. If $\epsilon\le\frac{3}{64}H_\gamma$, then $\alpha\le\frac12(1-p)$. Since $p\ge\frac23$, the Kullback–Leibler divergence per sample is at most $\dfrac{\alpha^2}{(p+\alpha)(1-p-\alpha)}\le\dfrac{3\alpha^2}{1-p}=9\gamma H_\gamma\alpha^2=\dfrac{1024}{9\gamma}\,\dfrac{\epsilon^2}{H_\gamma^3}$.</li>
+<li><em>Testing.</em> By the Bretagnolle–Huber inequality, two hypotheses with divergence $K$ per sample cannot both be decided with error at most $\delta$ from $N$ samples unless $2\delta\ge\frac12e^{-NK}$. Hence</li>
+</ul>
+$$N\ \ge\ \frac{\log(1/(4\delta))}{K}\ \ge\ \frac{9\gamma}{1024}\,\frac{\log(1/(4\delta))}{(1-\gamma)^3\epsilon^2}.$$
+<p>The cube is a product of two effects: $H_\gamma^4$ from the squared sensitivity of the value to $p$, times $1-\gamma$ from the small variance of a rare event. The full theorem builds of the order of $|\mathcal S||\mathcal A|$ independent copies of this choice. Samples at one pair say nothing about another, so the costs add. All copies must be right together with probability $1-\delta$, which puts $|\mathcal S||\mathcal A|$ inside the logarithm.</p>
+<p><strong>What the assumptions do.</strong> $\epsilon\lt\epsilon_0$ is needed because for $\epsilon$ of the order of the value range a constant estimate is already good. $\delta\lt\delta_0$ is needed because an algorithm allowed to fail often can guess. And the statement concerns the worst MDP in $\mathcal M$. It does not say that <em>your</em> MDP needs that many samples.</p>
+
+<h3>The finite horizon setting (§2.3.2)</h3>
+<p>In this subsection $H$ is the number of stages of a finite-horizon MDP with time-dependent transitions $P_h$, $h=0,\dots,H-1$. The generative model is called $N$ times at every triple $(s,a,h)$, so the total is $H|\mathcal S||\mathcal A|N$. The source gives an upper bound without proof (Theorem 2.9; Theorem 2.8 in the 2026 draft, unchanged): with probability at least $1-\delta$, both $\|Q_0^\star-\widehat Q_0^\star\|_\infty$ and $\|Q_0^\star-Q_0^{\widehat\pi^\star}\|_\infty$ are at most</p>
+$$cH\sqrt{\frac{\log(c|\mathcal S||\mathcal A|/\delta)}N}+cH\,\frac{\log(c|\mathcal S||\mathcal A|/\delta)}N,$$
+<p>so that $N$ of order $H^2/\epsilon^2$ would suffice. <strong>For time-dependent transitions and rewards in $[0,1]$, which is the setting of both drafts, this rate is too good by a factor $\sqrt H$.</strong> The leading term should be $H^{3/2}$:</p>
+<div class="thm"><p><strong>Finite horizon, corrected leading order.</strong> With $N$ independent samples at every $(s,a,h)$, the errors of the value and of the plug-in policy are of order $\sqrt{H^3\log(c|\mathcal S||\mathcal A|/\delta)/N}$ up to lower-order terms and logarithms. So $N$ is of order $H^3/\epsilon^2$, and the total number of samples is of order $H^4|\mathcal S||\mathcal A|/\epsilon^2$.</p></div>
+<p>This is the rate reported in the literature for time-inhomogeneous transitions: see Table 2 of Li, Wei, Chi and Chen (<a href="https://arxiv.org/abs/2005.12900">arXiv 2005.12900</a>), and the $H^3/(d_m\epsilon^2)$ episodes of Yin, Bai and Wang (<a href="https://arxiv.org/abs/2007.03760">arXiv 2007.03760</a>), where $d_m$ measures how well the logging policy covers the pairs. We quote the statement and explain both directions.</p>
+<p><em>Why $H^{3/2}$ suffices (sketch, value only).</em> Unrolling the recursion as in Lemma 2.5 bounds $Q_0^\star-\widehat Q_0^\star$ from above by $\sum_h\widehat{\mathbb E}^{\pi^\star}\big[\big((P_h-\widehat P_h)V^\star_{h+1}\big)(s_h,a_h)\big]$. By Bernstein each term is about $\sqrt{2\ell\,\mathrm{Var}_h/N}$, with $\ell$ the logarithm. By Cauchy–Schwarz the sum over $H$ stages is at most $\sqrt{2\ell/N}\,\sqrt{H\cdot\sum_h\mathbb E\,\mathrm{Var}_h}$, and the stage variances add up to at most the variance of a return in $[0,H]$, which is at most $H^2/4$. The product is $H^{3/2}\sqrt{\ell/(2N)}$.</p>
+<p><em>Why $H$ is not enough.</em> Cauchy–Schwarz looks wasteful here, because for one fixed policy the errors at different stages are independent and average out, which gives $\sqrt{H\cdot H}=H$. But $\widehat Q^\star$ maximises, and the maximum picks the lucky action <em>at every stage</em>. The stage errors then all have the same sign and add up linearly.</p>
+<div class="ex"><p><strong>A counterexample to the rate $H$.</strong> One state $x$ pays 1 at each stage. Every action keeps the process in $x$ with probability $1-1/H$, and otherwise it moves to a state that pays 0 forever. The $A$ actions are identical, so $V_0^\star$ does not depend on $A$. We computed the mean of $\sqrt N\,|\widehat V_0^\star-V_0^\star|$ over 2,000 simulated data sets with $N=10^8$, large enough for lower-order terms to vanish:</p>
+<table><thead><tr><th>$H$</th><th>10</th><th>20</th><th>40</th><th>80</th><th>160</th><th>320</th><th>fitted power of $H$</th></tr></thead><tbody>
+<tr><td>$A=1$</td><td>2.44</td><td>5.22</td><td>10.1</td><td>20.0</td><td>41.4</td><td>80.4</td><td>1.00</td></tr>
+<tr><td>$A=2$</td><td>4.50</td><td>13.1</td><td>36.8</td><td>106</td><td>301</td><td>856</td><td>1.51</td></tr>
+<tr><td>$A=10$</td><td>12.2</td><td>35.5</td><td>101</td><td>289</td><td>820</td><td>2,328</td><td>1.51</td></tr>
+</tbody></table>
+<p>With one action the error grows like $H$. With two identical actions it grows like $H^{3/2}$. The reason: the standard deviation of a one-stage estimate is about $\sqrt{\frac1H}\,V_{h+1}\approx\sqrt H$ (times $1/\sqrt N$), the maximum of two such errors has a positive mean of the same order, and there are $H$ stages. As $|\mathcal S|=A=2$ and $\delta$ are held fixed, no absolute constant $c$ can make $cH\sqrt{\log(4c/\delta)/N}$ an upper bound for all $H$.</p></div>
+<p><strong>Two readings that would rescue the statement.</strong> If the transitions did not depend on $h$ and the $HN$ samples of a pair were pooled, $HN$ of order $H^3/\epsilon^2$ would be the known rate, and that is exactly $N$ of order $H^2/\epsilon^2$. If rewards were scaled so that the return lies in $[0,1]$, the error would be of order $\sqrt{H/N}$ and the stated bound would hold, without being sharp. Neither is the setting stated: both drafts define $P_h$ as time-dependent, sample each $(s,a,h)$ separately and take $r_h\in[0,1]$.</p>
+<p><strong>Comparison with the discounted case.</strong> The 2022 draft remarks that the finite-horizon $N$ is a horizon factor smaller than the discounted one, compensated by the $H$ times more triples (the 2026 draft gives the total as $H^3|\mathcal S||\mathcal A|/\epsilon^2$). With the corrected rate the two values of $N$ have the same power, cube of the horizon, and the finite-horizon total is larger by the factor $H$ because $H$ different transition matrices are estimated. If the transitions are known not to change with $h$, samples can be pooled across stages and that factor disappears.</p>
+
+<h3>Analysis: variance lemmas (§2.4.1)</h3>
+<p>We now prove the first claim of Theorem 2.6. For a distribution $D$ and a function $f$, $\mathrm{Var}_D(f)=\mathbb E_D[f^2]-(\mathbb E_D[f])^2$. For $V\in\mathbf R^{|\mathcal S|}$ let $\mathrm{Var}_P(V)\in\mathbf R^{|\mathcal S||\mathcal A|}$ be the vector with entries</p>
+$$\mathrm{Var}_P(V)(s,a)=\mathrm{Var}_{P(\cdot|s,a)}(V),\qquad\text{that is,}\quad\mathrm{Var}_P(V)=P(V)^2-(PV)^2,$$
+<p>with squares, and later square roots and absolute values, taken entry by entry.</p>
+<div class="thm"><p><strong>Lemma 2.10 (Bernstein for the one-step error).</strong> With probability at least $1-\delta$, entry by entry,</p>
+$$|(P-\widehat P)V^\star|\le\sqrt{\frac{2\log(2|\mathcal S||\mathcal A|/\delta)}N}\,\sqrt{\mathrm{Var}_P(V^\star)}+\frac1{1-\gamma}\,\frac{2\log(2|\mathcal S||\mathcal A|/\delta)}{3N}\,\mathbf 1.$$</div>
+<p><em>Proof.</em> Fix $(s,a)$. $(\widehat PV^\star)(s,a)$ is the average of $N$ i.i.d. draws of $V^\star(s')$, a fixed function with values in $[0,H_\gamma]$. So the centred variables, and their negatives, are at most $b=H_\gamma$. Apply Bernstein's inequality to each tail with failure probability $\delta/(2|\mathcal S||\mathcal A|)$, and take the union bound. $\blacksquare$</p>
+<p>The gain over Hoeffding is that $\sqrt{\mathrm{Var}_P(V^\star)}$ replaces the full range. At a single pair the two may be of the same size. The improvement appears only after summing along a trajectory, so the vector $(I-\gamma P^\pi)^{-1}\sqrt{\mathrm{Var}_P(V^\pi)}$ is the object to bound.</p>
+
+<h4>A Bellman equation for the variance of the return</h4>
+<p>Let $\Sigma_M^\pi(s,a)$ be the variance of the discounted return when we start from $(s,a)$ and follow $\pi$ in $M$:</p>
+$$\Sigma^\pi_M(s,a)=\mathbb E\left[\Big(\sum_{t=0}^\infty\gamma^tr(s_t,a_t)-Q^\pi_M(s,a)\Big)^2\,\Big|\,s_0=s,a_0=a\right].$$
+<p><strong>Its size.</strong> The first reward is deterministic, so the return is $r(s,a)+\gamma G'$ with $G'\in[0,H_\gamma]$. A variable in an interval of length $H_\gamma$ has variance at most $H_\gamma^2/4$. Hence $\|\Sigma^\pi_M\|_\infty\le\frac{\gamma^2}{4(1-\gamma)^2}$. The source uses the weaker $\gamma^2/(1-\gamma)^2$.</p>
+<div class="thm"><p><strong>Lemma 2.11 (Bellman consistency of $\Sigma$).</strong> For any MDP $M$ and any stationary <em>deterministic</em> policy $\pi$,</p>
+$$\Sigma^\pi_M=\gamma^2\,\mathrm{Var}_P(V^\pi_M)+\gamma^2P^\pi\Sigma^\pi_M.$$
+<p>For a stochastic $\pi$ the term $\gamma^2Pw^\pi$ must be added on the right, where $w^\pi(s')=\mathrm{Var}_{a'\sim\pi(\cdot|s')}(Q^\pi_M(s',a'))$. In all cases $\Sigma^\pi_M\ge\gamma^2\,\mathrm{Var}_P(V^\pi_M)+\gamma^2P^\pi\Sigma^\pi_M$.</p></div>
+<p>Both drafts state the equation for every policy and leave the proof as an exercise. It is correct for deterministic policies, which is all this chapter needs ($\pi^\star$ and $\widehat\pi^\star$). For a randomising policy it misses the noise from the choice of the next action.</p>
+<p><em>Proof.</em> Start from $(s,a)$ and let $G=\sum_{t\ge0}\gamma^tr(s_t,a_t)$ and $G'=\sum_{t\ge0}\gamma^tr(s_{t+1},a_{t+1})$, so $G=r(s,a)+\gamma G'$. Both are bounded, so all moments exist. The Bellman equation gives $Q^\pi(s,a)=r(s,a)+\gamma(PV^\pi)(s,a)$. Subtract, and insert $Q^\pi(s_1,a_1)$ and $V^\pi(s_1)$:</p>
+$$G-Q^\pi(s,a)=\gamma\Big[\underbrace{G'-Q^\pi(s_1,a_1)}_{X}+\underbrace{Q^\pi(s_1,a_1)-V^\pi(s_1)}_{Y}+\underbrace{V^\pi(s_1)-(PV^\pi)(s,a)}_{Z}\Big].$$
+<p>The three parts are uncorrelated. By the Markov property and stationarity of $\pi$, given $(s_1,a_1)$ the variable $G'$ is distributed as a return started from $(s_1,a_1)$. So $\mathbb E[X|s_1,a_1]=0$, while $Y$ and $Z$ are functions of $(s_1,a_1)$. Given $s_1$, $\mathbb E[Y|s_1]=0$, while $Z$ is a function of $s_1$. All cross terms therefore vanish and $\Sigma^\pi(s,a)=\gamma^2(\mathbb E[X^2]+\mathbb E[Y^2]+\mathbb E[Z^2])$. The three terms are:</p>
+<ul>
+<li>$\mathbb E[X^2]=\mathbb E[\Sigma^\pi(s_1,a_1)]=(P^\pi\Sigma^\pi)(s,a)$;</li>
+<li>$\mathbb E[Y^2]=\mathbb E[w^\pi(s_1)]=(Pw^\pi)(s,a)\ge0$, which is zero for a deterministic policy, because then $Q^\pi(s_1,\pi(s_1))=V^\pi(s_1)$;</li>
+<li>$\mathbb E[Z^2]=\mathrm{Var}_P(V^\pi)(s,a)$. $\blacksquare$</li>
+</ul>
+<p>In words: the variance of the return is the discounted sum of the one-step variances of the value along the trajectory. The discount is $\gamma^2$ because variances scale with squares.</p>
+<div class="ex"><p><strong>Check on the two-state example.</strong> For $\pi^\star=(b,a)$, $V^\star=(\frac{450}{73},\frac{550}{73})$, with difference $\frac{100}{73}$. The one-step variances are $0.5\cdot0.5\cdot(\frac{100}{73})^2\approx0.4691$ at $(w,b)$, $0.2\cdot0.8\cdot(\frac{100}{73})^2\approx0.3002$ at $(h,a)$, and zero at the two pairs with a certain next state. In the order $(w,a),(w,b),(h,a),(h,b)$, the lemma gives $\Sigma=(1.308,1.615,1.434,1.162)$. A simulation with 200,000 trajectories per pair gave $(1.305,1.615,1.440,1.159)$.</p>
+<p>For the policy that picks each action with probability $\frac12$, the equation without the action term gives $(0.896,1.316,1.091,0.743)$. With it, $(1.002,1.390,1.146,0.785)$. The simulation gave $(1.001,1.393,1.141,0.786)$, so the extra term is needed.</p></div>
+
+<h4>The bound that saves a horizon factor</h4>
+<div class="thm"><p><strong>Lemma 2.12 (weighted sum of deviations).</strong> For any stationary policy $\pi$ and any MDP $M$ with transition model $P$,</p>
+$$\Big\|(I-\gamma P^\pi)^{-1}\sqrt{\mathrm{Var}_P(V^\pi_M)}\Big\|_\infty\le\sqrt{\frac{1+\gamma}{4(1-\gamma)^3}}\le\sqrt{\frac2{(1-\gamma)^3}}.$$</div>
+<p>The source states the last expression. The middle one follows from the same proof if constants are kept.</p>
+<p><em>Proof.</em> <em>Step 1: move the square root outside.</em> The matrix $(1-\gamma)(I-\gamma P^\pi)^{-1}=(1-\gamma)\sum_t\gamma^t(P^\pi)^t$ has nonnegative entries and rows summing to 1. For a probability vector $\nu$ and $v\ge0$, Jensen's inequality (concavity of the square root) gives $\nu^T\sqrt v\le\sqrt{\nu^Tv}$. Apply it to every row:</p>
+$$\big\|(I-\gamma P^\pi)^{-1}\sqrt v\big\|_\infty\le\frac1{1-\gamma}\sqrt{\big\|(1-\gamma)(I-\gamma P^\pi)^{-1}v\big\|_\infty}=\sqrt{\frac1{1-\gamma}\big\|(I-\gamma P^\pi)^{-1}v\big\|_\infty}.$$
+<p><em>Step 2: change the discount from $\gamma$ to $\gamma^2$.</em> Variances are discounted by $\gamma^2$, but the resolvent has $\gamma$. Since $I-\gamma^2P^\pi=(1-\gamma)I+\gamma(I-\gamma P^\pi)$,</p>
+$$(I-\gamma P^\pi)^{-1}v=(I-\gamma P^\pi)^{-1}(I-\gamma^2P^\pi)(I-\gamma^2P^\pi)^{-1}v=\big[(1-\gamma)(I-\gamma P^\pi)^{-1}+\gamma I\big](I-\gamma^2P^\pi)^{-1}v.$$
+<p>The matrix $(1-\gamma)(I-\gamma P^\pi)^{-1}$ is row-stochastic, so it does not increase the sup norm, and $\|(I-\gamma P^\pi)^{-1}v\|_\infty\le(1+\gamma)\|(I-\gamma^2P^\pi)^{-1}v\|_\infty$.</p>
+<p><em>Step 3: recognise the variance of the return.</em> Take $v=\mathrm{Var}_P(V^\pi_M)\ge0$. By Lemma 2.11, $(I-\gamma^2P^\pi)\Sigma^\pi_M\ge\gamma^2v$. The inverse $(I-\gamma^2P^\pi)^{-1}$ has nonnegative entries, so $0\le(I-\gamma^2P^\pi)^{-1}v\le\gamma^{-2}\Sigma^\pi_M\le\frac{1}{4(1-\gamma)^2}\mathbf 1$. Combining the steps, the squared norm is at most $\frac{1}{1-\gamma}(1+\gamma)\frac1{4(1-\gamma)^2}$. $\blacksquare$</p>
+<p><strong>What was saved.</strong> The crude route bounds each standard deviation by $H_\gamma/2$ and multiplies by $H_\gamma$ steps, which gives $H_\gamma^2/2$. The lemma gives $H_\gamma^{3/2}$ up to a constant. The total variance over the whole trajectory is at most of order $H_\gamma^2$, so an average step has variance $H_\gamma$ and standard deviation $\sqrt{H_\gamma}$, and $H_\gamma$ steps of that size add up to $H_\gamma^{3/2}$. The saving of $\sqrt{H_\gamma}$ in the error is a saving of $H_\gamma$ in the sample size.</p>
+<p>Note the matching in the lemma: the resolvent, the variance and the value function must all belong to the <em>same</em> MDP and the same policy. Otherwise step 3 fails.</p>
+
+<h3>Analysis: completing the proof (§2.4.2)</h3>
+<p>Lemma 2.5 contains the resolvent of $\widehat P^{\pi^\star}$ (or of $\widehat P^{\widehat\pi^\star}$), while Bernstein supplied $\mathrm{Var}_P(V^\star)$, a variance in the <em>true</em> model. To apply Lemma 2.12 the variance must be converted into $\mathrm{Var}_{\widehat P}(\widehat V^{\pi^\star})$ or $\mathrm{Var}_{\widehat P}(\widehat V^\star)$. The conversion error is of lower order in $1/N$.</p>
+<p>Put $L=\log(6|\mathcal S||\mathcal A|/\delta)$ and $x=L/N$. Let $\mathcal E$ be the event that, entry by entry,</p>
+$$|(P-\widehat P)V^\star|\le H_\gamma\sqrt{\tfrac x2},\qquad|(P-\widehat P)(V^\star)^2|\le H_\gamma^2\sqrt{\tfrac x2},\qquad|(P-\widehat P)V^\star|\le\sqrt{2x\,\mathrm{Var}_P(V^\star)}+\tfrac23H_\gamma x.$$
+<p>These are Hoeffding for $V^\star$, Hoeffding for $(V^\star)^2\in[0,H_\gamma^2]$, and Bernstein for $V^\star$. All functions are fixed. Each family has $2|\mathcal S||\mathcal A|$ tails of probability at most $e^{-L}$, so each fails with probability at most $\delta/3$, and $\Pr(\mathcal E)\ge1-\delta$. The rest is deterministic on $\mathcal E$. Two consequences we already know: with $D=\gamma H_\gamma^2\sqrt{x/2}$,</p>
+$$\|V^\star-\widehat V^{\pi^\star}\|_\infty\le D,\qquad\|V^\star-\widehat V^\star\|_\infty\le D.$$
+<p>These follow from the bounds on $Q^\star-\widehat Q^{\pi^\star}$ and $Q^\star-\widehat Q^\star$ in an earlier lesson, since $V^\star(s)=Q^\star(s,\pi^\star(s))$ for a deterministic $\pi^\star$, and $|\max_af-\max_ag|\le\max_a|f-g|$.</p>
+<div class="thm"><p><strong>Lemma 2.13 (switching the variance).</strong> On $\mathcal E$, entry by entry,</p>
+$$\mathrm{Var}_P(V^\star)\le2\,\mathrm{Var}_{\widehat P}(\widehat V^{\pi^\star})+\Delta'_{\delta,N}\mathbf 1,\qquad\mathrm{Var}_P(V^\star)\le2\,\mathrm{Var}_{\widehat P}(\widehat V^\star)+\Delta'_{\delta,N}\mathbf 1,$$
+$$\Delta'_{\delta,N}=\frac1{(1-\gamma)^2}\sqrt{\frac{18L}N}+\frac1{(1-\gamma)^4}\frac{4L}N.$$</div>
+<p><em>Proof.</em> <em>Change the model, keep the function.</em> By definition,</p>
+$$\mathrm{Var}_P(V^\star)-\mathrm{Var}_{\widehat P}(V^\star)=(P-\widehat P)(V^\star)^2-\big[(PV^\star)^2-(\widehat PV^\star)^2\big].$$
+<p>The first term is at most $H_\gamma^2\sqrt{x/2}$ on $\mathcal E$. For the second, $|(PV^\star)^2-(\widehat PV^\star)^2|=|PV^\star+\widehat PV^\star|\,|(P-\widehat P)V^\star|\le2H_\gamma\cdot H_\gamma\sqrt{x/2}$. Hence</p>
+$$\mathrm{Var}_P(V^\star)\le\mathrm{Var}_{\widehat P}(V^\star)+3H_\gamma^2\sqrt{x/2}\,\mathbf 1.\tag{1}$$
+<p><em>Change the function, keep the model.</em> For any two functions, $\mathrm{Var}(f+g)\le2\,\mathrm{Var}(f)+2\,\mathrm{Var}(g)$, and $\mathrm{Var}(f)\le\|f\|_\infty^2$. So</p>
+$$\mathrm{Var}_{\widehat P}(V^\star)\le2\,\mathrm{Var}_{\widehat P}(\widehat V^{\pi^\star})+2\|V^\star-\widehat V^{\pi^\star}\|_\infty^2\le2\,\mathrm{Var}_{\widehat P}(\widehat V^{\pi^\star})+2D^2,$$
+<p>with $2D^2=\gamma^2H_\gamma^4x$. The two errors together are $\frac3{\sqrt2}H_\gamma^2\sqrt x+\gamma^2H_\gamma^4x$, which is below $\Delta'_{\delta,N}=\sqrt{18}\,H_\gamma^2\sqrt x+4H_\gamma^4x$. (The source has the larger constants because its Hoeffding bounds are looser by a factor two.) The second claim is the same with $\widehat V^\star$ in place of $\widehat V^{\pi^\star}$. $\blacksquare$</p>
+<p>Notice how the coupling problem is handled. $\widehat V^{\pi^\star}$ and $\widehat V^\star$ depend on the data, but no concentration inequality is applied to them. They enter only through the deterministic distance to $V^\star$.</p>
+<div class="thm"><p><strong>Corollary 2.14 (with explicit constants).</strong> On $\mathcal E$, for $\widehat V$ equal to either $\widehat V^{\pi^\star}$ or $\widehat V^\star$, entry by entry,</p>
+$$|(P-\widehat P)V^\star|\le\sqrt{\frac{2L}N}\,\sqrt{\mathrm{Var}_{\widehat P}(\widehat V)}+\left[\frac{18^{1/4}}{1-\gamma}\Big(\frac LN\Big)^{3/4}+\Big(\frac{\gamma}{(1-\gamma)^2}+\frac{2}{3(1-\gamma)}\Big)\frac LN\right]\mathbf 1.$$</div>
+<p><em>Proof.</em> Work with standard deviations. The map $f\mapsto\sqrt{\mathrm{Var}_{\widehat P}(f)}$ is the $L^2$ norm of the centred function, so it obeys the triangle inequality: $\sqrt{\mathrm{Var}_{\widehat P}(V^\star)}\le\sqrt{\mathrm{Var}_{\widehat P}(\widehat V)}+D$. This avoids the factor 2 of Lemma 2.13. With (1) and $\sqrt{a+b}\le\sqrt a+\sqrt b$,</p>
+$$\sqrt{\mathrm{Var}_P(V^\star)}\le\sqrt{\mathrm{Var}_{\widehat P}(\widehat V)}+\gamma H_\gamma^2\sqrt{x/2}+\sqrt{3/\sqrt2}\;H_\gamma x^{1/4}.$$
+<p>Insert this into the Bernstein inequality of $\mathcal E$. The products are $\sqrt{2x}\cdot\gamma H_\gamma^2\sqrt{x/2}=\gamma H_\gamma^2x$ and $\sqrt{2x}\cdot\sqrt{3/\sqrt2}\,H_\gamma x^{1/4}=18^{1/4}H_\gamma x^{3/4}$. $\blacksquare$</p>
+<p>The source's version has the same three orders in $N$ and an unspecified constant $c$.</p>
+<div class="thm"><p><strong>Theorem 2.6, value estimation, with explicit constants.</strong> With probability at least $1-\delta$, with $L=\log(6|\mathcal S||\mathcal A|/\delta)$,</p>
+$$\|Q^\star-\widehat Q^\star\|_\infty\le\gamma\left[\sqrt{\frac{1+\gamma}2}\sqrt{\frac{L}{(1-\gamma)^3N}}+\frac{18^{1/4}}{(1-\gamma)^2}\Big(\frac LN\Big)^{3/4}+\Big(\frac{\gamma}{(1-\gamma)^3}+\frac2{3(1-\gamma)^2}\Big)\frac LN\right].$$</div>
+<p><em>Proof.</em> <em>Upper side.</em> The resolvent has nonnegative entries, so Lemma 2.5 gives $Q^\star-\widehat Q^\star\le\gamma(I-\gamma\widehat P^{\pi^\star})^{-1}|(P-\widehat P)V^\star|$. Use Corollary 2.14 with $\widehat V=\widehat V^{\pi^\star}$. The constant vector is multiplied by at most $1/(1-\gamma)$. For the variance term, apply Lemma 2.12 to the MDP $\widehat M$ and the policy $\pi^\star$. Resolvent, variance and value now all belong to $\widehat M$ and $\pi^\star$, so</p>
+$$\sqrt{2x}\,\Big\|(I-\gamma\widehat P^{\pi^\star})^{-1}\sqrt{\mathrm{Var}_{\widehat P}(\widehat V^{\pi^\star})}\Big\|_\infty\le\sqrt{2x}\,\sqrt{\frac{1+\gamma}{4(1-\gamma)^3}}=\sqrt{\frac{1+\gamma}2}\sqrt{\frac{x}{(1-\gamma)^3}}.$$
+<p><em>Lower side.</em> Lemma 2.5 gives $\widehat Q^\star-Q^\star\le\gamma(I-\gamma\widehat P^{\widehat\pi^\star})^{-1}|(P-\widehat P)V^\star|$. Use Corollary 2.14 with $\widehat V=\widehat V^\star=\widehat V^{\widehat\pi^\star}$, and Lemma 2.12 for $\widehat M$ and $\widehat\pi^\star$. The lemma is deterministic and holds for every policy, so it does not matter that $\widehat\pi^\star$ is random. The bound is the same. $\blacksquare$</p>
+<p><strong>Back to the two-term form.</strong> The middle term is a geometric mean of its neighbours: with $2ab\le a^2+b^2$, $H_\gamma^2x^{3/4}\le\frac12\big(H_\gamma^{3/2}x^{1/2}+H_\gamma^{5/2}x\big)$. Since $\frac12\cdot18^{1/4}\approx1.03$, the whole bound is at most $\gamma\big[2.03\sqrt{L/((1-\gamma)^3N)}+2.70\,L/((1-\gamma)^3N)\big]$. That is Theorem 2.6 with $c=6$, and it gives the first part of Corollary 2.7 with $c=9$.</p>
+
+<h3>Scalings and effective horizon dependencies (§2.5)</h3>
+<p>Why should $1/(1-\gamma)^3$ be the natural power? $Q^\star$ itself can be as large as $1/(1-\gamma)$, so an absolute error $\epsilon$ means something different for each $\gamma$. Ask instead for a relative error: $\|Q^\star-\widehat Q^\star\|_\infty\le\epsilon/(1-\gamma)$. Replacing $\epsilon$ by $\epsilon/(1-\gamma)$ in Corollary 2.7 cancels two of the three factors:</p>
+$$N\ \ge\ \frac c{1-\gamma}\,\frac{\log(c|\mathcal S||\mathcal A|/\delta)}{\epsilon^2}.$$
+<p>The ranges of $\epsilon$ rescale too: $\epsilon\le\sqrt{1-\gamma}$ for the policy claim and $\epsilon\le1-\gamma$ for the value claim. (The 2022 draft writes an additional $|\mathcal S||\mathcal A|$ in this condition on $N$, which belongs to the total sample count, and gives only the first of the two ranges. The 2026 draft moves this remark to §2.3.1 and states it for the total, without ranges.) So for normalised values, $(1-\gamma)Q\in[0,1]$, the sample size grows <em>linearly</em> with the effective horizon. The rest of the cube is a matter of units.</p>
+
+<h4>The bounds side by side</h4>
+<p>Here $\ell$ stands for the relevant logarithm, and constants are dropped.</p>
+<table><thead><tr><th>Result</th><th>What is bounded</th><th>Error</th><th>$N$ per pair for error $\epsilon$</th><th>What the factors count</th></tr></thead><tbody>
+<tr><td>Proposition 2.1, naive</td><td>$\|Q^\pi-\widehat Q^\pi\|_\infty$ for all $\pi$, and the loss of $\widehat\pi^\star$</td><td>$\gamma H_\gamma^2\sqrt{|\mathcal S|\ell/N}$</td><td>$H_\gamma^4|\mathcal S|\ell/\epsilon^2$</td><td>steps × range of $V$; $|\mathcal S|$ for all functions at once</td></tr>
+<tr><td>Proposition 2.4, crude</td><td>$\|Q^\star-\widehat Q^\star\|_\infty$</td><td>$\gamma H_\gamma^2\sqrt{\ell/N}$</td><td>$H_\gamma^4\ell/\epsilon^2$</td><td>steps × range of $V^\star$</td></tr>
+<tr><td>Crude + amplification</td><td>$\|Q^\star-Q^{\widehat\pi^\star}\|_\infty$</td><td>$\gamma^2H_\gamma^3\sqrt{\ell/N}$</td><td>$H_\gamma^6\ell/\epsilon^2$</td><td>one more sum over steps, for acting greedily on a wrong $Q$</td></tr>
+<tr><td>Crude + absorbing state (not in the source)</td><td>$\|Q^\star-Q^{\widehat\pi^\star}\|_\infty$</td><td>$\gamma H_\gamma^2\sqrt{\ell/N}$, with $\log N$ inside $\ell$</td><td>$H_\gamma^4\ell/\epsilon^2$</td><td>steps × range; needs independence across states</td></tr>
+<tr><td>Theorem 2.6, first claim</td><td>$\|Q^\star-\widehat Q^\star\|_\infty$</td><td>$\gamma H_\gamma^{3/2}\sqrt{\ell/N}+\gamma H_\gamma^3\ell/N$</td><td>$H_\gamma^3\ell/\epsilon^2$, for $\epsilon\le1$</td><td>steps × typical standard deviation $\sqrt{H_\gamma}$</td></tr>
+<tr><td>Theorem 2.6, second claim</td><td>$\|Q^\star-Q^{\widehat\pi^\star}\|_\infty$</td><td>$\gamma H_\gamma^{3/2}\sqrt{\ell/N}$</td><td>$H_\gamma^3\ell/\epsilon^2$, for $\epsilon\le\sqrt{H_\gamma}$</td><td>the same, after decoupling</td></tr>
+<tr><td>Theorem 2.8, lower bound</td><td>any estimator of $Q^\star$, worst case</td><td></td><td>$H_\gamma^3\ell/\epsilon^2$, for small $\epsilon$</td><td>sensitivity $H_\gamma^4$ × variance $1/H_\gamma$</td></tr>
+</tbody></table>
+
+<div class="ex"><p><strong>Bounds against the actual error.</strong> The two-state example with $\gamma=0.9$, 4,000 simulated data sets for each $N$, bounds at $\delta=0.05$. "Crude" is Proposition 2.4 as in the source, "sharp crude" is half of it (Hoeffding with its exact constant), "refined" is Theorem 2.6 with the explicit constants above, and the last column is the leading term of the refined bound alone.</p>
+<table><thead><tr><th>$N$</th><th>mean $\|Q^\star-\widehat Q^\star\|_\infty$</th><th>95% quantile</th><th>crude</th><th>sharp crude</th><th>refined</th><th>refined, leading term</th></tr></thead><tbody>
+<tr><td>$10^2$</td><td>0.360</td><td>0.824</td><td>28.7</td><td>14.3</td><td>83.6</td><td>6.89</td></tr>
+<tr><td>$10^3$</td><td>0.110</td><td>0.254</td><td>9.07</td><td>4.53</td><td>11.6</td><td>2.18</td></tr>
+<tr><td>$10^4$</td><td>0.035</td><td>0.081</td><td>2.87</td><td>1.43</td><td>1.95</td><td>0.69</td></tr>
+<tr><td>$10^5$</td><td>0.011</td><td>0.025</td><td>0.91</td><td>0.45</td><td>0.40</td><td>0.22</td></tr>
+<tr><td>$10^6$</td><td>0.0035</td><td>0.0080</td><td>0.29</td><td>0.14</td><td>0.10</td><td>0.07</td></tr>
+</tbody></table>
+<p>Three things to read off.</p>
+<ul>
+<li>The refined bound is <em>worse</em> than the sharp crude one until $N$ is about 46,000. Its lower-order terms carry $H_\gamma^3L/N$, which is large unless $N\gg H_\gamma^3$. A better rate is an asymptotic statement.</li>
+<li>For a random MDP with 50 states, 4 actions and sparse rows, at $N=10^4$ and $\gamma=0.9$ the 95% quantile of the error was 0.0104, against 1.91 (sharp crude) and 2.81 (refined). At $\gamma=0.99$ it was 0.058, against 210 and 1,142. Since values cannot exceed 100 there, both bounds are empty.</li>
+<li>All bounds share the $1/\sqrt N$ slope of the actual error, and all are more than ten times the 95% quantile. They describe the worst MDP, and these are not it.</li>
+</ul>
+<p><strong>An MDP where the cube is real.</strong> For the one-state model of the lower bound, with $p=(4\gamma-1)/(3\gamma)$, we computed the root mean square of $\sqrt N\,|\widehat V-V|$ at $N=10^8$ from 200,000 draws: 9.55, 28.0, 80.6, 230, 654 and 1,858 for $H_\gamma=10,20,40,80,160,320$. The fitted power of $H_\gamma$ is 1.52, and the ratio to $H_\gamma^{3/2}$ settles near 0.325. So the exponent $3/2$ in the error, 3 in the sample size, is attained.</p></div>
+
+<h3>Bibliographic remarks (§2.6)</h3>
+<ul>
+<li>The generative model goes back to Kearns and Singh (1999), who argued that model-based and model-free methods are comparable up to horizon and logarithmic factors. Kakade (2003) improved the rate to something like the crude bound.</li>
+<li>The first claim of Theorem 2.6 and the lower bound are due to Azar, Munos and Kappen (2013). The proof above follows their approach.</li>
+<li>That the <em>policy</em> need not suffer the $1/(1-\gamma)$ amplification was first proved by Sidford et al. (2018), with a variance-reduced value iteration. Agarwal, Kakade and Yang showed that plain planning in $\widehat M$ is enough. (The 2022 draft's sentence on this has lost a "not"; the 2026 draft has rewritten it.)</li>
+<li>The policy claim holds for $\epsilon\le\sqrt{1/(1-\gamma)}$. One would like all $\epsilon\le1/(1-\gamma)$. Li et al. (2020) achieve this with a slightly different algorithm that perturbs the problem. The source, written in 2022, lists the question for the unperturbed plug-in method as open.</li>
+<li>For the finite horizon the source points to Azar et al. (2013) and Yin et al. (2021). The rate there is the $H^3$ per triple used above.</li>
+</ul>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Put equity numbers in.</strong> Take 5 market states, 3 actions, 20 years. Work with normalised values in $[0,1]$, where the sharp crude bound at 95% is $\frac{\gamma}{1-\gamma}\sqrt{\log(2|\mathcal S||\mathcal A|/\delta)/(2N)}$ and anything above 1 is empty.</p>
+<table><thead><tr><th>Data</th><th>$\gamma$ (horizon)</th><th>$N$ per pair</th><th>bound</th><th>years for a bound of 0.1</th></tr></thead><tbody>
+<tr><td>monthly</td><td>0.9 (10 months)</td><td>16</td><td>4.02</td><td>32,384</td></tr>
+<tr><td>daily</td><td>0.9 (10 days)</td><td>336</td><td>0.88</td><td>1,542</td></tr>
+<tr><td>daily</td><td>0.99 (100 days)</td><td>336</td><td>9.66</td><td>186,596</td></tr>
+</tbody></table>
+<p>These are worst-case guarantees, and actual errors can be tens of times smaller, as the simulations show. The conclusion is that theory cannot certify such a policy, not that it must be bad.</p>
+<p><strong>Breadth helps less than it seems.</strong> With average pairwise correlation $\rho$, a mean over $n$ stocks carries the information of $n/(1+(n-1)\rho)$ independent ones. For $n=500$ and $\rho=0.2$ that is about 5.</p>
+<p><strong>Structure helps more.</strong> A small investor does not move the market state, so one observed transition serves all three actions. $N$ becomes $1{,}008$ per state in the daily case, and the bound for $\gamma=0.9$ falls from 0.88 to 0.46. Known mechanics (positions, costs) should be coded, not learned.</p>
+<p><strong>The reward is the harder part.</strong> The chapter assumes $r$ known. In equities the mean return is the unknown: at a Sharpe ratio of 0.5, a $t$-statistic of 2 takes 16 years.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Theorem 2.6: the plug-in method estimates $Q^\star$ with error of order $\sqrt{\log(\cdot)/((1-\gamma)^3N)}$, and the same rate holds for the loss of $\widehat\pi^\star$. The lower bound shows that no method improves the power 3.</li>
+<li>Variance of the return: $\Sigma^\pi=\gamma^2\mathrm{Var}_P(V^\pi)+\gamma^2P^\pi\Sigma^\pi$ for deterministic $\pi$. A randomising policy adds the variance of $Q^\pi$ over actions.</li>
+<li>Since $\Sigma^\pi\le\gamma^2/(4(1-\gamma)^2)$, the one-step standard deviations summed along a trajectory give $H_\gamma^{3/2}$ and not $H_\gamma^2$. Jensen, the change from $\gamma$ to $\gamma^2$, and this bound are the whole proof.</li>
+<li>The variance must be moved to the empirical model before the lemma applies. The move costs only terms of higher order in $1/N$, but those terms dominate until $N$ is well above $1/(1-\gamma)^3$.</li>
+<li>The coupling between $\widehat P$ and $\widehat V^\star$ is broken by making one state absorbing, which leaves a one-dimensional net. It needs samples that are independent across states.</li>
+<li>For time-dependent finite-horizon problems the correct power is $H^3$ per triple and $H^4|\mathcal S||\mathcal A|/\epsilon^2$ in total. The $H^2$ of Theorem 2.9 is not attainable.</li>
+<li>For normalised values the sample size is linear in the effective horizon.</li>
+</ul>
