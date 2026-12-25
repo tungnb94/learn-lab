@@ -1,0 +1,107 @@
+<p>This lesson covers Tibshirani, Barber, Candès &amp; Ramdas, <a href="https://arxiv.org/abs/1904.06019"><em>Conformal Prediction Under Covariate Shift</em></a> (TBCR), Gibbs &amp; Candès, <a href="https://arxiv.org/abs/2106.00170"><em>Adaptive Conformal Inference Under Distribution Shift</em></a> (ACI, §2 and §4.1), and §7.1–7.2, §7.4 and §8.3 of Angelopoulos, Barber &amp; Bates, <a href="https://arxiv.org/abs/2411.11824"><em>Theoretical Foundations of Conformal Prediction</em></a> (ABB). So far the new case was one more draw from the same bag. Here it is not. There are three answers, and each changes the meaning of “90%”.</p>
+
+<h3>Three promises</h3>
+<table><thead><tr><th>Method</th><th>What you must know</th><th>What is promised</th></tr></thead><tbody>
+<tr><td>Weighting by likelihood ratios</td><td>how the new distribution differs from the old one</td><td>marginal coverage $1-\alpha$ for the new case</td></tr>
+<tr><td>Fixed weights, for example on recency</td><td>nothing, but the loss depends on the unknown drift</td><td>marginal coverage $1-\alpha$ minus a drift term</td></tr>
+<tr><td>Adapting the level online (ACI)</td><td>nothing at all</td><td>a share of about $\alpha$ misses over a long period, with no probability statement about any one day</td></tr>
+</tbody></table>
+
+<h3>Weighted exchangeability (TBCR §3; ABB §7.2.3)</h3>
+<p>The quantile lemma rests on one fact: given the bag of $n+1$ points, the last one is a uniform draw from it. If the last point comes from a different distribution, it is still <em>some</em> draw from the bag. We only need the right probabilities.</p>
+<p>Let $Z_1,\dots,Z_n$ be i.i.d. from $P$, and let $Z_{n+1}\sim Q$ be independent of them. Assume that $Q$ has a density $w=dQ/dP$ with respect to $P$: the new distribution puts no mass where the old one has none. Define</p>
+$$p_i=\frac{w(Z_i)}{\sum_{j=1}^{n+1}w(Z_j)},\qquad i=1,\dots,n+1.$$
+<div class="thm"><p><strong>Proposition (the last point is a weighted draw).</strong> Given the bag $\{Z_1,\dots,Z_{n+1}\}$, the last point $Z_{n+1}$ equals the member $z_i$ with probability $p_i$.</p></div>
+<p><em>Proof.</em> Let $E$ be the expectation under the true law, and $E_P$ the expectation when all $n+1$ points are i.i.d. from $P$. Let $h(z;B)$ be any bounded function of a point and a bag $B$. Changing the law of the last point costs a factor $w$, and under $E_P$ all points play the same role. So</p>
+$$E\,h(Z_{n+1};B)=E_P\big[w(Z_{n+1})h(Z_{n+1};B)\big]=E_P\Big[\frac1{n+1}\sum_{i=1}^{n+1}w(Z_i)h(Z_i;B)\Big]=E_P\big[\bar w\,g(B)\big],$$
+<p>with $\bar w=\frac1{n+1}\sum_iw(Z_i)$ and $g(B)=\sum_ip_ih(Z_i;B)$. (If $\bar w=0$ all terms vanish, and we may set $g=0$ there.) The identity between the first and the third expression holds for every $h$. Apply it to $h(z;B)=g(B)$, which ignores its first argument: $E\,g(B)=E_P[\bar w\,g(B)]$. Therefore $E\,h(Z_{n+1};B)=E\,g(B)$. As $h$ was arbitrary, including functions multiplied by any function of $B$, this says that $E[h(Z_{n+1};B)\mid B]=\sum_ip_ih(Z_i;B)$. $\blacksquare$</p>
+<p>TBCR go further. They call variables <em>weighted exchangeable</em> if their joint density is $\prod_iw_i(v_i)\cdot g(v_1,\dots,v_N)$ with $g$ symmetric. Independent draws from different laws are one case. The probability that the last variable takes each value is then a ratio of sums over permutations. In the present case the sums reduce to $p_i$, because only one factor $w_{n+1}=w$ differs from $1$.</p>
+
+<h3>Weighted conformal prediction (TBCR §2; ABB §7.1–7.2)</h3>
+<p>For a discrete distribution $\sum_ip_i\delta_{v_i}$ let its $1-\alpha$ quantile be the smallest $v$ with mass at least $1-\alpha$ on $(-\infty,v]$.</p>
+<div class="thm"><p><strong>Lemma (weighted quantile lemma).</strong> In the setting above let $s$ be a fixed score, $S_i=s(Z_i)$, and let $\hat q_w$ be the $1-\alpha$ quantile of $\sum_{i\le n}p_i\delta_{S_i}+p_{n+1}\delta_{+\infty}$. Then $\Pr(S_{n+1}\le\hat q_w)\ge1-\alpha$.</p></div>
+<p><em>Proof.</em> Let $q^*$ be the $1-\alpha$ quantile of $\sum_{i\le n+1}p_i\delta_{S_i}$, a function of the bag. By the proposition, given the bag, $\Pr(S_{n+1}\le q^*)$ is the mass of this distribution on $(-\infty,q^*]$, which is at least $1-\alpha$. It remains to replace the unknown $S_{n+1}$ by $+\infty$. Suppose that $S_{n+1}\gt\hat q_w$. The points $i\le n$ with $S_i\le\hat q_w$ then have total mass at least $1-\alpha$ without any help from the last point, so $q^*\le\hat q_w\lt S_{n+1}$. In other words, $S_{n+1}\le q^*$ implies $S_{n+1}\le\hat q_w$. $\blacksquare$</p>
+<p>The most useful case is <strong>covariate shift</strong>. The law of the features moves from $P_X$ to $Q_X$, while the law of $Y$ given $X$ stays the same. Then $w(x,y)=\frac{dQ_X}{dP_X}(x)$ depends on $x$ only. For a new case at $x$ all the weights are known:</p>
+$$p_i(x)=\frac{w(X_i)}{\sum_{j\le n}w(X_j)+w(x)}\ (i\le n),\qquad p_{n+1}(x)=\frac{w(x)}{\sum_{j\le n}w(X_j)+w(x)}.$$
+<div class="thm"><p><strong>Theorem (coverage under covariate shift).</strong> Let the calibration points be i.i.d. from $P_X\times P_{Y|X}$ and the new case independent from $Q_X\times P_{Y|X}$, with $Q_X$ absolutely continuous with respect to $P_X$. Let $\hat q(x)$ be the $1-\alpha$ quantile of $\sum_{i\le n}p_i(x)\delta_{S_i}+p_{n+1}(x)\delta_{+\infty}$. Then the set $C(x)=\{y:s(x,y)\le\hat q(x)\}$ satisfies $\Pr(Y_{n+1}\in C(X_{n+1}))\ge1-\alpha$.</p></div>
+<p><em>Proof.</em> With $Z=(X,Y)$ the density $dQ/dP$ is $w(x)$, because the conditional law of $Y$ cancels. Coverage is the event of the lemma. $\blacksquare$</p>
+<p>Some consequences can be read off.</p>
+<ul>
+<li>With $w\equiv1$ all $p_i=\frac1{n+1}$ and ordinary conformal prediction returns. (Remark 5 of TBCR, arXiv version 3, prints $p_i^w\equiv1$ for this case. By the paper's own definition of $p_i^w$ the value is $\frac1{n+1}$, and its conclusion, that the unweighted lemma returns, is the right one.)</li>
+<li>Multiplying $w$ by a constant changes nothing, so an unnormalised likelihood ratio is enough.</li>
+<li>If $p_{n+1}(x)\gt\alpha$, the set is infinite. The method says that the new case lies where the calibration data have almost nothing to offer.</li>
+<li>There is no matching upper bound near $1-\alpha$ in general, since a single $p_i$ can be large and the coverage jumps by that amount.</li>
+<li>The conditional law $P_{Y|X}$ must not change. If the same features now lead to a different spread of outcomes, the theorem is silent.</li>
+</ul>
+<div class="ex"><p><strong>Four calibration points.</strong></p><p>The scores are $1,2,3,4$ and their weights $w(X_i)$ are $1,1,2,4$. Let $\alpha=0.2$. For a new case with $w(x)=2$ the total is $10$, and the masses are $0.1,0.1,0.2,0.4$ and $0.2$ at $+\infty$. The cumulative masses are $0.1,0.2,0.4,0.8$, so $\hat q(x)=4$. For a new case with $w(x)=3$ the total is $11$, the four finite scores carry only $8/11=0.73$, and $\hat q(x)=\infty$. The threshold is not one number any more. It depends on $x$ through $w(x)$ alone: new cases that are typical of the new distribution and rare in the old one get larger thresholds, whatever the model says about them.</p></div>
+<p>In <strong>label shift</strong> the roles are exchanged: the frequencies of the labels change and $X$ given $Y$ does not. Then $w$ depends on the candidate label $y$, and each $y$ is tested with its own weights. The proof is the same, from the general proposition. (In ABB's Theorem 7.4, arXiv version 5 of March 2026, the training law is printed as $P_{X|Y}\times Q_Y$. The paragraph before the theorem sets it up with $P_{X|Y}\times P_Y$, which is clearly what is meant.)</p>
+
+<h3>The price of weighting (TBCR §2.3)</h3>
+<p>Unequal weights waste data. A common measure is the effective sample size</p>
+$$n_{\text{eff}}=\frac{\big(\sum_iw(X_i)\big)^2}{\sum_iw(X_i)^2}.$$
+<p>It is $n$ for equal weights and near $1$ when one point dominates. The marginal guarantee does not suffer, but the spread of coverage from one calibration set to the next grows roughly as if you had only $n_{\text{eff}}$ points.</p>
+<p>In practice $w$ is unknown. TBCR estimate it by classification. Pool the old features (class $0$) with unlabelled new features (class $1$) and fit a classifier $\hat p(x)$. By Bayes' rule the odds $\hat p/(1-\hat p)$ estimate $w$ up to a constant. The theorem no longer applies exactly, and the quality of the coverage is the quality of the classifier.</p>
+<p>We repeated their airfoil experiment: $1{,}503$ wind-tunnel measurements, a linear model fitted on a quarter of the data, another quarter for calibration, and a test set resampled with weights $\exp(-x_1+x_5)$. The shifted test set has a quarter as many points as the test set and is drawn with replacement. The paper uses 5,000 random splits and we used 2,000.</p>
+<table><thead><tr><th>Intervals and test set</th><th>Coverage, paper</th><th>Coverage, our run</th><th>Standard deviation across splits, ours</th></tr></thead><tbody>
+<tr><td>Unweighted, no shift</td><td>90.2%</td><td>90.2%</td><td>1.9%</td></tr>
+<tr><td>Unweighted, shifted test set</td><td>82.2%</td><td>82.2%</td><td>4.4%</td></tr>
+<tr><td>Weighted, true $w$</td><td>90.8%</td><td>90.8%</td><td>4.3%</td></tr>
+<tr><td>Weighted, $w$ from logistic regression</td><td>91.0%</td><td>91.0%</td><td>4.0%</td></tr>
+</tbody></table>
+<p>The average is repaired and the spread is not. The effective sample size fell from $376$ to about $72$. The weighted intervals were also about 30% wider, as they should be: the shifted cases are harder.</p>
+
+<h3>Weights when the drift is unknown (ABB §7.4, statement)</h3>
+<p>For a slowly drifting world nobody can write down $w$. A natural reflex is to give recent cases more weight. Let $w_1,\dots,w_{n+1}\ge0$ be <em>fixed in advance</em>, independent of the data, with sum $1$ and $w_{n+1}\ge w_i$. Run the weighted quantile with them.</p>
+<div class="thm"><p><strong>Theorem (fixed weights; ABB Theorem 7.13, after <a href="https://arxiv.org/abs/2202.13415">Barber, Candès, Ramdas and Tibshirani</a>).</strong> Let $Z=(Z_1,\dots,Z_{n+1})$ have any joint distribution, and let $Z^{(i)}$ be $Z$ with the entries $i$ and $n+1$ exchanged. For a symmetric score,</p>$$\Pr\big(Y_{n+1}\in C(X_{n+1})\big)\ge1-\alpha-\sum_{i=1}^nw_i\,d_{TV}\big(Z,Z^{(i)}\big).$$</div>
+<p><em>Idea.</em> Draw an index $K$ with $\Pr(K=i)=w_i$ and exchange point $K$ with the last one. If nothing changed in law, the last score would behave as a weighted random pick from the list, and the weighted quantile would cover. Each exchange changes the law by the total variation distance, and this error enters with weight $w_i$. The condition $w_{n+1}\ge w_i$ ensures that putting the test point's mass in its true place does not hurt.</p>
+<p>For independent points, $d_{TV}(Z,Z^{(i)})\le2\,d_{TV}(Z_i,Z_{n+1})$, because two coordinates change. If the distribution drifts by at most $\epsilon$ per period, the loss is at most $2\epsilon\sum_iw_i(n+1-i)$, that is $2\epsilon$ times the average age of the calibration data. With $w_i\propto\rho^{\,n+1-i}$ the average age is about $\rho/(1-\rho)$, and the effective number of points is about $(1+\rho)/(1-\rho)$. For $\rho=0.99$ these are $99$ days and $199$ points. This is the bias–variance trade-off of any moving window, now with a coverage statement attached.</p>
+<p>Read this as a design rule. If you believe that the distribution moves by $\epsilon=0.0005$ per day in total variation, then $\rho=0.99$ costs at most $2\cdot0.0005\cdot99\approx10$ percentage points of coverage, and $\rho=0.96$ costs at most $2.4$. But $\rho=0.96$ leaves about $49$ effective points, and the coverage from one calibration window to the next then varies by about four points. Nobody knows $\epsilon$. The value of the formula is that it says what to argue about.</p>
+<p>The bound is worthless if the change is a jump. The weights fade the old regime out, but in the first days after a break, the calibration data are nearly all wrong. For exchangeable data the total variation terms are zero, so the method loses nothing but efficiency.</p>
+
+<h3>Adaptive conformal inference (ACI §2, §4.1)</h3>
+<p>The third answer gives up on modelling the change and uses feedback. At each time $t$ predict with a set $C_t(\alpha_t)$ at a working level $\alpha_t$. Then observe $Y_t$, record $\mathrm{err}_t=1$ for a miss and $0$ otherwise, and update</p>
+$$\alpha_{t+1}=\alpha_t+\gamma(\alpha-\mathrm{err}_t),\qquad\gamma\gt0.$$
+<p>After a miss, $\alpha_t$ falls and the next set is wider. After a hit it creeps up. The convention at the ends is essential: if $\alpha_t\le0$ the set is the whole space, and if $\alpha_t\ge1$ it is empty.</p>
+<div class="thm"><p><strong>Theorem (long-run miss rate of ACI).</strong> Let $\alpha_1\in[0,1]$. For every sequence of outcomes, every way to form the sets that respects the convention, and every $T\ge1$,</p>$$\Big|\frac1T\sum_{t=1}^T\mathrm{err}_t-\alpha\Big|\le\frac{\max\{\alpha_1,1-\alpha_1\}+\gamma}{\gamma T}.$$</div>
+<p><em>Proof.</em> <em>The level stays bounded.</em> We show that $-\gamma\le\alpha_t\le1+\gamma$ for all $t$. This holds for $t=1$. One step moves $\alpha_t$ by at most $\gamma$. If $0\lt\alpha_t\lt1$, the next value is within $\gamma$ of $[0,1]$. If $-\gamma\le\alpha_t\le0$, the set is everything, there is no miss, and $\alpha_{t+1}=\alpha_t+\gamma\alpha$, which lies in $[-\gamma,\gamma]$. If $1\le\alpha_t\le1+\gamma$, the set is empty, there is a miss, and $\alpha_{t+1}=\alpha_t-\gamma(1-\alpha)$, which lies in $[1-\gamma,1+\gamma]$.</p>
+<p><em>Telescoping.</em> Adding up the updates gives $\gamma\sum_{t\le T}(\alpha-\mathrm{err}_t)=\alpha_{T+1}-\alpha_1$. The right side is at most $1+\gamma-\alpha_1$ and at least $-\gamma-\alpha_1$. Divide by $\gamma T$. $\blacksquare$</p>
+<p>The proof contains no probability. It would work if the outcomes were chosen by an enemy who knows the algorithm. That sounds like strength. It also shows how little is being claimed.</p>
+
+<h3>What the long-run average leaves out</h3>
+<p><strong>The horizon.</strong> The paper's experiments use $\gamma=0.005$. With $\alpha_1=0.1$ the bound is $\frac{0.905}{0.005\,T}=\frac{181}T$. After one trading year ($T=250$) it is $0.72$, which says nothing. After ten years it is $0.07$. A larger $\gamma$ gives a better bound and wilder sets.</p>
+<p><strong>The content of the sets.</strong> Consider a rule that ignores the data and returns the whole line on nine days out of ten and the empty set on the tenth. Its long-run miss rate is exactly $10\%$. The theorem cannot tell it apart from a good forecaster. ACI itself uses infinite and empty sets whenever $\alpha_t$ leaves $(0,1)$, and the proof depends on them.</p>
+<p><strong>The timing.</strong> The misses may come together, in the weeks when they cost most. In the next simulation the outcome is a normal variable with standard deviation $1$ for $450$ days, then $4$ for $50$ days, again and again. Every method calibrates on the last $500$ absolute values. We averaged over 120 runs of 5,000 days.</p>
+<table><thead><tr><th>Method</th><th>All days</th><th>Calm days</th><th>Stressed days</th><th>Stressed days with an infinite set</th></tr></thead><tbody>
+<tr><td>Fixed level</td><td>90%</td><td>96%</td><td>39%</td><td>0%</td></tr>
+<tr><td>ACI, $\gamma=0.005$</td><td>90%</td><td>95%</td><td>46%</td><td>0%</td></tr>
+<tr><td>ACI, $\gamma=0.05$</td><td>90%</td><td>91%</td><td>84%</td><td>40%</td></tr>
+</tbody></table>
+<p>All three are right on average. The slow version hardly notices a 50-day crisis. The fast one does, but it “covers” on $40\%$ of the stressed days by predicting everything. So a report on an online method needs at least coverage by period and the share of infinite sets, next to the average.</p>
+<p><strong>Neither marginal nor conditional.</strong> For a given day $t$ the theorem gives no lower bound on $\Pr(Y_t\in C_t)$. If you know that the data are exchangeable, the methods of the first lesson promise more.</p>
+
+<h3>Tracking the quantile directly (ABB §8.3, statement)</h3>
+<p>Instead of the level one can move the threshold itself: $q_{t+1}=q_t+\eta_t(\mathrm{err}_t-\alpha)$, with $C_t=\{y:s_t(X_t,y)\le q_t\}$. This is online subgradient descent on the pinball loss of the previous lesson. If all scores lie in $[0,B]$, $q_1\in[0,B]$ and the steps $\eta_t$ do not increase, then for every sequence</p>
+$$\Big|\frac1T\sum_{t\le T}\mathrm{err}_t-\alpha\Big|\le\frac{B+\eta_1}{\eta_TT}.$$
+<p>The argument is again “bounded iterates plus telescoping”. Boundedness of the scores replaces the infinite sets. With a constant step the threshold never settles, even for i.i.d. data. With steps that decrease at a suitable rate, for example $\eta_t\propto t^{-0.6}$, it converges to the true quantile for i.i.d. data with a continuous score distribution, and the bound for arbitrary sequences still tends to zero (<a href="https://arxiv.org/abs/2402.01139">Angelopoulos, Barber and Bates</a>). But a step that has become tiny adapts slowly to a new regime. Newer methods tune the step online (<a href="https://arxiv.org/abs/2208.08401">Gibbs and Candès</a>) or add an integral term and a forecast of the score (<a href="https://arxiv.org/abs/2307.16895">conformal PID control</a>).</p>
+
+<h3>What it means in practice</h3>
+<p>This section is ours, not from the sources.</p>
+<p>We calibrated $90\%$ bands for the daily US market return from the Kenneth French library: a rolling window of the last 1,000 days, evaluated on 15,940 days from July 1963 to October 2026. “Constant” uses $|r_t|$ as the score. “Scaled” uses $|r_t|/\hat\sigma_{t-1}$ with exponentially weighted volatility (decay $0.94$). ACI uses $\gamma=0.005$.</p>
+<table><thead><tr><th>Period</th><th>Constant</th><th>Constant + ACI</th><th>Scaled</th><th>Scaled + ACI</th></tr></thead><tbody>
+<tr><td>All days</td><td>89%</td><td>90%</td><td>90%</td><td>90%</td></tr>
+<tr><td>Calmest fifth of days, by $\hat\sigma_{t-1}$</td><td>96%</td><td>93%</td><td>88%</td><td>87%</td></tr>
+<tr><td>Most volatile fifth</td><td>75%</td><td>86%</td><td>92%</td><td>93%</td></tr>
+<tr><td>Sept–Dec 2008 (85 days)</td><td>36%</td><td>85%</td><td>85%</td><td>87%</td></tr>
+<tr><td>20 Feb–30 Apr 2020 (50 days)</td><td>26%</td><td>52%</td><td>74%</td><td>82%</td></tr>
+</tbody></table>
+<p>The order of importance is clear. The score matters most, adaptation second, and the theorem least. A good volatility model did more for coverage in a crisis than any online correction of a bad score. “Constant + ACI” reached $85\%$ in 2008 partly because $9\%$ of its bands in those months were infinite. And in early 2020 every method fell short, which no theorem of this lesson contradicts.</p>
+<p>So treat conformal calibration of financial forecasts as a repair of the level, and publish coverage by period. If you size positions from the band, an infinite band means “no position”, and you should decide in advance whether you accept that.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>If the last point comes from $Q$ and the others from $P$, then given the bag it is a draw with probabilities proportional to $w=dQ/dP$. The weighted quantile lemma follows in the same way as the ordinary one.</li>
+<li>Covariate shift needs the likelihood ratio of the features and an unchanged law of $Y$ given $X$. The cost is a smaller effective sample and possibly infinite sets.</li>
+<li>Fixed weights lose at most $\sum_iw_id_{TV}(Z,Z^{(i)})$ of coverage. Good for slow drift, useless on the day of a break.</li>
+<li>ACI: $\alpha_{t+1}=\alpha_t+\gamma(\alpha-\mathrm{err}_t)$ keeps the level bounded, and telescoping bounds the long-run miss rate by $O(1/(\gamma T))$ for every sequence.</li>
+<li>That is a statement about an average over time. It allows clustered misses and infinite sets. Check coverage by period and count the infinite sets.</li>
+</ul>

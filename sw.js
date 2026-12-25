@@ -3,7 +3,7 @@
    Figures, fonts and CDN libraries: cache first, refreshed in the background. */
 const VERSION = "v2";
 const PAGES = "pages-" + VERSION, ASSETS = "assets-" + VERSION;
-const SHELL = ["./", "index.html", "css/styles.css", "js/store.js", "js/app.js", "js/labs/finance-ml.js", "js/labs/convex-opt.js", "js/labs/rl-theory.js", "data/index.js", "icon.svg", "manifest.webmanifest"];
+const SHELL = ["./", "index.html", "css/styles.css", "js/store.js", "js/app.js", "js/labs/finance-ml.js", "js/labs/convex-opt.js", "js/labs/rl-theory.js", "js/labs/hds.js", "data/index.js", "icon.svg", "manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
   // precache.json (written by tools/make-precache.mjs) lists the study lab's own scripts and data, so every module works offline

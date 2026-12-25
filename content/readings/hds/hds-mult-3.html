@@ -1,0 +1,109 @@
+<p>This optional lesson covers lectures 7–9 of the unofficial, student-written <a href="https://web.stanford.edu/~lindrew/stats300C.pdf">notes to Stanford's STATS 300C</a>, used as a skeleton, Candès, Fan, Janson &amp; Lv (2018), <a href="https://arxiv.org/abs/1610.02351"><em>Panning for gold: model-X knockoffs for high-dimensional controlled variable selection</em></a> (CFJL), §2–4, and Barber &amp; Candès (2015), <a href="https://arxiv.org/abs/1404.5609"><em>Controlling the false discovery rate via knockoffs</em></a> (BC), §1–3 and its FDR proof.</p>
+<p><strong>Notation.</strong> In this lesson the hypotheses are attached to variables. There are $p$ candidate variables $X=(X_1,\dots,X_p)$, a response $Y$, and $n$ observations, which are independent rows of a matrix $\mathbf X\in\mathbf R^{n\times p}$ and a vector $y$. $X_{-j}$ is $X$ without $X_j$. $A\perp B\mid C$ means that $A$ and $B$ are independent given $C$, and $\overset d=$ is equality in law. $\Sigma$ is the covariance matrix of $X$. $q$ is the target FDR.</p>
+
+<h3>The conditional null (CFJL §2)</h3>
+<p>So far a p-value for each hypothesis was given. In a regression with many correlated candidates, getting the p-values is itself the problem: for $p\gt n$ least squares has no p-values, and a marginal correlation test answers the wrong question. The question of interest is whether $X_j$ adds anything to the other variables:</p>
+$$H_j:\quad Y\perp X_j\mid X_{-j}.\tag{1}$$
+<p>In a linear model with Gaussian noise and non-degenerate $X$, $H_j$ is the statement $\beta_j=0$. In general it needs no model for $Y$. A variable that is only a proxy for a true driver is a null under (1), although its correlation with $Y$ is not zero.</p>
+<p><strong>Degenerate case.</strong> If $X_1=X_2$ exactly and $Y$ depends on this common value, then both $H_1$ and $H_2$ are <em>true</em>: given the other, neither adds anything. Two near copies of the same signal come close to this. A method that respects (1) may select neither.</p>
+<p>The idea of the lesson is a trade. We assume <em>nothing</em> about the law of $Y$ given $X$, and in exchange we assume that the law of $X$ is known. This is called the <strong>model-X</strong> setting.</p>
+
+<h3>The conditional randomisation test (CFJL §4)</h3>
+<p>If the law of $X$ is known, we know the law of $X_j$ given $X_{-j}$, and we can draw fakes of column $j$.</p>
+<div class="thm"><p><strong>Theorem (conditional randomisation test, CRT).</strong> For $k=1,\dots,K$ draw a column $\mathbf X_j^{(k)}$ by sampling each entry from the law of $X_j$ given $X_{-j}$ at that row, independently over $k$ and without looking at $y$. Let $T$ be any function of (column $j$, the other columns, $y$), let $T_0$ be its value on the data and $T_k$ its value with $\mathbf X_j^{(k)}$ in place of $\mathbf X_j$. Then</p>
+$$p_j=\frac{1+\#\{1\le k\le K:T_k\ge T_0\}}{K+1}$$
+<p>is a valid p-value: under $H_j$, $\Pr(p_j\le t)\le t$ for all $t$.</p></div>
+<p><em>Proof.</em> Condition on $\mathbf X_{-j}$ and $y$. Under $H_j$, $y$ carries no information about $\mathbf X_j$ beyond $\mathbf X_{-j}$. So the real column has the same conditional law as each fake, and the $K+1$ columns are independent and identically distributed given $(\mathbf X_{-j},y)$. Then $(T_0,\dots,T_K)$ is exchangeable. For any numbers $T_0,\dots,T_K$ and any integer $m\ge1$, let $A=\{l:\#\{k:T_k\ge T_l\}\le m\}$, where $k$ and $l$ run over $0,\dots,K$. If $A$ is not empty, take the $l\in A$ with the smallest $T_l$. All members of $A$ are counted in $\#\{k:T_k\ge T_l\}\le m$, so $|A|\le m$. By exchangeability every index has the same probability of being in $A$, so $\Pr(0\in A)=\mathbb E|A|/(K+1)\le m/(K+1)$. The event $0\in A$ is $\{p_j\le m/(K+1)\}$, because $(K+1)p_j$ is the number of $k\in\{0,\dots,K\}$ with $T_k\ge T_0$. This proves the claim for $t=m/(K+1)$. A general $t$ lies between two such values, and $p_j$ takes only these values, so $\Pr(p_j\le t)=\Pr(p_j\le m/(K+1))\le m/(K+1)\le t$ with $m=\lfloor t(K+1)\rfloor$ (for $m=0$ the event is empty). $\blacksquare$</p>
+<p>The statistic $T$ may be anything, such as the importance of variable $j$ in a boosted tree model. If the model is bad the test loses power, not validity. The cost is computing time. A p-value cannot be below $1/(K+1)$, and to be useful in a BH procedure at level $q$ that ends with $R$ rejections it must reach $qR/p$. That needs $K\gtrsim p/(qR)$ refits for each of $p$ variables. Knockoffs do the job with one fit.</p>
+
+<h3>Model-X knockoffs (CFJL §3)</h3>
+<p>The new idea is to give up p-values. Build one fake for every variable at the same time, let fake and real compete in one fit, and use the fakes to count false discoveries.</p>
+<div class="thm"><p><strong>Definition (knockoffs).</strong> $\tilde X=(\tilde X_1,\dots,\tilde X_p)$ is a <em>knockoff copy</em> of $X$ if</p>
+<ul>
+<li>(i) for every $S\subseteq\{1,\dots,p\}$, swapping $X_j$ with $\tilde X_j$ for all $j\in S$ leaves the joint law unchanged: $(X,\tilde X)_{\mathrm{swap}(S)}\overset d=(X,\tilde X)$;</li>
+<li>(ii) $\tilde X\perp Y\mid X$ (the knockoffs are made without looking at $Y$).</li>
+</ul></div>
+<p>Condition (i) asks more than "$\tilde X$ has the law of $X$". The mixed vector $(\tilde X_1,X_2,X_3)$ must also have the law of $X$. So $\tilde X_1$ has the same correlation with $X_2$ as $X_1$ has.</p>
+<p><strong>Why not permute the rows?</strong> If $\tilde{\mathbf X}$ is $\mathbf X$ with shuffled rows, the fakes keep their correlations among themselves and lose those with the real variables. A null $X_1$ that is correlated with a true driver $X_2$ then behaves unlike its fake: it may pick up part of the effect of $X_2$, which the fake cannot. BC report an FDR of $45.6\%$ for this shortcut at a target of $20\%$, where their knockoffs give $12.3\%$.</p>
+
+<h4>Null variables can be swapped without changing anything</h4>
+<div class="thm"><p><strong>Lemma (swapping nulls).</strong> Let $S\subseteq\mathcal H_0=\{j:H_j\text{ is true}\}$. Then $\big((X,\tilde X)_{\mathrm{swap}(S)},Y\big)\overset d=\big((X,\tilde X),Y\big)$.</p></div>
+<p><em>Proof.</em> <strong>One variable.</strong> Let $j$ be a null and $W=(X,\tilde X)$. By (ii) the law of $Y$ given $W$ is its law given $X$. By $H_j$ this is its law given $X_{-j}$, call it $g(\cdot\mid X_{-j})$. The key point is that $g$ involves neither $X_j$ nor $\tilde X_j$, so it does not change when these two are swapped. For a bounded function $f$ set $h(w)=\int f(w,u)\,g(du\mid x_{-j})$ with $w=(x,\tilde x)$. Then</p>
+$$\mathbb Ef(W_{\mathrm{swap}(j)},Y)=\mathbb E\int f(W_{\mathrm{swap}(j)},u)\,g(du\mid X_{-j})=\mathbb Eh(W_{\mathrm{swap}(j)})=\mathbb Eh(W)=\mathbb Ef(W,Y).$$
+<p>The second equality uses that $g$ is the same before and after the swap, and the third is (i).</p>
+<p><strong>Several variables.</strong> If $(W_{\mathrm{swap}(j)},Y)\overset d=(W,Y)$ and $k$ is another null, apply the swap of $k$ to both sides. It is a fixed map, so $(W_{\mathrm{swap}(\{j,k\})},Y)\overset d=(W_{\mathrm{swap}(k)},Y)\overset d=(W,Y)$. Continue through $S$. $\blacksquare$</p>
+<p>With independent rows the lemma holds for the whole data $(\mathbf X,\tilde{\mathbf X},y)$, where swapping means swapping entire columns.</p>
+
+<h4>Signs of nulls are coin flips</h4>
+<p>Compute for each $j$ a statistic $W_j$ that is large and positive when the real variable beats its knockoff. The only requirement is the <strong>flip-sign property</strong>: swapping columns $j$ and $\tilde j$ changes the sign of $W_j$ and leaves the other $W_k$ alone. The standard example is the lasso coefficient difference</p>
+$$W_j=|\hat\beta_j|-|\hat\beta_{\tilde j}|,\tag{2}$$
+<p>where $\hat\beta\in\mathbf R^{2p}$ is a lasso fit of $y$ on the $2p$ columns $[\mathbf X,\tilde{\mathbf X}]$. (With the penalty chosen by cross-validation this still holds, since the choice does not depend on the order of the columns.)</p>
+<div class="thm"><p><strong>Theorem (sign-flip property).</strong> Conditionally on $(|W_1|,\dots,|W_p|)$ and on the signs of the non-null $W_j$, the signs of the null $W_j$ with $W_j\ne0$ are independent fair coin flips.</p></div>
+<p><em>Proof.</em> For $S\subseteq\mathcal H_0$ let $\epsilon^S_j=-1$ if $j\in S$ and $+1$ otherwise. By the flip-sign property, computing the statistics on the data with $S$ swapped gives $(\epsilon^S_jW_j)_j$. By the lemma the swapped data have the same law as the original data. So $(\epsilon^S_jW_j)_j\overset d=(W_j)_j$ for every such $S$. Now choose $S$ at random, each null being included with probability $\frac12$, independently of the data. Averaging over $S$, still $(\epsilon^S_jW_j)_j\overset d=(W_j)_j$. On the left side, given $W$, the signs of the non-zero null coordinates are independent and fair, and they are independent of all $|W_j|$ and of the non-null signs. The right side has the same law. $\blacksquare$</p>
+<p>Every bit of statistical theory about lasso coefficients has been avoided. We do not know the law of $W_j$. We only know that for a null, $+$ and $-$ are equally likely, and that is enough.</p>
+
+<h3>The knockoff filter controls the FDR (BC, CFJL §3)</h3>
+<p>If null signs are symmetric, the number of nulls with $W_j\ge t$ is about the number of nulls with $W_j\le-t$. The second number is at most $\#\{j:W_j\le-t\}$, which we can see. So $\#\{W_j\le-t\}/\#\{W_j\ge t\}$ estimates the FDP of the selection $\{W_j\ge t\}$, on the safe side. The <strong>knockoff+ filter</strong> uses the smallest threshold with an acceptable estimate:</p>
+$$T=\min\Big\{t\in\{|W_j|:W_j\ne0\}:\ \frac{1+\#\{j:W_j\le-t\}}{\#\{j:W_j\ge t\}\vee1}\le q\Big\},\qquad\hat S=\{j:W_j\ge T\},\tag{3}$$
+<p>with $T=\infty$ and $\hat S=\emptyset$ if no such $t$ exists.</p>
+<div class="thm"><p><strong>Theorem (FDR of the knockoff+ filter).</strong> If the null signs are independent fair coin flips given $|W|$ and the non-null signs, then $\mathrm{FDR}=\mathbb E\Big[\frac{|\hat S\cap\mathcal H_0|}{|\hat S|\vee1}\Big]\le q$.</p></div>
+<p><strong>A tool.</strong> Let $M_1,\dots,M_K$ be a supermartingale, $\mathbb E[M_{k+1}\mid\mathcal F_k]\le M_k$, and $\tau\in\{1,\dots,K\}$ a stopping time, which means that $\{\tau=k\}$ is known at time $k$. Then $\mathbb EM_\tau\le\mathbb EM_1$. (The stopped process $M_{\min(k,\tau)}$ changes by $\mathbf 1[\tau\gt k](M_{k+1}-M_k)$, whose conditional mean is at most zero.) Martingales are introduced in the <a href="#/m/rlt-sample/learn/0">lesson on concentration in the RL theory subject</a>.</p>
+<p><em>Proof.</em> <strong>Step 1: isolate the nulls.</strong> Let $V^+(t)=\#\{j\in\mathcal H_0:W_j\ge t\}$ and $V^-(t)=\#\{j\in\mathcal H_0:W_j\le-t\}$. If $T\lt\infty$,</p>
+$$\mathrm{FDP}=\frac{V^+(T)}{|\hat S|\vee1}=\frac{V^+(T)}{1+V^-(T)}\cdot\frac{1+V^-(T)}{|\hat S|\vee1}\le q\,\frac{V^+(T)}{1+V^-(T)},$$
+<p>because $V^-(T)\le\#\{j:W_j\le-T\}$ and $T$ satisfies the condition in (3). If $T=\infty$ the FDP is $0$. It remains to show that the mean of $M(T)=V^+(T)/(1+V^-(T))$ is at most $1$.</p>
+<p><strong>Step 2: a clock.</strong> From now on condition on all $|W_j|$ and on the non-null signs. Let $t_1\lt t_2\lt\dots\lt t_K$ be the distinct non-zero values of $|W_j|$. Move $t$ up through them. At time $k$ we know the signs of the nulls with $|W_j|\lt t_k$, which have dropped out, and the two counts $V^+(t_k)$ and $V^-(t_k)$ of those still in, but not who has which sign. From this one can compute $\#\{W_j\ge t_l\}$ and $\#\{W_j\le-t_l\}$ for all $l\le k$. So it is known at time $k$ whether $T=t_k$, and $T$ is a stopping time for this clock.</p>
+<p><strong>Step 3: $M$ is a supermartingale.</strong> Suppose that $a$ nulls with sign $+$ and $b$ with sign $-$ are still in, $a+b\ge1$, and that one of them drops out (if several have the same $|W_j|$, take them one at a time). Since the signs are independent fair coins, all arrangements of $a$ plus signs and $b$ minus signs are equally likely, so the one that leaves is a $+$ with probability $\frac a{a+b}$. If $b\ge1$, the mean of the new value is</p>
+$$\frac a{a+b}\cdot\frac{a-1}{1+b}+\frac b{a+b}\cdot\frac ab=\frac a{a+b}\Big[\frac{a-1}{1+b}+1\Big]=\frac a{a+b}\cdot\frac{a+b}{1+b}=\frac a{1+b}.$$
+<p>That is the old value. If $b=0$, a $+$ leaves for certain and $M$ goes from $a$ to $a-1$. So the conditional mean never rises. If no null drops out, $M$ does not change.</p>
+<p><strong>Step 4: stop.</strong> Stop at $\tau=\min(T,t_K)$, which is bounded. As $M\ge0$, $\mathbb E[M(T)\mathbf 1[T\lt\infty]]\le\mathbb EM(\tau)\le\mathbb EM(t_1)$. At $t_1$ all $m$ nulls with $W_j\ne0$ are still in, and $V^+(t_1)=B\sim\mathrm{Bin}(m,\frac12)$, $V^-(t_1)=m-B$. Therefore</p>
+$$\mathbb E\,\frac B{1+m-B}=\sum_{b=1}^m2^{-m}\binom mb\frac b{m-b+1}=\sum_{b=1}^m2^{-m}\binom m{b-1}=1-2^{-m}\le1.\tag{4}$$
+<p>Together with step 1, $\mathrm{FDR}\le q$. $\blacksquare$</p>
+<p><strong>What the "$+1$" does.</strong> Without it, the ratio $V^+/V^-$ has infinite mean, since $V^-$ can be $0$. The plain knockoff filter, with $\#\{W_j\le-t\}$ in the numerator of (3), selects more and controls only the modified quantity $\mathbb E\big[\frac{V}{|\hat S|+1/q}\big]\le q$. The $+1$ also has a visible consequence: knockoff+ selects <em>nothing or at least $1/q$ variables</em>. With $q=10\%$ it can never report nine discoveries, however strong they are.</p>
+<p><strong>Same skeleton as Storey's theorem.</strong> There, null p-values above $\lambda$ serve as the control group, and the binomial has success probability $\lambda$. Here the control group is made by hand, with probability $\frac12$.</p>
+
+<h3>Building knockoffs (CFJL §3; BC §2)</h3>
+<p>For $X\sim N(0,\Sigma)$, condition (i) concerns covariances only. Let $D=\mathrm{diag}(s_1,\dots,s_p)$ and ask that</p>
+$$(X,\tilde X)\sim N(0,G),\qquad G=\begin{pmatrix}\Sigma&\Sigma-D\\\Sigma-D&\Sigma\end{pmatrix}.\tag{5}$$
+<p>Off the diagonal $\Sigma-D$ equals $\Sigma$, so a swap of $X_j$ with $\tilde X_j$ leaves $G$ unchanged.</p>
+<div class="thm"><p><strong>Result (Gaussian knockoffs).</strong> $G$ is positive semidefinite if and only if $0\preceq D\preceq2\Sigma$. In that case, sampling $\tilde X$ given $X$ from</p>
+$$N\big(X-D\Sigma^{-1}X,\ 2D-D\Sigma^{-1}D\big)\tag{6}$$
+<p>gives a knockoff copy, for invertible $\Sigma$.</p></div>
+<p><strong>Idea.</strong> In the coordinates $X+\tilde X$ and $X-\tilde X$, $G$ becomes block diagonal with blocks $4\Sigma-2D$ and $2D$. This gives the condition. (6) is the usual formula for a conditional Gaussian law. For laws that are not Gaussian, CFJL give a sequential recipe: draw $\tilde X_j$ from the law of $X_j$ given $X_{-j}$ and $\tilde X_1,\dots,\tilde X_{j-1}$, for $j=1,\dots,p$. It is exact and usually hard to compute.</p>
+<p>The free parameter is $s$. For $\Sigma_{jj}=1$, $\mathrm{Corr}(X_j,\tilde X_j)=1-s_j$. If $s_j$ is near $0$ the fake is nearly identical to the original, and $W_j\approx0$ even for a strong signal. Validity is kept and power is gone. The usual advice is to make $s_j$ as large as possible, for example $s_j=\min(1,2\lambda_{\min}(\Sigma))$ for all $j$.</p>
+<p><strong>Fixed-X knockoffs.</strong> BC's original version treats $\mathbf X$ as fixed and assumes instead that $y=\mathbf X\beta+z$ with $z$ Gaussian and $n\ge2p$. It builds $\tilde{\mathbf X}$ by linear algebra so that the sample covariance has the shape (5). The sign-flip property holds, and the FDR proof is the one above. It assumes much about $Y\mid X$ and nothing about $X$. The model-X version does the reverse and allows $p\gt n$.</p>
+
+<h4>What the numbers look like</h4>
+<div class="ex"><p><strong>A small experiment.</strong> $n=500$, $p=100$, Gaussian $X$ with all correlations $\rho$, linear model with unit noise, 20 non-zero coefficients of size $5/\sqrt n=0.22$ at random positions, statistic (2) from the lasso $\min_b\frac1{2n}\|y-[\mathbf X,\tilde{\mathbf X}]b\|_2^2+\lambda\|b\|_1$ with the fixed penalty $\lambda=0.06$, knockoff+ at $q=20\%$, 400 repetitions (standard error of the FDR at most $0.008$). The numbers move with the penalty, the pattern does not.</p>
+<table><thead><tr><th>Design</th><th>Fakes</th><th>FDR</th><th>Power</th></tr></thead><tbody>
+<tr><td>$\rho=0$, random signs</td><td>knockoffs, $s=1$</td><td>0.18</td><td>0.99</td></tr>
+<tr><td>$\rho=0.3$, random signs</td><td>knockoffs, $s=0.7$</td><td>0.18</td><td>0.96</td></tr>
+<tr><td>$\rho=0.6$, random signs</td><td>knockoffs, $s=2\lambda_{\min}=0.8$</td><td>0.02</td><td>0.15</td></tr>
+<tr><td>$\rho=0.6$, random signs</td><td>knockoffs, $s=\lambda_{\min}=0.4$</td><td>0.14</td><td>0.72</td></tr>
+<tr><td>$\rho=0.9$, random signs</td><td>knockoffs, $s=\lambda_{\min}=0.1$</td><td>0.07</td><td>0.05</td></tr>
+<tr><td>$\rho=0.6$, equal signs</td><td>knockoffs, $s=0.4$</td><td>0.18</td><td>0.87</td></tr>
+<tr><td>$\rho=0.6$, equal signs</td><td>permuted rows</td><td>0.50</td><td>0.99</td></tr>
+<tr><td>$\rho=0.6$, equal signs</td><td>knockoffs built for $\rho=0$</td><td>0.46</td><td>0.98</td></tr>
+</tbody></table></div>
+<p>Three lessons. First, high correlation kills power, and it should: at $\rho=0.9$ the data can hardly tell the variables apart. Second, wrong fakes destroy the guarantee. Shuffled rows, or knockoffs from a model of $X$ that ignores the correlations, turn a 20% target into nearly 50%. (With random signs of the coefficients the same shuffled rows gave $0.17$. There the effects of the 20 signals largely cancel in the correlation of a null with $y$. A wrong construction can look fine in one design and fail in the next.)</p>
+<p>Third, the "make $s$ as large as possible" advice can fail badly. At $\rho=0.6$ and $s=2\lambda_{\min}$, $G$ is singular. For any two variables, $u=e_j-e_k$ gives $\mathrm{Var}\big((X_j+\tilde X_j)-(X_k+\tilde X_k)\big)=4u^T\Sigma u-2u^TDu=8(1-\rho)-8(1-\rho)=0$. So $X_j-X_k=\tilde X_k-\tilde X_j$ exactly, and a pair of signals with opposite signs is explained as well by the two fakes. Power falls from $0.72$ to $0.15$. There is a second problem. With exactly collinear columns the lasso solution need not be unique, and then the flip-sign property depends on which solution the solver returns: with the smaller penalty $\lambda=0.01$ this row gave an FDR of $0.27$, above the target, while $s=0.76$ gave $0.05$. <a href="https://arxiv.org/abs/2011.14625">Spector &amp; Janson</a> analyse this effect and propose to choose $s$ so that no variable can be reconstructed from the others and the knockoffs. The lower value $s=\lambda_{\min}$ in our table is a crude version of that.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p>Financial panels violate the assumptions in a predictable order.</p>
+<ul>
+<li><strong>The law of $X$ is not known.</strong> Fifty characteristics with heavy tails and changing correlations are not $N(0,\Sigma)$ with $\Sigma$ given. <a href="https://arxiv.org/abs/1801.03896">Barber, Candès &amp; Samworth</a> study what an estimated law costs in FDR. Transforming each characteristic to normal scores within a date helps the margins, not the dependence.</li>
+<li><strong>Rows are not independent.</strong> Stocks on the same date share shocks, and slow characteristics such as value hardly change from month to month. The lemma then fails at the step "independent rows". <a href="https://arxiv.org/abs/2112.09851">Chi, Fan, Ing &amp; Lv</a> give asymptotic guarantees for time series by subsampling. In a panel, the number of dates is a better measure of sample size than the number of stock-months.</li>
+<li><strong>Near-duplicates.</strong> Three versions of momentum are each almost a conditional null. The filter may drop all three. Group the versions first, and ask which <em>group</em> matters.</li>
+<li><strong>Randomness.</strong> $\tilde{\mathbf X}$ is random, so two runs on the same data give two lists. Fix the seed in advance. A later lesson shows how e-values combine several runs.</li>
+</ul>
+<p>The part that travels well is the control-group idea: add fakes that <em>respect the correlation structure</em> to a selection pipeline, and see how many it picks. If you cannot build such fakes, a list of variables chosen by the lasso has no error rate attached, and it is better to say so.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The null is conditional: $Y\perp X_j\mid X_{-j}$. Model-X methods assume the law of $X$ and nothing about $Y\mid X$.</li>
+<li>The CRT redraws one column from its conditional law. Exchangeability gives a valid p-value for any statistic, at the cost of many refits.</li>
+<li>Knockoffs may be swapped with their originals without changing the joint law. For nulls this stays true with $Y$ included, so null signs are fair coins.</li>
+<li>Knockoff+ stops at the first threshold where $(1+\#\text{negatives})/\#\text{positives}\le q$. The FDR proof is a supermartingale, a stopping time and a binomial identity.</li>
+<li>Knockoff+ reports nothing or at least $1/q$ variables.</li>
+<li>Fakes with the wrong dependence give an FDR far above the target. Fakes that are too close to the originals, or that allow reconstruction, give no power.</li>
+</ul>

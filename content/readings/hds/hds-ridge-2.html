@@ -1,0 +1,109 @@
+<p>This lesson covers Hastie, Montanari, Rosset &amp; Tibshirani (HMRT), <a href="https://arxiv.org/abs/1903.08560"><em>Surprises in high-dimensional ridgeless least squares interpolation</em></a>, §5.1-5.3, then §4 with Appendix C.3-C.4, then §5.4. Section 4 comes before §5.4 because the latent space model uses its result.</p>
+<p><strong>The question.</strong> In the previous lesson every signal variable was in the regression. The best number of variables was then as small as possible. In practice the true predictors are unknown, and a new variable does two things: it brings signal that was missing, and it adds a coefficient to estimate. When does the first effect win, so that $p\gt n$ is the right choice?</p>
+<p><strong>Reminder.</strong> $R_X$ is the squared error around the best forecast, given the design. For isotropic features, signal $r^2$ and noise $\sigma^2$, min-norm least squares has limiting risk $\sigma^2\frac\gamma{1-\gamma}$ for $\gamma\lt1$ and $r^2(1-\frac1\gamma)+\frac{\sigma^2}{\gamma-1}$ for $\gamma\gt1$.</p>
+
+<h3>A model with missing variables (§5.1)</h3>
+<p>Let $y_i=x_i^T\beta+w_i^T\theta+\varepsilon_i$ with $x_i\in\mathbf R^p$ observed and $w_i\in\mathbf R^q$ not. The pairs $(x_i,w_i)$ are independent over $i$ with mean zero, and independent of $\varepsilon_i$. We regress $y$ on $X$ only. The benchmark is the forecast of someone who sees everything, $\mathbb E(y_0\mid x_0,w_0)=x_0^T\beta+w_0^T\theta$:</p>
+$$R_X(\hat\beta;\beta,\theta)=\mathbb E\big[(x_0^T\hat\beta-x_0^T\beta-w_0^T\theta)^2\mid X\big].$$
+<div class="thm"><p><strong>Lemma 2 (two sources of error).</strong> For any estimator $\hat\beta$ that is computed from the training data,</p>
+$$R_X=\underbrace{\mathbb E\big[(x_0^T\hat\beta-\mathbb E(y_0\mid x_0))^2\mid X\big]}_{R_X^\ast}+\underbrace{\mathbb E\big[(\mathbb E(y_0\mid x_0)-\mathbb E(y_0\mid x_0,w_0))^2\big]}_{M}.$$</div>
+<p><em>Proof.</em> Write the error as $A+D$ with $A=x_0^T\hat\beta-\mathbb E(y_0\mid x_0)$ and $D=\mathbb E(y_0\mid x_0)-\mathbb E(y_0\mid x_0,w_0)$. By the tower property $\mathbb E(D\mid x_0)=0$. Given $x_0$ and the training data, $A$ is a constant, and $D$ does not depend on the training data. So $\mathbb E[AD\mid X]=0$, and the square splits. $\blacksquare$</p>
+<p>$M$ is the <strong>misspecification bias</strong>. No estimator based on $x$ can remove it. $R_X^\ast$ is an ordinary regression risk with a new target, the best forecast from $x$ alone.</p>
+<p><strong>Gaussian case (HMRT Remark 2).</strong> If $(x,w)$ is jointly Gaussian with covariance blocks $\Sigma_x,\Sigma_{xw},\Sigma_w$, then $w=\Sigma_{wx}\Sigma_x^{-1}x+e$ with $e$ independent of $x$ and of covariance $\Sigma_{w\mid x}=\Sigma_w-\Sigma_{wx}\Sigma_x^{-1}\Sigma_{xw}$. Insert this in the model:</p>
+$$y=x^T\tilde\beta+\tilde\varepsilon,\qquad\tilde\beta=\beta+\Sigma_x^{-1}\Sigma_{xw}\theta,\qquad\operatorname{Var}\tilde\varepsilon=\sigma^2+\theta^T\Sigma_{w\mid x}\theta,\qquad M=\theta^T\Sigma_{w\mid x}\theta.\tag{1}$$
+<p>So leaving out variables gives another correct linear model, with <em>different coefficients</em> and <em>more noise</em>. The new noise is independent of $x$ because uncorrelated Gaussians are independent. For other laws it is only uncorrelated, and its variance may depend on $x$. The previous lesson assumed that it does not.</p>
+
+<h3>Independent features (§5.2)</h3>
+<p>Let all entries of $(x,w)$ be independent with variance $1$. Then $w^T\theta$ is independent of $x$ and acts as extra noise. Let $r^2=\|\beta\|^2+\|\theta\|^2$ be the total signal and $\kappa=\|\beta\|^2/r^2$ the share of it that we observe. The substitution is</p>
+$$r^2\to\kappa r^2,\qquad\sigma^2\to\sigma^2+(1-\kappa)r^2,\qquad M=(1-\kappa)r^2.\tag{2}$$
+<div class="thm"><p><strong>Theorem 4.</strong> Under the assumptions of the previous lesson's Theorem 1 for $x$, with $(x,w)$ having independent entries, $\|\beta\|^2=\kappa r^2$, $\|\theta\|^2=(1-\kappa)r^2$ and $p/n\to\gamma\ne1$, in probability</p>
+$$R_X\to\begin{cases}(1-\kappa)r^2+\big[(1-\kappa)r^2+\sigma^2\big]\dfrac\gamma{1-\gamma},&\gamma\lt1,\\[2ex](1-\kappa)r^2+\kappa r^2\Big(1-\dfrac1\gamma\Big)+\big[(1-\kappa)r^2+\sigma^2\big]\dfrac1{\gamma-1},&\gamma\gt1.\end{cases}\tag{3}$$</div>
+<p><em>Proof.</em> $\delta_i=w_i^T\theta+\varepsilon_i$ is independent of $x_i$, with mean zero and variance $\sigma^2+(1-\kappa)r^2$. So $y=X\beta+\delta$ satisfies the assumptions of the previous lesson, which gives the limit of $R_X^\ast$. Add $M=\mathbb E(w_0^T\theta)^2$ by Lemma 2. $\blacksquare$</p>
+<p>(HMRT state the result almost surely and assume a moment of order $8+\eta$. The proof above needs only what the previous lesson's Theorem 1 needs, because the conditional risk formula uses nothing of the noise $\delta$ beyond its mean and variance.)</p>
+<p>The number $q$ of missing variables plays no role. Only their total signal does. There are four pieces: the missing signal, the bias from interpolation, the variance due to missing signal, and the variance due to noise.</p>
+<p><strong>A limit to what misspecification can do.</strong> For $\gamma\gt1$ compare (3) with the null risk $r^2$:</p>
+$$R-r^2=-\frac{\kappa r^2}\gamma+\frac{(1-\kappa)r^2+\sigma^2}{\gamma-1}\ \ge\ -\frac{r^2}\gamma+\frac{\sigma^2}{\gamma-1}.$$
+<p>The inequality holds because the left side decreases in $\kappa$, and the right side is its value at $\kappa=1$. If $\mathrm{SNR}=r^2/\sigma^2\le1$, the right side is positive, since $\frac{\sigma^2}{\gamma-1}\gt\frac{\sigma^2}\gamma\ge\frac{r^2}\gamma$. (HMRT state this for the example of the next section only. For a general $\kappa$ it is this lesson's remark.) So <em>with isotropic features and SNR at most 1, interpolation never beats the zero forecast in mean squared error, whatever variables are added</em>. The case where $p\gt n$ is best needs strong signal, or one of the other ingredients below: correlated features, or explicit shrinkage.</p>
+
+<h3>Signal that arrives slowly (§5.3)</h3>
+<p>Suppose variables are added in a fixed order and the missing share decays like a power, $1-\kappa(\gamma)=(1+\gamma)^{-a}$. Insert this in (3) and call the result $R_a(\gamma)$.</p>
+<ol>
+<li><em>On $(0,1)$.</em> Multiply $R_a-r^2$ by $(1-\gamma)/r^2$. The risk is below the null risk exactly when $f(\gamma)=(1+\gamma)^{-a}+(1+\frac1{\mathrm{SNR}})\gamma-1\lt0$. The function is convex with $f(0)=0$ and $f'(0)=1+\frac1{\mathrm{SNR}}-a$. So least squares can beat the zero forecast only if $a\gt1+\frac1{\mathrm{SNR}}$. The signal must arrive quickly. Then it does so up to the unique zero $\gamma_0$ of $f$, which is below $\frac{\mathrm{SNR}}{\mathrm{SNR}+1}$, because $f$ is positive there.</li>
+<li><em>On $(1,\infty)$ with $\mathrm{SNR}\le1$.</em> The risk stays above the null risk, by the limit just proved.</li>
+<li><em>On $(1,\infty)$ with $\mathrm{SNR}\gt1$.</em> Multiply $R_a-r^2$ by $\gamma(\gamma-1)/r^2$. The risk is below the null risk when
+$$(1+\gamma)^{-a}(2\gamma-1)+1-\Big(1-\frac1{\mathrm{SNR}}\Big)\gamma\lt0,$$
+which holds for all <em>large</em> $\gamma$, for every $a\gt0$: the left side tends to $-\infty$. So the risk is below the null risk for $\gamma\gt\gamma_0$, the zero of this function beyond $\frac{\mathrm{SNR}}{\mathrm{SNR}-1}$. (In arXiv version 5, item 3 of HMRT's list reads "if and only if $\gamma\lt\gamma_0$". It must be $\gamma\gt\gamma_0$, as their next sentence also implies: the risk is above the null risk on $(1,\frac{\mathrm{SNR}}{\mathrm{SNR}-1})$. For $\mathrm{SNR}=5$, $a=2$ the zero is $\gamma_0=1.66$; ten per cent below it $R_a-r^2=0.84$, ten per cent above it $-0.43$.)</li>
+<li><em>Consequence.</em> If $\mathrm{SNR}\gt1$ and $a\le1+\frac1{\mathrm{SNR}}$, the risk is never below $r^2$ for $\gamma\lt1$ but is below it for large $\gamma$. So the <em>global</em> minimum lies at $\gamma\gt1$: more parameters than observations is optimal for least squares. This condition is sufficient, not necessary.</li>
+</ol>
+<div class="ex"><p><strong>Numbers.</strong> $r^2=5$, $\sigma^2=1$. The minimum of $R_a$ over each side, from the formula:</p>
+<table><thead><tr><th>$a$</th><th>Best on $\gamma\lt1$</th><th>Best on $\gamma\gt1$</th></tr></thead><tbody>
+<tr><td>1</td><td>null risk 5, reached as $\gamma\to0$</td><td>4.62 at $\gamma=5.3$</td></tr>
+<tr><td>2</td><td>4.59 at $\gamma=0.21$</td><td>4.09 at $\gamma=2.8$</td></tr>
+<tr><td>5</td><td>2.22 at $\gamma=0.41$</td><td>3.52 at $\gamma=1.9$</td></tr>
+</tbody></table>
+<p>With $a=2$ the optimum is beyond $1$ although $a\gt1+\frac15$. With $a=5$ the signal comes early, and a small model is much better. Simulated risks at $n=200$, $a=2$, 400 samples: $5.48$, $4.34$, $4.09$ for $\gamma=0.5,2,3$, against $5.44$, $4.33$, $4.09$ from (3). The gap at $\gamma=0.5$ is the finite-sample factor $\frac p{n-p-1}$ in place of $\frac\gamma{1-\gamma}$, which gives $5.48$.</p></div>
+<p><strong>The picture.</strong> HMRT's Figure 4 shows these curves. On the left each has at most a shallow dip, at $\gamma=1$ all explode, and on the right there is a second valley. For small $a$ the right valley is the deeper one.</p>
+
+<h3>Correlated features (§4)</h3>
+<p>Now the model is well specified again, but $x=\Sigma^{1/2}z$ with a general $\Sigma=\sum_is_iv_iv_i^T$. For $\gamma\lt1$ the previous lesson showed that $\Sigma$ does not matter. For $\gamma\gt1$ it does, in two ways: through its eigenvalues, with empirical distribution $H$, and through the position of $\beta$, described by</p>
+$$G=\frac1{\|\beta\|^2}\sum_i(v_i^T\beta)^2\,\delta_{s_i}.$$
+<p>$G$ tells how the signal is distributed over the eigenvalues. It equals $H$ if the signal has no relation to the principal components, and it sits on the largest eigenvalues if the leading components carry the signal.</p>
+<p><strong>One number to solve for.</strong> The MP lesson derived the companion transform $\underline g(z)$ of $\frac1nXX^T$ for general $\Sigma$ through $z=\frac1{\underline g}+\gamma\int\frac{\tau H(d\tau)}{1-\tau\underline g}$. At $z=-\lambda$ put $v=-\underline g(-\lambda)=\lim\frac1n\operatorname{tr}(\frac1nXX^T+\lambda)^{-1}\gt0$. Then</p>
+$$\frac1v=\lambda+\gamma\int\frac{s\,H(ds)}{1+sv}.\tag{4}$$
+<p>For $\gamma\gt1$ and $\lambda\to0$, multiply by $v$ and divide by $\gamma$: $\frac1\gamma=\int\frac{sv}{1+sv}H(ds)$, that is</p>
+$$1-\frac1\gamma=\int\frac{H(ds)}{1+vs}.\tag{5}$$
+<p>This is HMRT's equation (10), with their $c_0$ equal to $v/\gamma$. The right side falls from $1$ to $0$ in $v$, so there is exactly one solution. For $\Sigma=I$ it gives $v=\frac1{\gamma-1}$. (So $c_0=\frac1{\gamma(\gamma-1)}$. After their Corollary 2, HMRT print the reciprocal, $c_0=\gamma(\gamma-1)$. Their own bias $\frac{r^2}{c_0\gamma^2}=r^2(1-\frac1\gamma)$ requires $c_0=\frac1{\gamma(\gamma-1)}$, and at $\gamma=2$ their equation (10) is solved by $c_0=0.5$, not $2$.)</p>
+<div class="thm"><p><strong>Theorem 2 (stated, for $\gamma\gt1$).</strong> Let $z$ have independent entries with mean $0$, variance $1$ and all moments bounded, let the eigenvalues of $\Sigma$ lie in $[\frac1M,M]$, and let $1+\frac1M\le p/n=\gamma\le M$. With $v$ from (5), up to errors that vanish as $n\to\infty$,</p>
+$$V_X\approx\mathscr V=\sigma^2v\,\frac{\int\frac{s^2}{(1+vs)^2}H(ds)}{\int\frac s{(1+vs)^2}H(ds)},\qquad B_X\approx\mathscr B=\|\beta\|^2\Big(1+\frac{\mathscr V}{\sigma^2}\Big)\int\frac{s\,G(ds)}{(1+vs)^2}.\tag{6}$$</div>
+<p>(In arXiv version 5, HMRT's (12) is printed with the factor $\gamma$ where $v=\gamma c_0$ should stand. Their (11), their special case (32) and their value $\frac1{\gamma-1}$ for $\Sigma=I$ all have $\gamma c_0$. For $H$ with half its mass at $1$ and half at $4$, $\gamma=2$, $\sigma^2=1$, one finds $v=0.5$. The printed formula gives $5.0$, (6) gives $1.25$, and a simulation with $n=400$, 200 samples, gave $1.253$.) In HMRT the errors are at most $Cn^{-1/7}$ with probability $1-Cn^{-D}$, with $C$ depending on $M$ and $D$ only. Their Theorem 3 gives an almost sure limit under identically distributed entries with a moment of order $4+\delta$, when $H$ and $G$ converge.</p>
+<p><em>Idea of the proof.</em> Work with ridge at a small $\lambda$. The random matrix $\lambda(\hat\Sigma+\lambda)^{-1}$ behaves, inside traces and quadratic forms with fixed vectors, like the fixed matrix $(I+v\Sigma)^{-1}$. For $\Sigma=I$ this is step 1 of the previous proof: all diagonal entries are close to one number, and the off-diagonal part averages out. The risk contains products of two resolvents with $\Sigma$ between them. These are derivatives, for example $\lambda^2\beta^T(\hat\Sigma+\lambda)^{-1}\Sigma(\hat\Sigma+\lambda)^{-1}\beta=-\lambda^2\frac d{d\tau}\beta^T(\hat\Sigma+\lambda+\tau\Sigma)^{-1}\beta$ at $\tau=0$. The derivative also hits $v$. That is where the common factor $1+\mathscr V/\sigma^2$ comes from. Finally $\lambda\to0$, for which the smallest nonzero eigenvalue of $\hat\Sigma$ must stay away from $0$.</p>
+<p>The two parts of (6) combine into one line for the total error in forecasting $y_0$. (This form is not printed in HMRT. It follows from (5) and (6): with $I_k=\int\frac{s^k}{(1+vs)^2}H(ds)$, (5) says $\gamma v(I_1+vI_2)=1$, so $1+\frac{\mathscr V}{\sigma^2}=\frac{I_1+vI_2}{I_1}=\frac1{\gamma vI_1}$.)</p>
+$$\sigma^2+R\ \approx\ \Big(1+\frac{\mathscr V}{\sigma^2}\Big)\Big(\sigma^2+\sum_i\frac{s_i(v_i^T\beta)^2}{(1+vs_i)^2}\Big).\tag{7}$$
+<p>The sum is the signal left over after shrinking each principal component by the factor $\frac{vs}{1+vs}$. So min-norm regression acts on the population like a <strong>ridge regression with penalty $1/v$</strong>, although no penalty was imposed. The first factor is the price of finite data.</p>
+<p><strong>What fails without the assumptions.</strong> If many eigenvalues of $\Sigma$ are close to zero, the smallest nonzero eigenvalue of $\hat\Sigma$ may be too, and the limit $\lambda\to0$ is not controlled. A few very large eigenvalues, such as a market factor, violate the bound $M$. The formulas often survive, as in the equicorrelated example below, but this needs a separate argument. If the rows of $X$ are dependent over time, $H$ alone no longer determines the answer.</p>
+
+<h4>When the signal is spread evenly (§4.2)</h4>
+<div class="thm"><p><strong>Corollary 2.</strong> If $G=H$, then $\mathscr B=\dfrac{r^2}{\gamma v}$.</p></div>
+<p><em>Proof.</em> Let $I_k=\int\frac{s^k}{(1+vs)^2}H(ds)$. By (6), $\mathscr B/r^2=(1+v\frac{I_2}{I_1})I_1=I_1+vI_2=\int\frac{s}{1+vs}H(ds)=\frac1v\int\frac{vs}{1+vs}H(ds)=\frac1{\gamma v}$ by (5). $\blacksquare$</p>
+<div class="ex"><p><strong>Equicorrelated features (App. C.4).</strong> All variances are $1$ and all correlations $\rho$. One eigenvalue is $1+(p-1)\rho$, all others are $1-\rho$, so $H=\delta_{1-\rho}$. From (5), $v=\frac1{(1-\rho)(\gamma-1)}$, and</p>
+$$R\to r^2(1-\rho)\Big(1-\frac1\gamma\Big)+\frac{\sigma^2}{\gamma-1}.$$
+<p>The variance is as before and the bias is smaller by $1-\rho$. The common factor is learned for free and what is left has variance $1-\rho$. This is for $\beta$ in a random direction. Simulation with $\rho=0.5$, $\gamma=2$, $r^2=5$, $n=200$, 300 samples: bias $1.26$ and variance $1.01$, against $1.25$ and $1$. The largest eigenvalue grows with $p$, so Theorem 2 does not cover this case as stated. HMRT note this and say that the rank-one part can be treated separately.</p></div>
+<h4>The length of the estimate (§4.3)</h4>
+<p>For $\gamma\gt1$, $\mathbb E(\|\hat\beta\|^2\mid X)\to\|\beta\|^2\int\frac{vs}{1+vs}G(ds)+v\sigma^2$. (HMRT's (18) is printed without the factor $\|\beta\|^2$, which is needed unless $r=1$. In the two-eigenvalue example above with $\|\beta\|=1$ the formula gives $0.5+0.5=1.00$, and the simulation gave $1.00$.) So $v\sigma^2$ is the squared length that comes from fitting noise.</p>
+
+<h3>A latent space model (§5.4)</h3>
+<p>Here is the case that resembles large feature sets built from a few inputs. A response depends on $d$ hidden factors, and we observe $p\gg d$ noisy mixtures of them:</p>
+$$y=\theta^Tz+\xi,\qquad x_j=w_j^Tz+u_j\ \ (j\le p),\qquad z\sim N(0,I_d),\ u_j\sim N(0,1),\ \xi\sim N(0,\sigma_\xi^2),\tag{8}$$
+<p>all independent. Let $W$ have rows $w_j^T$.</p>
+<div class="thm"><p><strong>Reduction to a linear model.</strong> $x\sim N(0,\Sigma)$ and $y=\beta^Tx+\varepsilon$ with $\varepsilon$ independent of $x$, where</p>
+$$\Sigma=I+WW^T,\qquad\beta=W(I+W^TW)^{-1}\theta,\qquad\operatorname{Var}\varepsilon=\sigma_\xi^2+\theta^T(I+W^TW)^{-1}\theta.$$</div>
+<p><em>Proof.</em> $(x,y)$ is Gaussian with $\operatorname{Cov}(x)=I+WW^T$ and $\operatorname{Cov}(x,y)=W\theta$. The regression coefficient is $\Sigma^{-1}W\theta$. From $(I+WW^T)W=W(I+W^TW)$ we get $\Sigma^{-1}W=W(I+W^TW)^{-1}$. The residual variance is $\sigma_\xi^2+\theta^T\theta-\theta^TW^TW(I+W^TW)^{-1}\theta$, which is the stated value. $\blacksquare$</p>
+<p>The vector $\beta$ lies in the span of the columns of $W$, that is, on the <em>top</em> eigenvectors of $\Sigma$. Take rows of unit length and $W^TW=\frac pdI$ for simplicity, and $\psi=d/p$. Then $\Sigma$ has $d$ eigenvalues $1+\frac1\psi$ and $p-d$ eigenvalues $1$, $G$ is a point mass at $1+\frac1\psi$, $\|\beta\|^2=\frac{\psi\|\theta\|^2}{(1+\psi)^2}$, and the noise is $\sigma^2=\sigma_\xi^2+\frac{\psi\|\theta\|^2}{1+\psi}$. Insert in (5) and (6) to get HMRT's Corollary 4. (Two misprints in version 5: the corollary has $\psi\in(1,\infty)$ where $\psi=d/p\in(0,1)$ is meant, and the constraint in their (25) should read $ZW^Tb+Ub=y$, not $=0$. The formulas are for $\gamma\gt1$. For $\gamma\lt1$ use $\sigma^2\frac\gamma{1-\gamma}$.)</p>
+<div class="ex"><p><strong>Numbers.</strong> $d=20$ factors, $n=400$, $\|\theta\|=1$, $\sigma_\xi=0.5$. "Excess error" is the total error beyond $\sigma_\xi^2$, that is, $R$ plus the part $\frac{\psi}{1+\psi}$ of the signal that $x$ cannot reveal.</p>
+<table><thead><tr><th>$\gamma=p/400$</th><th>$R$, theory</th><th>$R$, simulated (200 samples)</th><th>Excess error, theory</th></tr></thead><tbody>
+<tr><td>0.25</td><td>0.139</td><td>0.139</td><td>0.306</td></tr>
+<tr><td>0.5</td><td>0.341</td><td>0.343</td><td>0.432</td></tr>
+<tr><td>1.1</td><td>2.95</td><td>3.02</td><td>2.99</td></tr>
+<tr><td>2</td><td>0.289</td><td>0.289</td><td>0.313</td></tr>
+<tr><td>4</td><td>0.102</td><td>0.102</td><td>0.114</td></tr>
+<tr><td>10</td><td>0.043</td><td>0.043 (60 samples)</td><td>0.048</td></tr>
+<tr><td>25</td><td>0.025</td><td>-</td><td>0.027</td></tr>
+</tbody></table>
+<p>(The simulated value is the conditional risk of each sample, computed exactly from $X$ and averaged. For $\gamma\lt1$ the theory column is $\sigma^2\frac\gamma{1-\gamma}$.) The error decreases throughout $\gamma\gt1$, and its best value is far out. For comparison, a regression on the 20 hidden factors themselves would have excess error $0.25\cdot\frac{20}{379}=0.013$.</p></div>
+<p><strong>Why more is better here.</strong> Each new column is another noisy measurement of the same 20 factors. With many columns the noise averages out, and the regression on $x$ approaches the regression on $z$. The dimension that matters is $d=20$, not $p=10\,000$. The other $p-d$ directions carry no signal, and because they are numerous they act like a ridge penalty on the 20 useful ones.</p>
+<p>So three mechanisms can put the best $p$ beyond $n$: missing signal with high SNR, many proxies for few factors, and (next lesson) an explicit penalty. They have different fingerprints. In the first, new variables carry <em>new</em> information. In the second they repeat old information, and $\hat\Sigma$ has a few large eigenvalues.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p>A library of 500 stock signals looks like model (8) more than like independent features: many versions of value, momentum, quality. Two consequences.</p>
+<p><strong>The tenth version of a signal is not useless.</strong> Standard advice is to keep the best version and drop the rest. In (8) each version is a separate noisy reading of the same factor. Averaging versions, or a well-penalised regression on all of them, beats selection, as long as their noises are not shared. (Unpenalised regression is another matter: in the table it gets worse until $p$ passes $n$.) If all versions use the same accounting item with the same error, that error does not average out.</p>
+<p><strong>Adding a truly new signal is different.</strong> For independent signals at return-like SNR, the limit after Theorem 4 says that unpenalised interpolation does not beat zero, no matter how much is added. So a rising performance curve in the number of features should be explained before it is believed. Ask which mechanism is at work. Look at the eigenvalues of the feature covariance: a few large ones point to proxies. Then test whether a regression on those few components does as well. If it does, the many features were an expensive way to compute principal components.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Omitted variables cost twice: the missing signal $M$, and more noise in the regression. For Gaussian data the short model is again linear, with $\tilde\beta=\beta+\Sigma_x^{-1}\Sigma_{xw}\theta$.</li>
+<li>Independent features: replace $r^2\to\kappa r^2$, $\sigma^2\to\sigma^2+(1-\kappa)r^2$ and add $(1-\kappa)r^2$.</li>
+<li>The global minimum of the ridgeless risk can lie at $\gamma\gt1$ if SNR exceeds $1$ and signal arrives slowly. With SNR at most $1$ it cannot beat the null forecast there.</li>
+<li>General $\Sigma$: solve $1-\frac1\gamma=\int\frac{H(ds)}{1+vs}$. Min-norm regression behaves like population ridge with penalty $1/v$, inflated by $1+\mathscr V/\sigma^2$.</li>
+<li>If many features are noisy copies of a few factors, the risk keeps falling in $p$. The relevant dimension is the number of factors.</li>
+</ul>

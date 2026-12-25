@@ -1,0 +1,111 @@
+<p>This lesson covers <a href="https://arxiv.org/abs/1608.00060">DML</a> (Chernozhukov et al.; page numbers are those of arXiv version 7, November 2024), §2.1, §2.2 and the scores of §4.1. Companions: <a href="https://causalml-book.org/chapters/CausalML_chap_4.pdf">chapter 4</a>, §4.3, and <a href="https://causalml-book.org/chapters/CausalML_chap_9.pdf">chapter 9</a>, §9.4 and Appendix 9.B, of the book <em>Applied Causal Inference Powered by ML and AI</em>. The exact bias formulas and the shrinkage example are our additions.</p>
+<p><strong>Notation.</strong> $W=(Y,D,X)$ is one observation. The partially linear model of the previous lesson is $Y=D\theta_0+g_0(X)+U$, $D=m_0(X)+V$ with $\mathbb E[U\mid X,D]=0$ and $\mathbb E[V\mid X]=0$. $\ell_0(X)=\mathbb E[Y\mid X]=\theta_0m_0(X)+g_0(X)$. $\|h\|^2=\mathbb E\,h(X)^2$.</p>
+
+<h3>Moment conditions and the Gateaux derivative (§2.1)</h3>
+<p>Many estimators solve an equation "average of a score $=0$". Let $\theta$ be the target and $\eta$ the nuisance parameter, an element of a convex set $T$ of functions or vectors. The truth satisfies</p>
+$$\mathbb E\,\psi(W;\theta_0,\eta_0)=0.\tag{1}$$
+<p>We plug in an estimate $\hat\eta$ and solve for $\theta$. What does the error $\hat\eta-\eta_0$ do to the equation? Move from $\eta_0$ towards $\eta$ along a straight line and look at the slope at the start.</p>
+<div class="thm"><p><strong>Definition (pathwise or Gateaux derivative).</strong> For $\eta\in T$ and $r\in[0,1)$ let $\eta_r=\eta_0+r(\eta-\eta_0)$. The derivative in the direction $\eta-\eta_0$ is</p>
+$$\partial_\eta\mathbb E\psi(W;\theta_0,\eta_0)[\eta-\eta_0]=\frac{\partial}{\partial r}\,\mathbb E\,\psi(W;\theta_0,\eta_r)\Big|_{r=0}.\tag{2}$$</div>
+<div class="thm"><p><strong>Definition 2.1 (Neyman orthogonality).</strong> The score $\psi$ is orthogonal at $(\theta_0,\eta_0)$ with respect to a set $\mathcal T_N\subset T$ if (1) holds, the derivative of $r\mapsto\mathbb E\psi(W;\theta_0,\eta_r)$ exists for all $r\in[0,1)$, and (2) is zero for every $\eta\in\mathcal T_N$.</p></div>
+<p>$\mathcal T_N$ is the set in which the estimate $\hat\eta$ lies with high probability. DML's Definition 2.2 also allows a derivative that is only small, $o(N^{-1/2})$.</p>
+<p>Three points about the definition. It is a statement about <em>expectations</em>; the score of a single observation does react to $\eta$. It is a statement at the <em>true</em> parameters. And it concerns the <em>first</em> derivative only, so an error of size $\epsilon$ in $\eta$ still moves the equation by something of order $\epsilon^2$.</p>
+<p><strong>Everyday example.</strong> Let $f$ be smooth with its maximum at $x_0$. A small mistake in $x$ hardly changes $f(x)$, since $f'(x_0)=0$. An orthogonal score is flat in the nuisance parameter in the same sense.</p>
+
+<h3>The naive score is not orthogonal</h3>
+<p>The naive estimator of the previous lesson solves $\frac1n\sum_iD_i(Y_i-D_i\theta-\hat g(X_i))=0$. Its score is</p>
+$$\varphi(W;\theta,g)=D\,\big(Y-D\theta-g(X)\big).\tag{3}$$
+<div class="thm"><p><strong>Result.</strong> For $\Delta=g-g_0$ with $\|\Delta\|\lt\infty$, $\ \partial_g\mathbb E\varphi(W;\theta_0,g_0)[\Delta]=-\mathbb E[m_0(X)\Delta(X)]$. The score is orthogonal with respect to all square-integrable $g$ if and only if $m_0(X)=0$ almost surely.</p></div>
+<p><em>Proof.</em> At $\theta_0$ and $g_0+r\Delta$ the bracket is $U-r\Delta(X)$. So $\mathbb E\varphi=\mathbb E[DU]-r\,\mathbb E[D\Delta(X)]=-r\,\mathbb E[m_0(X)\Delta(X)]$, because $\mathbb E[U\mid X,D]=0$ and $\mathbb E[D\mid X]=m_0(X)$. This is linear in $r$ with the stated slope. If $m_0=0$ the slope is zero for every $\Delta$. If not, $\Delta=m_0$ gives $-\|m_0\|^2\lt0$. $\blacksquare$</p>
+<p>The slope is the leading term of the bias found in the previous lesson, divided by the Jacobian $\mathbb E D^2$. The function is linear in $r$, so the first derivative is the whole story here.</p>
+
+<h3>The residual-on-residual score is orthogonal (§4.1)</h3>
+<p>The estimator that regresses residuals on residuals solves $\frac1n\sum_i\psi(W_i;\theta,\hat\eta)=0$ with</p>
+$$\psi(W;\theta,\eta)=\big\{Y-\ell(X)-\theta\,(D-m(X))\big\}\,\big(D-m(X)\big),\qquad\eta=(\ell,m),\quad\eta_0=(\ell_0,m_0).\tag{4}$$
+<div class="thm"><p><strong>Theorem (orthogonality of the residual-on-residual score).</strong> Let $U,V$ have finite second moments. For all square-integrable $\ell,m$, with $\Delta_\ell=\ell-\ell_0$, $\Delta_m=m-m_0$ and every $r$,</p>
+$$\mathbb E\,\psi(W;\theta_0,\eta_r)=r^2\,\mathbb E\big[\Delta_m(X)\,\big(\Delta_\ell(X)-\theta_0\Delta_m(X)\big)\big].\tag{5}$$
+<p>So (1) holds, and the Gateaux derivative at $r=0$ is zero in every direction.</p></div>
+<p><em>Proof.</em> <strong>Step 1: residuals along the path.</strong> $D-m_0-r\Delta_m=V-r\Delta_m$. And since $Y-\ell_0=\theta_0V+U$,</p>
+$$Y-\ell_0-r\Delta_\ell-\theta_0(V-r\Delta_m)=U-r\,(\Delta_\ell-\theta_0\Delta_m)=:U-r\,h(X).$$
+<p><strong>Step 2: multiply out.</strong></p>
+$$\psi(W;\theta_0,\eta_r)=(U-rh)(V-r\Delta_m)=UV-r\,U\Delta_m-r\,Vh+r^2\,h\,\Delta_m.\tag{6}$$
+<p><strong>Step 3: take expectations by conditioning.</strong> The four expectations exist by Cauchy-Schwarz.</p>
+<ul>
+<li>$\mathbb E[UV]=\mathbb E\big[V\,\mathbb E[U\mid X,D]\big]=0$, since $V$ is a function of $(X,D)$.</li>
+<li>$\mathbb E[U\Delta_m(X)]=\mathbb E\big[\Delta_m(X)\,\mathbb E[U\mid X]\big]=0$.</li>
+<li>$\mathbb E[Vh(X)]=\mathbb E\big[h(X)\,\mathbb E[V\mid X]\big]=0$.</li>
+</ul>
+<p>Only $r^2\,\mathbb E[h\Delta_m]$ remains, which is (5). Its derivative $2r\,\mathbb E[h\Delta_m]$ is zero at $r=0$. $\blacksquare$</p>
+<p>That is the proof to know by heart: write both residuals along the path, multiply, and use that $U$ and $V$ have mean zero given $X$.</p>
+<p><strong>What was used.</strong> Only $\mathbb E[U\mid X]=0$, $\mathbb E[V\mid X]=0$ and $\mathbb E[UV]=0$. These hold even if the partially linear model is false, when $\theta_0$ is <em>defined</em> as $\mathbb E[(Y-\ell_0)V]/\mathbb E V^2$ and $U:=Y-\ell_0-\theta_0V$. This is Remark 9.2.2 of the book: the method then estimates the best linear prediction of one residual by the other. The orthogonality survives; the interpretation of $\theta_0$ as a constant effect does not.</p>
+<p><strong>What breaks it.</strong> $\ell_0$ and $m_0$ must be conditional means. If $\hat\ell$, $\hat m$ aim at best <em>linear</em> predictions while the truth is not linear, the residual $V$ is uncorrelated with linear functions of $X$ only. The expectations in Step 3 vanish for linear $\Delta_\ell,\Delta_m$ and not for others. The score is then orthogonal within the linear class, and its target is the coefficient of the long linear regression, not $\theta_0$.</p>
+
+<h4>The other score</h4>
+<p>DML's introduction uses</p>
+$$\psi(W;\theta,\eta)=\big\{Y-D\theta-g(X)\big\}\big(D-m(X)\big),\qquad\eta=(g,m).\tag{7}$$
+<p>The same calculation gives $(U-r\Delta_g)(V-r\Delta_m)$ and</p>
+$$\mathbb E\,\psi(W;\theta_0,\eta_r)=r^2\,\mathbb E[\Delta_m(X)\Delta_g(X)].\tag{8}$$
+<p>It is orthogonal too. (On p. 8 the paper writes the coefficient in this score as $\alpha$; it is the same $\theta$.) Compare the remainders.</p>
+<ul>
+<li>(8) is zero if <em>either</em> function is exactly right, whatever the other one is. This is called double robustness.</li>
+<li>(5) is zero if $\Delta_m=0$. If only $\ell$ is right, $-\theta_0\|\Delta_m\|^2$ remains, unless $\theta_0=0$. So $m$ must be learned well: the error in the <em>signal</em> equation enters squared.</li>
+</ul>
+<p>In return, (4) needs only two ordinary regressions, while $g_0$ is not a conditional mean of observed variables and has to be found in two steps.</p>
+
+<h3>From the score to the estimator: exact population bias</h3>
+<p>Both scores are linear in $\theta$, so we can say exactly what the estimator converges to when wrong functions $\ell,m$ or $g,m$ are plugged in and $n\to\infty$.</p>
+<div class="thm"><p><strong>Result.</strong> Let $\theta(\eta)$ solve $\mathbb E\psi(W;\theta,\eta)=0$. Then</p>
+$$\text{score (4):}\quad\theta(\eta)-\theta_0=\frac{\mathbb E\big[\Delta_m(\Delta_\ell-\theta_0\Delta_m)\big]}{\mathbb E V^2+\|\Delta_m\|^2};\qquad\text{score (7):}\quad\theta(\eta)-\theta_0=\frac{\mathbb E[\Delta_m\Delta_g]}{\mathbb E V^2-\mathbb E[\Delta_mm_0]},$$
+<p>the second when its denominator is not zero.</p></div>
+<p><em>Proof.</em> For (4), $\mathbb E\psi(W;\theta,\eta)=\mathbb E\psi(W;\theta_0,\eta)-(\theta-\theta_0)\,\mathbb E(D-m)^2$, and $\mathbb E(D-m)^2=\mathbb E(V-\Delta_m)^2=\mathbb E V^2+\|\Delta_m\|^2$. Set this to zero and use (5) with $r=1$. For (7) the coefficient of $\theta-\theta_0$ is $-\mathbb E[D(D-m)]=-\mathbb E[(m_0+V)(V-\Delta_m)]=-\mathbb E V^2+\mathbb E[m_0\Delta_m]$. $\blacksquare$</p>
+<div class="ex"><p><strong>Shrinkage of ten per cent.</strong> Suppose every learner shrinks towards zero by the share $\lambda$: $\hat\ell=(1-\lambda)\ell_0$, $\hat m=(1-\lambda)m_0$, $\hat g=(1-\lambda)g_0$. Then $\Delta_\ell-\theta_0\Delta_m=-\lambda g_0$, and the three biases are</p>
+$$\text{naive (3)}:\ \lambda\,\frac{\mathbb E[m_0g_0]}{\mathbb E D^2},\qquad\text{(4)}:\ \lambda^2\frac{\mathbb E[m_0g_0]}{\mathbb E V^2+\lambda^2\|m_0\|^2},\qquad\text{(7)}:\ \lambda^2\frac{\mathbb E[m_0g_0]}{\mathbb E V^2+\lambda\|m_0\|^2}.$$
+<p>Take $X\sim N(0,1)$, $m_0(x)=x$, $g_0(x)=x+\sin x$ and $\mathbb E V^2=1$. Then $\mathbb E[m_0g_0]=1+e^{-1/2}=1.607$ and $\mathbb E D^2=2$.</p>
+<table><thead><tr><th>$\lambda$</th><th>naive (3)</th><th>score (4)</th><th>score (7)</th></tr></thead><tbody>
+<tr><td>0.4</td><td>0.321</td><td>0.222</td><td>0.184</td></tr>
+<tr><td>0.2</td><td>0.161</td><td>0.062</td><td>0.054</td></tr>
+<tr><td>0.1</td><td>0.080</td><td>0.016</td><td>0.015</td></tr>
+<tr><td>0.05</td><td>0.040</td><td>0.004</td><td>0.004</td></tr>
+</tbody></table>
+<p>(Checked against a sample of eight million draws with $\theta_0=0.5$; agreement to $0.0004$.) Halving the error halves the naive bias and divides the orthogonal ones by about four. For poor learners the gain is modest: $0.32$ against $0.22$ at $\lambda=0.4$. Orthogonality is a local property and does not rescue a bad model of the signal.</p></div>
+
+<h3>Where orthogonal scores come from (§2.2)</h3>
+<p>We state DML's constructions. The first has a proof of two lines.</p>
+<h4>Neyman's construction (§2.2.1)</h4>
+<p>Let $(\theta_0,\beta_0)$ maximise $\mathbb E\,l(W;\theta,\beta)$ with a finite-dimensional nuisance $\beta$, so $\mathbb E\,\partial_\theta l=0$ and $\mathbb E\,\partial_\beta l=0$ at the truth. Let $J$ be the matrix of second derivatives of $\mathbb E\,l$, with blocks $J_{\theta\theta},J_{\theta\beta},J_{\beta\theta},J_{\beta\beta}$.</p>
+<div class="thm"><p><strong>Lemma 2.1.</strong> If $J_{\beta\beta}$ is invertible, the score $\psi(W;\theta,\eta)=\partial_\theta l(W;\theta,\beta)-\mu\,\partial_\beta l(W;\theta,\beta)$ with $\eta=(\beta,\mu)$ and $\mu_0=J_{\theta\beta}J_{\beta\beta}^{-1}$ is Neyman orthogonal.</p></div>
+<p><em>Proof.</em> In the direction of $\beta$ the derivative is $J_{\theta\beta}-\mu_0J_{\beta\beta}=0$ by the choice of $\mu_0$. In the direction of $\mu$ it is $-\mathbb E\,\partial_\beta l(W;\theta_0,\beta_0)=0$ by the first-order condition. (Expectation and derivative may be exchanged, by assumption on $l$.) $\blacksquare$</p>
+<p>The idea is to subtract from the score of $\theta$ its projection on the score of $\beta$. Take $l=-\frac12(Y-D\theta-X^T\beta)^2$. Then $J_{\theta\beta}=-\mathbb E[DX^T]$, $J_{\beta\beta}=-\mathbb E[XX^T]$, so $\mu_0$ is the coefficient vector of the regression of $D$ on $X$ and</p>
+$$\psi=(Y-D\theta-X^T\beta)(D-\mu X).$$
+<p>This is Frisch-Waugh-Lovell found from the other side: residualising $D$ is exactly the correction that makes the least squares score insensitive to $\beta$. In high dimensions this score is the basis of the debiased lasso (book §4.5).</p>
+<p><strong>Two details when reading the paper.</strong> When $\mathbb E[XX^T]$ is ill-conditioned, the continuation of Example 2.1 (p. 15) proposes a regularised $\mu_0$ as the solution of $\min_\mu\ \mu\,\mathbb E[XX^T]\mu^T-\mu\,\mathbb E[DX]+r_N\|\mu\|_1$ and says that it satisfies $\|\mathbb E[DX]-\mu\,\mathbb E[XX^T]\|_\infty\le r_N$. For the objective as displayed, the first-order condition is $\|\mathbb E[DX]-2\mu\,\mathbb E[XX^T]\|_\infty\le r_N$, and for small $r_N$ its solution is close to half the regression coefficient (we checked this numerically). The stated bound holds with a factor $\frac12$ on the quadratic term. Nothing later depends on the constant. In Remark 2.5 (p. 19) the displayed score has $Y-\bar{\mathbb E}[Y\mid X]+(D-\bar{\mathbb E}[D\mid X])\theta$, while the same formula one page earlier has a minus before the last term. The minus is what the derivation gives.</p>
+<h4>Concentrating out (§2.2.3)</h4>
+<p>For infinite-dimensional $\beta$: let $\beta_\theta$ maximise $\mathbb E\,l(W;\theta,\beta)$ over functions $\beta$ for fixed $\theta$, and use the <em>total</em> derivative $\psi=\frac{d}{d\theta}l(W;\theta,\beta_\theta)$. Under regularity conditions this is orthogonal (Lemma 2.5). The reason is the envelope theorem: at the optimum of $\beta$, moving $\beta$ has no first-order effect on the objective, for every $\theta$; differentiate that statement in $\theta$.</p>
+<p>For the partially linear model $l=-\frac12(Y-D\theta-\beta(X))^2$ gives $\beta_\theta(X)=\ell_0(X)-\theta m_0(X)$. The concentrated objective is $-\frac12\big(Y-\ell_0-\theta(D-m_0)\big)^2$, and its derivative in $\theta$ is the score (4) at $\eta_0$.</p>
+<h4>Moment problems and influence functions (§2.2.2, §2.2.4, §2.2.5)</h4>
+<ul>
+<li><strong>GMM.</strong> For a vector of moments $\mathbb E\,m(W;\theta_0,\beta_0)=0$ with derivative blocks $G_\theta,G_\beta$, use $\psi=\mu\,m$ with a matrix $\mu_0$ such that $\mu_0G_\beta=0$ (Lemma 2.3). Combinations of moments that do not react to $\beta$ are orthogonal by definition.</li>
+<li><strong>Conditional moments.</strong> With $\sigma^2(D,X)=\mathbb E[U^2\mid D,X]$ the efficient orthogonal score of the partially linear model is a weighted form of (7). The weights are $1/\sigma^2(D,X)$, and $m_0(X)$ is replaced by the weighted mean $\mathbb E[D/\sigma^2\mid X]/\mathbb E[1/\sigma^2\mid X]$. The unweighted score (7) gives up efficiency under heteroskedasticity and avoids having to estimate $\sigma^2(D,X)$.</li>
+<li><strong>Influence functions.</strong> Start from any score $\varphi(W;\theta,\beta)$, work out how the estimation of $\beta$ changes its average to first order, $\int\varphi(w;\theta_0,\hat\beta)\,dP(w)=\frac1n\sum_i\phi(W_i;\theta_0,\eta_0)+o_P(n^{-1/2})$, and use $\varphi+\phi$. For the naive score (3), with $g_0$ replaced by a regression estimate of $\beta_0(X,\theta)=\mathbb E[Y-D\theta\mid X]=\ell_0(X)-\theta m_0(X)$, the paper finds $\phi=-m_0(X)\{Y-D\theta-\beta_0(X,\theta)\}$. The sum is $(D-m_0)\{Y-\ell_0-\theta(D-m_0)\}$, the score (4) again. At $\theta_0$ it coincides with (7), since $\beta_0(X,\theta_0)=g_0(X)$.</li>
+</ul>
+<p>All four roads lead to one of our two scores. For other targets, such as the average effect of a binary treatment or a coefficient identified by an instrument, they give scores one would not guess.</p>
+
+<h3>How far does this go?</h3>
+<p>Since the remainder is quadratic, plug-in errors of order $n^{-1/4}$ in both functions produce a bias of order $n^{-1/2}$, the same as the sampling error. Anything faster is harmless. Can one kill the second-order term as well? Mackey, Syrgkanis &amp; Zadik (<a href="https://arxiv.org/abs/1711.00342">arXiv 1711.00342</a>) show that $k$-th order orthogonality relaxes the requirement to $n^{-1/(2k+2)}$. In the partially linear model a usable second-order orthogonal moment exists only if the residual $V$ is <em>not</em> normal given $X$. For a normal $V$ the first order is the limit.</p>
+<p>Orthogonality alone is not a proof that the estimator works. Equation (5) is about expectations with a <em>fixed</em> wrong $\eta$. A learned $\hat\eta$ is random and may depend on the very observations at which it is evaluated. Then the terms $U\Delta_m$ and $Vh$ in (6) need not average to zero. That is the subject of the next lesson.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Your risk model does not have to be perfect.</strong> Suppose the factor model behind the neutralisation misses a tenth of the common part, both in returns and in the signal. In the example above, with common variation as large as the signal's own, the incremental coefficient moves by $0.016$ if both sides are neutralised and by $0.08$ if only the return model is used. The usual advice, "neutralise both sides", is orthogonality.</p>
+<p><strong>Spend effort on the signal equation.</strong> By (5) the error in $\hat m$ counts twice: in its product with $\Delta_\ell$ and in its own square. $\mathbb E[D\mid X]$ is also the easier problem: characteristics are explained by other characteristics with a high $R^2$, returns are not. Report the out-of-sample $R^2$ of the signal on the controls. If it is close to one, $\mathbb E V^2$ is tiny, the denominators above are small, and the test has no power, whatever the learner.</p>
+<p><strong>Under the null of no effect</strong> ($\theta_0=0$) the squared term drops out and only $\mathbb E[\Delta_m\Delta_\ell]$ is left. Since returns are hard to predict, $\ell_0$ is close to zero, and even $\hat\ell=0$ has a small error. A test of "no incremental effect" is therefore less exposed to bad learners than an estimate of a large effect.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Neyman orthogonality: the expected score, at the true parameters, has zero derivative with respect to the nuisance parameter in every direction.</li>
+<li>Naive score $D(Y-D\theta-g)$: derivative $-\mathbb E[m_0\Delta]$. Not orthogonal unless $m_0=0$.</li>
+<li>Residual-on-residual score: along the path the product is $(U-rh)(V-r\Delta_m)$. $U$ and $V$ have mean zero given $X$, so only $r^2\,\mathbb E[h\Delta_m]$ is left, with $h=\Delta_\ell-\theta_0\Delta_m$.</li>
+<li>Population bias of the estimator: $\mathbb E[\Delta_m(\Delta_\ell-\theta_0\Delta_m)]/(\mathbb E V^2+\|\Delta_m\|^2)$. The version with $g$ is doubly robust, this one needs a good $\hat m$.</li>
+<li>General recipes: project out the score of the nuisance parameter, concentrate out, or add the influence function of the first step.</li>
+<li>Orthogonality turns errors of size $\epsilon$ into $\epsilon^2$. It does not handle overfitting.</li>
+</ul>

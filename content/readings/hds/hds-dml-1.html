@@ -1,0 +1,139 @@
+<p>This lesson covers Chernozhukov, Chetverikov, Demirer, Duflo, Hansen, Newey &amp; Robins, <a href="https://arxiv.org/abs/1608.00060"><em>Double/Debiased Machine Learning for Treatment and Structural Parameters</em></a> (DML; page and equation numbers are those of arXiv version 7, November 2024), §1.1 up to "Overcoming Regularization Biases", and from the free companion book <a href="https://causalml-book.org/"><em>Applied Causal Inference Powered by ML and AI</em></a> (version of May 2026) <a href="https://causalml-book.org/chapters/CausalML_chap_1.pdf">chapter 1</a>, §1.4, and <a href="https://causalml-book.org/chapters/CausalML_chap_4.pdf">chapter 4</a>, §4.2, §4.3 and §4.5. The definition of a causal effect is from <a href="https://causalml-book.org/chapters/CausalML_chap_5.pdf">chapter 5</a>, §5.2. The double lasso proposition uses the lasso bounds of <a href="#/m/hds-sparse/learn/2">two</a> <a href="#/m/hds-sparse/learn/3">lessons</a> of an earlier module.</p>
+<p><strong>Notation.</strong> $Y$ is the outcome (a return), $D$ the one regressor we care about (a signal), $X$ the controls. DML write $N$ for the sample size and $n$ for the part used in the last step. The book writes $W$ for the controls. $\|h\|=(\mathbb E\,h(X)^2)^{1/2}$ is the $L^2$ norm of a function of $X$.</p>
+
+<h3>The partially linear model (DML §1.1)</h3>
+<div class="thm"><p><strong>Model (partially linear regression, DML (1.1)-(1.2)).</strong></p>
+$$Y=D\theta_0+g_0(X)+U,\quad\mathbb E[U\mid X,D]=0,\qquad\qquad D=m_0(X)+V,\quad\mathbb E[V\mid X]=0.\tag{1}$$</div>
+<p>The number $\theta_0$ is the target. The functions $g_0$ and $m_0$ are <em>nuisance</em> parameters: we do not want them, but we cannot find $\theta_0$ without dealing with them. They may be complicated and $X$ may be long, so we would like to learn them with a lasso, a forest or a neural network. The question of this module is what such an estimate does to $\hat\theta$ and to its standard error.</p>
+<p>The second equation is not an assumption. It defines $m_0(X)=\mathbb E[D\mid X]$ and $V=D-m_0(X)$. The first equation is one: the effect of $D$ is linear, and the same for every $X$.</p>
+
+<h4>What a causal reading needs</h4>
+<p>Model (1) describes a conditional mean. By itself $\theta_0$ says how the forecast of $Y$ changes with $D$ among units with the same $X$. It says what happens to $Y$ if somebody <em>changes</em> $D$ only under an extra assumption. Let $Y(d)$ be the outcome that the unit would have if $D$ were set to $d$.</p>
+<div class="thm"><p><strong>Result (identification).</strong> Suppose</p>
+<ul>
+<li><em>consistency:</em> the observed outcome is $Y=Y(D)$. The outcome of one unit depends on its own $D$ only;</li>
+<li><em>conditional ignorability:</em> $D$ is independent of $Y(d)$ given $X$, for every $d$;</li>
+<li><em>effect structure:</em> $Y(d)=\theta_0d+g_0(X)+\varepsilon$ with $\mathbb E[\varepsilon\mid X]=0$;</li>
+<li><em>overlap:</em> $\mathbb E V^2\gt0$, so that $D$ is not a function of $X$.</li>
+</ul>
+<p>Then (1) holds and $\theta_0$ is the effect on $Y$ of raising $D$ by one unit.</p></div>
+<p><em>Proof.</em> By consistency $Y=\theta_0D+g_0(X)+\varepsilon$, so $U=\varepsilon$. Since $\varepsilon=Y(d)-\theta_0d-g_0(X)$ is a function of $Y(d)$ and $X$, ignorability gives $\mathbb E[\varepsilon\mid X,D]=\mathbb E[\varepsilon\mid X]=0$. Overlap makes $\theta_0$ unique, as (3) below shows. $\blacksquare$</p>
+<p>Ignorability says that among units with equal $X$ the value of $D$ is as good as random. No data can confirm it, and no learning method can replace it. If a variable $A$ drives both $D$ and $Y$ and is missing from $X$, so that $Y=D\theta_0+g_0(X)+\alpha A+e$ with $\mathbb E[e\mid X,D,A]=0$, then everything in this module estimates</p>
+$$\theta_0+\alpha\,\frac{\mathbb E[VA]}{\mathbb E V^2}\tag{2}$$
+<p>and does so with a small standard error. A better learner for $X$ does not change (2). Without ignorability, read $\theta_0$ as an incremental forecast coefficient. That is often what a signal researcher wants anyway, and all the statistics below remain valid for it.</p>
+<p><strong>Bad controls.</strong> Ignorability is a statement about the particular set $X$, and a larger set is not always a safer one. A control that is itself moved by $D$ or by $Y$ can destroy it. Two standard cases. If $X$ lies on the path from $D$ to $Y$ (the signal moves analyst revisions, and revisions move the price), conditioning on it removes that part of the effect: with $X=D+\nu$ and $Y=X+e$, the effect of $D$ is $1$ and its coefficient given $X$ is $0$. If $X$ is a common consequence of $D$ and $Y$, conditioning on it creates a dependence between them that was not there. So controls must be fixed before the signal is formed, and the choice of what enters $X$ is made with knowledge of the timing and of the mechanism. No lasso or forest makes that choice.</p>
+
+<h3>Frisch-Waugh-Lovell (book §1.4)</h3>
+<h4>In a sample</h4>
+<p>Let $Y,D\in\mathbf R^n$, let $X\in\mathbf R^{n\times p}$ have full column rank (it may contain a constant), and let $P=X(X^TX)^{-1}X^T$ be the projection on its columns and $M=I-P$. $M$ is symmetric, $M^2=M$ and $MX=0$. The vector $MY$ is the residual of a regression of $Y$ on $X$.</p>
+<div class="thm"><p><strong>Theorem (Frisch-Waugh-Lovell, sample version).</strong> Let $MD\ne0$ and let $(\hat\theta,\hat\beta)$ be the least squares coefficients of $Y$ on $(D,X)$. Then</p>
+$$\hat\theta=\frac{(MD)^T(MY)}{(MD)^T(MD)}=\frac{D^TMY}{D^TMD},$$
+<p>the slope of the residuals of $Y$ on the residuals of $D$. The two regressions also have the same residual vector.</p></div>
+<p><em>Proof.</em> Write the long regression as $Y=D\hat\theta+X\hat\beta+\hat e$. By the normal equations $\hat e$ is orthogonal to $D$ and to every column of $X$. Multiply by $M$. Since $MX=0$, and $M\hat e=\hat e$ because $X^T\hat e=0$,</p>
+$$MY=MD\,\hat\theta+\hat e.$$
+<p>Moreover $(MD)^T\hat e=D^TM\hat e=D^T\hat e=0$. So $\hat\theta$ satisfies the normal equation of the regression of $MY$ on $MD$, which has only one solution because $MD\ne0$, and $\hat e$ is its residual. Finally $M^TM=M$. $\blacksquare$</p>
+<p>What to remember for writing it down: split the fit, multiply by $M$, check that the residual is still orthogonal.</p>
+<h4>In the population</h4>
+<p>The same argument works with expectations in place of sums. Let $\Pi$ be the best linear prediction from $X$ and $\tilde Z=Z-\Pi Z$.</p>
+<div class="thm"><p><strong>Theorem (population version, book Theorem 1.4.1).</strong> Let $Y,D,X$ have finite second moments and $\mathbb E\tilde D^2\gt0$. The coefficient of $D$ in the best linear prediction of $Y$ from $(D,X)$ is $\mathbb E[\tilde D\tilde Y]/\mathbb E[\tilde D^2]$.</p></div>
+<p><em>Proof.</em> $Y=\theta D+\beta^TX+e$ with $\mathbb E[eD]=0$, $\mathbb E[eX]=0$. The map $Z\mapsto\tilde Z$ is linear, sends $\beta^TX$ to $0$ and leaves $e$ unchanged. So $\tilde Y=\theta\tilde D+e$, and $\mathbb E[e\tilde D]=0$ since $\tilde D$ is a linear combination of $D$ and $X$. Multiply by $\tilde D$ and take expectations. $\blacksquare$</p>
+<p>For the partially linear model replace linear prediction by the conditional expectation. Let $\ell_0(X)=\mathbb E[Y\mid X]$. Taking $\mathbb E[\cdot\mid X]$ in (1) gives $\ell_0=\theta_0m_0+g_0$, and subtracting,</p>
+$$Y-\ell_0(X)=\theta_0\,(D-m_0(X))+U,\qquad\theta_0=\frac{\mathbb E[(Y-\ell_0(X))(D-m_0(X))]}{\mathbb E[(D-m_0(X))^2]}.\tag{3}$$
+<p>The second formula follows from $\mathbb E[UV]=\mathbb E\big[V\,\mathbb E[U\mid X,D]\big]=0$. It goes back to Robinson (1988). Finding $\theta_0$ is now two prediction problems and one simple regression.</p>
+<div class="ex"><p><strong>Four stocks by hand.</strong> $X=(-1,-1,1,1)$ is a value score, $D=(-2,0,0,2)$ a new signal and $Y=(0,2,-4,2)$ the return. All have mean zero, so no constant is needed.</p>
+<ul>
+<li>Simple regression: $D^TY/D^TD=4/8=0.5$.</li>
+<li>Residuals: $X^TD=4$ and $X^TX=4$ give $\tilde D=D-X=(-1,1,-1,1)$. $X^TY=-4$ gives $\tilde Y=Y+X=(-1,1,-3,3)$.</li>
+<li>Both residualised: $\tilde D^T\tilde Y/\tilde D^T\tilde D=8/4=2$. The regression on $(D,X)$ gives $\hat\theta=2$, $\hat\beta=-3$, with residual $(1,-1,-1,1)$, equal to $\tilde Y-2\tilde D$.</li>
+<li>Only the signal residualised: $\tilde D^TY/\tilde D^T\tilde D=8/4=2$. This is still right.</li>
+<li>Only the return residualised: $D^T\tilde Y/D^TD=8/8=1$. This is wrong.</li>
+</ul></div>
+<p>The last two lines are general. $(MD)^TY=D^TMY$, so residualising $D$ alone is enough for the coefficient (not for the residual, which then still contains the effect of $X$). Residualising $Y$ alone gives</p>
+$$\frac{D^TMY}{D^TD}=\hat\theta\cdot\frac{D^TMD}{D^TD}=\hat\theta\,(1-R^2_{D\mid X}),\tag{4}$$
+<p>a coefficient that is too small by the share of $D$ that $X$ explains ($R^2$ uncentred, or centred if $X$ contains a constant). In the example $R^2=\frac12$.</p>
+<p><strong>Degrees of freedom.</strong> The residuals agree, but software that sees only $MY$ and $MD$ divides by $n-1$ and not by $n-p-1$. With $p/n$ small this does not matter. With $p$ close to $n$ it does, and least squares is then the wrong tool for the residuals anyway.</p>
+
+<h3>The bias of plugging in a learned function (DML §1.1)</h3>
+<p>The naive use of machine learning goes for $g_0$ directly. Split the data into a main part $I$ with $n$ observations and an auxiliary part. Learn $\hat g$ on the auxiliary part, by any method that fits $D\theta+g(X)$ to $Y$. On the main part, subtract it and regress on $D$:</p>
+$$\hat\theta^{\,\mathrm{naive}}=\Big(\frac1n\sum_{i\in I}D_i^2\Big)^{-1}\frac1n\sum_{i\in I}D_i\big(Y_i-\hat g(X_i)\big).\tag{5}$$
+<p>Insert $Y_i=D_i\theta_0+g_0(X_i)+U_i$ and write $\delta=g_0-\hat g$ for the error of the learner:</p>
+$$\sqrt n\,(\hat\theta^{\,\mathrm{naive}}-\theta_0)=\underbrace{\Big(\frac1n\sum_{i\in I}D_i^2\Big)^{-1}\frac1{\sqrt n}\sum_{i\in I}D_iU_i}_{a}+\underbrace{\Big(\frac1n\sum_{i\in I}D_i^2\Big)^{-1}\frac1{\sqrt n}\sum_{i\in I}D_i\,\delta(X_i)}_{b}.\tag{6}$$
+<p>This is an identity. The term $a$ is what we would have if $g_0$ were known. The term $b$ is the subject of the next result, which DML state in words.</p>
+<div class="thm"><p><strong>Proposition (regularisation bias).</strong> Let the observations be i.i.d. from (1), $0\lt\mathbb E D^2$, $\mathbb E[D^2\mid X]\le C$ and $\mathbb E[D^2U^2]\lt\infty$, and let $\hat g$ depend on the auxiliary sample only, with $\|\hat g-g_0\|\to0$ in probability. Then $a$ converges in distribution to $N\big(0,\mathbb E[D^2U^2]/(\mathbb E D^2)^2\big)$ and</p>
+$$b=\big(1+o_P(1)\big)\,\frac{\sqrt n\;\mathbb E\big[m_0(X)\,\delta(X)\mid\hat g\big]}{\mathbb E D^2}+o_P(1).\tag{7}$$</div>
+<p><em>Proof.</em> By the law of large numbers $\frac1n\sum D_i^2\to\mathbb E D^2$, so its inverse is $(1+o_P(1))/\mathbb E D^2$. The variables $D_iU_i$ are i.i.d. with mean $\mathbb E[D\,\mathbb E[U\mid X,D]]=0$ and finite variance; the central limit theorem gives the limit of $a$.</p>
+<p>For $b$, condition on the auxiliary sample. Then $\delta$ is a fixed function and the $D_i\delta(X_i)$, $i\in I$, are i.i.d. Their mean is $\mathbb E[D\,\delta(X)\mid\hat g]=\mathbb E[m_0(X)\delta(X)\mid\hat g]$, because $\mathbb E[V\mid X]=0$. Their variance is at most $\mathbb E[D^2\delta(X)^2\mid\hat g]\le C\|\delta\|^2$. By Chebyshev's inequality $\frac1{\sqrt n}\sum_iD_i\delta(X_i)$ differs from its mean $\sqrt n\,\mathbb E[m_0\delta\mid\hat g]$ by a term of conditional variance at most $C\|\delta\|^2\to0$. $\blacksquare$</p>
+<p><strong>How to read (7).</strong> The expectation is a covariance-like product of two things: how strongly $X$ drives the signal, and how wrong the learner is in the same direction. Three observations.</p>
+<ul>
+<li><em>The rate.</em> A flexible learner has $\|\delta\|$ of order $n^{-\varphi}$ with $\varphi\lt\frac12$. If a fixed share of the error lies along $m_0$, $b$ is of order $n^{1/2-\varphi}$ and diverges. The estimator is consistent, but its bias is infinitely many standard errors in the limit.</li>
+<li><em>Splitting the sample does not help.</em> The proof already uses a split. The bias comes from regularisation, not from overfitting.</li>
+<li><em>When there is no problem.</em> If $m_0=0$, as in an experiment with a centred random $D$, the leading term vanishes.</li>
+</ul>
+<p>Why should $\delta$ line up with $m_0$? Because regularisation shrinks systematically. If $\hat g=(1-\lambda)g_0$, then $\delta=\lambda g_0$ and the bias of $\hat\theta$ is $\lambda\,\mathbb E[m_0g_0]/\mathbb E D^2$: a share $\lambda$ of the whole confounding. What the learner leaves in the residual, $D$ picks up.</p>
+<div class="ex"><p><strong>Simulation.</strong> $p=50$ independent standard normal controls, $m_0(X)=g_0(X)=\sum_jX_j/j$, standard normal $U$, $V$ and $\theta_0=0.5$. The naive estimator (5) uses half the data for a ridge regression of $Y$ on $(D,X)$ with $D$ unpenalised. "Residuals" regresses the ridge residuals of $Y$ on the ridge residuals of $D$, with five-fold cross-fitting, which a later lesson defines. "Oracle" uses the true $\ell_0$ and $m_0$. The penalty is chosen by generalised cross-validation. $4000$ runs; two independent halves of $2000$ differed by up to $0.003$ in the bias columns and by up to three points in coverage. "Coverage" is that of the usual $95\%$ interval.</p>
+<table><thead><tr><th>$n$ (total)</th><th></th><th>bias</th><th>standard deviation</th><th>mean standard error</th><th>coverage</th></tr></thead><tbody>
+<tr><td>400</td><td>naive</td><td>0.164</td><td>0.114</td><td>0.050</td><td>28%</td></tr>
+<tr><td></td><td>residuals</td><td>0.010</td><td>0.057</td><td>0.050</td><td>91%</td></tr>
+<tr><td></td><td>oracle</td><td>0.000</td><td>0.050</td><td>0.050</td><td>95%</td></tr>
+<tr><td>1,600</td><td>naive</td><td>0.026</td><td>0.038</td><td>0.023</td><td>66%</td></tr>
+<tr><td></td><td>residuals</td><td>0.000</td><td>0.026</td><td>0.025</td><td>95%</td></tr>
+<tr><td></td><td>oracle</td><td>0.000</td><td>0.025</td><td>0.025</td><td>96%</td></tr>
+<tr><td>6,400</td><td>naive</td><td>0.006</td><td>0.018</td><td>0.011</td><td>73%</td></tr>
+<tr><td></td><td>residuals</td><td>0.000</td><td>0.013</td><td>0.0125</td><td>94%</td></tr>
+<tr><td></td><td>oracle</td><td>0.000</td><td>0.013</td><td>0.0125</td><td>94%</td></tr>
+</tbody></table>
+<p>The average of $\mathbb E[m_0\delta\mid\hat g]/\mathbb E D^2$ over the runs is $0.165$, $0.027$ and $0.006$, in line with (7). The naive interval fails for a second reason too: $\mathbb E[m_0\delta\mid\hat g]$ varies from one auxiliary sample to the next, and its standard error ignores this. (With $p$ fixed at $50$, ridge behaves more and more like least squares as $n$ grows, so here the naive bias does fade. The gap closes because the problem becomes easy, not because the method becomes right.)</p></div>
+<p>DML's Figure 1 shows the same comparison for random forests with $n=500$ and $p=20$: the histogram of the naive estimator sits to the right of the normal curve, and that of the residual-based estimator is centred on it.</p>
+<p><strong>The size of the bias depends on the learner.</strong> In a different design with $n=500$ and $p=20$ correlated controls we built $\hat g$ from a random forest, alternating on the auxiliary half between a forest for $Y-\theta D$ and the slope on $D$. The average bias was $-0.017$ with $40$ trees and four alternations and $+0.036$ with $100$ trees and eight, against a standard deviation of $0.058$ ($400$ runs each). Nothing in (7) forces $\mathbb E[m_0\delta]$ to be large or to have a given sign. It only says that nothing forces it to be small. (With a single pass the forest is fitted to $Y$ alone. It then estimates $\ell_0$ and not $g_0$, and the bias was $-0.19$. That is the attenuation (4), not a regularisation bias.)</p>
+
+<h3>The remedy: residualise the signal as well</h3>
+<p>Formula (3) suggests using both residuals. With estimates $\hat\ell$, $\hat m$ and $\hat V_i=D_i-\hat m(X_i)$,</p>
+$$\check\theta=\Big(\sum_i\hat V_i^2\Big)^{-1}\sum_i\hat V_i\,\big(Y_i-\hat\ell(X_i)\big).\tag{8}$$
+<p>DML's introduction uses the relative $\big(\sum_i\hat V_iD_i\big)^{-1}\sum_i\hat V_i(Y_i-\hat g(X_i))$ (their (1.5)); (8) is in their footnote 3. In both, the error of the learner for $Y$ is multiplied by $\hat V_i$ and not by $D_i$. Since $V$ has mean zero given $X$, an error in $\hat\ell$ is multiplied by something that averages to zero. What is left is the product of the two learners' errors. The next lesson makes this precise.</p>
+
+<h3>Double lasso (book §4.2, §4.3, §4.5)</h3>
+<p>Let both functions be linear and sparse: $D=X\gamma+V$ and $Y=X\beta+\xi$ with $\xi=\theta_0V+U$.</p>
+<div class="thm"><p><strong>Procedure (double lasso, partialling out).</strong> Run a lasso of $Y$ on $X$ and a lasso of $D$ on $X$. Regress the residuals of the first on those of the second. Use the robust standard error of that regression.</p></div>
+<div class="thm"><p><strong>Procedure (double selection, Belloni, Chernozhukov &amp; Hansen).</strong> Let $\hat S_Y$ and $\hat S_D$ be the variables selected by the two lassos. Regress $Y$ on $D$ and $X_{\hat S_Y\cup\hat S_D}$ by least squares.</p></div>
+<p>The book's Theorem 4.2.1 says, under approximate sparsity (sorted coefficients at most $Aj^{-a}$ with $a\gt1$), restricted isometry and a suitable penalty, that the double lasso is asymptotically normal with the variance one would have with known residuals. Belloni, Chernozhukov &amp; Hansen (<a href="https://arxiv.org/abs/1201.0224">arXiv 1201.0224</a>, Theorem 1) prove the same for double selection when $s^2\log^2(p\vee n)/n\to0$, where $s$ is the sparsity, uniformly over a class of models. Here is why, for exact sparsity, given the lasso bounds of the earlier module.</p>
+<div class="thm"><p><strong>Proposition (why it works).</strong> Condition on the design $X$, with $\|X_j\|_2\le\sqrt n$ and $\mathrm{RE}(k,\kappa)$. Let $\gamma$ and $\beta$ have at most $k$ non-zero entries. Let the pairs $(U_i,V_i)$ be i.i.d. with $U_i$ and $V_i$ independent, centred, sub-Gaussian and of positive variance, and use the penalties $\tau=2\sigma\sqrt{2\log(2pn)/n}$ with $\sigma^2$ the variance proxy of the noise in question. If $k\log(pn)/\sqrt n\to0$, then</p>
+$$\sqrt n(\check\theta-\theta_0)=\frac{\frac1{\sqrt n}\sum_iV_iU_i}{\mathbb E V^2}+o_P(1).$$</div>
+<p><em>Proof.</em> Let $\delta_m=\hat\gamma-\gamma$, $\delta_\ell=\hat\beta-\beta$ and $h=\delta_\ell-\theta_0\delta_m$. Then $\hat V=V-X\delta_m$, and $Y-X\hat\beta-\theta_0\hat V=U-Xh$. So</p>
+$$\sqrt n(\check\theta-\theta_0)=\frac{\frac1{\sqrt n}\big\{V^TU-\delta_m^TX^TU-h^TX^TV+(X\delta_m)^T(Xh)\big\}}{\frac1n\|V-X\delta_m\|_2^2}.\tag{9}$$
+<p>Write $L=\log(pn)$. By the fast-rate theorem with $\delta=1/n$, with probability tending to one both errors satisfy $\|\delta\|_1\le Ck\sqrt{L/n}$ and $\frac1{\sqrt n}\|X\delta\|_2\le C\sqrt{kL/n}$. By the noise lemma $\frac1{\sqrt n}\|X^TU\|_\infty$ and $\frac1{\sqrt n}\|X^TV\|_\infty$ are at most $C\sqrt L$. Hölder's inequality bounds the second and third terms of the numerator by $C\sqrt L\cdot k\sqrt{L/n}=CkL/\sqrt n$. Cauchy-Schwarz bounds the fourth by $\sqrt n\cdot C\,kL/n=CkL/\sqrt n$. All tend to zero. In the denominator $\frac1n\|V\|_2^2\to\mathbb E V^2$, the cross term is at most $CkL/n$ and the last at most $CkL/n$. $\blacksquare$</p>
+<p>The rate condition is that of Belloni, Chernozhukov &amp; Hansen. It is needed twice: for the product term, and for the terms that multiply noise and estimation error. A later lesson removes the second use by splitting the sample. The proof uses the theoretical penalty. For a penalty chosen by cross-validation the noise lemma does not apply directly, and the book warns that a cross-validated lasso often overfits here in samples of moderate size.</p>
+
+<h4>Why selecting once is not enough</h4>
+<p>A popular shortcut: run one lasso of $Y$ on $(D,X)$, keep the selected controls, refit by least squares and report the usual interval. The refit uses the moment condition $\mathbb E[(Y-aD-b^TX)D]=0$, the naive one. The danger is a control that matters little for $Y$ and much for $D$.</p>
+<div class="ex"><p><strong>One control is enough for failure.</strong> $X\sim N(0,1)$, $D=\sqrt{0.8}\,X+\sqrt{0.2}\,V$, $Y=\beta X+U$ (so $\theta_0=0$), $\beta=c/\sqrt n$, standard normal errors. Keep $X$ if its $t$-statistic in the long regression exceeds $1.96$; otherwise drop it. If it is dropped, the short regression has the bias $\beta\sqrt{0.8}$, that is $0.89c$ after scaling by $\sqrt n$, while its standard error is $1/\sqrt n$. Coverage of the nominal $95\%$ interval for $\theta_0$, $n=400$, $20{,}000$ runs:</p>
+<table><thead><tr><th>$c$</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>6</th><th>8</th><th>12</th></tr></thead><tbody>
+<tr><td>control kept</td><td>5%</td><td>8%</td><td>15%</td><td>27%</td><td>43%</td><td>76%</td><td>94%</td><td>100%</td></tr>
+<tr><td>coverage after selection</td><td>92%</td><td>84%</td><td>60%</td><td>42%</td><td>44%</td><td>73%</td><td>91%</td><td>95%</td></tr>
+<tr><td>coverage, control always kept</td><td>95%</td><td>95%</td><td>95%</td><td>95%</td><td>95%</td><td>95%</td><td>95%</td><td>95%</td></tr>
+</tbody></table>
+<p>With $n=100$ the numbers are within two points of these. The bad region is $\beta$ of order $1/\sqrt n$, so it moves with the sample and never goes away. Double selection asks the second question, "does $X$ predict $D$?", finds the correlation of $0.89$ at once, and keeps $X$. A control is dropped only if it is weak in both regressions. The omitted-variable bias is then a product of two small numbers.</p></div>
+<div class="ex"><p><strong>Belloni, Chernozhukov &amp; Hansen's Design 1.</strong> $n=100$, $p=200$, $X_i\sim N(0,\Sigma)$ with $\Sigma_{jk}=0.5^{|j-k|}$, $\theta_0=0.5$, both coefficient vectors proportional to $1/j^2$ and scaled to given population $R^2$ of $D$ on $X$ and of $Y$ on $X$ (without $D$). Rejection rate of a true hypothesis at the $5\%$ level: from Table 1 of the paper (arXiv version 3; $1000$ samples), and from $3000$ samples with our own implementation of their penalty, $\lambda=2.2\sqrt n\,\Phi^{-1}(1-0.05/(2p))$ with iterated loadings.</p>
+<table><thead><tr><th>$R^2$ of $D$ on $X$</th><th>$R^2$ of $Y$ on $X$</th><th>single selection: paper</th><th>ours</th><th>double selection: paper</th><th>ours</th></tr></thead><tbody>
+<tr><td>0.2</td><td>0</td><td>0.205</td><td>0.20</td><td>0.063</td><td>0.08</td></tr>
+<tr><td>0.2</td><td>0.8</td><td>0.064</td><td>0.08</td><td>0.058</td><td>0.07</td></tr>
+<tr><td>0.8</td><td>0</td><td>0.987</td><td>1.00</td><td>0.074</td><td>0.07</td></tr>
+<tr><td>0.8</td><td>0.8</td><td>0.974</td><td>0.98</td><td>0.062</td><td>0.07</td></tr>
+</tbody></table>
+<p>Single selection is nearly always wrong when $X$ explains the signal well. Its root mean square error in the last two rows is $0.40$ and $0.49$ (paper: $0.402$ and $0.489$). These are the biases of the regression of $Y$ on $D$ alone: the lasso selects nothing. Double selection has an error of $0.11$ in all four rows (paper: $0.104$ to $0.109$). The infeasible estimator that knows the control function rejects in $6\%$ of our samples and in $4.8\%$ to $5.7\%$ of the paper's, so about one point of the remaining gap is not specific to selection.</p>
+<p><strong>Two details decide the digits.</strong> The paper leaves two choices open, and the numbers above use the ones that reproduce its table. We cannot confirm that they are the authors' choices. (i) The loadings need residuals before the first lasso. Appendix A of the paper allows a regression on a small initial set of controls. We take the five controls most correlated with the outcome. Starting from the raw outcome instead makes the first loadings too large. In the first row the only control that matters, $X_1$, has a correlation of $0.43$ with $D$, close to the threshold of the lasso. It is then selected in one sample out of three, not in three out of four, and double selection rejects in $12\%$ of the samples with an average bias of $-0.06$, against $8\%$ and $-0.02$. (ii) In single selection $D$ is not penalised. If $D$ is first projected out of the controls and the loadings are computed from what is left, the penalty on the controls that resemble $D$ is lighter, some are selected, and the rejection rates in the last two rows fall to about $0.6$ and $0.5$ (about $0.9$ and $0.8$ with the start from the raw outcome). With loadings from the controls as they are, they are $1.00$ and $0.98$.</p>
+<p>The first row is the fragile one for double selection: the controls are too weak for either lasso to find reliably, and the result depends on a tuning detail. Wüthrich &amp; Zhu (<a href="https://arxiv.org/abs/1903.08704">arXiv 1903.08704</a>) study this remaining omitted variable bias and show that it can be substantial even with sparse coefficients and a sample larger than the number of controls.</p></div>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>Neutralise the signal, not only the return.</strong> Regressing factor-neutral returns on a raw signal gives (4), not the coefficient of the multiple regression. For a signal that is half value, the estimate is halved. Residualising the signal is what matters for the coefficient. Residualising the return as well reduces noise.</p>
+<p><strong>The zoo problem is this problem.</strong> "Does the new factor add anything beyond the $150$ known ones?" is a question about $\theta_0$ with many controls. Feng, Giglio &amp; Xiu, <a href="https://repec.cepr.org/repec/cpr/ceprdp/DP14266.pdf"><em>Taming the Factor Zoo</em></a>, adapt double selection to it: one lasso finds the factors that help to price the cross-section, a second one finds those whose covariances with returns line up, across assets, with the covariances of the new factor. The second is there to limit omitted variable bias from factors that the first one missed.</p>
+<p><strong>What the coefficient is not.</strong> For a characteristic, $\theta_0$ is an incremental forecast. "Raising the book-to-market ratio of a firm by one unit raises its expected return by $\theta_0$" is a causal claim that needs ignorability, and nobody assigned book-to-market at random. For your own order flow the claim is meaningful, but consistency is doubtful (one stock's trades move others) and ignorability fails if you trade on information that is not in $X$.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Partially linear model: $Y=D\theta_0+g_0(X)+U$, $D=m_0(X)+V$. $\theta_0$ is a forecast coefficient. It is causal under consistency, ignorability given $X$ and overlap; the data cannot test ignorability, and controls that are consequences of $D$ or $Y$ break it.</li>
+<li>FWL: the coefficient of $D$ in the long regression equals the slope of residuals on residuals, with the same residual vector. Proof: multiply the fitted equation by $M$. Residualising only $D$ gives the same slope; residualising only $Y$ multiplies it by $1-R^2_{D\mid X}$.</li>
+<li>Plugging a learned $\hat g$ into a regression on $D$ has the bias $\mathbb E[m_0(g_0-\hat g)]/\mathbb E D^2$. It is of the order of the learner's error, which is larger than $1/\sqrt n$, and sample splitting does not remove it.</li>
+<li>Double lasso: residuals on residuals. The remaining errors are products, and $k\log(p)/\sqrt n\to0$ is enough.</li>
+<li>Single selection fails when a control is weak for $Y$ and strong for $D$, even with one control and any sample size. Double selection drops only what is weak in both.</li>
+</ul>

@@ -1,0 +1,103 @@
+<p>This lesson covers chapter 4 (§4.1–4.7) of Angelopoulos, Barber &amp; Bates, <a href="https://arxiv.org/abs/2411.11824"><em>Theoretical Foundations of Conformal Prediction</em></a> (ABB, 2026 version). The impossibility results go back to Vovk, to Lei and Wasserman, and to Barber, Candès, Ramdas and Tibshirani, <a href="https://arxiv.org/abs/1903.04684"><em>The limits of distribution-free conditional predictive inference</em></a>. The setting is the split conformal method of the previous lesson: scores $S_1,\dots,S_n$ on calibration data, $k=\lceil(1-\alpha)(n+1)\rceil$ and $\hat q=S_{(k)}$.</p>
+
+<h3>Conditional on what?</h3>
+<p>Marginal coverage averages over everything. A user wants less averaging. The word “conditional” can point to four different things, and the answers differ sharply.</p>
+<table><thead><tr><th>Coverage given…</th><th>In words</th><th>Can a distribution-free method promise it?</th></tr></thead><tbody>
+<tr><td>the calibration data</td><td>“the $\hat q$ I actually hold is a good one”</td><td>yes, approximately, for split conformal with i.i.d. data</td></tr>
+<tr><td>the exact features $X_{n+1}=x$</td><td>“the interval is right for this stock today”</td><td>no, except with sets that are infinite most of the time</td></tr>
+<tr><td>a group that $X_{n+1}$ belongs to</td><td>“it is right on average within small caps”</td><td>yes, if the group is fixed beforehand and has enough data</td></tr>
+<tr><td>the true label $Y_{n+1}=y$</td><td>“defaults are caught as often as non-defaults”</td><td>yes, for a finite list of labels</td></tr>
+</tbody></table>
+
+<h3>Given the calibration data: the Beta law (ABB §4.1)</h3>
+<p>Fix the proper training set. The score is then a fixed function. Assume in this section that calibration and test points are <strong>i.i.d.</strong>, and let $F$ be the distribution function of a score. Once the calibration data $D_n$ are known, the share of future cases covered is</p>
+$$\mathrm{cov}(D_n)=\Pr(S_{n+1}\le\hat q\mid D_n)=F(\hat q).$$
+<p>This is a random variable. Its value depends on the calibration set that you happened to draw.</p>
+<div class="thm"><p><strong>Theorem (training-conditional coverage).</strong> Let $S_1,\dots,S_{n+1}$ be i.i.d. and $k\le n$. If $F$ is continuous, then</p>$$\mathrm{cov}(D_n)\sim\mathrm{Beta}(k,\;n+1-k).$$<p>For any $F$, $\mathrm{cov}(D_n)$ is stochastically at least as large as such a Beta variable. Moreover, for every $\Delta\gt0$,</p>$$\Pr\big(\mathrm{cov}(D_n)\le1-\alpha-\Delta\big)\le e^{-2n\Delta^2}.$$</div>
+<p><em>Proof.</em> Let $U_1,\dots,U_n$ be i.i.d. uniform and $F^{-1}(u)=\inf\{v:F(v)\ge u\}$. The variables $F^{-1}(U_i)$ have distribution function $F$, so we may take $S_i=F^{-1}(U_i)$. As $F^{-1}$ is nondecreasing, $S_{(k)}=F^{-1}(U_{(k)})$. In general $F(F^{-1}(u))\ge u$, with equality for continuous $F$. Hence $F(\hat q)\ge U_{(k)}$, with equality for continuous $F$. The $k$-th smallest of $n$ uniforms has the $\mathrm{Beta}(k,n+1-k)$ law: its density at $u$ comes from placing $k-1$ points below $u$, one at $u$ and $n-k$ above, which is proportional to $u^{k-1}(1-u)^{n-k}$.</p>
+<p>For the tail bound, let $a=1-\alpha-\Delta$, which we may take in $(0,1)$. The event $U_{(k)}\le a$ says that at least $k$ of the uniforms are at most $a$, so its probability is $\Pr(\mathrm{Bin}(n,a)\ge k)$. Since $k\ge(1-\alpha)(n+1)\ge(1-\alpha)n$, the binomial exceeds its mean $na$ by at least $n\Delta$. <a href="#/m/rlt-sample/learn/0">Hoeffding's inequality</a> gives $e^{-2n\Delta^2}$. $\blacksquare$</p>
+<p>The mean of the Beta law is $k/(n+1)$, which is the marginal coverage of the previous lesson. Its variance is about $\alpha(1-\alpha)/(n+2)$. So the marginal theorem is the mean of this one, and the spread shows what the mean conceals.</p>
+<table><thead><tr><th>$n$</th><th>Mean coverage</th><th>Standard deviation</th><th>5% to 95% range</th><th>Chance of coverage below 88%</th></tr></thead><tbody>
+<tr><td>100</td><td>0.901</td><td>0.030</td><td>0.848 – 0.945</td><td>23%</td></tr>
+<tr><td>250</td><td>0.900</td><td>0.019</td><td>0.868 – 0.930</td><td>14%</td></tr>
+<tr><td>500</td><td>0.900</td><td>0.013</td><td>0.877 – 0.921</td><td>7%</td></tr>
+<tr><td>1,000</td><td>0.900</td><td>0.009</td><td>0.884 – 0.915</td><td>2%</td></tr>
+<tr><td>10,000</td><td>0.900</td><td>0.003</td><td>0.895 – 0.905</td><td>0%</td></tr>
+</tbody></table>
+<p>The table is exact ($\alpha=0.1$, continuous scores) and holds for every model and every data distribution. It is also a design tool: the number of calibration points decides how reliable a promise you can make, and nothing about the model can change it. With 100 points, a “90%” interval has real coverage below 88% in almost one case out of four.</p>
+<p><strong>A stronger promise.</strong> Suppose you want to say “with probability at least $1-\delta$ over my calibration set, the coverage is at least $1-\alpha$”. Choose the smallest $k'$ for which a $\mathrm{Beta}(k',n+1-k')$ variable falls below $1-\alpha$ with probability at most $\delta$, and use $S_{(k')}$. For $\alpha=\delta=0.1$ this means the following.</p>
+<table><thead><tr><th>$n$</th><th>Usual $k$</th><th>$k'$ for the stronger promise</th><th>$k'/n$</th></tr></thead><tbody>
+<tr><td>100</td><td>91</td><td>95</td><td>95.0%</td></tr>
+<tr><td>250</td><td>226</td><td>232</td><td>92.8%</td></tr>
+<tr><td>500</td><td>451</td><td>460</td><td>92.0%</td></tr>
+<tr><td>1,000</td><td>901</td><td>913</td><td>91.3%</td></tr>
+</tbody></table>
+<p>This is the classical <em>tolerance interval</em> of Wilks: a statement about a proportion of the population, with a confidence level on top.</p>
+
+<h3>Exchangeable is not enough here (ABB §4.1.2)</h3>
+<p>The marginal theorem needed exchangeability. The Beta law needed independence, and the difference is real.</p>
+<div class="ex"><p><strong>Drawing the last ball.</strong></p><p>Let $(S_1,\dots,S_{n+1})$ be a random ordering of the numbers $1,\dots,n+1$. The scores are exchangeable and distinct, so marginal coverage is exactly $k/(n+1)$. But once you have seen $S_1,\dots,S_n$, you know which number is missing. The coverage given $D_n$ is therefore either $0$ or $1$. It is $0$ with probability $1-k/(n+1)\approx\alpha$, however large $n$ is. The average is right, and no single calibration set is.</p></div>
+<p>The example lives in a finite urn. If the sequence can be continued for ever and stays exchangeable, de Finetti's theorem says that the data are i.i.d. given some hidden variable $V$. The Beta law then holds given $V$. This is a comfort and a warning. The coverage you get is the one for the $V$ behind the calibration data, and the promise lasts only as long as the new cases have the same $V$. A calibration sample from one volatility regime has perfect training-conditional coverage inside that regime.</p>
+
+<h3>Full conformal can fail given the data (ABB §4.2)</h3>
+<div class="thm"><p><strong>Theorem (ABB Theorem 4.3).</strong> Let $P$ be any distribution of $(X,Y)$ whose $X$-marginal has no atoms, and let the data be i.i.d. There is a symmetric score for which full conformal prediction satisfies</p>$$\Pr\big(\Pr(Y_{n+1}\in C(X_{n+1})\mid D_n)=0\big)\ge\alpha-O\Big(\sqrt{\tfrac{\log n}n}\Big).$$</div>
+<p><em>Idea.</em> Give every $x$ a pseudo-random integer $a(x)$, uniform on $\{0,\dots,n-1\}$, which is possible because $P_X$ has no atoms. Let the score depend on the <em>sum</em> of these integers over the whole data set, modulo $n$. The training points determine a sum that is “unlucky” about a share $\alpha$ of the time. When it is unlucky, the construction makes the test score large for practically every test point at once. So all the misses are packed into the same calibration sets. The marginal guarantee is intact, since it only counts the misses.</p>
+<p>The score is absurd, and that is the message. For split conformal the Beta law holds for every score. For full conformal no such theorem exists unless something is assumed about the algorithm, for example stability. <a href="https://arxiv.org/abs/2205.03647">Bian and Barber</a> study which methods have the property.</p>
+
+<h3>Given the exact features: impossible (ABB §4.3)</h3>
+<p>Now fix the point $x$. The goal is</p>
+$$\Pr\big(Y_{n+1}\in C(X_{n+1})\mid X_{n+1}\big)\ge1-\alpha\quad\text{almost surely, for every distribution }P.$$
+<p>If $X$ takes a few values, this is possible: calibrate separately for each value, as shown below. If $X$ is continuous, you have never seen the point $x$ before, and nothing in your data says how $Y$ behaves exactly there. The theorem turns this remark into a proof.</p>
+<div class="thm"><p><strong>Theorem (impossibility of test-conditional coverage).</strong> Let $C$ be built from $n$ i.i.d. observations and satisfy the display above for <em>every</em> distribution $P$ on $\mathcal X\times\mathcal Y$. Then for every $P$ whose $X$-marginal has no atoms, and for every pair $(x,y)$,</p>$$\Pr_{D_n\sim P^n}\big(y\in C(x)\big)\ge1-\alpha.$$</div>
+<p><em>Proof.</em> Fix $P$ and $(x,y)$. For $\varepsilon\in(0,1)$ consider the contaminated distribution</p>
+$$P_\varepsilon=(1-\varepsilon)P+\varepsilon\,\delta_{(x,y)}.$$
+<p>Under $P_\varepsilon$ the event $X=x$ has probability $\varepsilon\gt0$. Because $P_X$ has no atoms, all of this mass comes from the added point. So, given $X=x$, we have $Y=y$ for certain. The assumption applies to $P_\varepsilon$, and conditional coverage at the atom $x$ reads</p>
+$$\Pr_{D_n\sim P_\varepsilon^n}\big(y\in C(x)\big)\ge1-\alpha.$$
+<p>Finally, $P_\varepsilon^n$ and $P^n$ are hardly different. Draw $n$ points from $P$ and replace each, independently with probability $\varepsilon$, by $(x,y)$. The two samples coincide unless some replacement happens, which has probability at most $n\varepsilon$. Hence</p>
+$$\Pr_{D_n\sim P^n}\big(y\in C(x)\big)\ge1-\alpha-n\varepsilon.$$
+<p>Let $\varepsilon\to0$. $\blacksquare$</p>
+<div class="thm"><p><strong>Corollary (infinite sets).</strong> Let $\mathcal Y=\mathbb R$. Under the assumptions of the theorem, $\Pr(\mathrm{Leb}(C(x))=\infty)\ge1-\alpha$ for every $x$.</p></div>
+<p><em>Proof.</em> Fix $B\lt M$. Integrating the theorem over $y\in[0,M]$ gives $E\,\mathrm{Leb}([0,M]\setminus C(x))\le\alpha M$. On the event $\mathrm{Leb}(C(x))\le B$ the set leaves out at least $M-B$ of the segment. So $(M-B)\Pr(\mathrm{Leb}(C(x))\le B)\le\alpha M$. Divide by $M$ and let $M\to\infty$: $\Pr(\mathrm{Leb}(C(x))\le B)\le\alpha$. Then let $B\to\infty$. $\blacksquare$</p>
+<p>The bound is attained by a silly rule: return the whole line with probability $1-\alpha$ and the empty set with probability $\alpha$, ignoring the data. It has perfect conditional coverage. The theorem says that nothing distribution-free does better in this sense.</p>
+<p><strong>Read the quantifiers.</strong> The impossibility is for methods that work for <em>all</em> distributions. If the conditional law of $Y$ varies smoothly with $x$, or if a parametric model of the spread is right, approximate conditional coverage is possible. The theorem says where the promise must come from: from an assumption, never from calibration alone. A vendor who offers conditional coverage “without assumptions” is offering infinite intervals or has changed the meaning of a word.</p>
+<p><strong>A softer target is hard too (ABB §4.7, statement only).</strong> One could ask for coverage given $X\in\mathcal X_0$, for every region $\mathcal X_0$ with probability at least $\delta$. Ordinary conformal prediction run at the stricter level $1-\alpha\delta$ achieves it. If a region of probability at least $\delta$ had a miss rate above $\alpha$, the total miss rate would exceed $\alpha\delta$. ABB Theorem 4.14 shows that, when $X$ has no atoms, one cannot do much better: the expected length is at least the smallest value over $c\in[0,1]$ of $\frac{1-\alpha}{1-c\alpha}L_P(1-c\alpha\delta)$, where $L_P(1-\beta)$ is the length of the shortest set-valued rule with coverage $1-\beta$. The reason is again that all small regions are too many to be told apart from the data.</p>
+
+<h3>Groups chosen in advance: Mondrian conformal (ABB §4.4–4.6)</h3>
+<p>What is possible is to protect a finite list of groups that you name before you look. Let $g$ map a pair $(x,y)$ to a group in $\{1,\dots,K\}$. For each group $j$ run split conformal with the calibration points of that group only: with $n_j$ such points, let $\hat q_j$ be their $\lceil(1-\alpha)(n_j+1)\rceil$-th smallest score, or $+\infty$ if $n_j$ is too small. Define</p>
+$$C(x)=\{y:\ s(x,y)\le\hat q_{g(x,y)}\}.$$
+<p>The name comes from Mondrian's paintings, which cut the canvas into rectangles.</p>
+<div class="thm"><p><strong>Lemma (exchangeability inside a group).</strong> Let $Z_1,\dots,Z_{n+1}$ be exchangeable, $j$ a group and $I\subseteq\{1,\dots,n+1\}$. Given the event $E_I$ that exactly the points with index in $I$ belong to group $j$, the variables $(Z_i)_{i\in I}$ are exchangeable.</p></div>
+<p><em>Proof.</em> Let $\sigma$ permute the indices in $I$ and leave the others in place. Reordering by $\sigma$ does not change the law of $(Z_1,\dots,Z_{n+1})$, and it does not change whether $E_I$ occurs. So the joint law of the vector and the event is unchanged, and hence the conditional law is too. $\blacksquare$</p>
+<div class="thm"><p><strong>Theorem (Mondrian coverage).</strong> Let the calibration and test points be exchangeable, and let the score $s$ and the grouping $g$ be fixed functions (they may depend on the training part). Then for every group $j$ with positive probability,</p>$$\Pr\big(Y_{n+1}\in C(X_{n+1})\mid g(X_{n+1},Y_{n+1})=j\big)\ge1-\alpha.$$</div>
+<p><em>Proof.</em> Condition on $E_I$ for a set $I$ that contains $n+1$. By the lemma the scores $(S_i)_{i\in I}$ are exchangeable. The threshold $\hat q_j$ is computed from the $|I|-1=n_j$ calibration scores with index in $I$. For the true value $y=Y_{n+1}$, the threshold used is that of group $j$. So coverage is the event of the quantile lemma with $n_j$ in the place of $n$, and has conditional probability at least $1-\alpha$. Average over all $I$ that contain $n+1$. $\blacksquare$</p>
+<p>The proof gives a little more: the bound holds given $n_j$ as well. Two special cases are used most.</p>
+<ul>
+<li><strong>Bins of the features</strong>, $g(x,y)=g(x)$. The group of the new case is known, and so the rule is to use its own threshold. Examples are sector, size bucket, or volatility quintile measured before the forecast.</li>
+<li><strong>Label-conditional coverage</strong>, $g(x,y)=y$. The group is the unknown answer itself. So each candidate label is tested against past cases with <em>that</em> label. The set is the list of labels that survive their own test.</li>
+</ul>
+<div class="ex"><p><strong>Why labels need their own guarantee.</strong></p><p>One loan in a hundred defaults. The rule that always answers $\{\text{no default}\}$ has marginal coverage of $99\%$ and covers no default at all. With label-conditional calibration at $\alpha=0.1$, the label “default” is left out of the set only if the score of this loan would be unusual among past defaults. At least nine out of ten defaults then have “default” in their set. The cost is that many sound loans receive both labels. If you have fewer than nine past defaults, the threshold is infinite, and every set contains “default”: the method tells you that it does not know.</p></div>
+
+<h3>What groups buy and cost</h3>
+<p>Here is a two-regime example that we simulated. The outcome is a normal variable with standard deviation $1$ in calm periods ($80\%$ of cases) and $3$ in stressed ones ($20\%$). The regime is known when the forecast is made. The forecast is $0$, the score $|y|$, $n=500$ and $\alpha=0.1$. The averages are over 20,000 calibration sets.</p>
+<table><thead><tr><th>Method</th><th>Coverage, calm</th><th>Coverage, stressed</th><th>Width, calm</th><th>Width, stressed</th></tr></thead><tbody>
+<tr><td>One threshold</td><td>98.2%</td><td>57.4%</td><td>4.8</td><td>4.8</td></tr>
+<tr><td>One threshold per regime</td><td>90.1%</td><td>90.4%</td><td>3.3</td><td>10.1</td></tr>
+</tbody></table>
+<p>The single threshold keeps its promise: $0.8\cdot98.2+0.2\cdot57.4\approx90$. It overprotects the quiet days and fails when protection is needed. This is not bad luck. It is what an average does when the width cannot react.</p>
+<p>The cost of groups is data. The stressed threshold rests on about $100$ cases. By the Beta law, its realised coverage has a standard deviation of $0.03$ rather than $0.013$. Twenty groups with $25$ cases each would give a coverage somewhere between $82\%$ and $99\%$ in each group ($5\%$ to $95\%$ range of the $\mathrm{Beta}(24,2)$ law), although every one of them is correct on average. A second approach is to change the score so that one threshold fits all regimes, for example $|y-\hat f(x)|/\hat\sigma(x)$. It borrows strength across regimes. But the balance between regimes then rests on $\hat\sigma$ being right, not on a theorem. A later lesson compares such scores.</p>
+<p>The groups may overlap if you accept a loss: calibrate for each group separately and return the largest of the relevant thresholds, which is valid for every group and usually too wide. <a href="https://arxiv.org/abs/2305.12616">Gibbs, Cherian and Candès</a> do better by reading conditional coverage as coverage under a family of covariate shifts. They obtain exact finite-sample coverage over a finite-dimensional family, including overlapping groups.</p>
+
+<h3>What it means in practice</h3>
+<p>This section is ours, not from the source.</p>
+<p>In a risk report the question “what coverage?” should always be followed by “for whom?”. A volatility forecast with a 90% band that is calibrated over ten years can be right overall and wrong in every month that matters. So put a coverage table by volatility quintile, sector and year next to the headline number. If the table is uneven, the marginal guarantee is working exactly as proved, and it is not the guarantee you need.</p>
+<p>Choose the groups before you look at the residuals, from variables known at the time of the forecast. Groups that were found by searching for bad coverage are not fixed in advance, and the theorem does not cover them. “Months in which the market fell” is not a usable group either: at the time of the forecast nobody can say whether the new case belongs to it. It would need a candidate-dependent grouping, as with labels.</p>
+<p>The Beta table helps in another way. If a colleague reports 86% realised coverage of a 90% interval that was calibrated on 100 cases, the first question is whether that is unusual. It is not: about one calibration set in ten gives 86% or less. With dependent data the effective number of cases is smaller still, and the range wider. The table is then the optimistic case.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>For split conformal with i.i.d. continuous scores, coverage given the calibration set follows $\mathrm{Beta}(k,n+1-k)$, with standard deviation about $\sqrt{\alpha(1-\alpha)/(n+2)}$.</li>
+<li>This needs independence. In an exchangeable finite urn, coverage given the data can be $0$ with probability $\alpha$. For full conformal it can fail even with i.i.d. data.</li>
+<li>Coverage given an exact continuous $X=x$ is impossible without assumptions: a rule that promises it for all distributions returns sets of infinite length with probability at least $1-\alpha$. The proof plants an invisible atom at $(x,y)$.</li>
+<li>Coverage within finitely many groups fixed in advance is possible: calibrate inside each group. Labels may serve as groups.</li>
+<li>Groups cost data. Each has its own Beta spread, governed by its own $n_j$.</li>
+</ul>

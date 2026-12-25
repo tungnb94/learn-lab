@@ -1,0 +1,148 @@
+<p>This lesson covers Livan, Novaes &amp; Vivo, <a href="https://arxiv.org/abs/1712.07903"><em>Introduction to Random Matrices</em></a> (LNV), §8.1-8.3 and §14.1-14.2, and Bun, Bouchaud &amp; Potters, <a href="https://arxiv.org/abs/1610.08104"><em>Cleaning large correlation matrices</em></a> (BBP), §3.2 and Appendix C.2. The conversion table also covers Hastie, Montanari, Rosset &amp; Tibshirani, <a href="https://arxiv.org/abs/1903.08560"><em>Surprises in high-dimensional ridgeless least squares interpolation</em></a> (HMRT). Another part of the site <a href="#/m/fml-portfolio-ml/learn/0">uses the Marchenko-Pastur density as a benchmark</a>. Here it is derived.</p>
+<p><strong>The question.</strong> With $p/n$ fixed, $\hat\Sigma$ does not converge to $\Sigma$, as an earlier module showed. But its <em>histogram of eigenvalues</em> converges to a deterministic curve. We compute that curve. The method, a transform with a self-consistent equation, is the workhorse of later modules on covariance cleaning and on ridge regression.</p>
+
+<h3>One convention for the whole course</h3>
+<p>$X$ is the $n\times p$ data matrix (rows are observations), $\hat\Sigma=\frac1nX^TX$ has eigenvalues $\lambda_1,\dots,\lambda_p$, and $\gamma=\lim p/n\in(0,\infty)$. For a probability measure $\mu$ on $\mathbf R$, and for $\hat\Sigma$, define</p>
+$$g_\mu(z)=\int\frac{\mu(dx)}{z-x},\qquad g_n(z)=\frac1p\operatorname{tr}(zI-\hat\Sigma)^{-1}=\frac1p\sum_{j=1}^p\frac1{z-\lambda_j}.\tag{1}$$
+<p>We take $z=x-i\eta$ with $\eta\gt0$, in the <strong>lower</strong> half-plane. Then</p>
+$$\operatorname{Im}\frac1{x-i\eta-s}=\frac{\eta}{(x-s)^2+\eta^2}\gt0,$$
+<p>so $\operatorname{Im}g\gt0$ there. Formula (1) defines $g$ at every $z$ outside the support of the measure, also above the real axis and on the real axis itself. Since $g(\bar z)=\overline{g(z)}$, above the axis $\operatorname{Im}g\lt0$, and on the real axis outside the support $g$ is real. Much of the mathematical literature uses $m(z)=\int\mu(dx)/(x-z)$ with $z$ in the upper half-plane. The two are related by $m(z)=-g(z)$ at every $z$, so $\operatorname{Im}m\gt0$ where $\operatorname{Im}z\gt0$. The content is the same. A table at the end of the lesson converts between the sources.</p>
+
+<h3>What the transform knows (LNV §8.1-8.2)</h3>
+<p>Three facts follow directly from (1).</p>
+<ul>
+<li><em>Bound.</em> $|g_\mu(x-i\eta)|\le1/\eta$, because $|z-s|\ge\eta$.</li>
+<li><em>Behaviour at infinity.</em> $g_\mu(z)\sim1/z$. If $\mu$ has bounded support, $g_\mu(z)=\sum_{k\ge0}m_kz^{-k-1}$ with $m_k=\int x^k\mu(dx)$. The transform is a generating function of the moments. (In LNV (8.10) the moment is written without the factor $1/N$ that their normalisation needs.)</li>
+<li><em>Atoms.</em> $\mu(\{a\})=\lim_{\eta\downarrow0}(-i\eta)\,g_\mu(a-i\eta)$. The integrand $\frac{-i\eta}{a-s-i\eta}$ is bounded by $1$ and tends to $1$ for $s=a$ and to $0$ otherwise.</li>
+</ul>
+<div class="thm"><p><strong>Inversion formula.</strong> For every probability measure $\mu$ and $a\lt b$,</p>
+$$\lim_{\eta\downarrow0}\frac1\pi\int_a^b\operatorname{Im}g_\mu(x-i\eta)\,dx=\mu\big((a,b)\big)+\tfrac12\mu(\{a\})+\tfrac12\mu(\{b\}).$$
+<p>If $\operatorname{Im}g_\mu(x-i\eta)$ converges uniformly on $[a,b]$ to $\pi\rho(x)$, then $\mu$ has the density $\rho$ on $(a,b)$.</p></div>
+<p><em>Proof.</em> The integrand is non-negative, so Fubini applies and the left side before the limit is $\int\mu(ds)\,h_\eta(s)$ with</p>
+$$h_\eta(s)=\frac1\pi\int_a^b\frac{\eta\,dx}{(x-s)^2+\eta^2}=\frac1\pi\Big[\arctan\frac{b-s}\eta-\arctan\frac{a-s}\eta\Big].$$
+<p>We have $0\le h_\eta\le1$. As $\eta\downarrow0$, $h_\eta(s)$ tends to $1$ for $s\in(a,b)$, to $\frac12$ for $s\in\{a,b\}$ and to $0$ outside $[a,b]$. Dominated convergence gives the formula. For the second claim, apply it to every subinterval. The left side is $\int\rho$, which is continuous in the endpoints, so there are no atoms inside. $\blacksquare$</p>
+<p>In short, $\rho(x)=\frac1\pi\lim_{\eta\downarrow0}\operatorname{Im}g(x-i\eta)$. For $\eta\gt0$ the function $\frac1\pi\operatorname{Im}g(x-i\eta)$ is the density blurred by a Cauchy kernel of width $\eta$. Two consequences:</p>
+<ul>
+<li>$g_\mu$ determines $\mu$. As $g_\mu$ is analytic, its values on any open set of the lower half-plane are enough.</li>
+<li>If $g_{\mu_n}(z)\to g(z)$ on such a set and the sequence $\mu_n$ is tight (for every $\epsilon$ there is a bounded interval that has mass at least $1-\epsilon$ under all $\mu_n$, so no mass escapes to infinity), then $\mu_n\to\mu$ weakly for the measure $\mu$ with $g_\mu=g$. Indeed every subsequence has a weakly convergent further subsequence. Its limit has the transform $g$, since $s\mapsto1/(z-s)$ is bounded and continuous, and only one measure does.</li>
+</ul>
+
+<h3>Warm-up: a self-consistent equation (LNV §8.3)</h3>
+<p>Let $H$ be a symmetric $N\times N$ matrix with independent centred entries of variance $\sigma^2/N$. The first diagonal entry of $(z-H)^{-1}$ is, by the formula for the inverse of a block matrix, $1/(z-H_{11}-h^T(z-H_-)^{-1}h)$. Here $h$ is the rest of the first column and $H_-$ is $H$ without its first row and column. The vector $h$ is independent of $H_-$, so $h^T(z-H_-)^{-1}h\approx\frac{\sigma^2}N\operatorname{tr}(z-H_-)^{-1}\approx\sigma^2g(z)$. Removing one row out of $N$ hardly changes the trace. All diagonal entries behave alike, and</p>
+$$g=\frac1{z-\sigma^2g},\qquad g(z)=\frac{z-\sqrt{z-2\sigma}\sqrt{z+2\sigma}}{2\sigma^2},\qquad\rho(x)=\frac{\sqrt{4\sigma^2-x^2}}{2\pi\sigma^2}.$$
+<p>This is Wigner's semicircle. LNV reach the same equation (their (8.19), with $\sigma^2=\frac12$) from the joint density of the eigenvalues. The Schur argument needs no formula for that density and works for non-Gaussian entries. For $\hat\Sigma$ we now carry it out with proofs.</p>
+
+<h3>The Marchenko-Pastur theorem (BBP §3.2, App. C.2)</h3>
+<div class="thm"><p><strong>Theorem (Marchenko-Pastur, $\Sigma=I$).</strong> Let the entries of $X$ be independent with mean $0$, variance $1$ and $\mathbb EX_{ij}^4\le\kappa$, and let $n,p\to\infty$ with $p/n\to\gamma\in(0,\infty)$. Then the empirical distribution of the eigenvalues of $\hat\Sigma$ converges weakly, in probability, to a deterministic measure $\mu_\gamma$. Its transform satisfies</p>
+$$g=\frac1{z-1+\gamma-\gamma zg},\qquad\text{that is,}\qquad\gamma z\,g^2-(z+\gamma-1)\,g+1=0.\tag{2}$$</div>
+<p>The proof uses two tools. The first is the one concentration step.</p>
+<div class="thm"><p><strong>Lemma 1 (quadratic forms).</strong> Let $c\in\mathbf R^n$ have independent entries with mean $0$, variance $1$ and fourth moment at most $\kappa$. For every fixed complex symmetric $n\times n$ matrix $A$, $\ \mathbb E|c^TAc-\operatorname{tr}A|^2\le(\kappa+1)\operatorname{tr}(AA^*)$.</p></div>
+<p><em>Proof.</em> $c^TAc-\operatorname{tr}A=\sum_iA_{ii}(c_i^2-1)+\sum_{i\ne j}A_{ij}c_ic_j$. The two sums are uncorrelated, and so are the terms inside them, except that $(i,j)$ and $(j,i)$ are equal. The second moment is at most $(\kappa-1)\sum_i|A_{ii}|^2+2\sum_{i\ne j}|A_{ij}|^2\le(\kappa+1)\sum_{i,j}|A_{ij}|^2$. $\blacksquare$</p>
+<p>The variance is enough for this lesson. With lighter tails much more is true, and later modules use it.</p>
+<div class="thm"><p><strong>Hanson-Wright inequality (HDP Theorem 6.2.2; stated).</strong> Let $c\in\mathbf R^n$ have independent mean-zero coordinates with $\|c_i\|_{\psi_2}\le K$, and let $A$ be a fixed real $n\times n$ matrix. Then for every $t\ge0$, with an absolute constant $c_0\gt0$,</p>
+$$\Pr\big(|c^TAc-\mathbb E\,c^TAc|\ge t\big)\le2\exp\Big[-c_0\min\Big(\frac{t^2}{K^4\|A\|_F^2},\ \frac t{K^2\|A\|}\Big)\Big].$$</div>
+<p>If the coordinates have variance $1$, then $\mathbb E\,c^TAc=\operatorname{tr}A$. <em>Idea of the proof.</em> Split the form as in Lemma 1. The diagonal part $\sum_iA_{ii}(c_i^2-\mathbb Ec_i^2)$ is a sum of independent centred sub-exponential variables, and Bernstein's inequality of an earlier module gives exactly a bound of this shape. In the off-diagonal part $\sum_{i\ne j}A_{ij}c_ic_j$ one replaces the second $c$ by an independent copy (<em>decoupling</em>), compares with Gaussian vectors, and computes the moment generating function of a Gaussian bilinear form. The result has the two regimes of Bernstein: Gaussian with variance proxy $K^4\|A\|_F^2$ for small $t$, exponential with scale $K^2\|A\|$ for large $t$. <em>What fails.</em> Without independence of the coordinates the statement is false: if all $c_i$ are the same variable $\xi$, then $c^TAc=\xi^2\sum_{ij}A_{ij}$, which can fluctuate by $n\|A\|$ and not by $\|A\|_F\le\sqrt n\|A\|$. With only four moments the exponential tail is lost, and the variance bound of Lemma 1 is what remains.</p>
+<div class="thm"><p><strong>Lemma 2 (removing one variable).</strong> Let $S$ be a real positive semidefinite $n\times n$ matrix, $u\in\mathbf R^n$ and $\operatorname{Im}z=-\eta\lt0$. Then $|\operatorname{tr}(z-S-uu^T)^{-1}-\operatorname{tr}(z-S)^{-1}|\le1/\eta$.</p></div>
+<p><em>Proof.</em> Let $R=(z-S)^{-1}$. By the Sherman-Morrison formula the difference of traces is $\frac{u^TR^2u}{1-u^TRu}$. The numerator is at most $\|Ru\|^2$. For the denominator, $R-R^*=(\bar z-z)RR^*$ gives $\operatorname{Im}(u^TRu)=\eta\|Ru\|^2$, so $|1-u^TRu|\ge\eta\|Ru\|^2$. $\blacksquare$</p>
+<p><em>Proof of the theorem.</em> Fix $z$ with $\operatorname{Im}z=-\eta\lt0$. Besides $\hat\Sigma$ use the $n\times n$ matrix $S=\frac1nXX^T$ and its transform $\underline g_n(z)=\frac1n\operatorname{tr}(z-S)^{-1}$. The two matrices have the same nonzero eigenvalues. Counting the zeros,</p>
+$$\underline g_n(z)=\frac pn\,g_n(z)+\Big(1-\frac pn\Big)\frac1z.\tag{3}$$
+<p><em>Step 1: Schur complement.</em> Let $c$ be the first column of $X$ and $C$ the other $p-1$ columns. The block formula for the first diagonal entry of $G=(z-\hat\Sigma)^{-1}$ reads</p>
+$$G_{11}=\frac1{z-\frac1nc^Tc-\frac1{n^2}c^TC\big(z-\frac1nC^TC\big)^{-1}C^Tc}.$$
+<p>Put $S_-=\frac1nCC^T$. Since $\frac1nC(z-\frac1nC^TC)^{-1}C^T=S_-(z-S_-)^{-1}$ and $I+S_-(z-S_-)^{-1}=z(z-S_-)^{-1}$,</p>
+$$G_{11}=\frac1{z\big(1-\frac1nc^TR_-c\big)},\qquad R_-=(z-S_-)^{-1}.\tag{4}$$
+<p><em>Step 2: concentration.</em> $R_-$ depends only on the other columns, so it is independent of $c$. Here the independence <em>between variables</em> enters. Condition on $C$ and use Lemma 1 with $A=R_-/n$, where $\operatorname{tr}(R_-R_-^*)\le n/\eta^2$. Then use Lemma 2 for $S=S_-+\frac1ncc^T$:</p>
+$$\tfrac1nc^TR_-c=\underline g_n(z)+\varepsilon_1,\qquad\mathbb E|\varepsilon_1|\le\frac1\eta\sqrt{\frac{\kappa+1}n}+\frac1{n\eta}.$$
+<p><em>Step 3: the error does not blow up.</em> We need the denominators to stay away from zero. By (4), $|z(1-\frac1nc^TR_-c)|=1/|G_{11}|\ge\eta$. Next, $z\underline g_n=1+\frac1n\operatorname{tr}S(z-S)^{-1}$ has a non-negative imaginary part, because $S$ is positive semidefinite. So $\operatorname{Im}[z(1-\underline g_n)]\le-\eta$ and $|z(1-\underline g_n)|\ge\eta$. Therefore $\big|G_{11}-\frac1{z(1-\underline g_n)}\big|\le|z||\varepsilon_1|/\eta^2$.</p>
+<p><em>Step 4: average.</em> The same holds for every $G_{jj}$, and $g_n=\frac1p\sum_jG_{jj}$. By (3), $z(1-\underline g_n)=z-1+\gamma_n-\gamma_nzg_n$ with $\gamma_n=p/n$. So</p>
+$$\mathbb E\Big|g_n(z)-\frac1{z-1+\gamma_n-\gamma_nz\,g_n(z)}\Big|\le\frac{|z|}{\eta^3}\Big(\sqrt{\frac{\kappa+1}n}+\frac1n\Big)\to0.\tag{5}$$
+<p><em>Step 5: from the equation to the limit.</em> By (5), $g_n(z)$ nearly solves the quadratic in (2), so in probability it is close to one of the two roots. Their product is $\frac1{\gamma z}$ and their sum is $\frac{z+\gamma-1}{\gamma z}$. For $\eta$ large, one root is close to $0$ and the other close to $1/\gamma$. As $|g_n|\le1/\eta$, only the small root is possible. So $g_n(z)$ converges in probability on the set $\{\operatorname{Im}z\lt-\eta_0\}$ to an analytic function. The measures are tight, because $\int x\,\mu_n(dx)=\frac1{np}\sum X_{ij}^2$ has mean $1$. By the second consequence of the inversion formula, applied along subsequences on which convergence is almost sure, $\mu_n$ converges to a measure whose transform solves (2) there, and then everywhere by analyticity. $\blacksquare$</p>
+<p>Where the assumptions enter: independence within a column and the fourth moment in Lemma 1; independence between columns in Step 2; positivity in Step 3. Identical distributions are never used, and Gaussianity is not either. This is called <em>universality</em>: only the first two moments survive in the limit.</p>
+
+<h3>Density, edges and three useful integrals (LNV §14.1-14.2)</h3>
+<p>The discriminant of (2) factorises:</p>
+$$(z+\gamma-1)^2-4\gamma z=(z-\lambda_-)(z-\lambda_+),\qquad\lambda_\pm=(1\pm\sqrt\gamma)^2,$$
+<p>since $\lambda_-+\lambda_+=2(1+\gamma)$ and $\lambda_-\lambda_+=(1-\gamma)^2$. The root that behaves like $1/z$ at infinity is</p>
+$$g(z)=\frac{z+\gamma-1-\sqrt{z-\lambda_-}\,\sqrt{z-\lambda_+}}{2\gamma z}\tag{6}$$
+<p>with principal square roots. (Write the product of two roots, not the root of the product. The latter jumps to the wrong sign on part of the plane. BBP's (3.39) is printed with $z+1-q$ in place of $z+q-1$. At $q=\frac14$, $z=0.8-0.3i$ the printed formula gives $3.17+2.82i$, while integrating the density gives $-0.12+1.59i$, in agreement with (6).)</p>
+<div class="thm"><p><strong>Marchenko-Pastur density.</strong> On $[\lambda_-,\lambda_+]$,</p>
+$$\rho_\gamma(x)=\frac{\sqrt{(\lambda_+-x)(x-\lambda_-)}}{2\pi\gamma\,x},\qquad\lambda_\pm=(1\pm\sqrt\gamma)^2,\tag{7}$$
+<p>and for $\gamma\gt1$ there is in addition an atom of mass $1-1/\gamma$ at $0$.</p></div>
+<p><em>Proof.</em> Let $z=x-i\eta$ with $x\in(\lambda_-,\lambda_+)$ and $\eta\downarrow0$. Then $\sqrt{z-\lambda_-}\to\sqrt{x-\lambda_-}$. The number $z-\lambda_+$ approaches the negative axis from below, so $\sqrt{z-\lambda_+}\to-i\sqrt{\lambda_+-x}$. Hence $\operatorname{Im}g\to\frac{\sqrt{(\lambda_+-x)(x-\lambda_-)}}{2\gamma x}$. Divide by $\pi$. Outside the interval and away from $0$, $g$ is real. At $0$, both roots in (6) tend to $-i$ times a positive number, so their product tends to $-\sqrt{\lambda_-\lambda_+}=-|1-\gamma|$. So $zg(z)\to\frac{\gamma-1+|1-\gamma|}{2\gamma}=\max(0,1-\frac1\gamma)$, which is the atom. $\blacksquare$</p>
+<div class="ex"><p><strong>By hand: $\gamma=\frac14$</strong>, for example 250 stocks and 1000 days. $\sqrt\gamma=\frac12$, so $\lambda_-=(\frac12)^2=0.25$ and $\lambda_+=(\frac32)^2=2.25$. All true eigenvalues are $1$. The sample ones spread over a range with ratio $9$, as if some portfolios had three times the volatility of others.</p></div>
+<p><strong>The picture.</strong> For $\gamma=\frac14$ the density starts at $0.25$ like a square root, peaks near the lower end, and falls slowly to zero at $2.25$, again like a square root. For $\gamma\to0$ it contracts to a semicircle of radius $2\sqrt\gamma$ around $1$. At $\gamma=1$ the lower edge touches $0$ and the density behaves like $1/(\pi\sqrt x)$ there.</p>
+<div class="thm"><p><strong>Integrals.</strong> The first moments of $\mu_\gamma$ are $1,\ 1+\gamma,\ 1+3\gamma+\gamma^2$. For $\gamma\lt1$,</p>
+$$\int\frac{\rho_\gamma(x)}x\,dx=\frac1{1-\gamma},\qquad\int\frac{\rho_\gamma(x)}{x^2}\,dx=\frac1{(1-\gamma)^3}.\tag{8}$$</div>
+<p><em>Proof.</em> Insert $g=\frac1z+\frac{m_1}{z^2}+\frac{m_2}{z^3}+\frac{m_3}{z^4}+\dots$ into (2) and collect powers. Order $z^{-1}$: $\gamma-m_1-(\gamma-1)=0$. Order $z^{-2}$: $2\gamma m_1-m_2-(\gamma-1)m_1=0$. Order $z^{-3}$: $\gamma(2m_2+m_1^2)-m_3-(\gamma-1)m_2=0$. These give the three moments. For $\gamma\lt1$, $g$ is analytic near $0$ and (2) at $z=0$ gives $g(0)=-\frac1{1-\gamma}$. Here $g(0)=-\int\rho/x$. Differentiate (2) and put $z=0$: $\gamma g(0)^2-g(0)=(\gamma-1)g'(0)$, so $g'(0)=-\frac1{(1-\gamma)^3}$, and $g'(0)=-\int\rho/x^2$. $\blacksquare$</p>
+<p>The first integral is the average of $1/\lambda$, that is $\frac1p\operatorname{tr}\hat\Sigma^{-1}$. Its true counterpart is $1$, so the inverse of a sample covariance is too large by $\frac1{1-\gamma}$ on average. Later modules use both numbers for minimum-variance portfolios and for regression.</p>
+<p><strong>LNV's route.</strong> For Gaussian data the joint density of the eigenvalues is known. For large $p$ it is dominated by the arrangement that balances a repulsion between eigenvalues against a potential, as for charges on a line. The balance condition is an integral equation for $\rho$. It is contained in (2): on the support the two roots are complex conjugates, so twice the real part of $g$ is their sum,</p>
+$$2\ \mathrm{PV}\!\!\int\frac{\rho(y)}{x-y}dy=\frac{x+\gamma-1}{\gamma x},\qquad x\in(\lambda_-,\lambda_+).$$
+<p>(The constants $x_\pm$ after LNV (14.10) are both printed with $-2\sqrt{K^2+K}$; it must be $\pm$. Only then does one get two different edges.)</p>
+
+<h3>General covariance (BBP §3.2, App. C.2)</h3>
+<p>Now let $X=ZT^{1/2}$ with $Z$ as in the theorem and $T=\operatorname{diag}(\tau_1,\dots,\tau_p)$, where the empirical distribution of the $\tau_j$ converges to $H$. In Step 1 the column $c$ is multiplied by $\sqrt{\tau_j}$, and nothing else changes:</p>
+$$G_{jj}\approx\frac1{z\big(1-\tau_j\,\underline g(z)\big)}.\tag{9}$$
+<p>Average over $j$ and insert (3).</p>
+<div class="thm"><p><strong>Marchenko-Pastur equation.</strong> The limit satisfies</p>
+$$g(z)=\int\frac{H(d\tau)}{z-\tau\,(1-\gamma+\gamma zg(z))}.\tag{10}$$</div>
+<p>Two parts are not proved here: that (10) has only one solution with $\operatorname{Im}g\gt0$, $\operatorname{Im}\underline g\gt0$, and that for non-Gaussian $Z$ the matrix $T$ may be non-diagonal. (For Gaussian $Z$ this is free, since rotating the data changes nothing. In BBP's derivation, (C.20)-(C.21) are printed without a factor $z\mu_k$ in the sum. With $p=1000$, $n=2000$, half the $\tau_j$ equal to $3$ and $z=0.8-0.3i$, the printed form of (C.21) missed the directly computed $1/\mathfrak g_S\approx0.74-0.89i$ by $0.15$, the corrected one by less than $0.005$, in two independent samples.)</p>
+<p>Equation (10) goes from truth to sample. It is easier to read in terms of $\underline g$. Multiply (9) by $\gamma z$, average, and use $z\underline g=\gamma zg+1-\gamma$. The result is an explicit formula for the <em>inverse</em> function of $\underline g$:</p>
+$$z=\frac1{\underline g}+\gamma\int\frac{\tau\,H(d\tau)}{1-\tau\underline g}.\tag{11}$$
+<p>For $\Sigma=I$ it reads $z=\frac1{\underline g}+\frac\gamma{1-\underline g}$. Outside the support $\underline g$ is real and decreasing, so the edges are where $dz/d\underline g=0$: $\ (1-\underline g)^2=\gamma\underline g^2$, hence</p>
+$$\underline g(\lambda_\pm)=\frac1{1\pm\sqrt\gamma},\qquad z=(1\pm\sqrt\gamma)^2.\tag{12}$$
+<p>This recovers the edges without solving the quadratic, and the same recipe works numerically for any $H$. The value $\underline g(\lambda_+)=\frac1{1+\sqrt\gamma}$ will decide in the next lesson whether a factor is visible.</p>
+
+<h3>No eigenvalue outside: what the theorem does not say</h3>
+<p>Weak convergence concerns proportions. It allows a few eigenvalues outside $[\lambda_-,\lambda_+]$, as long as their share vanishes. For the extremes one needs more.</p>
+<div class="thm"><p><strong>Convergence of the extreme eigenvalues (Bai-Yin; stated).</strong> If the entries of $X$ are independent and identically distributed with mean $0$, variance $1$ and finite fourth moment, then $\lambda_1(\hat\Sigma)\to(1+\sqrt\gamma)^2$ almost surely, and for $\gamma\lt1$ also $\lambda_p(\hat\Sigma)\to(1-\sqrt\gamma)^2$.</p></div>
+<p>For Gaussian entries the upper half follows from a sharp bound that an earlier module quotes without proof: $\mathbb E\|X\|\le\sqrt n+\sqrt p$, with sub-Gaussian concentration around the mean (HDP Theorem 7.3.1 and Corollary 7.3.2). Dividing by $\sqrt n$ and squaring gives $\limsup\lambda_1\le(1+\sqrt\gamma)^2$. The MP theorem gives the reverse, because a positive share of the eigenvalues lies above $\lambda_+-\epsilon$ for every $\epsilon\gt0$. The fourth moment is essential: with heavier tails a single large entry produces an eigenvalue far outside.</p>
+
+<h3>Translating between LNV, BBP and HMRT</h3>
+<p>All sources describe the same object. Left: the quantity in the source. Right: the same in our notation, with $g$ and $\gamma$ as in (1). $E$ is BBP's name for $\hat\Sigma$.</p>
+<table><thead><tr><th>Source</th><th>Its quantity</th><th>In our notation</th></tr></thead><tbody>
+<tr><td>LNV ch. 14</td><td>$c=N/M\le1$ ($M$ observations)</td><td>$\gamma$</td></tr>
+<tr><td>LNV</td><td>eigenvalue variable $y=x/(\beta N)$ (scaled by the <em>dimension</em>)</td><td>$\lambda/\gamma$</td></tr>
+<tr><td>LNV</td><td>density $\rho_{MP}(y)$; edges $(1\pm c^{-1/2})^2$</td><td>$\gamma\rho_\gamma(\gamma y)$; $\lambda_\pm/\gamma$</td></tr>
+<tr><td>LNV</td><td>transform $G(\zeta)$ of that density</td><td>$\gamma\,g(\gamma\zeta)$</td></tr>
+<tr><td>LNV</td><td>the letter $\gamma=(1-c)/c$</td><td>$\frac1\gamma-1$, <strong>not</strong> our $\gamma$</td></tr>
+<tr><td>BBP</td><td>$q=N/T$</td><td>$\gamma$</td></tr>
+<tr><td>BBP</td><td>$\mathfrak g_E(z)=\frac1N\operatorname{tr}(z-E)^{-1}$, $z$ below the real axis</td><td>$g(z)$, same sign and same half-plane</td></tr>
+<tr><td>BBP</td><td>$\mathfrak g_S(z)$, $S$ of size $T\times T$</td><td>$\underline g(z)=\gamma g+\frac{1-\gamma}z$</td></tr>
+<tr><td>HMRT</td><td>$m(z)$, trace of $(\hat\Sigma-z)^{-1}$ over $p$, with $\operatorname{Im}z\gt0$ or $z\lt0$</td><td>$-g(z)$ at the same $z$</td></tr>
+<tr><td>HMRT</td><td>$m(-\lambda)$ in ridge regression, $\lambda\gt0$</td><td>$-g(-\lambda)=\int\frac{\rho(dx)}{x+\lambda}\gt0$</td></tr>
+<tr><td>HMRT</td><td>$m'(-\lambda)$</td><td>$-g'(-\lambda)=\int\frac{\rho(dx)}{(x+\lambda)^2}$</td></tr>
+<tr><td><a href="#/m/fml-portfolio-ml/learn/0">Portfolio lesson of this site</a></td><td>$q=T/N$</td><td>$1/\gamma$, the inverse of BBP's $q$</td></tr>
+</tbody></table>
+<p><strong>Check.</strong> One Gaussian matrix with $p=1000$, $n=2000$ ($\gamma=\frac12$), eigenvalues computed in each source's own normalisation, at $z=\zeta=0.8-0.3i$ and $\lambda=0.3$:</p>
+<table><thead><tr><th>Quantity</th><th>From the simulated eigenvalues</th><th>From (6) and the table</th></tr></thead><tbody>
+<tr><td>$g(z)$</td><td>$0.109+1.259i$</td><td>$0.108+1.260i$</td></tr>
+<tr><td>LNV: $G(\zeta)$, from the eigenvalues of $\frac1pX^TX$</td><td>$-0.225+0.876i$</td><td>$-0.229+0.876i$</td></tr>
+<tr><td>LNV: smallest and largest eigenvalue</td><td>$0.172,\ 5.79$</td><td>$0.172,\ 5.83$</td></tr>
+<tr><td>BBP: $\mathfrak g_S(z)$</td><td>$0.602+0.835i$</td><td>$0.602+0.836i$</td></tr>
+<tr><td>HMRT: $m(-0.3)$</td><td>$1.0457$</td><td>$1.0452$</td></tr>
+<tr><td>HMRT: $m'(-0.3)$</td><td>$1.4304$</td><td>$1.4291$</td></tr>
+</tbody></table>
+<p>For HMRT the closed form is $m(-\lambda)=\frac{-(1-\gamma+\lambda)+\sqrt{(1-\gamma+\lambda)^2+4\gamma\lambda}}{2\gamma\lambda}$, which is (6) at $z=-\lambda$ with the sign changed. How fast is the convergence? The mean of $|g_n(z)-g(z)|$ at the same $z$ was $0.041$, $0.010$ and $0.002$ for $p=50,200,800$. The error falls like $1/p$, much faster than the $n^{-1/2}$ in our proof, because the errors of the $p$ diagonal entries largely average out.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the sources.</em></p>
+<p>The MP edge is often used as a line between noise and signal. It answers one precise question: how large can the top eigenvalue be if returns are uncorrelated across stocks <em>and independent over time</em>? Real returns violate the second part, and that alone creates eigenvalues beyond the edge. Simulations with <strong>zero</strong> true correlation, $p=250$, $n=1000$, columns standardised, edge $2.25$ (means over 30-60 runs). "Persistent volatility" multiplies Gaussian returns by $e^{h_t}$, where $h_t=0.98\,h_{t-1}+0.1\,\epsilon_t$ with standard normal $\epsilon_t$. "Multivariate $t_4$" divides each day's Gaussian returns by one common $\sqrt{\chi^2_4/4}$.</p>
+<table><thead><tr><th>Data</th><th>Largest eigenvalue</th><th>Number above $2.25$</th></tr></thead><tbody>
+<tr><td>Gaussian</td><td>2.21</td><td>0.1</td></tr>
+<tr><td>Independent $t_4$, each stock and day</td><td>2.22</td><td>0.1</td></tr>
+<tr><td>Persistent volatility, separate for each stock</td><td>2.21</td><td>0.2</td></tr>
+<tr><td>Persistent volatility, common to all stocks</td><td>3.67</td><td>19</td></tr>
+<tr><td>Multivariate $t_4$ (one volatility shock per day)</td><td>9.71</td><td>18</td></tr>
+<tr><td>Autocorrelation $0.3$</td><td>2.42</td><td>4.5</td></tr>
+<tr><td>Overlapping 5-day returns</td><td>3.81</td><td>32</td></tr>
+</tbody></table>
+<p>(In the multivariate $t_4$ row the mean is carried by a few samples. The median over samples is about $7.6$, and single samples range from $4$ to above $40$.) Fat tails as such are harmless after standardising. <em>Common</em> volatility is not: on wild days all stocks are large together, and a handful of days dominates $\hat\Sigma$. Overlap pushes even more eigenvalues over the line, because the number of independent observations is much smaller than $n$. So before counting eigenvalues above the edge, divide each day by its cross-sectional volatility and use non-overlapping returns. Or build the null from the data, by shuffling each column. But note what shuffling does: it also destroys the common volatility, so it returns the plain MP edge. To keep it, flip the sign of each entry at random instead.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Convention: $g(z)=\frac1p\operatorname{tr}(z-\hat\Sigma)^{-1}$, density $=\frac1\pi\operatorname{Im}g(x-i0)$, $\gamma=p/n$, companion $\underline g=\gamma g+(1-\gamma)/z$.</li>
+<li>Proof in one line: the Schur complement gives $G_{jj}=1/[z(1-\frac1nc^TR_-c)]$, the quadratic form concentrates at a trace, removing a column does not matter, and the equation closes.</li>
+<li>$\Sigma=I$: density $\sqrt{(\lambda_+-x)(x-\lambda_-)}/(2\pi\gamma x)$, edges $(1\pm\sqrt\gamma)^2$, atom $1-1/\gamma$ at $0$ if $\gamma\gt1$.</li>
+<li>$\int\rho/x=\frac1{1-\gamma}$ and $\int\rho/x^2=\frac1{(1-\gamma)^3}$.</li>
+<li>General $\Sigma$: $z=\frac1{\underline g}+\gamma\int\frac{\tau H(d\tau)}{1-\tau\underline g}$. Edges are critical points of this map.</li>
+<li>The theorem needs independence over time. Common volatility and overlapping returns push eigenvalues over the edge without any factor.</li>
+</ul>

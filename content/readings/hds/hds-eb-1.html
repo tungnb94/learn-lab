@@ -1,0 +1,144 @@
+<p>This lesson covers L. Wasserman, <em>All of Nonparametric Statistics</em> (Springer, 2006; AoNS), §7.4 (Stein's unbiased risk estimator) and §7.6 (linear shrinkage and the James–Stein estimator), and lectures 17–18 of the student-written, unofficial <a href="https://web.stanford.edu/~lindrew/stats300C.pdf">notes to Stanford's STATS 300C</a> (S300C). The original papers are James &amp; Stein (1961) and Stein (1981), <a href="https://doi.org/10.1214/aos/1176345632"><em>Estimation of the mean of a multivariate normal distribution</em></a>. We did not work from the two originals: what is attributed to them here is as stated in AoNS, in the notes, and in the open review by <a href="https://arxiv.org/abs/1203.4724">Brandwein &amp; Strawderman</a> (2012). The section on correlated noise is not in these sources; its result is classical and is credited there.</p>
+<p><strong>Notation.</strong> $z_i=\mu_i+\sigma\varepsilon_i$, $i=1,\dots,p$, with independent $\varepsilon_i\sim N(0,1)$ and known $\sigma$. This is the <a href="#/m/hds-sparse/learn/1">sequence model of an earlier module</a> with normal noise; there the noise level was $\sigma/\sqrt n$ and here it is absorbed into $\sigma$. AoNS writes $n$ for the number of coordinates, S300C writes $X$ for $z$. The risk of an estimator is $R(\hat\mu,\mu)=\mathbb E_\mu\|\hat\mu-\mu\|_2^2$, the total over all coordinates, for a fixed vector $\mu$.</p>
+
+<h3>The problem, and the example of this module</h3>
+<div class="ex"><p><strong>A thousand signals.</strong> A library holds $p=1000$ equity signals. For each there are $100$ monthly information coefficients (IC) with standard deviation $0.10$, so the average IC has standard error $0.01$. Divide by $0.01$: $z_i$ is the t-statistic, $\mu_i$ is the true IC in units of $0.01$, and $z_i\sim N(\mu_i,1)$. Most signals are worthless and a few are not. We model this as</p>
+$$\mu_i=0\ \text{ with probability }0.9,\qquad\mu_i\sim N(2.5,\,1)\ \text{ with probability }0.1.\tag{1}$$
+<p>A live signal has a true IC of about $0.025\pm0.01$. Signals are oriented before testing, so live means are mostly positive. The numbers are ours, chosen to be plausible. Until the last section, the noise is independent across signals, which real signals are not.</p></div>
+<p>The obvious estimate is $\hat\mu=z$. It is unbiased and it is the maximum likelihood estimator, with risk $p\sigma^2$. Two facts speak against it. The largest $z_i$ are large partly because of luck, so the top of the list is too optimistic. And the vector as a whole is too long:</p>
+$$\mathbb E\|z\|_2^2=\|\mu\|_2^2+p\sigma^2.\tag{2}$$
+<p>For large $p$ the excess is not a rare event. By concentration it is there in nearly every sample. Shrinking $z$ should help, and the question is by how much, when $\mu$ is unknown.</p>
+
+<h3>Stein's identity (AoNS §7.4; S300C lecture 17)</h3>
+<p>All that follows rests on one integration by parts.</p>
+<div class="thm"><p><strong>Theorem (Stein's identity, one dimension).</strong> Let $z\sim N(\mu,\sigma^2)$. Let $g:\mathbf R\to\mathbf R$ be absolutely continuous on bounded intervals, that is $g(b)-g(a)=\int_a^bg'(t)\,dt$, with $\mathbb E|g'(z)|\lt\infty$. Then</p>
+$$\mathbb E\big[(z-\mu)\,g(z)\big]=\sigma^2\,\mathbb E\big[g'(z)\big].\tag{3}$$</div>
+<p><em>Proof.</em> Put $z=\mu+\sigma\varepsilon$ and $h(\varepsilon)=g(\mu+\sigma\varepsilon)$, so $h'=\sigma g'$. It is enough to show $\mathbb E[\varepsilon h(\varepsilon)]=\mathbb E[h'(\varepsilon)]$. The normal density satisfies $\varphi'(t)=-t\varphi(t)$, hence $\varphi(s)=\int_s^\infty t\varphi(t)\,dt$ for $s\ge0$ and $\varphi(s)=-\int_{-\infty}^st\varphi(t)\,dt$ for $s\le0$. So</p>
+$$\int_0^\infty h'(s)\varphi(s)\,ds=\int_0^\infty h'(s)\int_s^\infty t\varphi(t)\,dt\,ds=\int_0^\infty t\varphi(t)\int_0^th'(s)\,ds\,dt=\int_0^\infty t\varphi(t)\,\big(h(t)-h(0)\big)\,dt.$$
+<p>The order of integration may be changed because the double integral of the absolute value is $\int_0^\infty|h'|\varphi\lt\infty$. In the same way $\int_{-\infty}^0h'\varphi=\int_{-\infty}^0t\varphi(t)(h(t)-h(0))\,dt$. Add the two and use $\int t\varphi(t)\,dt=0$ to remove $h(0)$. $\blacksquare$</p>
+<p>The two assumptions are Gaussian noise (through $\varphi'=-t\varphi$) and a function without jumps. The identity says that the covariance between the noise and any reaction to the data equals the variance times the average slope of the reaction. It turns a quantity with the unknown $\mu$ into one that can be computed from $z$.</p>
+<div class="thm"><p><strong>Corollary (several dimensions, any covariance).</strong> Let $z\sim N(\mu,V)$ in $\mathbf R^p$ with $V$ nonsingular, and $g:\mathbf R^p\to\mathbf R^p$ continuously differentiable (outside a single point is enough if $p\ge2$), with $\mathbb E|\partial_kg_i(z)|\lt\infty$ for all $i,k$. With $D_{ik}(z)=\partial_kg_i(z)$,</p>
+$$\mathbb E\big[(z-\mu)^Tg(z)\big]=\mathbb E\big[\operatorname{tr}(V\,D(z))\big].\tag{4}$$
+<p>For $V=\sigma^2I$ the right side is $\sigma^2\,\mathbb E[\operatorname{div}g(z)]$, $\operatorname{div}g=\sum_i\partial_ig_i$.</p></div>
+<p><em>Proof.</em> Write $z=\mu+L\varepsilon$ with $V=LL^T$, $\varepsilon\sim N(0,I)$, and $h_i(\varepsilon)=g_i(\mu+L\varepsilon)$. Fix all coordinates of $\varepsilon$ except $\varepsilon_j$. For almost all values of the others the line misses the exceptional point, so (3) applies to $\varepsilon_j\mapsto h_i(\varepsilon)$. Average over the others: $\mathbb E[\varepsilon_jh_i]=\mathbb E[\partial h_i/\partial\varepsilon_j]=\sum_kL_{kj}\,\mathbb E[\partial_kg_i(z)]$. Therefore</p>
+$$\mathbb E[(L\varepsilon)^Tg]=\sum_{i,j}L_{ij}\,\mathbb E[\varepsilon_jh_i]=\sum_{i,k}\Big(\sum_jL_{ij}L_{kj}\Big)\mathbb E[\partial_kg_i]=\sum_{i,k}V_{ik}\,\mathbb E[D_{ik}]=\mathbb E[\operatorname{tr}(VD)],$$
+<p>as $V$ is symmetric. $\blacksquare$</p>
+<p>The literature allows "weakly" or "almost" differentiable $g$, which means that $g_i$ is absolutely continuous on almost every line parallel to an axis. The proof is the same.</p>
+
+<h3>Stein's unbiased risk estimate (AoNS Theorem 7.17)</h3>
+<div class="thm"><p><strong>Theorem (SURE).</strong> Let $z\sim N(\mu,V)$ and $\hat\mu=z+g(z)$ with $g$ as in the corollary and $\mathbb E\|g(z)\|_2^2\lt\infty$. Then</p>
+$$\mathrm{SURE}(z)=\operatorname{tr}V+\|g(z)\|_2^2+2\operatorname{tr}\big(V\,D(z)\big)\qquad\text{satisfies}\qquad\mathbb E_\mu[\mathrm{SURE}(z)]=R(\hat\mu,\mu)\ \text{ for every }\mu.\tag{5}$$
+<p>For $V=\sigma^2I$: $\ \mathrm{SURE}(z)=p\sigma^2+\|g(z)\|_2^2+2\sigma^2\operatorname{div}g(z)$.</p></div>
+<p><em>Proof.</em> Expand $\|\hat\mu-\mu\|_2^2=\|(z-\mu)+g\|_2^2=\|z-\mu\|_2^2+2(z-\mu)^Tg+\|g\|_2^2$. The first term has mean $\operatorname{tr}V$, the middle one $2\,\mathbb E\operatorname{tr}(VD)$ by (4). $\blacksquare$</p>
+<p>So the risk, which depends on the unknown $\mu$, has an unbiased estimate that does not. AoNS proves the case $V=\sigma^2I$. The general case will tell us what correlation does.</p>
+<div class="ex"><p><strong>Two rules, $\sigma=1$.</strong></p>
+<ul>
+<li><strong>Soft threshold at $\lambda$.</strong> $g_i=-z_i$ if $|z_i|\le\lambda$ and $-\lambda\operatorname{sign}(z_i)$ otherwise. It is continuous, with slope $-1$ inside and $0$ outside. So $\mathrm{SURE}=\sum_i\big(1-2\cdot\mathbf 1[|z_i|\le\lambda]+\min(z_i^2,\lambda^2)\big)$. One can plot this against $\lambda$ and choose the minimum.</li>
+<li><strong>Hard threshold at $\lambda$.</strong> $g_i=-z_i\mathbf 1[|z_i|\le\lambda]$ jumps by $+\lambda$ at $-\lambda$ and at $\lambda$. The identity (3) does not hold. A jump of height $\lambda$ at $t$ adds $\lambda$ times the density of $z_i$ at $t$ to its right side. The formula without this term understates the risk by $2\lambda(\varphi(\lambda-\mu_i)+\varphi(\lambda+\mu_i))$ per coordinate. For $\lambda=2$, $\mu_i=2$ the naive formula has mean $0.90$ and the risk is $2.50$; for $\mu_i=0$ it has mean $-0.17$ and the risk is $0.26$ (four million draws, in agreement with the correction).</li>
+</ul>
+<p>A "keep if $|t|\gt2$" rule is a hard threshold. Its in-sample risk estimate has to pay for the jump.</p></div>
+
+<h3>The James–Stein theorem (AoNS Theorem 7.42; S300C Theorems 151–154)</h3>
+<p>Consider $\hat\mu_c=\Big(1-\dfrac{c\,\sigma^2}{\|z\|_2^2}\Big)z$. The <strong>James–Stein estimator</strong> $\hat\mu^{JS}$ is the choice $c=p-2$.</p>
+<div class="thm"><p><strong>Theorem (James &amp; Stein).</strong> Let $z\sim N(\mu,\sigma^2I_p)$ with $p\ge3$. For every $\mu\in\mathbf R^p$,</p>
+$$R(\hat\mu_c,\mu)=p\sigma^2-c\,(2(p-2)-c)\,\sigma^4\,\mathbb E_\mu\Big[\frac1{\|z\|_2^2}\Big].\tag{6}$$
+<p>So $\hat\mu_c$ has strictly smaller risk than $z$ for every $\mu$ if $0\lt c\lt2(p-2)$, and $c=p-2$ is the best constant for every $\mu$:</p>
+$$R(\hat\mu^{JS},\mu)=p\sigma^2-(p-2)^2\sigma^4\,\mathbb E_\mu\Big[\frac1{\|z\|_2^2}\Big]\lt p\sigma^2.\tag{7}$$</div>
+<p><em>Proof.</em> Divide $z$, $\mu$ by $\sigma$; the risk is divided by $\sigma^2$. So let $\sigma=1$. Here $g(z)=-c\,z/\|z\|_2^2$.</p>
+<p><strong>Step 1: the conditions.</strong> $g$ is smooth except at the origin. The entries of $D$ are bounded by $3c/\|z\|_2^2$, and $\|g\|_2^2=c^2/\|z\|_2^2$. The density of $z$ is bounded, and near the origin $\int\|x\|^{-2}dx$ behaves like $\int_0r^{-2}r^{p-1}dr=\int_0r^{p-3}dr$, which is finite exactly when $p\ge3$. So $\mathbb E[1/\|z\|_2^2]\lt\infty$ and SURE applies. This is where $p\ge3$ enters.</p>
+<p><strong>Step 2: the divergence.</strong></p>
+$$\partial_i\frac{z_i}{\|z\|_2^2}=\frac1{\|z\|_2^2}-\frac{2z_i^2}{\|z\|_2^4},\qquad\operatorname{div}g=-c\Big(\frac p{\|z\|_2^2}-\frac{2\|z\|_2^2}{\|z\|_2^4}\Big)=-\frac{c\,(p-2)}{\|z\|_2^2}.$$
+<p><strong>Step 3: collect.</strong> $\mathrm{SURE}=p+\dfrac{c^2}{\|z\|_2^2}-\dfrac{2c(p-2)}{\|z\|_2^2}$. Take expectations. The parabola $c(2(p-2)-c)$ is positive on $(0,2(p-2))$ and largest at $c=p-2$, with value $(p-2)^2$. $\blacksquare$</p>
+<p><strong>To reproduce by hand.</strong> Expand the square, integrate by parts, compute one divergence. The $p$ comes from the $p$ slopes and the $-2$ from the dependence of $\|z\|^2$ on each coordinate.</p>
+<p><strong>Why it surprises.</strong> The $z_i$ are independent and the $\mu_i$ are fixed numbers with no relation to each other. The theorem holds for every $\mu$, not on average over some prior. An estimator that is beaten everywhere is called <strong>inadmissible</strong>. For $p=1,2$ the estimate $z$ is admissible: no estimator is at least as good for all $\mu$ and better for some (stated in the notes, not proved here). In (6) the saving vanishes at $p=2$, and $\mathbb E[1/\|z\|^2]$ is infinite there.</p>
+
+<h4>How large is the saving?</h4>
+<div class="thm"><p><strong>Theorem (oracle inequality, AoNS 7.42 and 7.47).</strong> For $p\ge3$,</p>
+$$R(\hat\mu^{JS},\mu)\le2\sigma^2+\frac{(p-2)\sigma^2\|\mu\|_2^2}{(p-2)\sigma^2+\|\mu\|_2^2}\le2\sigma^2+\inf_{b\in\mathbf R}R(bz,\mu),\qquad\inf_bR(bz,\mu)=\frac{p\,\sigma^2\|\mu\|_2^2}{p\,\sigma^2+\|\mu\|_2^2}.\tag{8}$$</div>
+<p><em>Proof.</em> Let $\sigma=1$, $\delta=\|\mu\|_2^2$. The rule $bz$ has risk $(1-b)^2\delta+b^2p$, smallest at $b_*=\delta/(p+\delta)$ with value $p\delta/(p+\delta)$.</p>
+<p>For the first inequality we need $\mathbb E[1/\|z\|_2^2]$ from below. The variable $\|z\|_2^2$ has the law of $\chi^2_{p+2K}$ with $K\sim\mathrm{Poisson}(\delta/2)$. To check this, compare moment generating functions for $t\lt\frac12$. The left side has $(1-2t)^{-p/2}\exp\big(\frac{\delta t}{1-2t}\big)$. The mixture has $\mathbb E[(1-2t)^{-p/2-K}]=(1-2t)^{-p/2}\exp\big(\frac\delta2(\frac1{1-2t}-1)\big)$, which is the same. Since $\mathbb E[1/\chi^2_m]=\frac1{m-2}$ for $m\gt2$, Jensen's inequality for the convex function $k\mapsto1/(p-2+2k)$ gives</p>
+$$\mathbb E\Big[\frac1{\|z\|_2^2}\Big]=\mathbb E\Big[\frac1{p-2+2K}\Big]\ge\frac1{p-2+\delta}.$$
+<p>Insert this into (7): $p-\frac{(p-2)^2}{p-2+\delta}=2+(p-2)-\frac{(p-2)^2}{p-2+\delta}=2+\frac{(p-2)\delta}{p-2+\delta}$. The second inequality holds because $x\mapsto x\delta/(x+\delta)$ is increasing. $\blacksquare$</p>
+<p>The price of not knowing the best shrinkage factor is at most $2\sigma^2$ in total, not per coordinate. For $p=1000$ it is nothing. At $\mu=0$, $K=0$ and the risk is exactly $2\sigma^2$, whatever $p$ is.</p>
+<div class="ex"><p><strong>Exact risks for $p=10$, $\sigma=1$</strong> (Poisson sum; the risk of $z$ is $10$).</p>
+<table><thead><tr><th>$\|\mu\|_2^2$</th><th>James–Stein</th><th>Bound (8)</th><th>Best $bz$</th></tr></thead><tbody>
+<tr><td>0</td><td>2.00</td><td>2.00</td><td>0</td></tr>
+<tr><td>5</td><td>4.78</td><td>5.08</td><td>3.33</td></tr>
+<tr><td>10</td><td>6.21</td><td>6.44</td><td>5.00</td></tr>
+<tr><td>20</td><td>7.59</td><td>7.71</td><td>6.67</td></tr>
+<tr><td>50</td><td>8.86</td><td>8.90</td><td>8.33</td></tr>
+<tr><td>100</td><td>9.40</td><td>9.41</td><td>9.09</td></tr>
+</tbody></table></div>
+<p><strong>The positive part (statement).</strong> If $\|z\|_2^2\lt(p-2)\sigma^2$ the factor is negative and the estimate points the wrong way. $\hat\mu^{JS+}=\big(1-\frac{(p-2)\sigma^2}{\|z\|_2^2}\big)_+z$ has smaller risk than $\hat\mu^{JS}$ for every $\mu$ (AoNS Remark 7.45 states it; the proof is a problem of this module). Always use it.</p>
+
+<h3>The empirical Bayes reading (S300C lecture 18)</h3>
+<p>The proof shows that the rule works, not where it comes from. Suppose the means are themselves draws from a normal population,</p>
+$$\mu_i\sim N(0,A)\ \text{independent},\qquad z_i\mid\mu_i\sim N(\mu_i,\sigma^2).\tag{9}$$
+<div class="thm"><p><strong>Result.</strong> Write $V=A+\sigma^2$ and $B=\sigma^2/V$. In model (9):</p>
+<ul>
+<li>(i) $\mu_i\mid z\sim N\big((1-B)z_i,\ (1-B)\sigma^2\big)$. The Bayes estimate is $(1-B)z_i$ and its total risk is $p\,\sigma^2(1-B)$.</li>
+<li>(ii) $\hat B=(p-2)\sigma^2/\|z\|_2^2$ is an unbiased estimate of $B$ for $p\ge3$. Plugging it in gives $\hat\mu^{JS}$.</li>
+<li>(iii) The risk of $\hat\mu^{JS}$, averaged over the prior, is $p\,\sigma^2(1-B)+2\sigma^2B$.</li>
+</ul></div>
+<p><em>Proof.</em> (i) The exponent of the joint density in $\mu_i$ is $-\frac{\mu_i^2}{2A}-\frac{(z_i-\mu_i)^2}{2\sigma^2}$, a quadratic with curvature $\frac1A+\frac1{\sigma^2}=\frac V{A\sigma^2}$ and maximum at $\frac AVz_i=(1-B)z_i$. The posterior variance is $\frac{A\sigma^2}V=(1-B)\sigma^2$. The coordinates are independent, and the posterior mean minimises squared error for each.</p>
+<p>(ii) Marginally $z_i\sim N(0,V)$, so $\|z\|_2^2\sim V\chi^2_p$ and $\mathbb E[(p-2)/\|z\|_2^2]=1/V$.</p>
+<p>(iii) Average (7) over the prior: $p\sigma^2-(p-2)^2\sigma^4\cdot\frac1{V(p-2)}=p\sigma^2-(p-2)\sigma^2B$. $\blacksquare$</p>
+<p>A Bayesian needs to know $A$. Here the $p$ parallel problems reveal it, because the spread of all the $z_i$ is $A+\sigma^2$. This is <strong>empirical Bayes</strong>: the prior is estimated from the same data to which it is applied. The estimate of $\mu_1$ uses $z_2,\dots,z_p$ not because they say anything about $\mu_1$ but because they say how much to trust $z_1$. The relative cost of learning the prior is $\frac{2B}{p(1-B)}=\frac{2\sigma^2}{pA}$. For $p=20$ and $A=\sigma^2$ it is $10\%$.</p>
+<p>The two readings differ in what they promise. The theorem needs no prior and says that the <em>total</em> error is smaller than that of $z$. The Bayes reading needs the normal prior and says that the rule is nearly the <em>best possible</em>. If the prior is not normal the first promise stands and the second falls.</p>
+
+<h4>Shrinking to the grand mean (statement and idea)</h4>
+<p>Zero is not special. For any fixed $\mu_0$ the rule applied to $z-\mu_0$ has the same guarantee. The natural target is the average $\bar z$:</p>
+$$\hat\mu_i=\bar z+\Big(1-\frac{(p-3)\sigma^2}{\sum_j(z_j-\bar z)^2}\Big)(z_i-\bar z).\tag{10}$$
+<p>It beats $z$ for every $\mu$ if $p\ge4$ (S300C Theorem 163; for $p=3$ the factor is $1$ and the rule is $z$ itself). <strong>Idea.</strong> Rotate the coordinates so that the first axis is $\mathbf 1/\sqrt p$. The noise remains $N(0,\sigma^2I)$. The first coordinate is $\sqrt p\,\bar z$ and is left alone. The other $p-1$ form a vector of squared length $\sum_j(z_j-\bar z)^2$, to which the theorem applies with $(p-1)-2=p-3$. Estimating a target costs one dimension. A regression target with $k$ coefficients costs $k$ and gives the constant $p-k-2$, and needs $p\ge k+3$.</p>
+<div class="ex"><p><strong>Baseball.</strong> S300C reproduces the classic table of Efron and Morris: 18 players after 45 times at bat in 1970, and their averages over the rest of the season. With $y_i=\sqrt{45}\arcsin(2x_i-1)$ the variance is about $1$. We recomputed it from the printed table. $\sum(y_i-\bar y)^2=18.97$, so the factor is $1-\frac{15}{18.97}=0.209$: the spread of 18 early averages is hardly more than chance. Total squared error against the later averages is $17.6$ for $y$ and $5.0$ for (10). Clemente's early $.400$ becomes $.290$; he finished at $.346$. Three of the 18 players are estimated <em>worse</em> than before, and he is one of them.</p></div>
+
+<h3>What shrinkage does to one coordinate</h3>
+<p>The theorem is about the sum. A coordinate with a $\mu_i$ far from the others pays for the rest. In the library (1), $\mathbb E\mu_i^2=0.725$, so James–Stein multiplies all t-statistics by about $\frac{0.725}{1.725}=0.42$. Here is what this does, per signal, next to some alternatives (exact values, by numerical integration):</p>
+<table><thead><tr><th>Rule</th><th>Mean squared error per signal</th></tr></thead><tbody>
+<tr><td>$z$</td><td>1.000</td></tr>
+<tr><td>James–Stein towards 0 (ideal factor)</td><td>0.420</td></tr>
+<tr><td>James–Stein towards the mean (ideal factor)</td><td>0.398</td></tr>
+<tr><td>Hard threshold at 2.5</td><td>0.362</td></tr>
+<tr><td>Soft threshold at 1.5</td><td>0.286</td></tr>
+<tr><td>Bayes rule for the prior (1)</td><td>0.220</td></tr>
+</tbody></table>
+<p>James–Stein removes 58% of the error. But look at the 20 signals with the largest $z_i$, which are the ones you would trade. Over 400 simulated libraries, $z_i-\mu_i$ averages $+1.00$ among them: the raw estimate is too high by one standard error. After James–Stein the average error is $-1.58$. The root mean square error in this group rises from $1.29$ to $1.75$. The rule has cured the library and damaged its best members, because one factor must serve both 900 dead signals and 100 live ones. A normal prior has no way to say "mostly zero, sometimes large". The next lesson removes the normal prior.</p>
+
+<h3>Correlated noise (not from the sources above)</h3>
+<p>Signals trade on the same months and the same stocks, so their errors are correlated. SURE in the general form (5) tells exactly what this does to the theorem. The setting must be stated with care: the estimator is still $\hat\mu_c=(1-c/\|z\|_2^2)z$ with a constant $c$, which ignores $V$, and the loss is still the plain squared error $\|\hat\mu-\mu\|_2^2$. $V$ is known.</p>
+<div class="thm"><p><strong>Theorem (James–Stein with covariance $V$).</strong> Let $z\sim N(\mu,V)$ with $V$ nonsingular, $p\ge3$, and let $\lambda=\|V\|$ be the largest eigenvalue. Then $\hat\mu_c=(1-c/\|z\|_2^2)z$ satisfies</p>
+$$R(\hat\mu_c,\mu)-\operatorname{tr}V=\mathbb E\Big[\frac{c^2-2c\operatorname{tr}V}{\|z\|_2^2}+\frac{4c\,z^TVz}{\|z\|_2^4}\Big]\le c\,\big(c-2(\operatorname{tr}V-2\lambda)\big)\,\mathbb E\Big[\frac1{\|z\|_2^2}\Big].\tag{11}$$
+<p>(a) If $0\lt c\le2(\operatorname{tr}V-2\lambda)$, its risk is at most that of $z$ for every $\mu$, and strictly smaller if $c\lt2(\operatorname{tr}V-2\lambda)$. (b) If $c\gt\max\{0,\,2(\operatorname{tr}V-2\lambda)\}$ or $c\lt0$, it is worse than $z$ for some $\mu$.</p></div>
+<p><em>Proof.</em> For $g=-cz/\|z\|^2$ we have $D=-c\big(\frac I{\|z\|^2}-\frac{2zz^T}{\|z\|^4}\big)$, so $\operatorname{tr}(VD)=-c\big(\frac{\operatorname{tr}V}{\|z\|^2}-\frac{2z^TVz}{\|z\|^4}\big)$. Insert this into (5). The inequality is $z^TVz\le\lambda\|z\|^2$, used with $c\gt0$; the expectations are finite as in Step 1 of the James–Stein proof, because the density of $z$ is bounded and $p\ge3$. This gives (a). For (b) with $c\gt0$ let $v$ be a unit eigenvector for $\lambda$ and $\mu=mv$ with $m\to\infty$. Then $z/m\to v$, and $m^2$ times the middle expression in (11) tends to $c^2-2c\operatorname{tr}V+4c\lambda$. (The limit may be taken inside. The integrand is at most a constant times $1/\|z\|^2$. Where $\|z-\mu\|\le m/2$ we have $m^2/\|z\|^2\le4$. The complement has exponentially small probability, and by Hölder's inequality its contribution is at most $m^2\,(\mathbb E\|z\|^{-2q})^{1/q}$ times a power of that probability, where $\mathbb E\|z\|^{-2q}$ is bounded uniformly in $\mu$ for any $1\lt q\lt p/2$.) For $c\gt2(\operatorname{tr}V-2\lambda)$ the limit is positive, so the risk exceeds $\operatorname{tr}V$ for large $m$. For $c\lt0$ take $v$ to be an eigenvector of the <em>smallest</em> eigenvalue $\lambda_{\min}$ instead: the limit is $c^2+2|c|(\operatorname{tr}V-2\lambda_{\min})\gt0$, because $\operatorname{tr}V\ge p\lambda_{\min}\gt2\lambda_{\min}$. $\blacksquare$</p>
+<p><strong>Where this comes from.</strong> The result is classical and not ours. The sufficient half (a) is stated, for diagonal $V$, in Tan (2015), <a href="https://arxiv.org/abs/1505.07607"><em>Improved minimax estimation of a multivariate normal mean under heteroscedasticity</em></a>, §2, eq. (4), with a reference to the textbook of Lehmann and Casella; a diagonal $V$ is no restriction, since a rotation changes neither the estimator nor the loss. Tan also reports the matching statements for the estimator that divides by $z^TV^{-1}z$, with references to Bock (1975) and Brown (1975): there the constant may go up to $2(\operatorname{tr}V/\lambda-2)$, and nothing works if $\operatorname{tr}V\le2\lambda$. We could not open Bock, Brown or the textbook, so we give no more detail from them. The converse (b) for $\hat\mu_c$ is the short limit argument above, which we checked by simulation: for $p=20$, common correlation $0.3$ (so $2(\operatorname{tr}V-2\lambda)=13.2$) and $\mu=30\,v$, the constant $c=13$ still wins and $c=18$ loses.</p>
+<p>So, for this estimator and this loss, a constant that works for all $\mu$ exists if and only if the <strong>effective dimension</strong> $\operatorname{tr}V/\lambda$ exceeds $2$. It replaces $p$ in "$p\ge3$". For $p$ unit-variance signals with common correlation $\rho$, $\lambda=1+(p-1)\rho$, and for large $p$ the effective dimension is about $1/\rho$, however many signals there are. The usual constant $c=p-2$ is safe exactly when $p-2\le2(p-2\lambda)$, that is $\lambda\le\frac{p+2}4$, or $\rho\le\frac{p-2}{4(p-1)}\approx\frac14$. Other estimators escape the condition: shrinking in whitened coordinates (below), or coordinate-wise rules such as Berger's, described in Tan's §2.</p>
+<div class="ex"><p><strong>Check, $p=20$, $c=18$.</strong> Change of risk against $z$ (which has $20$), for $\mu=m\mathbf 1$, the direction of the common factor. 400,000 draws, standard error below $0.03$.</p>
+<table><thead><tr><th>$\rho$</th><th>Effective dimension</th><th>$m=0$</th><th>$m=1$</th><th>$m=2$</th><th>$m=4$</th></tr></thead><tbody>
+<tr><td>0</td><td>20</td><td>−18.0</td><td>−8.8</td><td>−3.4</td><td>−1.0</td></tr>
+<tr><td>0.2</td><td>4.2</td><td>−17.1</td><td>−7.1</td><td>−1.4</td><td>−0.2</td></tr>
+<tr><td>0.3</td><td>3.0</td><td>−16.1</td><td>−6.2</td><td>−0.2</td><td>+0.2</td></tr>
+<tr><td>0.5</td><td>1.9</td><td>−12.7</td><td>−3.3</td><td>+2.6</td><td>+1.1</td></tr>
+</tbody></table>
+<p>For $\mu$ with alternating signs, orthogonal to the factor, the rule still wins at $\rho=0.5$ ($-6.9$, $-3.1$, $-1.0$ for $m=1,2,4$). The damage is confined to true means that look like the common shock. The rule sees a large $\|z\|$ and cannot tell which of the two made it large.</p></div>
+
+<h3>The same idea for a covariance matrix</h3>
+<p>The <a href="#/m/fml-portfolio-ml/learn/1">Ledoit–Wolf estimator</a> shrinks the sample covariance to a multiple of the identity with intensity $\beta^2/\delta^2$: the error of $S$ over its total dispersion around the target. This is $B=\sigma^2/(A+\sigma^2)$ with $p(p+1)/2$ matrix entries in place of $p$ means. The noise level $\beta^2$ is estimated there from the scatter of $x_tx_t^T$, while here $\sigma^2$ is known. Both proofs begin with a cross term that vanishes or can be computed. The James–Stein statement is stronger in one respect, dominance for every $\mu$ at finite $p$, and weaker in another: it needs normal noise, while the optimality of the feasible Ledoit–Wolf estimator is asymptotic and does not.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<ul>
+<li><strong>A common factor changes the size of positions, not their proportions.</strong> If combination weights are proportional to estimated ICs, multiplying all of them by $0.42$ gives the same portfolio at $42\%$ of the leverage. James–Stein towards zero is a statement about sizing. Shrinking towards a mean, or towards group means, does change proportions.</li>
+<li><strong>Choose the target before the factor.</strong> Shrinking value signals towards the average value signal is a claim that they belong together. The guarantee holds for any target, the gain only for a sensible one.</li>
+<li><strong>Remove the common shock first.</strong> Compute the effective dimension of the covariance of your estimates before trusting $p-2$. If it is below about $4$, neutralise the common factor or shrink in whitened coordinates, $V^{-1/2}z$, where the theorem holds for every $V$, with the loss $(\hat\mu-\mu)^TV^{-1}(\hat\mu-\mu)$. When the $z_i$ are estimated mean returns, $V$ is proportional to the return covariance and this is the utility loss of a mean–variance investor (a problem of this module works it out).</li>
+<li><strong>Known variance is an assumption.</strong> With 100 months the standard error of an IC is itself uncertain by about 7%, and overlapping returns make the usual formula too small. An understated $\sigma$ means too little shrinkage.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Stein's identity: $\mathbb E[(z-\mu)g(z)]=\sigma^2\mathbb E[g'(z)]$ for normal $z$ and $g$ without jumps.</li>
+<li>SURE: $p\sigma^2+\|g\|^2+2\sigma^2\operatorname{div}g$ is an unbiased estimate of the risk of $z+g(z)$. It fails for hard thresholds.</li>
+<li>James–Stein, $\big(1-\frac{(p-2)\sigma^2}{\|z\|^2}\big)z$, has smaller total risk than $z$ for every $\mu$ if $p\ge3$. The risk is at most $2\sigma^2$ above that of the best linear rule.</li>
+<li>Read as empirical Bayes, it is the posterior mean under a normal prior whose variance is estimated from the spread of all $z_i$.</li>
+<li>The promise concerns the sum. With mostly zero and a few large means, the best signals are shrunk far too much.</li>
+<li>With correlated noise, plain squared error and the rule $(1-c/\|z\|^2)z$, $\operatorname{tr}V/\|V\|$ replaces $p$ (a classical result). The usual constant can lose if the common correlation exceeds about $\frac14$.</li>
+</ul>

@@ -1,0 +1,124 @@
+<p>This lesson covers Ramdas &amp; Wang (2025), <a href="https://arxiv.org/abs/2410.23614"><em>Hypothesis testing with e-values</em></a> (RW), parts of chapters 1–4 and 7–9, and Wang &amp; Ramdas (2022), <a href="https://arxiv.org/abs/2009.02824"><em>False discovery rate control with e-values</em></a> (WR). Lectures 10–12 of the unofficial, student-written <a href="https://web.stanford.edu/~lindrew/stats300C.pdf">notes to Stanford's STATS 300C</a> served as a skeleton. Martingales are introduced in the <a href="#/m/rlt-sample/learn/0">lesson on concentration in the RL theory subject</a>. The mixture method below is also the engine of the <a href="#/m/rlt-bandit/learn/1">self-normalised bound for linear bandits</a>.</p>
+<p><strong>Notation.</strong> $\mathbb E_0$ and $\Pr_0$ are taken under the null hypothesis, or under every law in it if the null is composite. $\mathcal F_t$ is the information available after observation $t$. A <em>stopping time</em> $\tau$ is a random time such that $\{\tau=t\}$ is decided by $\mathcal F_t$. In the section on many hypotheses, $n$ is their number, $\mathcal H_0$ the set of true nulls, $n_0=|\mathcal H_0|$, and $R$ the number of rejections.</p>
+
+<h3>Evidence as a bet (RW chapters 1–2)</h3>
+<p>A p-value answers "how rare is this under the null?" and is valid for an experiment whose size was fixed in advance. Research does not work like that. You look at a live strategy every day, and you extend a study because the first half looked good. This lesson replaces the p-value by an object that survives such behaviour.</p>
+<div class="thm"><p><strong>Definition (e-variable).</strong> An <em>e-variable</em> for a null hypothesis is a random variable $E\ge0$ with $\mathbb E_0[E]\le1$. Its observed value is called an e-value.</p></div>
+<p>Read it as a bet. You pay 1 unit for a ticket that pays $E$. If the null is true, the ticket is fair or worse. If you end up with 20 units, either you were lucky or the null is false. Large values are evidence against the null, and an e-value of $1$ or less is no evidence.</p>
+<div class="thm"><p><strong>Theorem ($1/E$ is a p-value).</strong> If $E$ is an e-variable, then $\Pr_0(E\ge1/\alpha)\le\alpha$ for every $\alpha\in(0,1]$. So $\min(1,1/E)$ is a valid p-value.</p></div>
+<p><em>Proof.</em> $\mathbf 1[E\ge1/\alpha]\le\alpha E$, because $E\ge0$. Taking expectations under the null, $\Pr_0(E\ge1/\alpha)\le\alpha\,\mathbb E_0[E]\le\alpha$. The event $\{\min(1,1/E)\le\alpha\}$ equals $\{E\ge1/\alpha\}$ for $\alpha\lt1$. $\blacksquare$</p>
+<p>This is Markov's inequality, and everything in the lesson is a variation on that one line. The familiar level 5% corresponds to $E\ge20$.</p>
+<p><strong>The converse is false.</strong> For a uniform $p$, $\mathbb E[1/p]=\int_0^1\frac{du}u=\infty$, so $1/p$ is not an e-variable. The right way back uses a <strong>calibrator</strong>.</p>
+<div class="thm"><p><strong>Result (calibrators).</strong> Let $f:[0,1]\to[0,\infty]$ be non-increasing with $\int_0^1f(u)\,du\le1$. If $p$ is a valid p-value, $f(p)$ is an e-variable.</p></div>
+<p><em>Proof.</em> A valid $p$ has the law of a variable that is at least a uniform $U$ (the quantile coupling of an earlier lesson). As $f$ is non-increasing, $f(p)\le f(U)$ in this coupling, and $\mathbb E_0f(p)\le\int_0^1f\le1$. $\blacksquare$</p>
+<p>An example is $f(p)=p^{-1/2}-1$. It turns $p=0.05$ into $3.5$, $p=0.01$ into $9$ and $p=0.001$ into $30.6$. Going back by $1/E$, $p=0.01$ has become $1/9=0.11$. Each conversion loses a lot. E-values are worth using when they are built directly, not when they are p-values in disguise.</p>
+
+<h3>Which e-value? Likelihood ratios (RW chapter 3)</h3>
+<p>Let the null be a single density $f_0$ and let $f_1$ be any other density. Then</p>
+$$L=\frac{f_1(X)}{f_0(X)},\qquad\mathbb E_0[L]=\int_{f_0\gt0}\frac{f_1(x)}{f_0(x)}f_0(x)\,dx\le1,\tag{1}$$
+<p>so every likelihood ratio is an e-variable, whether or not $f_1$ is true. If you believe in $f_1$, is it the best one? Power is the wrong criterion for something that will be multiplied. The gain of a repeated bet is measured by the growth rate $\mathbb E\log E$, called the <strong>e-power</strong>. This is the Kelly criterion.</p>
+<div class="thm"><p><strong>Theorem (log-optimality; RW Theorem 3.20).</strong> Let the data have density $f_1$ under the alternative, with $f_0\gt0$ wherever $f_1\gt0$. For every e-variable $E$ for $f_0$, $\ \mathbb E_1[\log E]\le\mathbb E_1[\log L]=\mathrm{KL}(f_1\,\|\,f_0)$ (when the right side is finite).</p></div>
+<p><strong>Idea.</strong> By Jensen's inequality, $\mathbb E_1\log\frac EL\le\log\mathbb E_1\frac EL$, and $\mathbb E_1[E/L]=\int_{f_1\gt0}E\,\frac{f_0}{f_1}f_1\le\mathbb E_0[E]\le1$. If the null contains many densities, the numerator cannot simply be divided by one of them. RW's chapter 6 treats that case.</p>
+<div class="ex"><p><strong>Testing a Sharpe ratio.</strong> Let $X_1,X_2,\dots$ be independent $N(\theta,1)$, for example daily returns divided by their volatility. The null is $\theta=0$ and you bet on $\theta=\mu$. With $S_t=X_1+\dots+X_t$,</p>
+$$L_t=\exp\Big(\mu S_t-\frac{t\mu^2}2\Big),\qquad\mathbb E_\theta\log L_t=t\Big(\mu\theta-\frac{\mu^2}2\Big).\tag{2}$$
+<ul>
+<li>If you bet on the truth, the growth per day is $\theta^2/2$. In annual units, with $\mathrm{SR}=\theta\sqrt{252}$, it is $\mathrm{SR}^2/2$ per year.</li>
+<li>If you bet on the wrong $\mu$, wealth still grows as long as $\mu\lt2\theta$. A bet on $\mathrm{SR}=1$ when the truth is $0.5$ has growth zero. A bet on $0.5$ when the truth is $1$ grows at $0.375$ per year instead of $0.5$. Betting too much is worse than betting too little, as with Kelly.</li>
+</ul></div>
+
+<h3>Products, optional stopping and Ville's inequality (RW chapter 7)</h3>
+<p>Now let data arrive in time. Suppose that at each step $t$ you hold an e-variable $E_t$ that is fair <em>given the past</em>:</p>
+$$E_t\ge0,\qquad\mathbb E_0[E_t\mid\mathcal F_{t-1}]\le1.\tag{3}$$
+<p>You may choose the form of $E_t$ in the light of everything seen up to $t-1$. Reinvest your wealth:</p>
+$$M_0=1,\qquad M_t=E_1E_2\cdots E_t.$$
+<div class="thm"><p><strong>Theorem (optional stopping).</strong> Under (3), $\mathbb E_0[M_\tau\mathbf 1(\tau\lt\infty)]\le1$ for every stopping time $\tau$. So $M_\tau$ is an e-variable, whatever rule was used to stop.</p></div>
+<p><em>Proof.</em> $\mathbb E_0[M_t\mid\mathcal F_{t-1}]=M_{t-1}\mathbb E_0[E_t\mid\mathcal F_{t-1}]\le M_{t-1}$, so $M$ is a non-negative supermartingale. (Its mean is at most $1$ at every $t$, so all expectations below are finite.) Fix a horizon $N$ and let $D_t=M_{\min(t,\tau)}$. Then $D_t-D_{t-1}=\mathbf 1[\tau\ge t](M_t-M_{t-1})$. The event $\{\tau\ge t\}$ is the complement of $\{\tau\le t-1\}$ and is known at time $t-1$. So $\mathbb E_0[D_t-D_{t-1}\mid\mathcal F_{t-1}]\le0$, and $\mathbb E_0[M_{\min(N,\tau)}]\le M_0=1$. As $M\ge0$, $\mathbb E_0[M_\tau\mathbf 1(\tau\le N)]\le1$. The left side increases with $N$ to $\mathbb E_0[M_\tau\mathbf 1(\tau\lt\infty)]$, by monotone convergence. $\blacksquare$</p>
+<div class="thm"><p><strong>Theorem (Ville's inequality).</strong> Under (3), for every $\alpha\in(0,1)$,</p>
+$$\Pr\nolimits_0\big(\exists t\ge0:M_t\ge1/\alpha\big)\le\alpha.$$</div>
+<p><em>Proof.</em> Let $\tau$ be the first $t$ with $M_t\ge1/\alpha$, and $\tau=\infty$ if there is none. This is a stopping time. On $\{\tau\lt\infty\}$ we have $M_\tau\ge1/\alpha$, so $\frac1\alpha\Pr_0(\tau\lt\infty)\le\mathbb E_0[M_\tau\mathbf 1(\tau\lt\infty)]\le1$. $\blacksquare$</p>
+<p>Markov's inequality bounds the chance that wealth is large <em>at one time fixed in advance</em>. Ville's inequality gives the same bound for the chance that it is <em>ever</em> large, at no extra cost. That is a licence to look every day.</p>
+<div class="ex"><p><strong>What daily looks do to a p-value.</strong> Independent normal daily returns with mean zero and known volatility, 20,000 simulated paths, one-sided p-values from $S_t/\sqrt t$. We start looking after one month (day 21). The last two columns use the 20-to-1 threshold of Ville's inequality: a bet on an annual Sharpe ratio of $1$, and the mixture defined below.</p>
+<table><thead><tr><th>Horizon</th><th>One test at the end</th><th>$p\le0.05$ at some monthly look</th><th>$p\le0.05$ at some daily look</th><th>$L_t\ge20$ on some day</th><th>Mixture $\ge20$ on some day</th></tr></thead><tbody>
+<tr><td>1 year</td><td>0.05</td><td>0.18</td><td>0.25</td><td>below 0.001</td><td>below 0.001</td></tr>
+<tr><td>5 years</td><td>0.05</td><td>0.28</td><td>0.35</td><td>0.028</td><td>0.014</td></tr>
+</tbody></table>
+<p>The p-value columns continue to $1$ as the horizon grows. The law of the iterated logarithm says that $S_t/\sqrt t$ exceeds any fixed level at some time. The e-value columns never exceed $0.05$, whatever the horizon.</p></div>
+
+<h4>What does the licence cost?</h4>
+<p>Compare with a classical test at a fixed date. To detect a Sharpe ratio of $\mathrm{SR}$ with 80% power at the 5% level, one waits $(1.645+0.842)^2/\mathrm{SR}^2=6.18/\mathrm{SR}^2$ years. The likelihood ratio (2), with the correct $\mu$, reaches $\log20=3.0$ after a mean time of about $2\log20/\mathrm{SR}^2=5.99/\mathrm{SR}^2$ years. In a simulation with $\mathrm{SR}=1$ (20,000 paths) the mean time was $6.0$ years, the median $4.6$ and the 80% quantile $8.7$. So on average you do not wait longer, but the waiting time is random and sometimes long. The fixed test is better only if you really look once.</p>
+<div class="ex"><p><strong>The classic case, a coin.</strong> Test $p=0.5$ against $p=0.6$ by stopping when $L_t\ge20$ (reject) or $L_t\le0.05$ (accept). This is Wald's sequential test. In 200,000 simulations it needs $138$ tosses on average under the null and $139$ under the alternative, with errors $0.045$ and $0.044$. The most powerful test with a fixed size of $280$ tosses (reject at $154$ heads or more) has exact errors $0.053$ and $0.039$. Half the data suffices. If the truth is $p=0.55$, the sequential test rejects with probability $0.50$ and the fixed test with $0.52$. (These are our own computations, exact for the fixed test. In version 6 of RW on arXiv, Table 7.1 gives $0.52$ for the sequential and $0.48$ for the fixed test, and the sentence below the table gives the two numbers the other way round.)</p></div>
+
+<h4>When you do not know the alternative</h4>
+<p>The bet on $\mu$ fails if $\mu\gt2\theta$. An average of e-variables is an e-variable, and so is an integral over $\mu$. With weights $\mu\sim N(0,1/c)$ the integral of (2) is explicit:</p>
+$$\bar M_t=\int L_t(\mu)\,\sqrt{\tfrac c{2\pi}}\,e^{-c\mu^2/2}\,d\mu=\sqrt{\frac c{t+c}}\ \exp\Big(\frac{S_t^2}{2(t+c)}\Big).\tag{4}$$
+<p>(Complete the square in $\mu$.) It bets in both directions and grows at the right rate $\theta^2/2$ for every $\theta$: its expected log-wealth is $\frac{t\theta^2}2-\frac12\log\frac{t+c}c$ plus a term that stays between $-\frac{c\theta^2}2$ and $\frac12$. In daily units $c=252$ corresponds to a prior $\mathrm{SR}\sim N(0,1)$. This is the last column of the table.</p>
+
+<h4>A bet without a normal distribution</h4>
+<p>Normality and known volatility were convenient, not necessary. Let $r_t$ be the return of a strategy in period $t$, and suppose that it can never be below $-\ell$. Let the null be "no expected gain, given the past": $\mathbb E_0[r_t\mid\mathcal F_{t-1}]\le0$. For any $\lambda_t\in[0,1/\ell]$ chosen from the past,</p>
+$$E_t=1+\lambda_tr_t\tag{5}$$
+<p>satisfies (3): it is non-negative because $\lambda_tr_t\ge-1$, and its conditional mean is at most $1$. The process $M_t=\prod(1+\lambda_tr_t)$ is literally the wealth of an investor who holds $\lambda_t$ units of the strategy. For a small mean $m$ and variance $\sigma^2$, the best constant $\lambda\approx m/\sigma^2$ gives growth of about $m^2/(2\sigma^2)$ per period, the same $\mathrm{SR}^2/2$ per year. "Test by betting" and "trade it" are the same calculation, with costs left out in both.</p>
+
+<h3>Optional continuation (RW §4.3)</h3>
+<p>The same argument works between studies. Team A reports an e-value $E_1$. It looks promising, so team B collects <em>new</em> data and reports $E_2$, with a design that may depend on what A found. If $\mathbb E_0[E_2\mid\text{data of A}]\le1$, the product $E_1E_2$ is an e-variable. No p-value has this property: a second experiment that is run <em>because</em> the first gave $p=0.07$ makes the usual combination rules invalid.</p>
+<p>The licence has conditions.</p>
+<ul>
+<li><strong>Bet before you see.</strong> The form of $E_t$ must be fixed before the data of step $t$ arrive. Choosing $\lambda_t$ or $\mu$ after seeing $r_t$ breaks (3).</li>
+<li><strong>Hide nothing.</strong> All bets count. Restarting the product after a bad year, and reporting only the good years, is selection again.</li>
+<li><strong>Zero is final.</strong> If some $E_t=0$, all later evidence is lost. Keep $\lambda_t$ strictly below $1/\ell$.</li>
+</ul>
+
+<h3>Many hypotheses: e-BH (WR §4; RW chapter 9)</h3>
+<p>Let $E_1,\dots,E_n$ be e-values for $H_1,\dots,H_n$, and $E_{[1]}\ge\dots\ge E_{[n]}$ the values sorted from largest to smallest. The <strong>e-BH procedure</strong> is</p>
+$$R=\max\Big\{k:\ E_{[k]}\ge\frac n{\alpha k}\Big\}\quad(R=0\text{ if no such }k),\qquad\text{reject the }R\text{ largest}.\tag{6}$$
+<p>It is BH applied to $1/E_i$. The surprise is what we need to assume about dependence: nothing.</p>
+<div class="thm"><p><strong>Theorem (e-BH; WR).</strong> Let $E_i$ be an e-variable for each $i\in\mathcal H_0$. For <em>any</em> joint law of $(E_1,\dots,E_n)$, e-BH has $\mathrm{FDR}\le\frac{n_0}n\alpha$.</p></div>
+<p><em>Proof.</em> If $H_i$ is rejected, then $R\ge1$ and $E_i\ge E_{[R]}\ge\frac n{\alpha R}$, that is $\frac1R\le\frac{\alpha E_i}n$. Hence, always,</p>
+$$\frac{\mathbf 1[H_i\text{ rejected}]}{R\vee1}\le\frac\alpha n\,E_i.\tag{7}$$
+<p>Sum over $i\in\mathcal H_0$ and take expectations: $\mathrm{FDR}\le\frac\alpha n\sum_{i\in\mathcal H_0}\mathbb E[E_i]\le\frac{n_0}n\alpha$. $\blacksquare$</p>
+<p>Compare with the proof for BH in an earlier lesson. There, the ratio $\mathbf 1[p_i\le\alpha R/n]/R$ had to be averaged over the joint law of $p_i$ and $R$, and this is where independence entered. Here the ratio is bounded by a <em>linear</em> function of $E_i$ alone, and expectations of sums ignore dependence. Three remarks come out of the proof for free.</p>
+<ul>
+<li>Only $\sum_{i\in\mathcal H_0}\mathbb E[E_i]\le n$ was used. The individual e-values may be too large if others compensate.</li>
+<li>Any rule that rejects a set $\hat S$ with $E_i\ge\frac n{\alpha|\hat S|}$ for all $i\in\hat S$ has the same guarantee. e-BH is the largest such set.</li>
+<li>The level may be chosen after seeing the data. By (7), $\mathrm{FDP}\le\frac{\alpha}n\sum_{\mathcal H_0}E_i$ holds for all $\alpha$ at once, so $\mathbb E\big[\sup_\alpha\mathrm{FDP}_\alpha/\alpha\big]\le\frac{n_0}n$.</li>
+</ul>
+<h4>Two earlier procedures in disguise</h4>
+<p><strong>BY.</strong> Let $S(n)=\sum_{k\le n}\frac1k$ and $t_j=\frac{\alpha j}{nS(n)}$. Define $E_i=\frac n{\alpha j}$ if $p_i\in(t_{j-1},t_j]$, $j=1,\dots,n$ (and $p_i=0$ goes with $j=1$), and $E_i=0$ if $p_i\gt t_n$. This is a non-increasing function of $p_i$ with integral $\sum_j\frac n{\alpha j}\cdot\frac\alpha{nS(n)}=1$, a calibrator. Moreover $E_i\ge\frac n{\alpha k}$ exactly when $p_i\le t_k$. So e-BH on these e-values is the BY procedure, and the theorem above proves BY again in one line. The harmonic sum is the price of calibration.</p>
+<p><strong>Knockoffs.</strong> With the knockoff+ threshold $T$ for $p$ variables at level $q$ (from the optional lesson on knockoffs), put $E_j=p\cdot\mathbf 1[W_j\ge T]\,/\,(1+\#\{k:W_k\le-T\})$. The proof given there shows $\sum_{\mathcal H_0}\mathbb E[E_j]\le p$. This is enough by the first remark, and e-BH returns the knockoff+ selection. The gain: e-values from several random knockoff copies can be averaged, which gives one stable list (<a href="https://arxiv.org/abs/2205.15461">Ren &amp; Barber</a>).</p>
+
+<h4>What does e-BH cost?</h4>
+<div class="ex"><p><strong>Power comparison.</strong> $n=1000$ one-sided z-tests, 100 signals of size $\mu$, common correlation $\rho$, level $10\%$, 4,000 repetitions. The e-values are likelihood ratios with the correct $\mu$.</p>
+<table><thead><tr><th>$\mu$</th><th>$\rho$</th><th>BH: FDR / power</th><th>BY: FDR / power</th><th>e-BH: FDR / power</th></tr></thead><tbody>
+<tr><td>3</td><td>0</td><td>0.090 / 0.72</td><td>0.012 / 0.39</td><td>0.009 / 0.35</td></tr>
+<tr><td>3</td><td>0.5</td><td>0.073 / 0.67</td><td>0.012 / 0.39</td><td>0.011 / 0.35</td></tr>
+<tr><td>4</td><td>0</td><td>0.090 / 0.95</td><td>0.012 / 0.83</td><td>0.007 / 0.79</td></tr>
+<tr><td>4</td><td>0.5</td><td>0.066 / 0.94</td><td>0.010 / 0.80</td><td>0.006 / 0.76</td></tr>
+</tbody></table>
+<p>For one z-score per hypothesis e-BH is in the class of BY, even with ideal e-values, and far behind BH. The FDR is a tenth of what was allowed. The reason is Markov's inequality, which is far from tight for log-normal variables. So do not convert good p-values into e-values to run e-BH. Use it when the e-values come from a sequential test, from averaging, or from a dependence you cannot describe.</p></div>
+<p>There is also a direct improvement. <a href="https://arxiv.org/abs/2504.11759">Xu, Fischer &amp; Ramdas (2025)</a> combine e-values with the closure principle and obtain a <em>closed</em> e-BH that rejects at least as much at the same level. The same method yields a procedure that dominates BY.</p>
+
+<h3>Combining: average or multiply?</h3>
+<table><thead><tr><th>Relation between $E_1,\dots,E_K$ for one null</th><th>Valid combination</th></tr></thead><tbody>
+<tr><td>independent, or fair given the past as in (3)</td><td>product (and average)</td></tr>
+<tr><td>unknown dependence</td><td>average $\frac1K\sum_kE_k$</td></tr>
+</tbody></table>
+<p>The average is valid by linearity. The product is not: if $E_1=E_2=E$, then $\mathbb E_0[E^2]\ge(\mathbb E_0E)^2$, which exceeds $1$ for any non-constant $E$ of mean $1$. Four versions of one backtest on the same data may be averaged, never multiplied.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<ul>
+<li><strong>A live scorecard.</strong> For each strategy in production keep $M_t$ from (5) or (4), started on the go-live date with the bet written down in advance. It can be read at any meeting without a multiple-looks correction. For the opposite question, "has it stopped working?", make the promised performance the null and bet on less.</li>
+<li><strong>The arithmetic is sobering.</strong> A strategy with a true Sharpe ratio of $1$ needs about six years to reach 20 to 1, and one of $0.5$ about 24 years. E-values do not create information. They tell you honestly how little a one-year track record contains: expected log-wealth $0.5$, that is a factor of $e^{0.5}=1.65$.</li>
+<li><strong>State the null for dependent returns.</strong> (5) needs a zero <em>conditional</em> mean. If returns are autocorrelated around a mean of zero, a bet that follows the sign of the last return makes money, and rightly so: the conditional null is false. Overlapping holding-period returns must be cut into non-overlapping ones first.</li>
+<li><strong>Do not backfill.</strong> The backtest that selected the strategy cannot be the first factor of the product. The bet was chosen after seeing those data.</li>
+<li><strong>Many desks, one market.</strong> Strategies share exposures in ways nobody can write down. e-BH on their scorecards controls the FDR anyway, and on any review date. One condition is easily missed: each bet must be fair given the past of <em>all</em> strategies, not only its own, because the review date may be chosen by looking at all of them.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>An e-variable is non-negative with null mean at most $1$. By Markov, $1/E$ is a valid p-value. $1/p$ is not an e-value, but $f(p)$ is, for a non-increasing $f$ with integral at most $1$.</li>
+<li>Likelihood ratios are e-variables, and against a simple null the one with the true alternative has the largest growth rate, $\mathrm{KL}(f_1\|f_0)$. For a Sharpe ratio this is $\mathrm{SR}^2/2$ per year.</li>
+<li>Products of conditionally fair bets are non-negative supermartingales. They may be stopped at any time, and Ville's inequality bounds the chance that they ever reach $1/\alpha$.</li>
+<li>Bet before you see the data, hide nothing, never bet everything.</li>
+<li>e-BH controls the FDR under every dependence, because $\mathbf 1[\text{rejected}]/R\le\frac\alpha nE_i$. BY and knockoff+ are special cases.</li>
+<li>Multiply e-values that are fair in sequence. Average the others.</li>
+</ul>

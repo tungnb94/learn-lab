@@ -1,0 +1,140 @@
+<p>This lesson covers Hastie, Montanari, Rosset &amp; Tibshirani, <a href="https://arxiv.org/abs/1903.08560"><em>Surprises in high-dimensional ridgeless least squares interpolation</em></a> (HMRT, arXiv version 5), §2.1-2.4 and §3 with Appendices C.1-C.2. It uses the Marchenko-Pastur (MP) law of an earlier module, <a href="#/m/hds-pca/learn/1">proved there</a>, with the two lemmas of its proof and the Bai-Yin theorem stated there. The proof of the bias limit in Theorem 1 is this lesson's own and is marked as such.</p>
+<p><strong>The question.</strong> A regression with more variables than observations fits the training data exactly, noise included. Classical advice says that such a fit is worthless. We compute its risk exactly. The result is that the risk explodes when $p\approx n$ and then <em>falls</em> again as $p$ grows. Everything follows from one formula, which writes the risk in the eigenbasis of $X^TX/n$. That formula and its proof are worth knowing by heart.</p>
+
+<h3>Data model and risk (§2.1)</h3>
+<p>We observe $y_i=x_i^T\beta+\varepsilon_i$, $i=1,\dots,n$, with independent pairs $(x_i,\varepsilon_i)$, $x_i\in\mathbf R^p$ with mean $0$ and covariance $\Sigma$, and noise $\varepsilon_i$ <strong>independent of</strong> $x_i$ with mean $0$ and variance $\sigma^2$. In matrix form $y=X\beta+\varepsilon$, with $X$ of size $n\times p$. As before, $\hat\Sigma=\frac1nX^TX$ and $\gamma=p/n$.</p>
+<p>For an estimator $\hat\beta$ and an independent test point $x_0$, the <strong>risk</strong> is the squared error of the forecast around the best possible one, conditional on the design:</p>
+$$R_X(\hat\beta;\beta)=\mathbb E\big[(x_0^T\hat\beta-x_0^T\beta)^2\mid X\big]=\mathbb E\big[\|\hat\beta-\beta\|_\Sigma^2\mid X\big],\qquad\|v\|_\Sigma^2=v^T\Sigma v.$$
+<p>The second equality integrates over $x_0$ first. The error in forecasting $y_0$ itself is $\sigma^2+R_X$. Add and subtract $\mathbb E(\hat\beta\mid X)$. The cross term vanishes, so</p>
+$$R_X=\underbrace{\|\mathbb E(\hat\beta\mid X)-\beta\|_\Sigma^2}_{B_X\ \text{(bias)}}+\underbrace{\operatorname{tr}\big[\operatorname{Cov}(\hat\beta\mid X)\,\Sigma\big]}_{V_X\ \text{(variance)}}.\tag{1}$$
+<p>The forecast $\hat\beta=0$ has risk $\beta^T\Sigma\beta$. This is the <strong>null risk</strong>, the benchmark that a model must beat. For $\Sigma=I$ it equals $r^2=\|\beta\|^2$. The ratio $\mathrm{SNR}=r^2/\sigma^2$ is the signal-to-noise ratio.</p>
+
+<h3>Ridge, and least squares with more variables than observations (§2.2)</h3>
+<p><strong>Ridge regression</strong> with penalty $\lambda\gt0$ is</p>
+$$\hat\beta_\lambda=\arg\min_b\Big\{\tfrac1n\|y-Xb\|^2+\lambda\|b\|^2\Big\}=(X^TX+n\lambda I)^{-1}X^Ty=(\hat\Sigma+\lambda I)^{-1}\tfrac1nX^Ty.\tag{2}$$
+<p>Mind the factor $n$. Software often penalises $\|y-Xb\|^2+\alpha\|b\|^2$, so $\alpha=n\lambda$.</p>
+<p>For $\lambda=0$ and $p\gt n$ the least squares problem has infinitely many solutions. The <strong>min-norm least squares</strong> estimator is the shortest of them, $\hat\beta=(X^TX)^+X^Ty$, with $^+$ the pseudoinverse. If $X$ has rank $n$, it <em>interpolates</em>: $x_i^T\hat\beta=y_i$ for all $i$. If $X$ has rank $p$, it is ordinary least squares.</p>
+<p>Both estimators become transparent in one basis. Write $\hat\Sigma=\sum_{j=1}^ps_jv_jv_j^T$ with orthonormal $v_j$ and $s_j\ge0$, and set</p>
+$$b_j=v_j^T\beta,\qquad u_j=v_j^T\,\tfrac1nX^T\varepsilon.$$
+<p>So $b_j$ is the true coefficient of the $j$-th sample principal component. Since $\frac1nX^Ty=\hat\Sigma\beta+\frac1nX^T\varepsilon$,</p>
+$$v_j^T\hat\beta_\lambda=\frac{s_jb_j+u_j}{s_j+\lambda}.\tag{3}$$
+<p>If $s_j=0$, then $\|Xv_j\|^2=ns_j=0$, so $Xv_j=0$ and $u_j=0$. The coordinate is exactly $0$ for every $\lambda$. As $\lambda\downarrow0$, the coordinate with $s_j\gt0$ tends to $b_j+u_j/s_j$. The limit fits $y$ as well as possible and has no component in the null space of $X$, so it is the shortest least squares solution:</p>
+$$\lim_{\lambda\downarrow0}\hat\beta_\lambda=\hat\beta.$$
+<p>Hence the name <em>ridgeless</em> regression.</p>
+<div class="thm"><p><strong>Proposition 1 (gradient descent finds the shortest solution).</strong> Start at $\beta^{(0)}=0$ and iterate $\beta^{(k)}=\beta^{(k-1)}+tX^T(y-X\beta^{(k-1)})$ with $0\lt t\le1/\lambda_{\max}(X^TX)$. Then $\beta^{(k)}\to\hat\beta$.</p></div>
+<p><em>Proof.</em> By (3) with $\lambda\to0$, $\frac1nX^Ty=\hat\Sigma\hat\beta$. So $\beta^{(k)}-\hat\beta=(I-tn\hat\Sigma)(\beta^{(k-1)}-\hat\beta)$. In the direction $v_j$ the error is multiplied by $1-tns_j$, which lies in $[0,1)$ when $s_j\gt0$. When $s_j=0$ the factor is $1$, but both $\beta^{(0)}=0$ and $\hat\beta$ have a zero coordinate there. $\blacksquare$</p>
+<p>So an algorithm without any penalty, started at zero, still prefers short solutions. This is called <em>implicit regularisation</em>.</p>
+
+<h3>The risk in the eigenbasis of X'X/n (§2.3)</h3>
+<div class="thm"><p><strong>Theorem (ridge risk conditional on $X$, $\Sigma=I$).</strong> Let $\varepsilon$ have mean $0$ and covariance $\sigma^2I$ given $X$. With $s_j$ the eigenvalues of $\hat\Sigma$ and $b_j=v_j^T\beta$,</p>
+$$\mathbb E\big[\|\hat\beta_\lambda-\beta\|^2\mid X\big]=\sum_{j=1}^p\frac{\lambda^2\,b_j^2}{(s_j+\lambda)^2}+\frac{\sigma^2}n\sum_{j=1}^p\frac{s_j}{(s_j+\lambda)^2}.\tag{4}$$
+<p>As $\lambda\downarrow0$ this tends to the risk of min-norm least squares,</p>
+$$\mathbb E\big[\|\hat\beta-\beta\|^2\mid X\big]=\sum_{j:\,s_j=0}b_j^2+\frac{\sigma^2}n\sum_{j:\,s_j\gt0}\frac1{s_j}.\tag{5}$$</div>
+<p><em>Proof.</em> Orthonormal bases preserve length, so it is enough to add up the squared errors of the coordinates (3). The error is</p>
+$$\frac{s_jb_j+u_j}{s_j+\lambda}-b_j=\frac{-\lambda b_j+u_j}{s_j+\lambda}.$$
+<p>Given $X$, the vector $u=V^T\frac1nX^T\varepsilon$ has mean $0$ and covariance $\frac{\sigma^2}{n^2}V^TX^TXV=\frac{\sigma^2}n\operatorname{diag}(s_1,\dots,s_p)$. So $\mathbb E u_j=0$ and $\mathbb E u_j^2=\sigma^2s_j/n$, and the expected squared error of coordinate $j$ is $\big(\lambda^2b_j^2+\sigma^2s_j/n\big)/(s_j+\lambda)^2$. Sum over $j$.</p>
+<p>For the limit take one $j$ at a time. If $s_j\gt0$, the bias term tends to $0$ and the variance term to $\sigma^2/(ns_j)$. If $s_j=0$, the bias term is $b_j^2$ for every $\lambda$ and the variance term is $0$. By (3) the limit estimator is $\hat\beta$, with coordinate errors $u_j/s_j$ and $-b_j$, which gives the same sum directly. $\blacksquare$</p>
+<p><strong>What was used.</strong> Only the mean and covariance of the noise given $X$. No Gaussian law, no independence of the rows, no relation between $p$ and $n$. The condition $\Sigma=I$ served only to identify the risk with $\|\hat\beta-\beta\|^2$. The noise must be uncorrelated with equal variances: with $\operatorname{Cov}(\varepsilon\mid X)=\Omega$, replace $\sigma^2s_j$ by $\frac1n\|\Omega^{1/2}Xv_j\|^2$.</p>
+<p><strong>How to read it.</strong></p>
+<ul>
+<li>Directions with large $s_j$ were seen often in the sample. They are estimated almost without bias, with variance $\sigma^2/(ns_j)$.</li>
+<li>Directions with small positive $s_j$ are the dangerous ones. The data barely moved along them, so least squares divides noise by a small number.</li>
+<li>Directions with $s_j=0$ were never seen. Least squares sets them to $0$, and there is a bias but <em>no</em> variance.</li>
+<li>Ridge replaces $1/s_j$ by $s_j/(s_j+\lambda)^2\le1/(4\lambda)$. Nothing can explode.</li>
+</ul>
+<div class="ex"><p><strong>By hand: two correlated signals.</strong> $n=50$, $\sigma^2=1$, $\beta=(1,\frac12)$, and a sample covariance $\hat\Sigma$ with ones on the diagonal and $0.8$ off it. Then $s=(1.8,\,0.2)$ with $v_{1,2}=(1,\pm1)/\sqrt2$, and $b=(1.5,\,0.5)/\sqrt2$, so $b^2=(1.125,\,0.125)$. Least squares has risk $\frac1{50}\big(\frac1{1.8}+\frac1{0.2}\big)=0.0111+0.1000$. Nine tenths of it sit on the difference of the two signals. With $\lambda=0.1$:</p>
+$$\underbrace{\frac{0.01\cdot1.125}{1.9^2}+\frac{0.01\cdot0.125}{0.3^2}}_{0.0031+0.0139}+\frac1{50}\underbrace{\Big(\frac{1.8}{1.9^2}+\frac{0.2}{0.3^2}\Big)}_{0.499+2.222}=0.0170+0.0544=0.0714.$$
+<p>A small bias buys a cut of the risk from $0.111$ to $0.071$. With $\lambda=0.5$ the risk is $0.132$, worse than no penalty: the bias is now $0.053$ in the strong direction and $0.064$ in the weak one, against a variance of only $0.015$.</p></div>
+<p>For general $\Sigma$ the same calculation in matrix form gives $B_X=\lambda^2\beta^T(\hat\Sigma+\lambda)^{-1}\Sigma(\hat\Sigma+\lambda)^{-1}\beta$ and $V_X=\frac{\sigma^2}n\operatorname{tr}[\Sigma\hat\Sigma(\hat\Sigma+\lambda)^{-2}]$. The limit $\lambda\downarrow0$ is HMRT's statement:</p>
+<div class="thm"><p><strong>Lemma 1.</strong> Min-norm least squares has $B_X=\beta^T\Pi\Sigma\Pi\beta$ and $V_X=\frac{\sigma^2}n\operatorname{tr}(\hat\Sigma^+\Sigma)$, where $\Pi=I-\hat\Sigma^+\hat\Sigma$ is the projection onto the null space of $X$.</p></div>
+<p><em>Proof.</em> Given $X$, $\mathbb E\hat\beta=(X^TX)^+X^TX\beta=\hat\Sigma^+\hat\Sigma\beta=\beta-\Pi\beta$, and $\operatorname{Cov}(\hat\beta)=\sigma^2(X^TX)^+X^TX(X^TX)^+=\frac{\sigma^2}n\hat\Sigma^+$. Insert both in (1). $\blacksquare$</p>
+
+<h3>Fewer variables than observations (§2.4)</h3>
+<div class="thm"><p><strong>Proposition 2.</strong> Let $x_i=\Sigma^{1/2}z_i$ with $\Sigma$ invertible, where the entries of $z_i$ are independent and identically distributed with mean $0$, variance $1$ and finite fourth moment. If $p/n\to\gamma\lt1$, then $B_X=0$ with probability tending to $1$ and</p>
+$$R_X(\hat\beta;\beta)\to\sigma^2\frac\gamma{1-\gamma}\quad\text{in probability, for every }\beta\text{ and }\Sigma.$$</div>
+<p><em>Proof.</em> Let $Z$ have rows $z_i$, so $X=Z\Sigma^{1/2}$. The smallest eigenvalue of $\frac1nZ^TZ$ tends to $(1-\sqrt\gamma)^2\gt0$ (the Bai-Yin theorem, stated in the MP lesson). So $\hat\Sigma$ is invertible, $\Pi=0$, and</p>
+$$V_X=\frac{\sigma^2}n\operatorname{tr}\Big[\Sigma^{-1/2}\big(\tfrac1nZ^TZ\big)^{-1}\Sigma^{-1/2}\,\Sigma\Big]=\sigma^2\,\frac pn\int\frac1x\,\mu_n(dx),\tag{6}$$
+<p>where $\mu_n$ is the eigenvalue distribution of $\frac1nZ^TZ$. The covariance has cancelled. Let $c=\frac12(1-\sqrt\gamma)^2$. With probability tending to $1$ all eigenvalues exceed $c$, so $\frac1x$ may be replaced by the bounded continuous function $\min(\frac1x,\frac1c)$. By MP, $\mu_n\to\mu_\gamma$ weakly in probability, and the integral converges to $\int\rho_\gamma/x=\frac1{1-\gamma}$, a value computed in the MP lesson. $\blacksquare$</p>
+<p>(HMRT state almost sure convergence, which needs the almost sure version of MP. The MP lesson proved convergence in probability, so that is what we get here. Their statement also asks for $\lambda_{\min}(\Sigma)\ge c\gt0$. By (6), an invertible $\Sigma$ is enough.)</p>
+<p><strong>Gaussian data, exact and without limits.</strong> The mean of $V_X$ can be computed for every $n$ and $p$. Let $c$ be the first column of $Z$ and $P$ the projection onto the span of the other $p-1$ columns. The block formula for an inverse gives</p>
+$$\big[(Z^TZ)^{-1}\big]_{11}=\frac1{c^T(I-P)c}.$$
+<p>The vector $c$ is independent of $P$, so $c^T(I-P)c$ has a chi-square law with $k=n-p+1$ degrees of freedom, and $\mathbb E[1/\chi_k^2]=\frac1{k-2}$ for $k\gt2$ (infinite otherwise). All $p$ diagonal entries have the same law. Therefore</p>
+$$\mathbb E V_X=\sigma^2\frac p{n-p-1}\quad(p\lt n-1),\qquad\mathbb E V_X=\sigma^2\frac n{p-n-1}\quad(p\gt n+1,\ \Sigma=I).\tag{7}$$
+<p>For the second formula note that $V_X=\sigma^2\operatorname{tr}(XX^T)^{-1}$ when $\Sigma=I$ and $p\gt n$, and exchange the roles of $n$ and $p$. The extra $-1$ is the only difference from the limits. In (7) the mean is infinite for $|p-n|\le1$.</p>
+
+<h3>Isotropic features: why the bias is a share of the signal (§3.1)</h3>
+<p>From now on $\Sigma=I$. If $p\gt n$, the training data span only an $n$-dimensional subspace of $\mathbf R^p$, the row space of $X$, and $\hat\beta$ lies in it. The bias is the squared length of the part of $\beta$ that lies outside, $\|\Pi\beta\|^2$. For Gaussian $X$ the row space is a uniformly random subspace, so it captures the share $n/p$ of $\|\beta\|^2$ on average:</p>
+$$\mathbb E B_X=r^2\Big(1-\frac np\Big).\tag{8}$$
+<p>Indeed the law of $\Pi$ does not change under rotations, so $\mathbb E\|\Pi\beta\|^2$ depends only on $\|\beta\|$. Averaging over $\beta=re_i$, $i=1,\dots,p$, gives $\frac{r^2}p\mathbb E\operatorname{tr}\Pi=r^2\frac{p-n}p$. The value is also concentrated. $\|\Pi\beta\|^2/r^2$ is the squared length of the first $p-n$ coordinates of a uniform unit vector, a Beta$(\frac{p-n}2,\frac n2)$ variable with variance $\frac{2n(p-n)}{p^2(p+2)}\to0$.</p>
+
+<h3>The limiting risk (§3.2)</h3>
+<div class="thm"><p><strong>Theorem 1.</strong> Let the entries of $X$ be independent and identically distributed with mean $0$, variance $1$ and finite fourth moment, with a law symmetric around $0$, and let $\|\beta\|^2=r^2$. If $p/n\to\gamma\ne1$, then in probability</p>
+$$R_X(\hat\beta;\beta)\ \to\ \begin{cases}\sigma^2\dfrac\gamma{1-\gamma},&\gamma\lt1,\\[2ex] r^2\Big(1-\dfrac1\gamma\Big)+\sigma^2\dfrac1{\gamma-1},&\gamma\gt1.\end{cases}\tag{9}$$
+<p>For every fixed $\lambda\gt0$ the bias of ridge satisfies $B_X(\hat\beta_\lambda)\to r^2\lambda^2\int\frac{\mu_\gamma(dx)}{(x+\lambda)^2}$ in probability. This last statement holds for $\gamma=1$ as well.</p></div>
+<p><strong>How this differs from HMRT.</strong> HMRT assume a moment of order $4+\eta$ and no symmetry, obtain almost sure convergence, and take the bias limit from a theorem of Rubio and Mestre (2011) on quadratic forms of resolvents. The proof of the bias below is <em>not</em> theirs. It is this lesson's own argument: the symmetry assumption is added so that the tools of the MP lesson suffice, and the conclusion is convergence in probability. The variance part needs no symmetry.</p>
+<p><em>Proof, variance for $\gamma\gt1$.</em> By (5), $V_X=\frac{\sigma^2}n\sum1/s_j$ over the $n$ nonzero eigenvalues of $\hat\Sigma$. These are the eigenvalues of $\frac1nXX^T=\frac pn\cdot\frac1pXX^T$. The matrix $\frac1pXX^T$ is a sample covariance with $n$ variables and $p$ observations, so its ratio is $\frac1\gamma\lt1$. As in Proposition 2,</p>
+$$V_X=\sigma^2\,\frac1n\cdot\frac np\operatorname{tr}\Big(\tfrac1pXX^T\Big)^{-1}=\sigma^2\,\frac np\int\frac{\nu_n(dx)}x\ \to\ \sigma^2\,\frac1\gamma\cdot\frac1{1-\frac1\gamma}=\frac{\sigma^2}{\gamma-1},$$
+<p>with $\nu_n$ the eigenvalue distribution of $\frac1pXX^T$.</p>
+<p><em>Bias, step 1: the resolvent.</em> Let $G=(\hat\Sigma+\lambda)^{-1}$ with a fixed $\lambda\gt0$, and $m_n=\frac1p\operatorname{tr}G$. We claim $\beta^TG\beta-r^2m_n\to0$ in probability. Split $\beta^TG\beta=\sum_j\beta_j^2G_{jj}+\sum_{i\ne j}\beta_i\beta_jG_{ij}$.</p>
+<ul>
+<li><em>Diagonal.</em> The Schur complement of the MP lesson, at the point $-\lambda$, gives $G_{jj}=1/\big(\lambda(1+a_j)\big)$ with $a_j=\frac1nc_j^T(S_{-j}+\lambda)^{-1}c_j\ge0$, where $c_j$ is the $j$-th column of $X$ and $S_{-j}=\frac1n\sum_{i\ne j}c_ic_i^T$. Put $a=\frac1n\operatorname{tr}(S+\lambda)^{-1}$ with $S=\frac1nXX^T$. Here $\kappa$ bounds the fourth moment of the entries. The two lemmas of that lesson (variance of a quadratic form, removal of one variable) were stated at a complex point at distance $\eta$ from the real axis. At the real point $-\lambda$ the same proofs work with $\lambda$ in place of $\eta$, because $(S+\lambda)^{-1}$ is symmetric with norm at most $\frac1\lambda$ and $u^T(S+\lambda)^{-1}u\ge\lambda\|(S+\lambda)^{-1}u\|^2$. They give $\mathbb E|a_j-a|\le\frac1\lambda\sqrt{(\kappa+1)/n}+\frac1{n\lambda}$. Since $a_j,a\ge0$, $\big|G_{jj}-\frac1{\lambda(1+a)}\big|\le\frac1\lambda|a_j-a|$. So all $G_{jj}$ are close to one common value, in mean and uniformly in $j$. Then so is any weighted average of them, in particular $m_n$ and $\frac1{r^2}\sum_j\beta_j^2G_{jj}$.</li>
+<li><em>Off the diagonal.</em> Change the sign of column $i$ of $X$. The law of $X$ is unchanged, and $G_{ij}$ changes sign for all $j\ne i$. If $\{i,j\}\ne\{k,l\}$, some index occurs in only one of the pairs, so $\mathbb E G_{ij}G_{kl}=0$. Hence the sum has mean $0$ and variance $4\sum_{i\lt j}\beta_i^2\beta_j^2\,\mathbb E G_{ij}^2\le2r^4\,\mathbb E G_{12}^2$. The columns are exchangeable and $\sum_jG_{1j}^2=\|Ge_1\|^2\le\lambda^{-2}$, so $\mathbb E G_{12}^2\le\frac1{(p-1)\lambda^2}\to0$.</li>
+</ul>
+<p>By MP, $m_n\to\int\frac{\mu_\gamma(dx)}{x+\lambda}$ in probability, since $x\mapsto\frac1{x+\lambda}$ is bounded and continuous on $[0,\infty)$. So $\beta^TG\beta\to r^2\int\frac{\mu_\gamma(dx)}{x+\lambda}$ in probability, for every $\lambda\gt0$. Nothing in this step uses $\gamma\ne1$.</p>
+<p><em>Step 2: the ridge bias.</em> By (4), $B_X(\hat\beta_\lambda)=\lambda^2\sum_jb_j^2/(s_j+\lambda)^2=-\lambda^2\frac d{d\lambda}\,\beta^TG\beta$. The functions $f_n(\lambda)=\beta^TG\beta=\sum_jb_j^2/(s_j+\lambda)$ are convex and converge at every $\lambda\gt0$ to the differentiable function $f(\lambda)=r^2\int\frac{\mu_\gamma(dx)}{x+\lambda}$. For a convex function the derivative lies between difference quotients: for every $h\gt0$,</p>
+$$\frac{f_n(\lambda)-f_n(\lambda-h)}h\ \le\ f_n'(\lambda)\ \le\ \frac{f_n(\lambda+h)-f_n(\lambda)}h.$$
+<p>Both bounds converge in probability to the same quotients of $f$, and these are as close to $f'(\lambda)$ as we like when $h$ is small. So $f_n'(\lambda)\to f'(\lambda)$ in probability, which is the last claim of the theorem.</p>
+<p><em>Step 3: $\lambda\to0$ for $\gamma\gt1$.</em> For each $X$,</p>
+$$0\le\lambda\beta^TG\beta-\|\Pi\beta\|^2=\sum_{s_j\gt0}\frac{\lambda b_j^2}{s_j+\lambda}\le\frac{\lambda r^2}{s^+_{\min}},$$
+<p>where $s^+_{\min}$ is the smallest nonzero eigenvalue. By Bai-Yin for $\frac1pXX^T$ it tends to $\gamma(1-\gamma^{-1/2})^2=(\sqrt\gamma-1)^2\gt0$. So for every $\epsilon\gt0$ there is a $\lambda$ for which, with probability tending to $1$, $\lambda\beta^TG\beta$ is within $\epsilon$ of $\|\Pi\beta\|^2$. For that $\lambda$, step 1 puts $\lambda\beta^TG\beta$ within $\epsilon$ of $r^2\lambda\int\frac{\mu_\gamma(dx)}{x+\lambda}$. This is what allows the limits $n\to\infty$ and $\lambda\to0$ to be exchanged. Finally $\lambda\int\frac{\mu_\gamma(dx)}{x+\lambda}\to\mu_\gamma(\{0\})=1-\frac1\gamma$ as $\lambda\downarrow0$. So $B_X=\|\Pi\beta\|^2\to r^2(1-\frac1\gamma)$. For $\gamma\lt1$ use Proposition 2. $\blacksquare$</p>
+<p><strong>Where the assumptions enter.</strong> Independence across rows and across columns and the fourth moment: MP and Bai-Yin. Equal distribution: exchangeability of the columns, and Bai-Yin. Symmetry: the off-diagonal terms. $\gamma\ne1$: the smallest nonzero eigenvalue stays away from zero, in the variance and in step 3. At $\gamma=1$ there is no limit to state: the variance has no finite mean, as (7) and the check below show.</p>
+<p><strong>In the convention of the MP lesson</strong> the transform is $g(z)=\frac1p\operatorname{tr}(z-\hat\Sigma)^{-1}$, and $\int\frac{\mu_\gamma(dx)}{x+\lambda}=-g(-\lambda)$. HMRT use the opposite sign, $m(z)=-g(z)$, so their $m(-\lambda)$ is this positive integral.</p>
+
+<h4>Why the risk explodes at p = n, and why it comes down again</h4>
+<p>The variance in (5) is a sum of $1/s_j$ over the <em>positive</em> eigenvalues. The lower edge of the positive spectrum is $(1-\sqrt\gamma)^2$ on both sides of $\gamma=1$. As $\gamma\to1$ it reaches $0$, and the density there behaves like $\frac1{\pi\sqrt x}$, so $\int\rho/x$ diverges. In words: with $p\approx n$ there is one solution (or almost only one) that fits the data, and to fit the noise it must use directions the sample hardly explored.</p>
+<p>Beyond $\gamma=1$, each new variable adds another way to fit the same $n$ responses, and the shortest solution gets shorter. The $n$ positive eigenvalues move away from zero. All others are exactly zero and carry no variance. The variance falls like $\frac1{\gamma-1}$. The price is the bias: the row space covers only a share $\frac1\gamma$ of the signal. The second descent does not come from learning more.</p>
+<p>Consequences of (9), by elementary algebra:</p>
+<ul>
+<li>For $\gamma\lt1$, least squares beats the zero forecast only if $\gamma\lt\frac{\mathrm{SNR}}{1+\mathrm{SNR}}$.</li>
+<li>For $\gamma\gt1$ and $\mathrm{SNR}\le1$ the risk decreases towards the null risk and never gets below it.</li>
+<li>For $\gamma\gt1$ and $\mathrm{SNR}\gt1$ it is below the null risk for $\gamma\gt\frac{\mathrm{SNR}}{\mathrm{SNR}-1}$. Setting the derivative $\frac{r^2}{\gamma^2}-\frac{\sigma^2}{(\gamma-1)^2}$ to zero gives a local minimum at $\gamma=\frac{\sqrt{\mathrm{SNR}}}{\sqrt{\mathrm{SNR}}-1}$.</li>
+<li>In a well-specified model the global minimum is at $\gamma\to0$. The second descent never beats having few variables. The next lesson changes this.</li>
+</ul>
+<div class="ex"><p><strong>Check.</strong> $n=200$, Gaussian data, $r^2=5$, $\sigma^2=1$ (null risk $5$); 400 samples for each row. The exact mean is (7) plus (8).</p>
+<table><thead><tr><th>$\gamma$</th><th>Limit: bias + variance</th><th>Exact mean</th><th>Simulated mean</th><th>St. dev. between samples</th></tr></thead><tbody>
+<tr><td>0.5</td><td>0 + 1.00</td><td>1.010</td><td>1.009</td><td>0.02</td></tr>
+<tr><td>0.9</td><td>0 + 9.00</td><td>9.47</td><td>9.50</td><td>0.80</td></tr>
+<tr><td>1.1</td><td>0.45 + 10.00</td><td>10.98</td><td>11.06</td><td>0.88</td></tr>
+<tr><td>1.5</td><td>1.67 + 2.00</td><td>3.69</td><td>3.69</td><td>0.19</td></tr>
+<tr><td>2</td><td>2.50 + 1.00</td><td>3.50</td><td>3.50</td><td>0.17</td></tr>
+<tr><td>5</td><td>4.00 + 0.25</td><td>4.25</td><td>4.25</td><td>0.09</td></tr>
+<tr><td>10</td><td>4.50 + 0.11</td><td>4.61</td><td>4.62</td><td>0.04</td></tr>
+</tbody></table>
+<p>At $p=n=200$ the variance had a median of about $800$ over 4000 samples (sets of 400 gave medians between $650$ and $870$), a quarter of the samples were above $3300$, and single values exceeded $10^8$. The average is meaningless there, in line with the infinite mean in (7). For $\beta$ on one coordinate only and entries $\pm1$ or $t_5$ (scaled to variance $1$), $\gamma=2$, $n=400$, 300 samples, the means were $2.50$ and $2.49$ for the bias (limit $2.5$) and $1.00$ and $1.01$ for the variance.</p></div>
+<p><strong>The picture.</strong> HMRT's Figure 2 plots the risk against $\gamma$ on a logarithmic axis for SNR from 1 to 5. All curves coincide for $\gamma\lt1$, where the signal plays no role, and shoot up at $\gamma=1$. On the right they separate. For SNR $5$ there is a dip to $3.47$ at $\gamma=1.81$, followed by a slow rise to $5$. For SNR $1$ the curve only falls, towards $1$.</p>
+
+<h3>The length of the estimate (§3.3)</h3>
+<div class="thm"><p><strong>Corollary 1.</strong> Under the assumptions of Theorem 1,</p>
+$$\mathbb E\big[\|\hat\beta\|^2\mid X\big]\to\begin{cases}r^2+\sigma^2\frac\gamma{1-\gamma},&\gamma\lt1,\\ \frac{r^2}\gamma+\frac{\sigma^2}{\gamma-1},&\gamma\gt1.\end{cases}$$</div>
+<p><em>Proof.</em> Given $X$, $\mathbb E\|\hat\beta\|^2=\|\mathbb E\hat\beta\|^2+\operatorname{tr}\operatorname{Cov}(\hat\beta)=\|\beta-\Pi\beta\|^2+V_X=r^2-B_X+V_X$, because $\Pi$ is a projection and $\Sigma=I$. Insert Theorem 1. $\blacksquare$</p>
+<p>In a trading application $\|\hat\beta\|^2$ is the variance of the forecast, so it measures the size of the positions. It peaks at $\gamma=1$ and falls to $0$ as $\gamma\to\infty$.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p>Return forecasts live at very low SNR. If the best linear forecast explains $1\%$ of the variance, SNR is about $0.0101$. Then (9) says that plain least squares on isotropic predictors beats the forecast "zero" only if $p/n\lt0.01$: a hundred independent observations per predictor. And the second descent never helps in mean squared error, because SNR is far below $1$. Overparameterised interpolation of returns can reduce mean squared error only if the predictors are <em>not</em> isotropic, a case treated later.</p>
+<p>Three habits follow.</p>
+<ul>
+<li><strong>Look at the spectrum, not at $p$.</strong> Formula (4) needs only the eigenvalues of the design. Compute $\frac1n\sum s_j/(s_j+\lambda)^2$ for your own signal matrix. It is the variance of the fit per unit of noise, available before any return is used. If daily stock-level observations are correlated within a day, replace the noise covariance as noted after the theorem. The effective $n$ is then closer to the number of days.</li>
+<li><strong>Beware of windows with $n\approx p$.</strong> With 60 signals, extending a rolling window from 40 to 60 months makes ridgeless regression <em>worse</em>, by the same formula read in $n$. A backtest over window lengths can show a hump that has nothing to do with regimes.</li>
+<li><strong>The spread between two similar signals is where the money is lost.</strong> In the hand example the difference of the signals carries nine tenths of the variance and one tenth of the signal. Averaging the two by hand is a crude ridge regression.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Coordinate by coordinate: $v_j^T\hat\beta_\lambda=(s_jb_j+u_j)/(s_j+\lambda)$ with $\operatorname{Var}(u_j\mid X)=\sigma^2s_j/n$.</li>
+<li>Ridge risk given $X$: $\sum_j[\lambda^2b_j^2+\sigma^2s_j/n]/(s_j+\lambda)^2$. Limit $\lambda\to0$: unseen signal $\sum_{s_j=0}b_j^2$ plus $\frac{\sigma^2}n\sum_{s_j\gt0}1/s_j$.</li>
+<li>Isotropic limits: $\sigma^2\frac\gamma{1-\gamma}$ for $\gamma\lt1$ (any $\Sigma$), and $r^2(1-\frac1\gamma)+\frac{\sigma^2}{\gamma-1}$ for $\gamma\gt1$.</li>
+<li>The peak at $\gamma=1$ comes from the smallest positive eigenvalues, near $(1-\sqrt\gamma)^2$. The descent after it comes from shorter solutions, not from more knowledge.</li>
+<li>Gaussian exact means: $\sigma^2\frac p{n-p-1}$, and $\sigma^2\frac n{p-n-1}$ on the other side.</li>
+<li>With SNR at most $1$, isotropic interpolation never beats the zero forecast in mean squared error.</li>
+</ul>

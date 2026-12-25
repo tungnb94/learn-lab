@@ -1,0 +1,104 @@
+<p>This lesson covers Rigollet &amp; Hütter, <a href="https://arxiv.org/abs/2310.19244"><em>High-Dimensional Statistics</em></a> (RH), §2.4, the lasso part of "The BIC and Lasso estimators" and "Slow rate for the Lasso estimator" (Theorem 2.15). The optimality conditions, the sharper form of the inequality and the two-variable example are our additions. Algorithms (ISTA, FISTA) and the elastic net are in the <a href="#/m/cvx-first-order/learn/5">lesson on proximal methods</a>.</p>
+<p>Notation is that of the earlier lessons: $Y=X\theta^*+\varepsilon$, $X\in\mathbf R^{n\times p}$ fixed (RH write $d$ for $p$), $\varepsilon\in\mathrm{subG}_n(\sigma^2)$, $\mathrm{MSE}(X\hat\theta)=\frac1n\|X(\hat\theta-\theta^*)\|_2^2$. References to RH are to version 1 on arXiv (October 2023).</p>
+
+<h3>The estimator (RH §2.4)</h3>
+<div class="thm"><p><strong>Definition (lasso).</strong> For $\tau\gt0$, $\hat\theta$ is any vector with</p>
+$$\hat\theta\in\arg\min_{\theta\in\mathbf R^p}\Big\{\frac1n\|Y-X\theta\|_2^2+2\tau\|\theta\|_1\Big\}.\tag{1}$$</div>
+<p>The BIC estimator of the previous lesson has a better guarantee, but for a general design it needs a search over supports. Problem (1) is convex. By Lagrange duality each solution also solves a least squares problem under a constraint $\|\theta\|_1\le R$ for some $R$, but the relation between $\tau$ and $R$ depends on the data. We therefore analyse (1) directly, and $\tau$ is chosen from the noise level.</p>
+<p><strong>Scaling.</strong> Every author and every package scales the objective differently. All of the following are the same estimator as (1).</p>
+<table><thead><tr><th>objective</th><th>penalty parameter in terms of $\tau$</th><th>used by</th></tr></thead><tbody>
+<tr><td>$\frac1n\|Y-X\theta\|_2^2+2\tau\|\theta\|_1$</td><td>$\tau$</td><td>RH, this module</td></tr>
+<tr><td>$\frac1{2n}\|Y-X\theta\|_2^2+\alpha\|\theta\|_1$</td><td>$\alpha=\tau$</td><td>scikit-learn; Wainwright</td></tr>
+<tr><td>$\|Y-X\theta\|_2^2+\lambda\|\theta\|_1$</td><td>$\lambda=2n\tau$</td><td>Zhao &amp; Yu</td></tr>
+</tbody></table>
+
+<h4>Optimality conditions</h4>
+<div class="thm"><p><strong>Result (KKT conditions).</strong> $\hat\theta$ solves (1) if and only if for every $j$</p>
+$$\frac1nX_j^T(Y-X\hat\theta)=\tau\operatorname{sign}(\hat\theta_j)\ \text{ if }\hat\theta_j\ne0,\qquad\Big|\frac1nX_j^T(Y-X\hat\theta)\Big|\le\tau\ \text{ if }\hat\theta_j=0.\tag{2}$$
+<p>All solutions have the same fitted vector $X\hat\theta$.</p></div>
+<p><em>Proof.</em> The objective is convex, so $\hat\theta$ is a minimiser if and only if $0$ is a subgradient: $-\frac2nX^T(Y-X\hat\theta)+2\tau z=0$, where $z_j=\operatorname{sign}(\hat\theta_j)$ if $\hat\theta_j\ne0$ and $z_j\in[-1,1]$ otherwise. This is (2). If two solutions had different fitted vectors, then at their midpoint the strictly convex function $u\mapsto\|Y-u\|_2^2$ would be below its average while the norm is at most its average, and the midpoint would be better than both. $\blacksquare$</p>
+<p>In words: selected variables have correlation exactly $\pm\tau$ with the residual, the others at most $\tau$. In particular $\hat\theta=0$ is a solution if and only if $\tau\ge\frac1n\|X^TY\|_\infty$.</p>
+
+<h3>The basic inequality</h3>
+<p>This is the starting point of nearly every proof about the lasso. It is purely algebraic. It holds for every $\tau\gt0$, every design and every noise vector.</p>
+<div class="thm"><p><strong>Lemma (basic inequality).</strong> Let $\Delta=\hat\theta-\theta^*$. Then</p>
+$$\frac1n\|X\Delta\|_2^2\le\frac2n\,\varepsilon^TX\Delta+2\tau\big(\|\theta^*\|_1-\|\hat\theta\|_1\big).\tag{3}$$</div>
+<p><em>Proof.</em> The objective at $\hat\theta$ is at most the objective at $\theta^*$:</p>
+$$\frac1n\|Y-X\hat\theta\|_2^2+2\tau\|\hat\theta\|_1\le\frac1n\|Y-X\theta^*\|_2^2+2\tau\|\theta^*\|_1.$$
+<p>Substitute $Y-X\theta^*=\varepsilon$ and $Y-X\hat\theta=\varepsilon-X\Delta$. Expand $\|\varepsilon-X\Delta\|_2^2=\|\varepsilon\|_2^2-2\varepsilon^TX\Delta+\|X\Delta\|_2^2$ and cancel $\frac1n\|\varepsilon\|_2^2$. $\blacksquare$</p>
+<p><strong>How to read (3).</strong> The left side is the loss. The first term on the right is what the estimator can gain by fitting noise. The second term is what the penalty takes back: if $\hat\theta$ is longer than $\theta^*$ in the $\ell_1$ norm, it is negative. The proof strategy is to choose $\tau$ so large that the penalty dominates the noise.</p>
+
+<h4>One inequality for the noise</h4>
+<p>Hölder's inequality separates noise and error:</p>
+$$|\varepsilon^TX\Delta|=|(X^T\varepsilon)^T\Delta|\le\|X^T\varepsilon\|_\infty\,\|\Delta\|_1.\tag{4}$$
+<p>This is the reason for the $\ell_1$ penalty: its dual norm, the maximum, is the norm in which noise is small.</p>
+<div class="thm"><p><strong>Lemma (noise level).</strong> Let $\varepsilon\in\mathrm{subG}_n(\sigma^2)$ and $\max_j\|X_j\|_2\le\sqrt n$. With probability at least $1-\delta$,</p>
+$$\frac1n\|X^T\varepsilon\|_\infty\le\sigma\sqrt{\frac{2\log(2p/\delta)}n}.\tag{5}$$</div>
+<p><em>Proof.</em> Each $X_j^T\varepsilon$ is in $\mathrm{subG}(n\sigma^2)$. By the union bound over the $2p$ variables $\pm X_j^T\varepsilon$, $\Pr(\|X^T\varepsilon\|_\infty\ge t)\le2p\,e^{-t^2/(2n\sigma^2)}$, which is $\delta$ for $t=\sigma\sqrt{2n\log(2p/\delta)}$. $\blacksquare$</p>
+
+<h3>The slow rate (RH Theorem 2.15)</h3>
+<div class="thm"><p><strong>Theorem 2.15 (slow rate).</strong> Let $\varepsilon\in\mathrm{subG}_n(\sigma^2)$, $\max_j\|X_j\|_2\le\sqrt n$ and</p>
+$$\tau=\sigma\sqrt{\frac{2\log(2p/\delta)}n}.\tag{6}$$
+<p>With probability at least $1-\delta$, every lasso solution satisfies</p>
+$$\mathrm{MSE}(X\hat\theta)\le4\tau\|\theta^*\|_1=4\sigma\|\theta^*\|_1\sqrt{\frac{2\log(2p/\delta)}n}.\tag{7}$$</div>
+<p><em>Proof.</em> Work on the event (5), so $\frac1n\|X^T\varepsilon\|_\infty\le\tau$. By (4) and the triangle inequality $\|\Delta\|_1\le\|\hat\theta\|_1+\|\theta^*\|_1$,</p>
+$$\frac2n\varepsilon^TX\Delta\le2\tau\|\Delta\|_1\le2\tau\|\hat\theta\|_1+2\tau\|\theta^*\|_1.$$
+<p>Insert this in the basic inequality (3). The terms with $\|\hat\theta\|_1$ cancel and $4\tau\|\theta^*\|_1$ remains. $\blacksquare$</p>
+<p>(RH use the slightly larger $\tau=\sigma\sqrt{2\log(2d)/n}+\sigma\sqrt{2\log(1/\delta)/n}$. Since $\sqrt a+\sqrt b\ge\sqrt{a+b}$, the event (5) then holds as well.)</p>
+<p><strong>What each assumption does.</strong></p>
+<ul>
+<li><em>Light tails</em> enter only through (5). For another noise law, any $\tau$ that exceeds $\frac1n\|X^T\varepsilon\|_\infty$ with high probability will do. The rest of the proof is deterministic.</li>
+<li><em>Column normalisation</em> gives all the variables the same noise level. If column $j$ has norm $a_j\sqrt n$, use a penalty $\tau a_j$ on coefficient $j$, or standardise first.</li>
+<li><em>Sparsity is not assumed.</em> $\theta^*$ enters through $\|\theta^*\|_1$. A vector with many small entries is fine.</li>
+<li><em>No condition links the columns.</em> They may be identical, and $p$ may be far larger than $n$.</li>
+<li>$\tau$ depends on $\sigma$ and $\delta$. The BIC penalty of the previous lesson did not depend on $\delta$. The theorem says nothing about a $\tau$ chosen by cross-validation, which depends on the same data.</li>
+</ul>
+
+<h4>Two extensions with the same proof</h4>
+<div class="thm"><p><strong>Result (wrong model, any comparison vector).</strong> Let $Y=\mu+\varepsilon$ with an arbitrary $\mu\in\mathbf R^n$. On the event (5) with $\tau$ from (6),</p>
+$$\frac1n\|X\hat\theta-\mu\|_2^2\le\min_{\theta\in\mathbf R^p}\Big\{\frac1n\|X\theta-\mu\|_2^2+4\tau\|\theta\|_1\Big\}.\tag{8}$$</div>
+<p><em>Proof.</em> Compare the objective at $\hat\theta$ with its value at any fixed $\theta$, write $Y-X\theta=(\mu-X\theta)+\varepsilon$, and expand both squares. The terms $\|\varepsilon\|_2^2$ and $2\varepsilon^T\mu$ cancel:</p>
+$$\frac1n\|X\hat\theta-\mu\|_2^2\le\frac1n\|X\theta-\mu\|_2^2+\frac2n\varepsilon^TX(\hat\theta-\theta)+2\tau(\|\theta\|_1-\|\hat\theta\|_1).$$
+<p>The last two terms are at most $4\tau\|\theta\|_1$, as before. $\blacksquare$</p>
+<p>So the linear model need not be true. The lasso does about as well as the best trade-off between fit and $\ell_1$ size. The choice $\theta=0$ shows that its loss is never above $\frac1n\|\mu\|_2^2$, the loss of predicting zero, on this event.</p>
+<div class="thm"><p><strong>Result (sharper basic inequality).</strong> $\frac1n\|X\Delta\|_2^2\le\frac1n\varepsilon^TX\Delta+\tau(\|\theta^*\|_1-\|\hat\theta\|_1)$. Hence (7) holds with $2\tau$ in place of $4\tau$.</p></div>
+<p><em>Proof.</em> By (2) there is $z$ with $\|z\|_\infty\le1$, $z^T\hat\theta=\|\hat\theta\|_1$ and $\frac1nX^T(\varepsilon-X\Delta)=\tau z$. Multiply by $\Delta^T$: $\frac1n\varepsilon^TX\Delta-\frac1n\|X\Delta\|_2^2=\tau z^T\hat\theta-\tau z^T\theta^*\ge\tau\|\hat\theta\|_1-\tau\|\theta^*\|_1$. $\blacksquare$</p>
+<p>Comparing objective values uses only that $\hat\theta$ is better than $\theta^*$. The optimality conditions also use the curvature of the square, and this doubles the left side. We keep the simple form (3) as the standard one, because it is what papers use and what one can write down from memory.</p>
+
+<h3>Is the slow rate real?</h3>
+<p>For orthogonal columns the previous lesson gave $4k\tau^2$, of order $\frac{\log p}n$. Theorem 2.15 gives order $\sqrt{\frac{\log p}n}$. Is the difference a weakness of the proof? No. Without a condition on the design, the lasso with the penalty (6) can be this bad, even for two variables.</p>
+<div class="ex"><p><strong>Two nearly collinear variables with opposite signs.</strong> Let $p=2$, $\|X_1\|_2=\|X_2\|_2=\sqrt n$, $\frac1nX_1^TX_2=\rho\in(0,1)$ and $\theta^*=(a,-a)$ with $a\gt0$. Then $k=2$.</p>
+<p><em>The signal.</em> $\frac1n\|X\theta^*\|_2^2=\frac{a^2}n\|X_1-X_2\|_2^2=2a^2(1-\rho)$.</p>
+<p><em>What the lasso sees.</em> $\frac1nX_1^TX\theta^*=a(1-\rho)$ and $\frac1nX_2^TX\theta^*=-a(1-\rho)$. Each variable alone is almost uncorrelated with the signal, because the other one cancels it. Choose $a=\frac\tau{2(1-\rho)}$. Whenever $\frac1n\|X^T\varepsilon\|_\infty\le\frac\tau2$, we get $\frac1n\|X^TY\|_\infty\le\tau$, so by (2) the lasso returns $\hat\theta=0$. Its loss is the whole signal,</p>
+$$\mathrm{MSE}=2a^2(1-\rho)=a\tau=\tfrac12\,\tau\|\theta^*\|_1.\tag{9}$$
+<p>This is a fixed fraction of the slow bound (7). As $\rho\to1$ it grows without limit, while $k=2$, $n$, $p$ and $\sigma$ stay fixed. So no bound of the form $C\sigma^2k\log(p)/n$ can hold for all designs with this penalty. Least squares on the two variables has expected loss $2\sigma^2/n$.</p>
+<p><em>Numbers.</em> $n=100$, $\sigma=1$, $\delta=0.05$: $\tau=0.296$.</p>
+<table><thead><tr><th>$\rho$</th><th>$a$</th><th>lasso loss (9)</th><th>slow bound (7)</th><th>least squares</th></tr></thead><tbody>
+<tr><td>0.9</td><td>1.48</td><td>0.438</td><td>3.51</td><td>0.02</td></tr>
+<tr><td>0.99</td><td>14.8</td><td>4.38</td><td>35.1</td><td>0.02</td></tr>
+<tr><td>0.999</td><td>148</td><td>43.8</td><td>351</td><td>0.02</td></tr>
+</tbody></table>
+<p>In $20{,}000$ simulated noise vectors with $\rho=0.99$ the lasso returned zero in $86\%$ of cases and its mean loss was $4.38$. (In the other cases one variable enters with a small coefficient, and the loss stays close to (9).)</p></div>
+<p>In this example a much smaller penalty would rescue the lasso ($\tau/100$ gives a loss of $0.022$), because with two variables there is little noise to select. In high dimensions this escape is closed. Dalalyan, Hebiri &amp; Lederer (<a href="https://arxiv.org/abs/1402.1700">arXiv 1402.1700</a>) show that for some designs with moderately correlated variables the lasso predicts poorly for every choice of the tuning parameter. Zhang, Wainwright &amp; Jordan (<a href="https://arxiv.org/abs/1402.1918">arXiv 1402.1918</a>) show, under a standard conjecture of complexity theory, that for ill-conditioned designs no polynomial-time method matches the best subset estimator. The next lesson describes the designs for which the lasso does reach the fast rate.</p>
+<div class="ex"><p><strong>Bound and loss for an easy design.</strong> Gaussian designs with independent entries and columns scaled to norm $\sqrt n$, $p=500$, $k=5$, $\theta_j^*=\pm0.3$ on the support, so $\|\theta^*\|_1=1.5$. $\sigma=1$, $\delta=0.05$. Each row of the table uses $400$ repetitions, each with a new design and new noise. Predicting zero has a loss of about $k\cdot0.09=0.45$.</p>
+<table><thead><tr><th>$n$</th><th>$\tau$ from (6)</th><th>average loss</th><th>largest loss</th><th>slow bound (7)</th></tr></thead><tbody>
+<tr><td>250</td><td>0.281</td><td>0.35</td><td>0.45</td><td>1.69</td></tr>
+<tr><td>1,000</td><td>0.141</td><td>0.104</td><td>0.17</td><td>0.844</td></tr>
+<tr><td>4,000</td><td>0.070</td><td>0.026</td><td>0.043</td><td>0.422</td></tr>
+</tbody></table>
+<p>When $n$ is multiplied by $4$ the bound halves, but the loss falls by a factor of $3.3$ and then $4$. This design is good, and the slow rate does not know it. In the first row the lasso is barely better than predicting zero: the coefficients $0.3$ are close to the penalty $0.281$.</p></div>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the source.</em></p>
+<p><strong>The penalty is a detection limit.</strong> Take daily data over ten years, $n=2520$, $p=100$ standardised predictors and returns with unit variance. For $\delta=0.05$, (6) gives $\tau=0.081$. By the KKT conditions a variable enters only if its correlation with the residual exceeds $\tau$. If predictors are nearly uncorrelated, this means an information coefficient above $0.081$, a stand-alone $R^2$ of $0.66\%$ per day. Real daily predictors are usually weaker. With the theoretical penalty the honest answer of the lasso is then an empty model, which is what (8) with $\theta=0$ describes.</p>
+<p><strong>Cross-validation answers another question.</strong> It picks the $\tau$ that predicts best, which is typically smaller than (6) and lets some noise variables in. That is fine for forecasting. It is no evidence that the selected variables matter.</p>
+<p><strong>Look for cancelling pairs.</strong> The two-variable example is a spread: two almost identical characteristics that matter only through their difference, such as two definitions of value, or a fast and a slow moving average. The lasso penalises the two large opposite coefficients and drops both. If you believe in the difference, give the difference to the model as one variable. The $\ell_1$ norm depends on the coordinates you choose, and so does everything the lasso can find.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Lasso: minimise $\frac1n\|Y-X\theta\|_2^2+2\tau\|\theta\|_1$. Selected variables have residual correlation $\pm\tau$, the rest at most $\tau$. Check the scaling of $\tau$ before comparing numbers.</li>
+<li>Basic inequality: $\frac1n\|X\Delta\|_2^2\le\frac2n\varepsilon^TX\Delta+2\tau(\|\theta^*\|_1-\|\hat\theta\|_1)$. Proof: compare objective values, expand, cancel.</li>
+<li>Hölder: $|\varepsilon^TX\Delta|\le\|X^T\varepsilon\|_\infty\|\Delta\|_1$, and $\frac1n\|X^T\varepsilon\|_\infty\le\sigma\sqrt{2\log(2p/\delta)/n}$ with probability $1-\delta$.</li>
+<li>Slow rate: with $\tau$ equal to that noise level, $\mathrm{MSE}\le4\tau\|\theta^*\|_1$. No sparsity and no design condition; the model may even be wrong.</li>
+<li>The rate cannot be improved for all designs at this penalty: two collinear variables with opposite signs give a loss of $\frac12\tau\|\theta^*\|_1$.</li>
+</ul>

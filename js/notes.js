@@ -423,22 +423,24 @@
       <p class="lede">Handwritten and typed notes from your lessons and problem sets. Open one to continue it beside its lesson. They sync between your devices through the helper on your computer (same address as Ask Claude).</p></header>
       <div class="row"><button class="btn small" id="nvExport" type="button">Download all notes (JSON)</button><label class="btn small">Import notes<input id="nvImport" type="file" accept="application/json" hidden></label><span class="meta" id="nvState"></span></div>
       <div id="nvList"><p class="meta">Loading…</p></div>`;
+    const state = $("#nvState"), box = $("#nvList");   // the reader may leave this page while the notes load
     const local = await allLocal(), byId = {}; local.forEach(n => { byId[n.id] = n; });
     let remote = null;
     try { const r = await api("/api/notes"); if (r.ok) remote = await r.json(); } catch (e) { }
-    $("#nvState").textContent = remote ? "Connected to the helper on your computer." : "Helper not reachable: showing notes saved on this device.";
+    state.textContent = remote ? "Connected to the helper on your computer." : "Helper not reachable: showing notes saved on this device.";
     if (remote) for (const id in remote) if (!byId[id] || (byId[id].rev || 0) < remote[id].rev) {
       try { const r = await pullNote(id, (byId[id] || {}).rev); if (r) { const m = merge(byId[id] || blank(id), r.note); m.rev = r.rev; await putLocal(m); byId[id] = m; } } catch (e) { }
     }
     flushOthers();
     const list = Object.values(byId).filter(n => Object.keys(n.strokes).some(k => shown(n, k)) || n.text.v.trim()).sort((a, b) => b.updated - a.updated);
-    $("#nvList").innerHTML = list.length ? list.map(n => {
+    if (!box.isConnected) return;
+    box.innerHTML = list.length ? list.map(n => {
       const strokes = Object.keys(n.strokes).filter(k => shown(n, k)).length;
       return `<a class="card nv-item" href="${esc(n.href || "#/")}" data-open="1"><h3>${esc(n.title || n.id)}</h3>
         <p class="meta">${strokes} stroke${strokes === 1 ? "" : "s"} on ${n.pages.n} page${n.pages.n > 1 ? "s" : ""}${n.text.v.trim() ? " · typed notes" : ""} · ${n.updated ? new Date(n.updated).toLocaleString() : ""}${n.dirty ? " · not synced yet" : ""}</p>
         ${n.text.v.trim() ? `<p class="nv-text">${esc(n.text.v.trim().slice(0, 240))}${n.text.v.length > 240 ? "…" : ""}</p>` : ""}</a>`;
     }).join("") : `<div class="done-box"><h3>No notes yet</h3><p>Open a lesson and press <b>✎ Notes</b>.</p></div>`;
-    $("#nvList").addEventListener("click", e => { if (e.target.closest("[data-open]")) ls.set("lab-nb-open", true); });
+    box.addEventListener("click", e => { if (e.target.closest("[data-open]")) ls.set("lab-nb-open", true); });
     $("#nvExport").addEventListener("click", async () => { const all = (await allLocal()).map(wire); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: "quant-study-lab-notes", v: 1, notes: all })], { type: "application/json" })); a.download = "study-lab-notes.json"; a.click(); });
     $("#nvImport").addEventListener("change", async e => {
       const f = e.target.files[0]; if (!f) return;
