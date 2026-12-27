@@ -429,7 +429,7 @@ function desk(req, res, url) {
 // ---------- study progress (js/store.js): lessons, cards, answers… one time-stamped entry each, private, next to the key ----------
 // File: { sid, rev, e: { map: { key: { t, v, r } } } }; v null = removed, r = the revision that last changed the entry.
 const STUDY_STATE = process.env.LAB_STUDY_STATE || path.join(path.dirname(KEY_FILE), "study-state.json");   // env: only for tests
-const STUDY_MAPS = "lessons cards projects ideas stars days pos answers teach mis preds hyps matRead probs feed".split(" "), MAX_STUDY = 24 * 1024 * 1024;
+const STUDY_MAPS = "lessons cards projects ideas stars days pos answers teach mis preds hyps matRead probs feed time".split(" "), MAX_STUDY = 24 * 1024 * 1024;
 const predKey = p => JSON.stringify([p && p.params, p && p.guess, p && p.actual, p && p.date]);
 function mergeEntry(m, a, b) {   // keep the same as mergeEntry in js/store.js
   if (m === "preds" && a && b && Array.isArray(a.v) && Array.isArray(b.v)) {
@@ -478,7 +478,7 @@ function study(req, res) {
     // what this device has not seen; everything if it last talked to another store
     const since = q.sid === s.sid && q.since <= s.rev ? Number(q.since) || 0 : 0, out = {};
     for (const [m, M] of Object.entries(s.e)) for (const [k, x] of Object.entries(M)) if (x.r > since) (out[m] = out[m] || {})[k] = { t: x.t, v: x.v };
-    json(200, { sid: s.sid, rev: s.rev, e: out });
+    json(200, { sid: s.sid, rev: s.rev, e: out, time: 1 });   // time: this helper keeps study time (js/time.js)
   });
 }
 

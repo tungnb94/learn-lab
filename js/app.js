@@ -937,6 +937,7 @@
     Object.values(st.cards).forEach(c => boxes[c.box || 0]++);
     const answered = Object.values(st.answers).filter(a => a.rating != null).length;
     main().innerHTML = `<header class="mod-h"><h1>Progress</h1><p class="lede">Streak ${Store.streak()} day(s) · ${Object.keys(st.days).length} day(s) studied · ${answered} deep question(s) rated · ${Object.keys(st.mis).length} misconception(s) · ${Object.values(st.preds).reduce((a, h) => a + h.length, 0)} prediction(s) · ${Object.keys(st.hyps).length} hypothesis card(s).</p></header>
+      <section id="timeBox"></section>
       ${S.subjects.map(s => `<h2 class="section-h">${esc(s.title)}</h2><div class="tbl"><table><thead><tr><th>Module</th><th>Lessons</th><th>Problems ≥80%</th><th>Deep Qs solid</th><th>Cards mastered</th><th>Projects done</th><th>Overall</th></tr></thead><tbody>
         ${modsOf(s).map(m => { const p = unitProgress(m); return `<tr><td><a href="#/m/${m.id}/learn">${esc(m.title)}</a></td><td>${p.lr}/${p.L}</td><td>${p.ps}/${p.PR}</td><td>${p.qs}/${p.Q}</td><td>${p.cm}/${p.C}</td><td>${p.pd}/${p.P}</td><td>${pct(p.total)}%</td></tr>`; }).join("")}
       </tbody></table></div>`).join("")}
@@ -945,6 +946,7 @@
         <div class="row"><button class="btn primary" id="exp" type="button">Export JSON</button>
         <label class="btn">Import JSON<input type="file" id="imp" accept="application/json,.json" hidden></label>
         <button class="btn bad" id="rst" type="button">Reset all progress</button></div><p class="meta" id="bkMsg" aria-live="polite"></p></div>`;
+    drawTime();
     $("#exp").addEventListener("click", () => download("quant-study-lab-" + Store.today() + ".json", Store.exportJSON(), "application/json"));
     $("#imp").addEventListener("change", e => {
       const f = e.target.files[0]; if (!f) return; const r = new FileReader();
@@ -953,6 +955,8 @@
     });
     $("#rst").addEventListener("click", () => { if (confirm("Delete all progress, here and on every synced device? Export first if unsure.")) { Store.reset(); updateDue(); viewProgress(); } });
   }
+  function drawTime() { const el = $("#timeBox"); if (el && window.LAB_TIME) window.LAB_TIME.panel(el, id => { const m = S.mods[id], s = m && subjOf(m.subject); return s ? s.title : ""; }); }
+  document.addEventListener("lab:time", drawTime);
   /* Progress that came from another device or tab (js/store.js): redraw the pages that show it, keep the place on the
      page, and leave alone a page where something is being typed or a review session is running. */
   document.addEventListener("lab:progress", () => {
@@ -965,6 +969,7 @@
   const syncText = () => {
     const i = Store.syncInfo();
     if (i.err === "key") return "Not synced: the helper refused the key. Paste the helper address again in Ask Claude › Helper address.";
+    if (i.err === "oldtime") return "Progress is synced, but study time is not: the helper on the computer is an older version. Restart ask-claude.cmd.";
     if (i.err === "old") return "Not synced: the helper on the computer is an older version. Restart ask-claude.cmd.";
     if (i.err) return `Not synced: the helper cannot be reached. ${i.dirty} change(s) wait on this device and will be sent when it can.`;
     return i.at ? `Synced with your other devices at ${new Date(i.at).toTimeString().slice(0, 5)}.` : "Syncing…";
@@ -1023,7 +1028,7 @@
     else if (a === "desk" && window.LAB_DESK) window.LAB_DESK.view(main(), b, c);
     else if (a === "feed") viewFeed(b);
     else if (a === "mat") viewMaterial(b, c, d);
-    else if (a === "progress") viewProgress();
+    else if (a === "progress") { if (window.LAB_TIME) window.LAB_TIME.flush(); viewProgress(); }
     else if (a === "notes" && window.LAB_NOTES) window.LAB_NOTES.view(main());
     else notFound();
     updateDue();

@@ -1,5 +1,7 @@
 // Sidebar toggle + tiny client-side search over section titles.
 (function () {
+  // study time (learn-lab/js/time.js), when the book is read inside the study site
+  if (window.top === window && /\/(stochastic-notes|intraday-book)\//.test(location.pathname) && !/\/dist\//.test(location.pathname)) { var ts = document.createElement("script"); ts.src = "../js/time.js"; document.head.appendChild(ts); }
   var m = document.getElementById("menu"), toc = document.querySelector(".toc");
   if (m && toc) m.onclick = function () { toc.classList.toggle("open"); };
   var q = document.getElementById("q"), res = document.getElementById("qres");

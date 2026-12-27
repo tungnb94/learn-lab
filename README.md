@@ -121,6 +121,12 @@ the time it last changed; the newest change wins, a removal included, and predic
 syncs when the app opens, 1.5 s after a change, when the app comes back to the screen, and every 2 minutes. Offline changes wait on the
 device; the Progress page says whether anything waits. "Reset all progress" clears every synced device.
 
+## Study time
+
+`js/time.js` counts the time the site is visible and in use (it pauses 5 minutes after the last scroll, key or touch; a video in the
+task workspace may run 90 minutes), per day, area and device, and draws the year grid on the Progress page. The two books load it
+through their `book.js`. It is stored and synced like the rest of the progress (map `time`), and is separate from the hours typed in the Roadmap log.
+
 ## Figures in the lessons
 
 Drawings are made by scripts in `tools/figs/` (one per module, library `figlib.py`), saved in `content/figs/`, and put where a

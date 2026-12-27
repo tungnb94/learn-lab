@@ -14,6 +14,7 @@
     matRead: {},   // materialId -> {sectionId: date}
     probs: {},     // problemId -> {ans, hints, shown, got: {part: [bool]}, score, rating, ratedOn}
     feed: {},      // feedItemId -> {item, week, topic, type, read, saved, note}
+    time: {},      // "YYYY-MM-DD|device" -> {s: seconds, a: {area: seconds}} (js/time.js)
     quiz: {}       // legacy (retired multiple-choice)
   });
   let mem = null;
@@ -21,12 +22,12 @@
   /* ---------- sync bookkeeping: M = { sid, rev, t: {map: {key: time}}, dirty: {map: {key: 1}} } ---------- */
   const MKEY = KEY + "-sync", LEGACY = 1;   // LEGACY: entries written before sync existed have no time
   const MAPS = Object.keys(blank()).filter(k => k !== "v" && k !== "quiz");
-  let M = null, base = {}, syncing = false, again = false, syncT = null, last = { at: 0, err: "" };
+  let timeT = null, M = null, base = {}, syncing = false, again = false, syncT = null, last = { at: 0, err: "" };
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   // "pos" (where you were) is one entry; every other map has one entry per key.
   const keysOf = (s, m) => m === "pos" ? (Object.keys(s.pos).length ? ["*"] : []) : Object.keys(s[m]);
   const valOf = (s, m, k) => m === "pos" ? (Object.keys(s.pos).length ? s.pos : null) : own(s[m], k) ? s[m][k] : null;
-  const readMeta = () => { let o = null; try { o = JSON.parse(localStorage.getItem(MKEY) || "null"); } catch (e) { } o = o && typeof o === "object" ? o : {}; return { sid: o.sid || "", rev: o.rev || 0, t: o.t || {}, dirty: o.dirty || {} }; };
+  const readMeta = () => { let o = null; try { o = JSON.parse(localStorage.getItem(MKEY) || "null"); } catch (e) { } o = o && typeof o === "object" ? o : {}; return { sid: o.sid || "", rev: o.maps === MAPS.length ? o.rev || 0 : 0, maps: MAPS.length, t: o.t || {}, dirty: o.dirty || {} }; };
   const mark = (m, k, t, dirty) => { (M.t[m] = M.t[m] || {})[k] = t; if (dirty) (M.dirty[m] = M.dirty[m] || {})[k] = 1; else if (M.dirty[m]) delete M.dirty[m][k]; };
   const timeOf = (m, k) => (M.t[m] && M.t[m][k]) || 0;
   function begin() {
@@ -68,6 +69,7 @@
     const j = win.v == null ? undefined : JSON.stringify(win.v), theirs = e.v == null ? undefined : JSON.stringify(e.v), changed = j !== base[m][k];
     if (changed) { put(m, k, win.v == null ? null : JSON.parse(j)); if (j === undefined) delete base[m][k]; else base[m][k] = j; }
     if (fromHelper || win.t !== t || changed) mark(m, k, win.t, fromHelper ? j !== theirs || win.t !== e.t : !!(M.dirty[m] && M.dirty[m][k]) || win.t !== t);
+    if (changed && m === "time") { clearTimeout(timeT); timeT = setTimeout(() => document.dispatchEvent(new Event("lab:time")), 50); return false; }   // counted minutes redraw only the grid, not the open page
     return changed;
   }
   function absorb() {   // what another tab of this browser saved since
@@ -82,6 +84,8 @@
   const tell = () => document.dispatchEvent(new Event("lab:progress"));
   const dirtyCount = () => { load(); return MAPS.reduce((a, m) => a + Object.keys(M.dirty[m] || {}).length, 0); };
 
+  const knows = (r, m) => m !== "time" || !!r.time;   // a helper started before study time existed drops it: keep it here until it is restarted
+
   async function sync() {
     if (syncing) { again = true; return; }
     syncing = true; load(); let changed = false;
@@ -94,14 +98,14 @@
         const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000); let r;
         try { const q = await fetch(h.url + "/api/study/state", { method: "POST", headers, body: JSON.stringify({ sid: M.sid, since: M.rev, e }), signal: ctl.signal }); if (!q.ok) throw new Error(String(q.status)); r = await q.json(); } finally { clearTimeout(tm); }
         stamp();   // edits made while waiting are newer than what was sent
-        for (const [m, k, t] of sent) if (timeOf(m, k) === t) mark(m, k, t, false);
+        for (const [m, k, t] of sent) if (timeOf(m, k) === t && knows(r, m)) mark(m, k, t, false);
         if (r.sid !== M.sid) {   // a helper this device has not met, or one that lost its file: offer everything it did not send
           M.sid = r.sid; for (const m of MAPS) for (const k of Object.keys(M.t[m] || {})) if (!(r.e[m] && own(r.e[m], k))) { mark(m, k, timeOf(m, k), true); again = true; }
-          for (const [m, k] of sent) if (M.dirty[m]) delete M.dirty[m][k];
-          again = MAPS.some(m => Object.keys(M.dirty[m] || {}).length);
+          for (const [m, k] of sent) if (M.dirty[m] && knows(r, m)) delete M.dirty[m][k];
+          again = MAPS.some(m => knows(r, m) && Object.keys(M.dirty[m] || {}).length);
         }
         for (const [m, E] of Object.entries(r.e || {})) for (const [k, x] of Object.entries(E)) changed = take(m, k, x, true) || changed;
-        M.rev = r.rev; write(); last = { at: Date.now(), err: "" };
+        M.rev = r.rev; write(); last = { at: Date.now(), err: knows(r, "time") ? "" : "oldtime" };
       } while (again);
     } catch (err) { last = { at: last.at, err: err.message === "401" ? "key" : err.message === "404" ? "old" : "off" }; }
     syncing = false; document.dispatchEvent(new Event("lab:synced"));
@@ -127,6 +131,14 @@
   const fmt = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   const today = () => fmt(new Date());
   function touch() { load().days[today()] = true; save(); }
+
+  // Seconds of study from js/time.js, {"YYYY-MM-DD|area": seconds}. Each browser adds to its own entry of the day.
+  function device() { let d = null; try { d = localStorage.getItem("lab-device"); if (!d) localStorage.setItem("lab-device", d = Math.random().toString(36).slice(2, 10)); } catch (e) { } return d || "x"; }
+  function addTime(q) {
+    load(); stamp(); if (absorb()) tell();   // another tab may have added to the same entry
+    for (const [k, s] of Object.entries(q)) { const i = k.indexOf("|"), id = k.slice(0, i) + "|" + device(), a = k.slice(i + 1), e = mem.time[id] = mem.time[id] || { s: 0, a: {} }; e.s += s; e.a[a] = (e.a[a] || 0) + s; }
+    save(); document.dispatchEvent(new Event("lab:time"));
+  }
 
   // Leitner boxes: interval in days per box (box 0 = new). Used for flashcards ("<unit>#i"),
   // deep questions ("Q:<id>") and misconceptions ("M:<id>").
@@ -156,7 +168,7 @@
   function importJSON(text) {
     const o = JSON.parse(text);
     if (!o || typeof o !== "object" || o.v !== 1) throw new Error("Not a Quant Study Lab backup (v1).");
-    load(); for (const m of MAPS) if (o[m] && typeof o[m] === "object") for (const k of m === "pos" ? ["*"] : Object.keys(o[m])) if (k !== "__proto__") put(m, k, valOf(o, m, k));   // entries that are not in the file stay
+    load(); for (const m of MAPS) if (o[m] && typeof o[m] === "object") for (const k of m === "pos" ? ["*"] : Object.keys(o[m])) if (k !== "__proto__" && !(m === "time" && own(mem.time, k) && mem.time[k].s >= ((o.time[k] || {}).s || 0))) put(m, k, valOf(o, m, k));   // entries that are not in the file stay
     save(); return true;
   }
   function reset() { load(); for (const m of MAPS) for (const k of keysOf(mem, m)) put(m, k, null); save(); }
@@ -168,5 +180,5 @@
   addEventListener("storage", e => { if (e.key === MKEY && mem) { stamp(); if (absorb()) tell(); } });
   setInterval(() => { if (document.visibilityState === "visible") sync(); }, 120000);
 
-  window.Store = { load, save, touch, grade, gradeQ, schedule, isDue, isScheduledDue, mastered, boxOf, streak, today, uid, exportJSON, importJSON, reset, sync, syncInfo: () => Object.assign({ dirty: dirtyCount() }, last), INTERVALS };
+  window.Store = { load, save, touch, addTime, grade, gradeQ, schedule, isDue, isScheduledDue, mastered, boxOf, streak, today, uid, exportJSON, importJSON, reset, sync, syncInfo: () => Object.assign({ dirty: dirtyCount() }, last), INTERVALS };
 })();
