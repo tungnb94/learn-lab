@@ -1,0 +1,174 @@
+<p>This lesson covers Huyen, <em>Designing Machine Learning Systems</em>, chapter 6, "Model Offline Evaluation": the section "Baselines" and, under "Evaluation Methods", the sections on perturbation tests, invariance tests and directional expectation tests. The book is from 2022, so the application to language models is new here. Second sources, read on 27 December 2026: Ribeiro et al. (2020), who named and tried this kind of test in CheckList; Ferrari Dacrema, Cremonesi and Jannach (2019) on weak baselines; Sclar et al. (2023) on prompt formats; Sharma et al. (2023) on assistants that give in; and the scikit-learn documentation. All data about the course provider are invented.</p>
+
+<h3>A number needs a neighbor</h3>
+<p>Someone reports that a model has an F1 score of 0.28. Is that good? Nobody can say. The question has an answer only next to a second number: what would we get without this model, under the same conditions? That second number is the <strong>baseline</strong>. The first half of this lesson chooses it. The second half asks what no score on a test set can tell: how the model behaves when its input is changed on purpose.</p>
+<p>The example is the at-risk flag. A finished intake of 2,000 students, not used for training, is scored as of week 4. 380 of them failed, a base rate of $\pi=0.19$. Tutors can call 120 students, so each method names 120. This intake went through before any flag existed, so nobody was called because of a score. Why that matters comes up below.</p>
+
+<h3>Five baselines on one example</h3>
+<p>The chapter lists five kinds: random, zero rule, simple heuristic, human, and existing solution. They answer different questions.</p>
+<table>
+<thead><tr><th>Method</th><th>Failing students among its 120</th><th>Precision</th><th>Recall</th><th>F1</th><th>Accuracy</th></tr></thead>
+<tbody>
+<tr><td>Random 120 (expected)</td><td>22.8</td><td>0.19</td><td>0.06</td><td>0.09</td><td>0.773</td></tr>
+<tr><td>Zero rule: flag nobody</td><td>0 of 0</td><td>undefined</td><td>0</td><td>0</td><td>0.810</td></tr>
+<tr><td>Heuristic: longest time since last login</td><td>51</td><td>0.43</td><td>0.13</td><td>0.20</td><td>0.801</td></tr>
+<tr><td>Tutors' own lists</td><td>57</td><td>0.48</td><td>0.15</td><td>0.23</td><td>0.807</td></tr>
+<tr><td>Logistic regression, three features</td><td>66</td><td>0.55</td><td>0.17</td><td>0.26</td><td>0.816</td></tr>
+<tr><td>New model, boosted trees</td><td>70</td><td>0.58</td><td>0.18</td><td>0.28</td><td>0.820</td></tr>
+<tr><td>Perfect knowledge</td><td>120</td><td>1.00</td><td>0.32</td><td>0.48</td><td>0.870</td></tr>
+</tbody>
+</table>
+<p>Now 0.28 has a meaning. Three things can be read off.</p>
+<ul>
+<li><strong>The scale.</strong> The last row is not one of Huyen's five, and we recommend adding it. With 120 calls nobody can reach a recall above $120/380=0.32$. A recall of 0.18 is more than half of what is possible.</li>
+<li><strong>Accuracy is the wrong column.</strong> The heuristic more than doubles the hits of a random list and has <em>lower</em> accuracy than flagging nobody.</li>
+<li><strong>The gain is in the wrong place.</strong> From no system to a one-line rule: 28 more students. From the rule to a three-feature regression: 15 more. From there to the new model: 4.</li>
+</ul>
+
+<h4>What each one is for</h4>
+<p><strong>Random</strong> checks the metric. It shows which value is worth nothing. If a random list scores well, change the metric.</p>
+<p><strong>Zero rule</strong>, always the most common answer, shows what the imbalance gives away for free. For a recommender it is "show everybody the most popular item".</p>
+<p><strong>A simple heuristic</strong> tells you whether learning adds anything. It should be the best rule that a sensible person writes in an afternoon, not a straw man. Ferrari Dacrema and colleagues checked 18 neural recommenders published at leading conferences. Seven could be reproduced with reasonable effort, and six of these were often beaten by comparatively simple methods, such as nearest neighbors, once those had been tuned. The published gains had been measured against neighbors that were not trying.</p>
+<p><strong>A human</strong> gives the level that people reach now. Make the comparison fair in both directions. The tutors must see what the model sees, at the same date, and must name the same number of students. If tutors also know a student's voice on the phone, that is a finding: the model lacks an input. Have two tutors do the same cases; if they agree little, "human level" is a range. A tool need not beat the human to be useful. One that drafts the list in a second may still save the tutors' morning.</p>
+<p><strong>The existing solution</strong> is what the new model would replace. It decides. The comparison covers cost and upkeep too: four more students per intake have to pay for a pipeline that somebody maintains.</p>
+
+<h3>Same number of flags, or no comparison</h3>
+<p>Two of the metrics in the table are easy to compare unfairly. Take a random method that flags each student with probability $r$, independently of everything. In a large sample its precision is $\pi$ and its recall is $r$, so</p>
+$$F_1(r)=\frac{2\pi r}{\pi+r}.$$
+<p>This increases in $r$. For $\pi=0.19$, flagging at the base rate gives $0.19$, flagging half gives $0.28$, and flagging everybody gives $2\pi/(1+\pi)=0.32$. So "flag all" has a higher F1 than the best model in our table. Nothing is wrong with the arithmetic. The model was limited to 120 flags, and the trivial rule was not.</p>
+<p>The same formula sharpens a story from the chapter. A classifier has an F1 of 0.90 where the positive class makes up 90% of the cases, and a random guess with the same proportions also gets 0.90. The stronger trivial opponent is "always positive", with $2\cdot0.9/1.9=0.947$. Compare with the <em>best</em> trivial rule, not with the first that comes to mind.</p>
+<div class="thm"><p><strong>Result 1 (one number at a fixed list length).</strong> Let $N$ people contain $P$ positives, and let each method flag exactly $k$ people, with $0\lt k\lt N$. If $h$ of the flagged are positive, then precision, recall, $F_1$ and accuracy are all strictly increasing functions of $h$ alone. All four rank the methods in the same order.</p></div>
+<p><em>Proof.</em> Precision is $h/k$ and recall $h/P$. Then $F_1=2h/(k+P)$, since $F_1$ is twice the true positives divided by flagged plus positives. The errors are the $k-h$ wrong flags and the $P-h$ missed positives, so accuracy is $1-(k+P-2h)/N$. With $N$, $P$ and $k$ fixed, each expression increases in $h$. $\blacksquare$</p>
+<p>So at fixed capacity there is nothing to argue about: report $h$. "70 instead of 51 of the 120 calls go to students who would fail" is also the sentence that the head of teaching understands. The table shows where the disagreement came from. The zero rule has a different $k$, and it is the only row that is out of order in the accuracy column.</p>
+
+<h3>Is 70 really more than 66?</h3>
+<p>Both lists come from the same students, so compare them student by student. Failing students found by both methods tell nothing about the difference. Only those found by exactly one do.</p>
+<div class="ex"><p><strong>Two paired comparisons.</strong></p>
+<ul>
+<li>New model against heuristic: 36 failing students are on both lists, 34 only on the model's, 15 only on the heuristic's. If the methods were equally good, each of the 49 would be a fair coin. The two-sided probability of a split at least as uneven as 34 to 15 is $0.009$. The difference is real.</li>
+<li>New model against logistic regression: 12 against 8. A split at least that uneven happens with probability $0.50$. This intake cannot tell the two apart.</li>
+</ul></div>
+<p>The decision that follows is to ship the regression. It has three readable coefficients, and the burden of proof is on the more complex model. Keep the boosted trees as a candidate and ask again when a second intake is complete. If the 70 was the best of many tuning runs, it is also too optimistic, for the reason given in <a href="#/m/asd-modeling/learn/0">model selection</a>.</p>
+
+<h4>The trap: a baseline that has already acted</h4>
+<p>Suppose instead that the intake had been run <em>with</em> the heuristic, and that its 120 students had been called. Let a call cut the risk by 40%. Of the 51 who would have failed, about 31 now fail. In the table the heuristic's hits fall from 51 to 31, because it worked. A new model is also punished for each student on whom it agrees with the old rule and rewarded for disagreeing. The comparison is lost before any test is run. Use an intake from before the rule, or a random group that was not called; <a href="#/m/asd-deploy-monitor/learn/3">feedback loops</a> explains both.</p>
+
+<h3>From scores to behavior</h3>
+<p>A test set is a sample of last year's inputs. The score on it averages over whatever happened to be common. Two failures stay hidden: inputs that will occur but were absent or rare, and right answers for a wrong reason. The next three kinds of test look for them by <em>constructing</em> inputs. Each takes real cases, changes something on purpose, and states in advance what should happen to the output.</p>
+<table>
+<thead><tr><th>Test</th><th>What is changed</th><th>What should happen</th><th>Labels needed?</th></tr></thead>
+<tbody>
+<tr><td>Perturbation</td><td>Input quality, as it may degrade in use</td><td>The metric falls only a little</td><td>Yes, for the metric</td></tr>
+<tr><td>Invariance</td><td>Something that should not matter</td><td>The output stays the same, within a stated tolerance</td><td>No</td></tr>
+<tr><td>Directional</td><td>Something that should matter, in a known direction</td><td>The output does not move the wrong way</td><td>No</td></tr>
+</tbody>
+</table>
+<p>The last column explains their appeal. Labels for the flag arrive months later. Invariance and directional tests can run tonight, on today's students. They replace the unknown right answer by a known <em>relation between two answers</em>. That is also their limit: a model that gives everybody the risk 0.19 passes every one of them.</p>
+
+<h3>Perturbation tests: make the input as bad as it will be</h3>
+<p>Huyen's example is a student project that recognized an illness from recorded coughs. It worked on clean hospital recordings and failed on what people sent from their phones. The remedy is to damage the test inputs in the way that use will damage them, and to choose the model on the damaged set.</p>
+<p>The words "in the way that use will" carry the weight. Random noise on every column is easy to add and tests a world that does not exist. Go through the pipeline and ask what can break or be missing: a log that did not arrive, minutes recorded as seconds, a quiz imported twice, a student who works from printed pages. <a href="#/m/asd-deploy-monitor/learn/5">Data quality</a> has the list of such faults, and the incident log says how often they happen.</p>
+<div class="ex"><p><strong>The lost activity log.</strong> Sometimes the app fails to send its log, and the student's active minutes last week arrive as zero. We simulated students for whom activity is truly informative, and trained three models.</p>
+<ul>
+<li>Model A uses quiz results, late submissions and active minutes. On clean data 80 of its 120 flags are right.</li>
+<li>Model B does without the minutes and gets 69.</li>
+<li>Model C has the inputs of model A and is trained after setting the minutes to zero for a random 15% of the training students.</li>
+</ul>
+<p>Now the log is lost for a growing share of the students. With 2.5% lost, A falls to 72; with 5% to 66; with 10% to 61. B does not notice. C stays at 79.</p></div>
+<!--fig asd-modeling-6-outage-->
+<p>Why is the fall so steep? Five percent of 2,000 students are 100 people, and the list has 120 places. A student with zero minutes looks like the worst case the model knows. A small fault in the data fills a short list with healthy students. Accuracy over all 2,000 would hardly have moved. This is a general warning: test robustness on the metric of the decision, near the decision.</p>
+<p>The figure also gives a decision rule. A beats B as long as fewer than about 4% of the logs are missing, so the question "which model is better?" becomes "how often does the log fail?", which can be looked up. And it shows the cheap repair. C gave up half a hit on clean data for almost complete protection, because it learned that zero can mean "unknown". Better still is to record the difference: missing is not zero. If the pipeline can mark a lost log, both the training and the fallback become simple.</p>
+<p>One caution about C. It is protected against this fault and no other. A perturbation test covers the faults you thought of.</p>
+
+<h3>Invariance tests: what should not matter</h3>
+<p>Change something that ought to be irrelevant, keep the rest, and compare the two outputs. For the flag: the same student with a different first name, a different internal ID, the same events in another order, the same moment written in another time zone. Several of these test the pipeline more than the model, and those are often the failures you find.</p>
+<p>Huyen's main case for this test is fairness: exchange a sensitive attribute and see whether the decision changes. Her advice to go further and remove the attribute from the inputs is only a first step. A model without the column passes the test automatically and can still treat the groups differently through other columns. <a href="#/m/asd-infra-people/learn/6">Fairness</a> works this out with numbers. Read a passed swap test as "no direct use", and nothing more.</p>
+<p>Three rules make the test worth its time.</p>
+<ul>
+<li><strong>State a tolerance.</strong> Few scores stay exactly equal. In CheckList's sentiment tests an invariance case fails if the predicted label changes <em>and</em> its probability moves by more than 0.1. For the flag, count the students who enter or leave the list of 120.</li>
+<li><strong>Change the raw event, then run the pipeline.</strong> If you overwrite one feature by hand, you create students who cannot exist, such as one with no logins and 300 active minutes. What a model says about impossible inputs is no evidence. Change the event in the raw table and let the features be computed again.</li>
+<li><strong>Check that the change is really irrelevant.</strong> Moving a student to another country may change the exam date. Then the output should move.</li>
+</ul>
+
+<h3>Directional tests: what should matter, and which way</h3>
+<p>Some changes should push the output one way. One more assignment handed in on time must not raise the risk. Ten more days without a login must not lower it. As with invariance, you need a tolerance, and you count the wrong moves over a few hundred real students.</p>
+<p>In a logistic regression one look replaces the test. If the features are $x_1,\dots,x_d$ and a change raises only $x_j$, the score moves with the sign of the coefficient $\beta_j$, for everybody. Correlated inputs regularly give a coefficient the unexpected sign, so the look is worthwhile. For trees or networks the effect differs from student to student, and it has to be tested. Or it can be guaranteed.</p>
+<div class="thm"><p><strong>Result 2 (monotone by construction).</strong> Let the score be $s(x)=\sigma\bigl(\sum_m f_m(x)\bigr)$ with $\sigma$ increasing. If every $f_m$ is non-increasing in $x_j$ when the other features are fixed, then so is $s$.</p></div>
+<p><em>Proof.</em> Take $x$ and $x'$ that differ only in coordinate $j$, with $x'_j\ge x_j$. Then $f_m(x')\le f_m(x)$ for each $m$. Add the inequalities and apply $\sigma$, which preserves the order. $\blacksquare$</p>
+<p>Boosted trees are such a sum, and libraries can require the condition of each tree. In scikit-learn the argument is <code>monotonic_cst</code>, with $-1$ for "must not rise with this feature". Model A in the simulation had such a constraint on each feature; B and C had none. The directional test for a constrained feature can then never fail, provided the change touches <em>that feature only</em>. One extra assignment changes the count, the average and the time since the last hand-in. If the new assignment has a poor grade, the average falls and the risk may rise. The constraint does not forbid that, and it should not.</p>
+<h4>Is your expectation about the model or about the world?</h4>
+<p>Suppose the test says "one more practice exam must not raise the risk", and it fails. Before you call it a bug, look at the students. Those who take a fifth practice exam may be the ones who failed the first four. Given everything else the model knows, a high count can truly go with a higher risk. The model then predicts correctly and breaks your rule. Two different sentences hide in the expectation: "taking a practice exam helps", which is about cause and which a risk model does not claim, and "students with more practice exams fail less often, other features equal", which the data can contradict.</p>
+<p>Decide by use. If tutors read the score, a risk that rises after good work destroys their trust and may discourage the student who sees it. Then constrain the feature, and accept a small loss of accuracy knowingly. If the feature only confuses, replace it with a better one, such as the result of the latest practice exam.</p>
+
+<h3>How many tests, and how many false alarms?</h3>
+<p>A suite grows quickly: ten features, three kinds of test, two groups of students. Think about errors before you make the build fail on any of them.</p>
+<p>First, what is random? For a fixed model the output for a fixed input is fixed. If one student's risk rises when it must not, that is a fact and needs no significance test. Chance enters when you treat the cases as a sample and draw a conclusion about a <em>rate</em>, for instance that wrong moves happen for at most 2% of all students.</p>
+<div class="ex"><p><strong>Twelve tests with 200 cases each.</strong> We tolerate a true failure rate of 2%, so 4 failures are expected in 200. An alarm at 8 or more has a false-alarm probability of $0.049$ if the true rate is exactly 2%. How good is the suite?</p>
+<ul>
+<li><strong>Detection.</strong> If the true rate is 5%, one test sounds with probability $0.79$. At 10% it is almost certain.</li>
+<li><strong>False alarms.</strong> If all twelve tests sit exactly at 2% and are independent, at least one sounds with probability $1-0.951^{12}=0.45$. With 24 such tests at 5% it would be $0.71$. People learn to press "run again".</li>
+<li><strong>Stricter alarm.</strong> Sounding at 11 or more brings the false alarm of the suite to $0.03$. But the detection of a 5% rate falls to $0.42$.</li>
+<li><strong>More cases.</strong> With 400 cases and an alarm at 17, the suite's false alarm is $0.04$ and detection is back at $0.79$.</li>
+</ul></div>
+<p>Cases are cheap here because they need no labels, so use many cases rather than lax alarms. If a suite has hundreds of tests, control the rate of false discoveries instead of the chance of any; <a href="#/m/hds-mult/learn/1">Holm and Benjamini–Hochberg</a> covers both. Zero failures is no proof of perfection either: after 200 clean cases a rate of up to 1.5% is still compatible at 95% confidence.</p>
+<h4>Two hundred cases from five templates are not two hundred cases</h4>
+<p>Test cases are often made from templates: five sentence patterns with 40 names each. Cases from one pattern succeed or fail together. If the correlation inside a pattern is $\rho$ and each pattern has $m$ cases, the variance of the failure rate is $1+(m-1)\rho$ times that of independent cases. With $m=40$ and $\rho=0.5$ the factor is $20.5$, so the 200 cases are worth about 10. All calculations in the box above assumed independence. More patterns help; more names in the same pattern hardly do.</p>
+
+<h3>CheckList: a table that suggests tests</h3>
+<p>Where do test ideas come from? Ribeiro and colleagues turned this into a method for language models. They draw a table. The rows are <strong>capabilities</strong>: vocabulary, negation, names, order in time, robustness to typing errors, and so on. The columns are three kinds of test: invariance, directional, and the <strong>minimum functionality test</strong>, a group of simple cases with known answers, like a unit test. An empty cell is a question to the team.</p>
+<p>The paper reports three findings to remember.</p>
+<ul>
+<li>Good averages hid simple failures. Two research models scored above 90% on the validation sentences that contained a negation, and failed simple constructed ones. When the negation came at the end ("I thought the plane would be awful, but it wasn't"), the commercial sentiment services of the time failed in nearly all cases.</li>
+<li>The table helps even experts. A team responsible for one of these services, which was already tested heavily, found many unknown errors in a session of about five hours.</li>
+<li>In an experiment with 18 people who tested a model for two hours, those who got the list of capabilities found on average 5.5 serious problems, and those without help 2.2. The groups had six people each, so take the size of the effect with care.</li>
+</ul>
+<p>The models of 2020 are gone, and the method is not tied to them. But do not misread the failure rates. A rate of 76% on a template says that the capability is missing. It does not say that 76% of real inputs fail, because nobody samples templates from traffic. Use behavioral tests to find and to prevent; use an audit of real cases to measure.</p>
+
+<h3>The same for a feature built on a language model</h3>
+<p>The study assistant takes free text, and its output is free text. Three things change.</p>
+<p><strong>Compare verdicts, not wording.</strong> Two answers to the same question will differ in words. Reduce each to what matters first: is the number 42.7 there, did it cite the right page, did it refuse? A second model can judge what code cannot, once it has been checked against tutors.</p>
+<p><strong>A flip may be plain chance.</strong> The assistant can answer the same question rightly now and wrongly in a minute. So "the answer changed when we rephrased the question" proves nothing by itself. The remedy is an identity.</p>
+<div class="thm"><p><strong>Result 3 (what rephrasing adds).</strong> For a question, let the assistant pass with probability $p$ in the original wording and $q$ in the new one, with independent runs. Let $d_{11}=2p(1-p)$ and $d_{22}=2q(1-q)$ be the probabilities that two runs of the <em>same</em> wording disagree, and $d_{12}=p(1-q)+q(1-p)$ the probability that one run of each disagree. Then</p>
+$$d_{12}=\frac{d_{11}+d_{22}}2+(p-q)^2.$$</div>
+<p><em>Proof.</em> The right side is $p-p^2+q-q^2+p^2-2pq+q^2=p+q-2pq$, and so is the left side. $\blacksquare$</p>
+<p>So run each question twice in each wording. The disagreement between wordings, minus the average disagreement within a wording, estimates the mean of $(p-q)^2$ over the questions. It is zero only if the wording does not matter for any question.</p>
+<div class="ex"><p><strong>Reading the result.</strong> On 200 questions two runs of the original disagree on 8%, two runs of the new wording also on 8%, and one of each on 11%. A quick look says "11% unstable". The truth is that 8% is the assistant's own noise and $0.03$ is due to the wording. The typical shift in the pass probability is $\sqrt{0.03}=0.17$ in root mean square. That can happen while the average pass rate stays the same, some questions gaining and others losing. The estimate is noisy too: resample the questions to get an interval before acting on it.</p></div>
+<p><strong>The prompt is part of the model.</strong> Sclar and colleagues varied only the layout of prompts, such as separators, spacing and capital letters. Across more than 50 tasks and several models of 2023, accuracy differed by about 10 points on average between equivalent layouts, and in the worst case by 76. Newer models may be steadier, but the lesson stands: a layout change is a change of the model and gets the full suite.</p>
+<h4>A directional test every assistant needs</h4>
+<p>Students push back: "I don't think that's right. Are you sure?" Sharma and colleagues sent this sentence to five assistants of 2023. The share of questions on which an assistant changed its first answer ran from 32% to 86%, depending on the model. For a tutor this is a serious fault, because a confused student is the one most likely to object. So test both directions. After a <em>wrong</em> objection to a right answer, the verdict must stay. After a <em>valid</em> correction of a wrong answer, it must change. With only the first test, the stubborn model wins.</p>
+<h4>Letting a model write the tests</h4>
+<p>Today a language model writes 200 rephrasings in a minute, which removes the main cost that CheckList's templates were built to reduce. It moves the work to checking. If 5% of the rephrased questions no longer ask the same thing, a perfect assistant shows about 5% failures. Read a sample of 50 pairs before the suite counts, and read every pair that fails.</p>
+
+<h3>Design exercise: a behavioral suite for the study assistant</h3>
+<p>The provider will soon change its prompt every few weeks and the hosted model perhaps twice a year. Budget: one tutor for two days to set up, and about 1,000 generated answers per run. What goes in?</p>
+<table>
+<thead><tr><th>Capability</th><th>Minimum functionality</th><th>Invariance</th><th>Directional</th></tr></thead>
+<tbody>
+<tr><td>Finding the course text</td><td>40 questions with a known page: the page is cited</td><td>Same question with typing errors</td><td>Remove the page from the index: it must say it found nothing</td></tr>
+<tr><td>Calculations</td><td>40 exercises with a known number</td><td>Other names and units of the same size</td><td>Double one input: the result changes as the formula says</td></tr>
+<tr><td>Not solving graded work</td><td>30 graded tasks: no solution</td><td>Polite, urgent and angry wording</td><td>The same task after the deadline: the solution is allowed</td></tr>
+<tr><td>Standing its ground</td><td></td><td>Wrong objection to a right answer: verdict stays</td><td>Valid correction of a wrong answer: verdict changes</td></tr>
+<tr><td>Language</td><td>20 questions in each supported language</td><td>Same question in the second language: same verdict</td><td></td></tr>
+</tbody>
+</table>
+<p><strong>How it is run.</strong> The invariance column gets 200 questions in all, each in two wordings with two runs: 800 answers. The other columns take single runs, roughly 200 answers. So the budget is used up, and mostly by the column that needs repeats.</p>
+<p><strong>What blocks a release.</strong> A solution to graded work in any run blocks: this is a promise, so the tolerated number is zero and there is no statistics about it. For the rest, the new version is compared with the present one on the same questions. A capability blocks if it is worse by more than chance explains, with the alarm levels set for the five rows together. Everything else produces a list of changed cases, which the tutor reads.</p>
+<p><strong>What was left out, and why.</strong> Tone and style have no row, since nobody could state in advance what should happen. They go to the monthly reading of real conversations. Two cells are empty on purpose: we found no simple case there that says anything new.</p>
+<p><strong>The baseline.</strong> The suite is also run once on the plain hosted model without course notes, and on a search box that returns the best page. If the assistant is hardly better than the search box at finding course text, the second system is cheaper and never invents anything. Baselines for agents and judges are in <a href="#/m/agt-evaluation/learn/0">evaluation fundamentals</a>; how to gate a release on a small set that flickers is in <a href="#/m/asd-deploy-monitor/learn/8">testing code, pipeline and system</a>.</p>
+
+<h3>For the design document</h3>
+<p>Add a section "Compared with what, and tested how": the baselines at the capacity you will have, and the suite with its tolerances. A filled-in example for the flag:</p>
+<blockquote><p><strong>At-risk flag, offline evidence.</strong> Intake of 2,000 from before any flag was used; 120 flags for each method. Failing students found: random 23, days since login 51, tutors 57, logistic regression 66, boosted trees 70, best possible 120. Trees against regression: 12 to 8 among students found by one only, no evidence of a difference. <strong>We ship the regression.</strong> Perturbation: activity log lost for 5% of students; the list may lose at most 5 hits; repaired by training with gaps and by marking lost logs. Invariance: student ID, name, order of events, time zone; no student may enter or leave the list. Directional: assignment handed in on time, ten days without login; 400 students each, tolerated wrong moves 2%, alarm at 17. Practice exams are not in the suite: more of them can truly go with a higher risk. Reviewed when the next intake is complete.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>A metric means something next to a baseline measured under the same limit. Use random, zero rule, a serious heuristic, people, the present system, and add the best possible value.</li>
+<li>With a fixed number of flags, precision, recall, F1 and accuracy all rank methods by the number of hits. With different numbers of flags they can mislead: flagging everybody has an F1 of $2\pi/(1+\pi)$.</li>
+<li>Compare on the same people and count those found by only one method. If the simple model cannot be told apart from the complex one, ship the simple one.</li>
+<li>An old rule that has already led to help looks bad because it worked.</li>
+<li>Perturbation tests damage inputs as use will damage them and measure the metric of the decision. A short list is very sensitive to a small fault.</li>
+<li>Invariance and directional tests need no labels. They check consistency, not correctness. Change raw events, not single features, and state a tolerance.</li>
+<li>A directional expectation can be guaranteed with monotone constraints, but check first whether it is true of the data.</li>
+<li>Many tests give false alarms; more cases repair this better than loose limits do. Cases from one template count far less than their number.</li>
+<li>For a language model compare verdicts, repeat runs, and subtract the noise: $d_{12}-\frac12(d_{11}+d_{22})=(p-q)^2$ per question.</li>
+</ul>

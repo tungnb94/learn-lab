@@ -1,0 +1,151 @@
+<p>This lesson covers Huyen, <em>Designing Machine Learning Systems</em>, chapter 6, section "Ensembles" (bagging, boosting, stacking), in her order, with the mathematics that the book leaves out and a section on cost. Second sources, read on 27 December 2026: <a href="https://www.stat.berkeley.edu/~breiman/bagging.pdf">Breiman (1994), Bagging Predictors</a>; <a href="https://papers.nips.cc/paper_files/paper/1994/hash/b8c37e33defde51cf91e1e03e51657da-Abstract.html">Krogh and Vedelsby (1994)</a> on the ambiguity decomposition; <a href="https://arxiv.org/abs/2301.03962">Wood et al. (2023)</a> on diversity; the <a href="https://scikit-learn.org/stable/modules/ensemble.html">scikit-learn guide to ensembles</a>; <a href="https://arxiv.org/abs/2506.16791">TabArena (2025)</a>; and Rule 40 of Zinkevich, <a href="https://developers.google.com/machine-learning/guides/rules-of-ml">Rules of Machine Learning</a>. The simulations are our own, and all data about the course provider are invented.</p>
+
+<h3>Why combine models at all</h3>
+<p>An <strong>ensemble</strong> combines the outputs of several models, called base learners or members. Huyen reports that 20 of 22 winning solutions of Kaggle competitions in 2021 (up to August) were ensembles, and adds that production systems use them less, since they are harder to deploy and maintain. Both halves are still true. In TabArena, a benchmark on tabular data from 2025, the best results come from ensembles across model families.</p>
+<p>The lesson answers three questions. How much can combining help, and what sets the limit? How do the three standard recipes work, and which part of the error does each attack? And when is the gain worth the upkeep? The first question has exact answers, and they all depend on one thing: whether the members fail in the same places.</p>
+
+<h3>The majority vote</h3>
+<p>Huyen's example is three spam filters that are right 70% of the time each. If their errors are independent, at least two are right with probability $0.7^3+3\cdot0.7^2\cdot0.3=0.784$. More voters help more.</p>
+<div class="thm"><p><strong>Result 1 (independent voters).</strong> Let $M=2m+1$ voters each be right with probability $q$, independently, and let $V_M$ be the probability that the majority is right. Then</p>
+$$V_{2m+1}-V_{2m-1}=(2q-1)\binom{2m-1}{m}\,q^m(1-q)^m .$$
+<p>So for $q\gt\tfrac12$ each additional pair helps, and $V_M\to1$. For $q\lt\tfrac12$ each pair hurts, and $V_M\to0$.</p></div>
+<p><em>Proof.</em> Start with $2m-1$ voters, of whom $S$ are right, and add two. Before, the majority is right if $S\ge m$; afterwards it needs $m+1$ right votes in total. The verdict changes in two cases only. It turns from wrong to right if $S=m-1$ and both new voters are right, with probability $\binom{2m-1}{m-1}q^{m-1}(1-q)^m\cdot q^2$. It turns from right to wrong if $S=m$ and both are wrong, with probability $\binom{2m-1}{m}q^m(1-q)^{m-1}\cdot(1-q)^2$. The two binomial coefficients are equal, so the difference is $\binom{2m-1}{m}q^m(1-q)^m\,[q-(1-q)]$. For the limit with $q\gt\tfrac12$: the share of right votes has mean $q$ and variance $q(1-q)/M$, so by Chebyshev's inequality $1-V_M\le\frac{q(1-q)}{M(q-1/2)^2}\to0$. For $q\lt\tfrac12$ exchange the roles of right and wrong. $\blacksquare$</p>
+<p>With $q=0.7$: $0.784$ for three voters, $0.837$ for five, $0.922$ for eleven.</p>
+<h4>"Uncorrelated" is not enough</h4>
+<p>The book says that this calculation holds if the classifiers are uncorrelated. For a vote, that is not sufficient. Take three voters that are pairwise uncorrelated: any two are both right with probability $0.49$. Let $t$ be the probability that all three are right. Then the majority is right with probability $3\cdot0.49-2t$. The value of $t$ is not fixed by the pairs. It can lie anywhere between $0.28$ and $0.37$ (outside this range another probability becomes negative), and so the vote is right between 73% and 91% of the time. The number 78.4% needs full independence, $t=0.343$.</p>
+<h4>Easy and hard cases</h4>
+<p>Independence fails for a simple reason: some cases are harder than others, for everybody. A model of this has two steps. Each case has its own probability $Q$ that a voter gets it right, and given the case the voters are independent.</p>
+<div class="thm"><p><strong>Result 2 (the limit of voting).</strong> In this model, with $P(Q=\tfrac12)=0$, the accuracy of the vote tends to $P(Q\gt\tfrac12)$ as $M\to\infty$.</p></div>
+<p><em>Proof.</em> For a case with value $Q$, Result 1 gives a limit of 1 if $Q\gt\tfrac12$ and 0 if $Q\lt\tfrac12$. The accuracy of the vote is the average of $V_M(Q)$ over the cases. All these values lie between 0 and 1, so the average converges to the average of the limits, which is $P(Q\gt\tfrac12)$. $\blacksquare$</p>
+<div class="ex"><p><strong>A vote that makes things worse.</strong> For 60% of the students the outcome is easy to call, and a model is right with probability $0.95$. The other 40% look fine and fail, or look bad and pass; there a model is right with probability $0.325$. Each model alone has accuracy $0.6\cdot0.95+0.4\cdot0.325=0.70$. Votes of three, five and eleven give $0.695$, $0.678$ and $0.644$, and the limit is $0.60$. On the hard cases the majority is confidently wrong.</p></div>
+<p><strong>The picture.</strong> Accuracy of the vote against the number of voters. Both lines start at 0.70. With independent errors the line climbs to 1. With easy and hard cases it falls to the share of easy cases.</p>
+<!--fig asd-modeling-2-vote-->
+<p>The same picture applies to asking a language model five times and taking the most frequent answer. It repairs slips that happen at random. A question the model misunderstands is a hard case, and five samples misunderstand it together, at five times the price.</p>
+
+<h3>Averages: variance and correlation</h3>
+<p>For numbers, including probabilities, one averages instead of voting. Let $e_1,\dots,e_M$ be the errors of the members.</p>
+<div class="thm"><p><strong>Result 3 (variance of an average).</strong> If the errors have average variance $\bar v$ and average covariance $\bar c$ over the pairs $i\ne j$, then</p>
+$$\operatorname{Var}\Big(\frac1M\sum_i e_i\Big)=\frac{\bar v}{M}+\Big(1-\frac1M\Big)\bar c .$$
+<p>With equal variances $\sigma^2$ and equal correlations $\rho$ this is $\rho\sigma^2+\dfrac{(1-\rho)\sigma^2}{M}$.</p></div>
+<p><em>Proof.</em> The variance of the sum is the sum of all entries of the covariance matrix: $M$ diagonal entries with total $M\bar v$, and $M(M-1)$ others with total $M(M-1)\bar c$. Divide by $M^2$. For the special case set $\bar v=\sigma^2$ and $\bar c=\rho\sigma^2$. $\blacksquare$</p>
+<p>The first part disappears as members are added. The second does not: $\rho\sigma^2$ is the floor. The table gives the variance in units of $\sigma^2$.</p>
+<table>
+<thead><tr><th>Correlation</th><th>1 model</th><th>3</th><th>5</th><th>10</th><th>25</th><th>Floor</th></tr></thead>
+<tbody>
+<tr><td>0.95 (for example, one method with several seeds)</td><td>1</td><td>0.967</td><td>0.960</td><td>0.955</td><td>0.952</td><td>0.95</td></tr>
+<tr><td>0.6</td><td>1</td><td>0.733</td><td>0.680</td><td>0.640</td><td>0.616</td><td>0.6</td></tr>
+<tr><td>0.3</td><td>1</td><td>0.533</td><td>0.440</td><td>0.370</td><td>0.328</td><td>0.3</td></tr>
+</tbody>
+</table>
+<p>Two remarks on using it. Compute $\rho$ from the <em>errors</em>, not from the predictions. Predictions of two good models are always highly correlated, because both follow the truth. And the identity also holds with mean squares $\mathbb E[e_ie_j]$ in place of covariances. In that form a bias shared by all members is part of $\bar c$, and averaging leaves it untouched.</p>
+<h4>When does one more model help?</h4>
+<p>You have a model with error variance $\sigma_1^2$ and are offered another with $\sigma_2^2\ge\sigma_1^2$ and correlation $\rho\lt1$. Combine them with weights $1-w$ and $w$. The variance is $(1-w)^2\sigma_1^2+w^2\sigma_2^2+2w(1-w)\rho\sigma_1\sigma_2$. Its derivative at $w=0$ is $-2\sigma_1^2+2\rho\sigma_1\sigma_2$, which is negative exactly if</p>
+$$\rho\lt\frac{\sigma_1}{\sigma_2}.$$
+<p>So a worse model improves the combination, given a suitable small weight, as long as its correlation with the first is below the ratio of the error sizes. If $\rho$ is above the ratio, it deserves no positive weight, however good it looks alone. The best weight is $w^*=\dfrac{\sigma_1^2-\rho\sigma_1\sigma_2}{\sigma_1^2+\sigma_2^2-2\rho\sigma_1\sigma_2}$.</p>
+<div class="ex"><p><strong>Predicting the mock exam score.</strong> Model 1 has an error of 8 points, model 2 of 10 points, correlation 0.7. The ratio is 0.8, so model 2 can help. The best weight is $w^*=(64-56)/(164-112)=0.15$, and the error becomes 7.92 points. With equal weights it becomes $\sqrt{(64+100+112)/4}=8.31$, worse than model 1 alone. The test is passed, and the gain is 1%. Both the sign and the size are worth knowing before anyone builds a second pipeline.</p></div>
+
+<h3>Disagreement: the ambiguity decomposition</h3>
+<p>Result 3 speaks about averages over many cases. For squared error there is an identity for each single case, due to Krogh and Vedelsby.</p>
+<div class="thm"><p><strong>Result 4 (ambiguity decomposition).</strong> Let $f_1,\dots,f_M$ be predictions for a case with outcome $y$, let $w_i\ge0$ with $\sum_iw_i=1$, and $\bar f=\sum_iw_if_i$. Then</p>
+$$(\bar f-y)^2=\sum_iw_i(f_i-y)^2-\sum_iw_i(f_i-\bar f)^2 .$$</div>
+<p><em>Proof.</em> Write $f_i-y=(f_i-\bar f)+(\bar f-y)$, square, and take the weighted sum: $\sum_iw_i(f_i-y)^2=\sum_iw_i(f_i-\bar f)^2+2(\bar f-y)\sum_iw_i(f_i-\bar f)+(\bar f-y)^2$. The middle sum is $\bar f-\bar f=0$. Rearrange. $\blacksquare$</p>
+<p>The error of the ensemble is the average error of its members minus their disagreement. Two consequences follow at once. The average is never worse than the <em>average member</em>, in every single case. And the second term does not contain $y$, so the disagreement can be measured on students whose outcome is not yet known.</p>
+<p>It is tempting to conclude that disagreement should be maximized. The two terms are not free of each other. A member that says random things raises the disagreement and raises the average error by more. Wood et al. put it this way: diversity is one part of the error, next to bias and variance, and the task is to balance the three, not to maximize one of them.</p>
+<p><strong>Other losses.</strong> For any loss that is convex in the prediction, Jensen's inequality gives the first consequence: the loss at the average is at most the average loss. Log loss and the Brier score are convex in the probability. For a student who fails, with predicted probabilities 0.9, 0.6 and 0.3, the average log loss of the three models is $(0.105+0.511+1.204)/3=0.607$, and the log loss of the average 0.6 is 0.511. The 0–1 loss of a vote is not convex, and we saw above that a vote can be worse than each of its members. This is a good reason to average probabilities instead of counting votes. Note what the theorem does <em>not</em> say: the average may still be worse than the best member. And averaged probabilities usually need a new calibration, which is the topic of <a href="#/m/asd-modeling/learn/6">calibration</a>.</p>
+
+<h3>Bagging: many copies of one learner</h3>
+<p>Bagging stands for bootstrap aggregating. Draw $M$ samples of size $n$ with replacement from the training data, fit the same learner to each, and average (or vote). A row is missing from a given sample with probability $(1-1/n)^n\approx e^{-1}=0.37$. These left-out rows serve as test data for that member, and averaging over the members gives the <strong>out-of-bag</strong> estimate, a validation score at no extra cost. It treats rows as independent. If students of one course belong together, it is too optimistic, like any random split.</p>
+<p>The book says that sampling with replacement makes the bootstrap samples independent of each other. They are independent <em>given the training data</em>. They share that data, and this is where the floor comes from.</p>
+<div class="thm"><p><strong>Result 5 (what bagging removes).</strong> Let $T_1,\dots,T_M$ be the predictions of the members for a fixed student. Given the training data $D$, they are independent and identically distributed. Then</p>
+$$\operatorname{Var}\Big(\frac1M\sum_iT_i\Big)=\operatorname{Var}\big(\mathbb E[T_1\mid D]\big)+\frac1M\,\mathbb E\big[\operatorname{Var}(T_1\mid D)\big].$$</div>
+<p><em>Proof.</em> The law of total variance, applied to the average $A=\frac1M\sum_iT_i$, gives $\operatorname{Var}A=\operatorname{Var}(\mathbb E[A\mid D])+\mathbb E[\operatorname{Var}(A\mid D)]$. Given $D$ the $T_i$ are independent with the same distribution, so $\mathbb E[A\mid D]=\mathbb E[T_1\mid D]$ and $\operatorname{Var}(A\mid D)=\operatorname{Var}(T_1\mid D)/M$. $\blacksquare$</p>
+<p>The first term is the floor $\rho\sigma^2$ in other words: the variance that comes from having this training set and not another one. Trees cannot remove it, more students can. The second term is what one tree adds by reacting to the particular bootstrap sample.</p>
+<p>This also explains Breiman's rule. Bagging helps <strong>unstable</strong> learners, whose fit changes a lot when a few rows change: deep trees, neural networks, selection of variables. For stable ones there is little to remove. He found it useless for nearest neighbors, and it can even harm slightly, because each member sees fewer distinct rows. In a small run of ours on the synthetic data described below, bagging a linear regression left its variance unchanged (3.71 before, 3.74 after).</p>
+<p>A <strong>random forest</strong> goes further. At each split a tree may choose only from a random subset of the features. This makes single trees worse and less alike, which lowers the floor.</p>
+<div class="ex"><p><strong>Our own run.</strong> Synthetic data: six independent standard normal features, outcome $y=10\sin(2x_1)+8\,x_3\,\mathbf 1[x_2\gt0]+5x_4$ plus noise with standard deviation 6, so two features are useless; 200 rows. We drew 150 training sets, grew 50 full trees on bootstrap samples of each, and measured how much the prediction for a fixed point varies between training sets (an average over 300 fixed points).</p>
+<table>
+<thead><tr><th></th><th>Variance of one tree</th><th>Correlation between trees</th><th>Floor</th><th>Variance with 50 trees</th><th>Squared bias</th></tr></thead>
+<tbody>
+<tr><td>Bagging</td><td>83.0</td><td>0.14</td><td>11.3</td><td>12.8</td><td>20.8</td></tr>
+<tr><td>Random forest (2 of 6 features per split)</td><td>100.6</td><td>0.07</td><td>6.6</td><td>8.5</td><td>28.3</td></tr>
+</tbody>
+</table>
+<p>The forest reaches the lower variance, as promised. On this data it loses all the same: variance plus squared bias is 36.8, against 33.6 for bagging, because hiding the useful features raised the bias. How many features to offer is a setting to tune.</p></div>
+<p><strong>The picture.</strong> Variance against the number of trees, on a logarithmic axis. The forest starts higher and ends lower. The measured points lie close to the formula of Result 3.</p>
+<!--fig asd-modeling-2-trees-->
+<p>More trees never cause overfitting in the sense of Result 5; they bring you closer to the floor. After 50 to a few hundred there is nothing left to gain.</p>
+
+<h3>Boosting: each model corrects the sum so far</h3>
+<p>Boosting is not an average of competing models. It builds one large model in small steps. The original version, AdaBoost, gives more weight to rows that the current ensemble gets wrong, and this is the version that Huyen describes step by step. The one in general use today, <strong>gradient boosting</strong> (XGBoost, LightGBM, CatBoost, scikit-learn's histogram version), does not reweight rows by hand. It fits each new tree to what is still wrong.</p>
+<p>Let $F(x)$ be the current score and $\ell(y,F)$ the loss. The direction in which the score of row $i$ should move is the negative derivative $r_i=-\partial\ell(y_i,F)/\partial F$ at $F(x_i)$. For the squared loss $\tfrac12(y-F)^2$ this is the residual $y_i-F(x_i)$. For log loss with $p=1/(1+e^{-F})$ it is $y_i-p_i$, again "observed minus predicted". A new row has no derivative, so a small tree $h$ is fitted to the $r_i$, to carry the correction over to similar students, and the score becomes $F+\nu h$ with a learning rate $\nu$ such as 0.05.</p>
+<div class="ex"><p><strong>One step by hand.</strong> Five students, missed sessions $6,4,1,1,0$, outcomes $1,1,1,0,0$ (1 = failed).</p>
+<ul>
+<li>Start with the base rate: $p=0.6$, $F_0=\ln(0.6/0.4)=0.405$.</li>
+<li>What is still wrong: $r=y-p=(0.4,\,0.4,\,0.4,\,-0.6,\,-0.6)$.</li>
+<li>The first tree splits at "at least 4 missed sessions". For log loss the usual leaf value is a Newton step, the sum of $r$ divided by the sum of $p(1-p)$. Left leaf: $0.8/0.48=1.667$. Right leaf: $-0.8/0.72=-1.111$.</li>
+<li>With $\nu=0.1$ the scores become $0.405+0.167=0.572$ and $0.405-0.111=0.294$, the probabilities $0.639$ and $0.573$.</li>
+</ul>
+<p>The step is in the right direction and small. The third student, who missed one session and failed, went down with the others in the leaf. The next tree sees a larger residual for this student.</p></div>
+<p>The consequences for use follow from the construction.</p>
+<ul>
+<li><strong>It attacks bias.</strong> The members are weak on purpose, trees with few leaves, and the sum can become as flexible as you let it. So more trees <em>can</em> overfit, in contrast to bagging. Stop when the loss on later students stops falling.</li>
+<li><strong>Trees and learning rate are one setting.</strong> Half the rate needs about twice the trees. Fix a small rate and let early stopping find the number.</li>
+<li><strong>It fits the labels it is given.</strong> A wrongly labeled student has a large residual in every round, so later trees keep working on that row. With noisy labels use smaller trees, a minimum leaf size, and row sampling.</li>
+<li><strong>It can respect what you know.</strong> The common libraries accept monotone constraints: more missed sessions never lower the predicted risk. This often costs little accuracy and prevents flags that nobody can explain.</li>
+</ul>
+<p>So "bagging reduces variance, boosting reduces bias" is a fair first sentence. Boosting with a small rate, row and feature sampling also controls variance, which is part of why it is the usual default for tables.</p>
+
+<h3>Stacking without leakage</h3>
+<p>Stacking lets the data choose the weights. A second model, the <strong>meta-learner</strong>, takes the predictions of the base learners as input and predicts the outcome. The meta-learner can be a plain average or a logistic regression.</p>
+<p>One mistake ruins it. If the base predictions for the training rows come from models that were fitted on these same rows, the meta-learner sees each model at its best behavior. An extreme case shows why. A fully grown tree reproduces its training labels exactly. The meta-learner sees one input that is always right, and gives it all the weight. On new students the tree is the worst of the candidates.</p>
+<p>The repair is to use <strong>out-of-fold predictions</strong>. Split the training data into five parts. For each part, fit the base learners on the other four and predict this part. Every row now has a prediction from models that never saw it. Fit the meta-learner on these. Then refit the base learners on all data for use.</p>
+<div class="ex"><p><strong>Our own run.</strong> The synthetic data from above, 300 training rows, 3,000 test rows, 60 repetitions. Four base learners with the default settings of scikit-learn (ridge penalty 1, 100 boosted trees of depth 3), out-of-fold predictions from five random folds, and as meta-learner a least-squares fit with nonnegative weights and no intercept. The noise alone gives an error of 6.</p>
+<table>
+<thead><tr><th>Predictor</th><th>Test error (root mean square)</th><th>Weight, fitted in-sample</th><th>Weight, fitted out-of-fold</th></tr></thead>
+<tbody>
+<tr><td>Full tree</td><td>10.85</td><td>1.00</td><td>0.02</td></tr>
+<tr><td>Ridge regression</td><td>9.84</td><td>0</td><td>0.06</td></tr>
+<tr><td>Ten nearest neighbors</td><td>9.11</td><td>0</td><td>0.19</td></tr>
+<tr><td>Boosted trees</td><td>7.42</td><td>0</td><td>0.86</td></tr>
+<tr><td>Plain average of the four</td><td>8.11</td><td></td><td></td></tr>
+<tr><td>Stacking, in-sample</td><td>10.85</td><td></td><td></td></tr>
+<tr><td>Stacking, out-of-fold</td><td>7.41</td><td></td><td></td></tr>
+</tbody>
+</table>
+<p>Done wrongly, stacking picks the worst model with full confidence. Done correctly, it is level with the best single model. That is a typical result when one member is clearly ahead; the scikit-learn guide also says that a stack usually predicts about as well as its best member and sometimes better.</p></div>
+<p>Rules for doing it properly:</p>
+<ul>
+<li><strong>Fold like the validation.</strong> Courses stay together, and terms stay in order: base models fitted on terms 1–3 predict term 4, models on 1–4 predict term 5, and the meta-learner is fitted on terms 4 and 5. If the folds leak, the weights learn from the leak.</li>
+<li><strong>Everything that looks at the labels goes inside the folds:</strong> feature selection, target encoding, tuning, early stopping. A base learner that was tuned on the same folds still looks slightly too good, and the meta-learner believes it. The authors of TabArena see this effect: some deep models get more weight in the ensembles than they deserve, because they overfit the validation data.</li>
+<li><strong>Keep the meta-learner dull.</strong> The base predictions are strongly correlated, so free weights are unstable and may come out as $+3$ and $-2$. Use nonnegative weights, or shrink toward equal ones. You know this problem from portfolio weights; see <a href="#/m/cvx-portfolio/learn/2">forecast error and shrinkage</a>.</li>
+<li><strong>Judge the stack on data that neither level has used.</strong> The stack is a procedure with a search inside, so <a href="#/m/asd-modeling/learn/0">nested validation</a> applies.</li>
+</ul>
+
+<h3>What an ensemble costs in production</h3>
+<p>Three kinds of ensemble have to be kept apart. A random forest or a boosted model is an ensemble inside <em>one</em> artifact: one training job, one file, one set of features. It costs no more than any other model. Several seeds of one network cost computing time and nothing else. The expensive kind combines <em>different</em> systems. Zinkevich's Rule 40 is meant for it: keep it simple, and let each model either take raw features or combine other models, never both.</p>
+<p>The bill for three different models in a service that answers requests:</p>
+<ul>
+<li><strong>Availability.</strong> If each is up 99.5% of the time, independently, and all are needed, the ensemble is up $0.995^3=98.5\%$ of the time. That is 11 hours of failure a month instead of 3.6. So define what happens when one is missing. A plain average can go on with the rest; a stack with fitted weights needs a second set of weights, tested in advance.</li>
+<li><strong>Response time.</strong> Running in parallel, the ensemble is as slow as its slowest member. If each exceeds 200 ms in 5% of requests, independently, the ensemble does so in $1-0.95^3=14\%$.</li>
+<li><strong>Change.</strong> Each member has features, drift, a retraining date and an owner. If one is retrained, its error correlations and its calibration change, and the weights are out of date. The whole ensemble is released and tested as one unit.</li>
+<li><strong>Explanation.</strong> A tutor asks why a student is on the list. "Two of three models think so" is no answer.</li>
+</ul>
+<p>For a nightly job over 3,000 students, the first two points hardly matter. The last two do. If the accuracy is needed and the operation is too heavy, <strong>distillation</strong> is a way out: train one model to imitate the predictions of the ensemble on many unlabeled rows, and deploy only that one. A second good use of a small ensemble leaves the prediction alone. The disagreement of the members marks students for whom the training data say little, and those can be shown to a tutor with a remark.</p>
+<div class="ex"><p><strong>Is it worth it?</strong> On the last term, boosted trees put 62 of the students who later failed on the weekly lists. A stack of trees, logistic regression and a mastery estimate from the question bank finds 65. A bootstrap over courses gives a standard error of 2.5 for the difference of 3. The mastery estimate needs its own pipeline, about one working day a month, and it is computed on another server.</p>
+<p>The gain is about one standard error, and it has a running cost. Decision: do not stack. Instead, offer the mastery estimate to the tree model as <em>one more feature</em>. This uses the new information, keeps one model, and is tested by the same script. If that also gives about three students, the information was useful and the ensemble was never the point.</p></div>
+<p>This is the pattern for small teams. Different <em>information</em> is what makes members disagree in a useful way, and information can usually be added as a feature.</p>
+
+<h3>For the design document</h3>
+<p>Add to the section on model choice a paragraph "Ensemble: yes or no, and why". It contains the correlation of the errors, the measured gain with its error, and the cost.</p>
+<blockquote><p><strong>At-risk flag, ensemble.</strong> The flag uses one boosted-tree model (300 trees, rate 0.05, monotone in missed sessions, early stopping on term 5). Tested on term 6: stack of three models with out-of-fold weights by term. Error correlation between trees and logistic regression 0.91, between trees and mastery estimate 0.74. Gain 3 ± 2.5 failing students per term. Rejected: a second pipeline and one day a month. Mastery estimate added as a feature instead. We look at this again if a source of information appears that cannot enter the nightly table. Study assistant: no vote over several answers; for amounts and dates one answer plus a check by code.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>With independent errors and $q\gt\tfrac12$ a growing majority vote approaches certainty. With easy and hard cases it approaches the share of easy cases, which can be below the accuracy of one voter. Pairwise uncorrelated errors do not settle the matter.</li>
+<li>The variance of an average is $\rho\sigma^2+(1-\rho)\sigma^2/M$. Measure the correlation of the errors; the floor is reached after a few members.</li>
+<li>A worse model helps with a small weight if $\rho\lt\sigma_1/\sigma_2$. Equal weights can hurt.</li>
+<li>For squared error: ensemble error = average error − disagreement, in each single case. Under a convex loss the average is at least as good as the average member, and possibly worse than the best.</li>
+<li>Bagging removes what comes from resampling and keeps the variance due to the training set. It suits unstable learners. Boosting builds one model stepwise on "observed minus predicted" and can overfit.</li>
+<li>Stacking weights are fitted on out-of-fold predictions, in the time order of the data, with a dull meta-learner. In-sample they pick the model that memorizes best.</li>
+<li>Ensembles inside one artifact are cheap. Ensembles of different systems cost availability, retraining and explanation. Try the new information as a feature first.</li>
+</ul>

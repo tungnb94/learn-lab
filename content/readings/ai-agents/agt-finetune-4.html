@@ -1,0 +1,233 @@
+<p>This lesson draws on Hu et al. (2021), <em>LoRA: Low-Rank Adaptation of Large Language Models</em> (§4 and §7), Dettmers et al. (2023), <em>QLoRA: Efficient Finetuning of Quantized LLMs</em> (§2–§4 and Appendices A, B, E, G), the <a href="https://huggingface.co/docs/bitsandbytes/main/en/installation">bitsandbytes documentation</a>, and the documentation and source code of TRL 1.20.0, PEFT 0.22.0, Transformers 5.27.1 and bitsandbytes 0.51.0. One comparison comes from Schulman et al. (2025), <a href="https://thinkingmachines.ai/blog/lora/"><em>LoRA Without Regret</em></a>. The first theorem and the gradient calculation are standard and are proved here because the papers use them without proof. What each number format is, and where training memory goes in general, is in two short lessons: <a href="#/m/asd-finetune-data/learn/1">memory and formats</a> and <a href="#/m/asd-finetune-data/learn/2">adapters</a>. Memory is counted in GB of $10^9$ bytes. A "12 GB" card has 12 GiB, which is 12.9 of these.</p>
+
+<h3>The problem in one line of arithmetic</h3>
+<p>We take Qwen3-4B as the example throughout, because its configuration is public and it has the size this project aims at. It has 4.02 billion parameters. Full fine-tuning with the usual mixed-precision Adam needs about 16 bytes for each of them (16-bit weight, gradient, a 32-bit master copy and two 32-bit moments), so 64 GB before a single activation is stored. The card has 12.</p>
+<p>Two ideas close the gap, and they are independent of each other. <strong>LoRA</strong> freezes the weights and trains a small correction, so gradients and optimizer states are needed only for the correction. <strong>Quantization</strong> then stores the frozen weights in about 4 bits each. QLoRA is the combination. After both, the largest item left may be the activations, which is why checkpointing and sequence length also appear below.</p>
+
+<h3>LoRA: a correction of low rank (Hu et al. §4.1)</h3>
+<p>Take one linear layer with a weight matrix $W_0\in\mathbb R^{d\times k}$ that maps an input $x\in\mathbb R^k$ to $W_0x$. LoRA keeps $W_0$ fixed and computes</p>
+$$h=W_0x+s\,BAx,\qquad B\in\mathbb R^{d\times r},\quad A\in\mathbb R^{r\times k},\quad s=\frac{\alpha}{r}.$$
+<p>Only $A$ and $B$ are trained. The change of the weight, $\Delta W=s\,BA$, has rank at most $r$. The entries of $A$ start as small random numbers and $B$ starts at zero, so training begins exactly at the base model.</p>
+<div class="ex"><p><strong>The count.</strong> For a $4{,}096\times4{,}096$ matrix and $r=16$ the two factors have $16\times4{,}096+4{,}096\times16=131{,}072$ entries. The matrix has $16{,}777{,}216$. The trainable share is $0.78\%$. In general it is $r(d+k)/(dk)$, for a square matrix $2r/d$.</p>
+<p>For Qwen3-4B with $r=16$ on all seven linear layers of each of its 36 blocks (query, key, value, output, and three in the MLP) the sum of $r(d+k)$ is 33.0 million, $0.91\%$ of the 3.63 billion weights in those layers.</p></div>
+<p>Is 33 million a small number? Not compared with the data. A thousand hints of 60 tokens are 60,000 trained tokens, so there are 550 trainable numbers per token. Low rank saves memory here. It does not protect against memorizing the training set, which is a subject of <a href="#/m/agt-finetune/learn/4">the lesson on failures</a>.</p>
+
+<h3>What the best rank-r approximation says, and what it does not</h3>
+<p>The usual argument for LoRA is that the change made by full fine-tuning is close to a low-rank matrix. The word "close" has an exact meaning, given by a classic theorem. Let $D\in\mathbb R^{d\times k}$ have the singular value decomposition $D=\sum_i\sigma_iu_iv_i^\top$ with $\sigma_1\ge\sigma_2\ge\dots\ge0$. Let $\|D\|_F$ be the root of the sum of squared entries, so $\|D\|_F^2=\sum_i\sigma_i^2$.</p>
+<div class="thm"><p><strong>Theorem (Eckart–Young).</strong> Among all matrices $X$ of rank at most $r$, the truncated decomposition $D_r=\sum_{i\le r}\sigma_iu_iv_i^\top$ minimizes $\|D-X\|_F$, and the minimum satisfies $\|D-D_r\|_F^2=\sum_{i\gt r}\sigma_i^2$.</p></div>
+<p><em>Proof.</em> Let $X$ have rank at most $r$, and let $P$ be the orthogonal projection of $\mathbb R^k$ onto the row space of $X$. Then $X(I-P)=0$. Multiplying by a projection cannot increase the Frobenius norm, so</p>
+$$\|D-X\|_F^2\;\ge\;\|(D-X)(I-P)\|_F^2=\|D(I-P)\|_F^2=\|D\|_F^2-\|DP\|_F^2.$$
+<p>The last step is Pythagoras, applied to each row of $D$. Now choose an orthonormal basis $p_1,\dots,p_q$ of the row space, $q\le r$. Then</p>
+$$\|DP\|_F^2=\sum_{j=1}^{q}\|Dp_j\|^2=\sum_i\sigma_i^2w_i,\qquad w_i=\sum_{j=1}^{q}(v_i^\top p_j)^2.$$
+<p>Each $w_i$ is the squared length of the projection of a unit vector, so $0\le w_i\le1$. Summing over a full orthonormal set of $v_i$ gives $\sum_iw_i=q\le r$. A weighted sum of the decreasing numbers $\sigma_i^2$, with weights between 0 and 1 that add up to at most $r$, is largest when the first $r$ weights are 1. So $\|DP\|_F^2\le\sum_{i\le r}\sigma_i^2$, and $\|D-X\|_F^2\ge\sum_{i\gt r}\sigma_i^2$. The matrix $D_r$ has rank at most $r$ and attains this value. $\blacksquare$</p>
+<p>The argument is the one behind principal components: a rank-$r$ matrix keeps the $r$ directions with the most "variance". With singular values $10,5,2,1$, rank one keeps $100/130=77\%$ of the squared norm and rank two keeps $125/130=96\%$.</p>
+<p>It is tempting to conclude that LoRA finds the best rank-$r$ version of full fine-tuning. The theorem does not say that, for four reasons.</p>
+<ul>
+<li><strong>The norm is not the loss.</strong> Suppose the ideal change is $D=\mathrm{diag}(10,5)$ and the loss of missing it is $\tfrac12(e_1^2+100\,e_2^2)$, where $e_i$ is the error in entry $i$. The best rank-one matrix in the Frobenius norm keeps the 10 and drops the 5. Its loss is $\tfrac12\times100\times25=1{,}250$. Keeping the 5 instead costs $\tfrac12\times100=50$. What matters is the size of a direction times the curvature of the loss along it.</li>
+<li><strong>There is no single $D$.</strong> Many different changes of the weights give nearly the same loss. Even if the one found by full fine-tuning had high rank, another of low rank might do as well.</li>
+<li><strong>The theorem is about existence, not about the path.</strong> It says that a good low-rank matrix exists. Gradient steps on $A$ and $B$ solve a nonconvex problem and may end elsewhere.</li>
+<li><strong>It says nothing about new questions.</strong> A perfect fit of the training change is not the aim.</li>
+</ul>
+<p>Whether low rank is enough is therefore an empirical matter. Hu et al. find for GPT-3 that rank one is already competitive on two tasks when query and value matrices are adapted, and they add the warning that this need not hold for every task: for a new language, training everything could certainly do better (§7.2, footnote 6).</p>
+
+<h3>The first step: B moves, A waits</h3>
+<p>Let $L$ be the loss as a function of the effective weight $W=W_0+s\,BA$, and let $G=\partial L/\partial W\in\mathbb R^{d\times k}$ be the gradient that full fine-tuning would use at this point.</p>
+<div class="thm"><p><strong>Result (gradients of the factors).</strong></p>
+$$\frac{\partial L}{\partial B}=s\,GA^\top,\qquad \frac{\partial L}{\partial A}=s\,B^\top G.$$
+<p>At the start, $B=0$. So the gradient of $A$ is zero, and the gradient of $B$ is $\frac{\alpha}{r}GA^\top$, which is in general not zero. In the first step only $B$ moves.</p></div>
+<p><em>Proof.</em> For small changes $dB$ and $dA$, up to second order, $dW=s(dB\,A+B\,dA)$. The change of the loss is $dL=\mathrm{tr}(G^\top dW)=s\,\mathrm{tr}(G^\top dB\,A)+s\,\mathrm{tr}(G^\top B\,dA)$. The trace may be rotated: $\mathrm{tr}(G^\top dB\,A)=\mathrm{tr}(AG^\top dB)=\mathrm{tr}((GA^\top)^\top dB)$, and $\mathrm{tr}(G^\top B\,dA)=\mathrm{tr}((B^\top G)^\top dA)$. Reading off the factors of $dB$ and $dA$ gives the two gradients. Setting $B=0$ gives the rest. $\blacksquare$</p>
+<p>Three consequences are worth having in mind when looking at a run.</p>
+<p><strong>Why not start both at zero?</strong> Then both gradients are zero and stay zero. The model never trains, and the loss curve is flat from the first step. One factor must be random.</p>
+<p><strong>What the first step does to the weight.</strong> With plain gradient descent and step $\eta$, $B_1=-\eta s\,GA^\top$, hence</p>
+$$\Delta W_1=s\,B_1A=-\eta s^2\,G\,(A^\top A).$$
+<p>The full gradient is multiplied by $A^\top A$, a matrix of rank $r$: the first change sees only the $r$ random directions in $A$. If the entries of $A$ are independent with mean zero and variance $\sigma_A^2$, then $\mathbb E[A^\top A]=r\sigma_A^2I$, and on average the step points along the full gradient, $\mathbb E[\Delta W_1]=-\eta s^2r\sigma_A^2\,G$. (A simulation with $r=8$, $k=50$ and uniform entries agrees: ratio $0.0534$ against $r\sigma_A^2=0.0533$.) Afterward $B\ne0$, so $A$ receives a gradient too, and the $r$ directions begin to turn toward useful ones.</p>
+<p><strong>What α does.</strong> Under plain gradient descent the first change grows with $s^2$. Adam divides each gradient by a running estimate of its size, so the factor $s$ in the gradient cancels and the entries of $B$ move by about $\eta$ whatever $s$ is. The change $s\,B_1A$ then grows with $s$ once. So with Adam, doubling $\alpha$ is roughly like doubling the learning rate for $B$, which is what Hu et al. say when they set $\alpha$ once and do not tune it (§4.1). The practical rule: change $\alpha/r$ or the learning rate, not both at once, and compare two published recipes only by looking at both. The QLoRA paper uses $r=64$, $\alpha=16$, so $s=0.25$ (Appendix B.2). PEFT's defaults are $r=8$, $\alpha=8$, so $s=1$.</p>
+
+<h3>Which layers, what rank, what learning rate</h3>
+<p>The advice in the literature has shifted, and the reason can be read from the experiments.</p>
+<table>
+<thead><tr><th>Source</th><th>Setting</th><th>Finding</th></tr></thead>
+<tbody>
+<tr><td>Hu et al., Tables 5 and 6</td><td>GPT-3 175B, attention matrices only, two tasks</td><td>at equal budget it is better to spread a small rank over two or four kinds of matrices than to give a larger rank to the query or key matrices alone; between ranks 1 and 64 little changes once query and value are both adapted</td></tr>
+<tr><td>Dettmers et al., §4 and Figures 2, 4</td><td>LLaMA 7B, Alpaca data</td><td>query and value alone do not match full fine-tuning; adapters on all linear layers of the blocks do; ranks from 8 to 64 make no visible difference</td></tr>
+<tr><td>Schulman et al. 2025</td><td>Llama 3 and Qwen3 models, larger instruction and reasoning sets</td><td>attention-only adapters lose even at the same number of parameters; low ranks fall behind when the data exceed the adapter's capacity; the best learning rate is about 10 times that of full fine-tuning and varies by less than a factor of 2 between ranks 4 and 512</td></tr>
+</tbody>
+</table>
+<p>So: all linear layers, a moderate rank, and spend the tuning effort on the learning rate. For the tutor we start with $r=16$, $\alpha=16$ and learning rate $2\times10^{-4}$, the value TRL's documentation recommends for LoRA. Doubling the rank costs 0.26 GB in the accounts below, so memory is not the argument against it. A thousand short examples do not need it.</p>
+<p><strong>A trap in the defaults.</strong> TRL's default learning rate is $2\times10^{-5}$, chosen for full fine-tuning. With QLoRA in 16-bit mode there is a second reason to avoid it. TRL 1.20.0 converts the adapter weights to BF16, following equation (5) of the QLoRA paper, and keeps no 32-bit master copy. BF16 has 8 significant bits. Between $2^{-7}$ and $2^{-6}$ (0.0078 to 0.0156) neighboring numbers are $2^{-14}=6.1\times10^{-5}$ apart, so a step below half of that, $3.05\times10^{-5}$, rounds back to where it came from.</p>
+<div class="ex"><p><strong>How many entries of A can move?</strong> PEFT draws the entries of $A$ uniformly from $\pm1/\sqrt k$. For $k=2{,}560$ this is $\pm0.0198$. An Adam step has size up to about the learning rate. At $2\times10^{-5}$ it is lost for every entry above $0.0078$ in size, which is $1-0.0078/0.0198=60\%$ of them. Our own run (two million entries, steps of exactly the learning rate) moves 40% of the entries at $2\times10^{-5}$, 20% at $10^{-5}$, and all of them at $10^{-4}$ and $2\times10^{-4}$.</p></div>
+<p>$B$ is less affected, since it starts at zero and small numbers are finely spaced. The run does not fail. It trains a little less than the settings suggest, and toward the end of a schedule that decays to zero, every run passes through this region. If the learning rate must be small, keep the adapters in 32 bits.</p>
+
+<h3>Four bits per weight: NF4 (Dettmers et al. §2–§3)</h3>
+<p>Four bits can name 16 values. The question is which 16. QLoRA answers in two steps.</p>
+<p><strong>Blocks.</strong> The weights are cut into blocks of 64 consecutive numbers. Each block is divided by its largest absolute value $c$, so all entries lie in $[-1,1]$, and $c$ is stored next to the block. One large weight now spoils the resolution of 63 neighbors and not of the whole matrix.</p>
+<p><strong>Levels.</strong> Each scaled entry is replaced by the nearest of 16 fixed levels, and the 4-bit index of the level is stored. To read a weight, look up the level and multiply by $c$. Since trained weights are roughly normal around zero, the levels are placed at averages of neighboring normal quantiles, scaled to $[-1,1]$, with an exact zero added. This is the NF4 type. The levels are dense near zero and wide at the ends:</p>
+<pre>-1.000 -0.696 -0.525 -0.395 -0.284 -0.185 -0.091  0
+ 0.080  0.161  0.246  0.338  0.441  0.563  0.723  1.000</pre>
+<div class="ex"><p><strong>Four weights by hand.</strong> To keep it short, take a block of four: $0.012,\,-0.031,\,0.004,\,0.050$. The scale is $c=0.050$ and the scaled values are $0.24,\,-0.62,\,0.08,\,1$. The nearest levels are $0.246,\,-0.696,\,0.080,\,1$. ($-0.62$ lies between $-0.696$ and $-0.525$, whose midpoint is $-0.611$, so it goes to the outer one.) Read back: $0.0123,\,-0.0348,\,0.0040,\,0.0500$. The small weights are nearly exact, and the second is off by 12%. That is the bargain NF4 makes: fine steps where most weights are, coarse steps where few are.</p></div>
+<!--fig agt-finetune-4-nf4-->
+<p>In our own run on Gaussian weights the root-mean-square error is 9.2% of the size of the weights, against 10.0% for 16 equally spaced levels. The gain comes from using the codes more evenly: the 16 codes carry 3.88 bits of information out of 4, and 3.60 with equal spacing. The paper calls the type information-theoretically optimal because each level is meant to be used equally often. Two qualifications help in reading this. In blocks of 64 the scaling by the maximum changes from block to block, and in our run the outermost codes are used less than 2% of the time instead of 6.25%. And equal use of the codes is not the same goal as the smallest squared error. What matters is the model's quality, and there the paper's evidence is a mean perplexity of 27.41 for NF4 (with the double quantization described below) against 29.48 for the better of two 4-bit float types and 34.34 for 4-bit integers (Table 2).</p>
+<p><strong>An error of 9% per weight sounds alarming.</strong> A layer sums thousands of products, and errors that are independent of the input partly average out in the sum. Nevertheless the base model is changed: what we fine-tune is not Qwen3-4B but a slightly damaged copy. The paper's main empirical claim is that adapters trained on this copy reach the quality of 16-bit training on its benchmarks (Tables 3 and 4). That is a statement about averages over academic tasks. For the tutor it is a hypothesis, and the dev set tests it.</p>
+
+<h4>What the scales cost</h4>
+<div class="thm"><p><strong>Result (bits per parameter).</strong> With blocks of 64 weights and one 32-bit scale per block, the scales add 0.5 bit per parameter. With double quantization, where scales are stored in 8 bits and each group of 256 scales shares one 32-bit constant, they add $0.127$ bit.</p></div>
+<p><em>Proof.</em> One 32-bit number is shared by 64 parameters: $32/64=0.5$. In the second scheme each block has one 8-bit scale, $8/64=0.125$ bit per parameter. One 32-bit constant serves 256 blocks, that is $64\times256=16{,}384$ parameters, and adds $32/16{,}384=0.00195$. The sum is $0.12695$. $\blacksquare$</p>
+<p>So NF4 stores a weight in $4.5$ or $4.127$ bits. (The implementation also subtracts the mean of the scales first and stores it once per matrix, which is negligible.) The saving of 0.373 bit is 0.17 GB for our 4B model and 3 GB for the 65B model of the paper. In the library this option is off by default.</p>
+
+<h4>How training works on frozen 4-bit weights</h4>
+<p>In the forward pass a layer reads its 4-bit weights back to BF16, multiplies, and adds the adapter's output. In the backward pass it needs two things. The gradients of $A$ and $B$ are taken as usual, in 16 bits. And the gradient with respect to the layer's input, which is passed down to the layers below, needs $W_0^\top$, so the weights are read back once more. No gradient with respect to the 4-bit weights is ever formed. This is why a type with 16 values is no obstacle to training: nothing is trained in it. The price is time for reading the weights back.</p>
+
+<h3>What does not get quantized</h3>
+<p>The slogan "4-bit model" leads to a wrong estimate. Only the linear layers inside the blocks are stored in 4 bits. By default the library leaves out the output layer, and the token embedding is a lookup table, not a linear layer. For a model with a large vocabulary these two are big.</p>
+<div class="ex"><p><strong>An 8B model.</strong> Qwen3-8B has 8.19 billion parameters, a vocabulary of 151,936 and width 4,096. Its embedding and its output layer are separate matrices of $151{,}936\times4{,}096=0.622$ billion entries each.</p>
+<table>
+<thead><tr><th>Part</th><th>Parameters</th><th>Bits each</th><th>GB</th></tr></thead>
+<tbody>
+<tr><td>linear layers in the blocks</td><td>6.946 billion</td><td>4.127</td><td>3.58</td></tr>
+<tr><td>embedding and output layer</td><td>1.245 billion</td><td>16</td><td>2.49</td></tr>
+<tr><td>total</td><td></td><td></td><td>6.07</td></tr>
+</tbody>
+</table>
+<p>"Eight billion at half a byte" would give 4.1 GB. The real figure is half as much again.</p></div>
+<p>In the smaller Qwen3-4B, embedding and output layer share one matrix (tied weights) of 0.389 billion entries: $1.87+0.78=2.65$ GB.</p>
+<p><strong>A second trap in the defaults.</strong> When the SFT trainer is given a model name and no data type, TRL 1.20.0 loads it in 32 bits. The 4-bit layers are not affected, but everything left out of quantization is. The embedding and output layer of the 8B model then take 4.98 GB instead of 2.49, more than all its blocks. The activations follow: the 4-bit layer returns its result in the type of its input, so a 32-bit embedding makes every block pass 32-bit numbers along. (Seen in our CPU test with a tiny random model, where the outputs of all blocks were 32-bit.) The remedy is one argument, <code>model_init_kwargs={"dtype": "bfloat16"}</code>. The same happens on the other common route: PEFT's function <code>prepare_model_for_kbit_training</code> casts the parameters that are not 4-bit to 32 bits on purpose. The SFT trainer of TRL 1.20.0 does not call it, and it is not needed here.</p>
+
+<h3>Activations: the part that grows with the text</h3>
+<p>Weights and adapters are fixed costs. Activations, the intermediate results kept for the backward pass, grow with batch size times sequence length.</p>
+<p>How much does one block keep? We counted it by writing one block of this shape by hand (attention with 32 query heads and 8 key-value heads, MLP width 9,728, adapters on seven layers) and adding up everything PyTorch saves for the backward pass, on a CPU in BF16. For one sequence of 1,024 tokens the block saves 166 MB. That is about 32 times the size of its input, which is $1{,}024\times2{,}560\times2$ bytes, or 5.2 MB. The MLP with its wide intermediate results is responsible for a large part. Thirty-six such blocks keep 6.0 GB, more than twice the whole 4-bit model, for a single sequence.</p>
+<p><strong>Checkpointing</strong> keeps only the input of each block and throws the rest away. In the backward pass each block is computed again from its input, used, and released. For 1,024 tokens this leaves $36\times5.2=189$ MB of inputs plus the 166 MB of the one block that is being processed: 0.36 GB instead of 6.0. The price is roughly one extra forward pass. In TRL it is on by default, under the name <code>activation_checkpointing</code>.</p>
+<p>The QLoRA paper makes the same point with its own accounts: for a 7B model and one sequence, the gradients of the inputs take 567 MB without checkpointing and 18 MB per sequence with it, while the adapters take 26 MB (§2). Its conclusion is worth remembering in this form: <em>saving on the rank saves almost nothing; checkpointing saves a lot</em>.</p>
+<p>There is one more large tensor in principle, the scores for every vocabulary entry at every position. For 1,024 tokens in 32 bits it has $1{,}024\times151{,}936\times4$ bytes, or 0.62 GB, and the backward pass needs more than one tensor of that size. TRL 1.20.0 computes the loss in tiles, only at positions that have a label, and never builds it. Other training code, and any evaluation that asks for full logits, does build it.</p>
+
+<h3>The budget, before anything is run</h3>
+<table>
+<thead><tr><th>Item (GB)</th><th>4B, batch 1</th><th>4B, batch 4</th><th>8B, batch 1</th><th>Formula</th></tr></thead>
+<tbody>
+<tr><td>4-bit layers</td><td>1.87</td><td>1.87</td><td>3.58</td><td>parameters × 4.127 / 8</td></tr>
+<tr><td>embedding, output layer</td><td>0.78</td><td>0.78</td><td>2.49</td><td>entries × 2</td></tr>
+<tr><td>adapters, $r=16$</td><td>0.26</td><td>0.26</td><td>0.35</td><td>trainable × 8 (weight, gradient, two Adam moments, 2 bytes each)</td></tr>
+<tr><td>block inputs, 1,024 tokens</td><td>0.19</td><td>0.75</td><td>0.30</td><td>blocks × batch × tokens × width × 2</td></tr>
+<tr><td>one block being processed</td><td>0.17</td><td>0.66</td><td>0.21</td><td>our count above, × batch</td></tr>
+<tr><td><strong>sum</strong></td><td><strong>3.3</strong></td><td><strong>4.3</strong></td><td><strong>6.9</strong></td><td></td></tr>
+</tbody>
+</table>
+<p>This is a calculation, not a measurement. It leaves out the working memory of attention and of the loss, temporary copies, the holes that the memory allocator leaves between tensors, and everything the graphics driver and the desktop take for themselves. A real peak will be higher. But the table already answers the planning questions:</p>
+<ul>
+<li>A 4B model fits with room to spare. The 8B model should fit too, at batch 1. That makes the choice between them a question of quality and time, not of memory.</li>
+<li>Without checkpointing, the 4B model at batch 1 needs $2.92+5.98=8.9$ GB. At batch 2 it needs $14.9$ and does not fit.</li>
+<li>Sequence length costs the same as batch size. Two sequences of 1,024 are as expensive as one of 2,048. Since the longest batch decides, one example of 6,000 tokens in the training set can end a run after an hour.</li>
+<li>For an effective batch of 8, use batch 1 or 2 and let gradients accumulate over 8 or 4 of them before each step. Memory follows the small number, the optimizer sees the large one.</li>
+</ul>
+
+<h3>After training: to merge or not</h3>
+<p>The training run leaves a small file with $A$ and $B$. At inference one can keep it separate and compute $W_0x+s\,BAx$, or add $s\,BA$ into the weights once and have an ordinary model. Hu et al. point out that merging removes all extra delay (§4.1). For a base in 16 bits it is harmless. After 4-bit training there is a catch, because two different matrices are now called "the base": the original $W_0$, and its rounded copy $Q(W_0)$. The adapter was trained next to $Q(W_0)$.</p>
+<table>
+<thead><tr><th>What is served</th><th>Effective weight</th><th>Compared with what was trained</th></tr></thead>
+<tbody>
+<tr><td>4-bit base, adapter separate</td><td>$Q(W_0)+s\,BA$</td><td>the trained model itself</td></tr>
+<tr><td>4-bit base read back to 16 bits, then merged</td><td>$Q(W_0)+s\,BA$</td><td>the same up to 16-bit rounding; about four times the memory</td></tr>
+<tr><td>original 16-bit base, then merged</td><td>$W_0+s\,BA$</td><td>a different model: it differs by $W_0-Q(W_0)$. Perhaps better, perhaps not</td></tr>
+<tr><td>merged into the 4-bit weights and rounded again</td><td>$Q(Q(W_0)+s\,BA)$</td><td>can lose most of the adapter</td></tr>
+</tbody>
+</table>
+<p>The last row is what happens when <code>merge_and_unload()</code> is called on a model that is loaded in 4 bits. The method reads the weights back, adds the adapter and rounds again, and PEFT prints a warning about rounding errors. The word "errors" is too gentle, and the reason is instructive. The numbers in $Q(W_0)$ lie <em>exactly on the levels</em>. If the adapter moves a weight by less than half the distance to the next level, rounding puts it back exactly where it was. A small systematic change is not blurred. It is erased.</p>
+<!--fig agt-finetune-4-merge-->
+<p><strong>The picture.</strong> In our own run the horizontal axis is the size of the adapter's change relative to the weights, $\|s\,BA\|_F/\|W_0\|_F$. The solid curve shows how much of the change survives when it is added to 4-bit weights and rounded again: 2% at a relative size of 2%, 27% at 5%, 83% at 10%. The same test with the libraries themselves (a <code>Linear4bit</code> layer of this size on a CPU, a random rank-16 adapter, <code>merge_and_unload()</code>) gives 1.5%, 25% and 84%, with double quantization or without. The dashed curve starts from the original weights. There, almost all of the change survives, because the original numbers are spread out between the levels, and a small shift moves the right <em>share</em> of them across a boundary. Each weight is still rounded, so noise of about 9% remains, but the direction is kept.</p>
+<p>Which part of the axis applies? Hu et al. report for one query matrix of GPT-3 a change of norm 6.91 at $r=4$ and 3.57 at $r=64$, against 61.95 for the weights (Table 7). That is 11% and 6%, in the steep part of the curve. For your own adapter the ratio is a two-line calculation, and it is worth doing before merging.</p>
+<p>The rule that follows: <strong>score on dev exactly the artifact that will be served.</strong> A dev score for "base plus adapter" says nothing certain about a merged file that was quantized again for another program. For the experiment itself, keep the adapter separate. Nothing is gained by merging, and switching the adapter off gives the untouched base model back, which the comparisons need.</p>
+
+<h3>Lab: predict the memory, then measure it</h3>
+<p>The code was checked against the documentation and source of the versions named at the top. The function <code>build</code> and the 4-bit layer were also run on a CPU, with a two-layer random model, which shows that the calls fit together and nothing else. <strong>Nothing has been run on the target card</strong>, and there are no measured numbers below. The setup itself is part of the experiment.</p>
+<h4>Step 1: smoke test</h4>
+<p>TRL 1.20.0 needs Python 3.11 or later. The bitsandbytes documentation lists Windows wheels for x86-64 with CUDA 11.8, 12.4–12.6, 12.8 and 13.0–13.5, and the RTX 3060 belongs to a supported family (its architecture code, sm86, is in each of these lists). Install everything in a fresh environment and record the versions with <code>pip freeze</code>. Then run the shortest program that uses the whole chain:</p>
+<pre>import torch, bitsandbytes as bnb
+print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0))
+print("BF16:", torch.cuda.is_bf16_supported())
+layer = bnb.nn.Linear4bit(2560, 2560, bias=False, quant_type="nf4",
+                          compute_dtype=torch.bfloat16)
+layer = layer.to("cuda")                 # quantization happens in this line
+x = torch.randn(4, 2560, dtype=torch.bfloat16, device="cuda", requires_grad=True)
+layer(x).pow(2).mean().backward()
+print(layer.weight.dtype, layer.weight.numel(), x.grad.isfinite().all())</pre>
+<p>Predict the two numbers in the last line first. The weight has $2{,}560^2=6{,}553{,}600$ entries, and two of them share one byte, so it should report 3,276,800 elements of type <code>uint8</code>. If the import or the move to the card fails, note the error, try once with another CUDA version from the list, and then change to Linux under Windows (WSL2) instead of fighting the installation.</p>
+<h4>Step 2: one function that builds the trainer</h4>
+<pre>import torch
+from datasets import Dataset
+from peft import LoraConfig
+from transformers import BitsAndBytesConfig
+from trl import SFTConfig, SFTTrainer
+
+def build(train, out, T=1024, batch=1, r=16, ckpt=True, double=True,
+          dtype="bfloat16", dev=None, **kw):
+    bnb = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                             bnb_4bit_use_double_quant=double,
+                             bnb_4bit_compute_dtype=torch.bfloat16)
+    lora = LoraConfig(r=r, lora_alpha=r, target_modules="all-linear",
+                      task_type="CAUSAL_LM")
+    args = SFTConfig(output_dir=out, max_length=T,
+                     model_init_kwargs={"dtype": dtype},
+                     per_device_train_batch_size=batch,
+                     gradient_accumulation_steps=8 // batch,
+                     activation_checkpointing=ckpt,
+                     **{"learning_rate": 2e-4, "seed": 11, **kw})
+    return SFTTrainer("Qwen/Qwen3-4B", args=args, train_dataset=train, eval_dataset=dev,
+                      quantization_config=bnb, peft_config=lora)</pre>
+<ul>
+<li><strong>The three <code>bnb_4bit</code> arguments</strong> are all needed. The library's defaults are the other 4-bit type (<code>fp4</code>), no double quantization, and computing in 32 bits.</li>
+<li><strong><code>target_modules="all-linear"</code></strong> puts adapters on every linear layer except the output layer. Without it, PEFT uses a list for known model families, which often means attention matrices only.</li>
+<li><strong><code>dtype</code></strong> is the trap from above. It is a parameter of the function so that the lab can show its effect.</li>
+<li><strong><code>max_length=T</code></strong> cuts off longer examples together with their end token. <a href="#/m/agt-finetune/learn/1">The lesson on the SFT loss</a> shows what that teaches. For the real run, count the lengths first and choose $T$ above the longest.</li>
+<li><strong><code>gradient_accumulation_steps</code></strong> keeps the effective batch at 8 when the batch changes.</li>
+<li><strong><code>dev</code></strong> takes held-out rows. It is not needed for the memory test and is used in the next lab.</li>
+</ul>
+<h4>Step 3: measure the peak</h4>
+<pre>def peak(T=1024, batch=1, **kw):
+    ids = [[(37 * i + 11 * j) % 5000 + 1000 for j in range(T)] for i in range(24)]
+    data = Dataset.from_dict({"input_ids": ids})   # full length: the worst case
+    torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats()
+    t = build(data, "tmp_peak", T=T, batch=batch, max_steps=3,
+              save_strategy="no", **kw)
+    n = sum(p.numel() for p in t.model.parameters() if p.requires_grad)
+    load = torch.cuda.memory_allocated()
+    t.train()
+    top, res = torch.cuda.max_memory_allocated(), torch.cuda.max_memory_reserved()
+    print(f"T={T} batch={batch} {kw} trainable={n/1e6:.1f}M "
+          f"after load={load/1e9:.2f} peak={top/1e9:.2f} reserved={res/1e9:.2f}")
+
+peak()      # one configuration per process, started fresh each time</pre>
+<ul>
+<li><strong>Rows of full length.</strong> The peak of a real run is set by its longest batch. Measuring on typical examples gives a number that is too low.</li>
+<li><strong>Three steps, not one.</strong> Adam creates its moments in the first step. The peak of a single step can miss them.</li>
+<li><strong>A fresh process for each configuration.</strong> Otherwise leftovers of the previous model are counted.</li>
+<li><strong>Allocated and reserved.</strong> The first is what tensors occupy, and it is what the table predicts. The second includes PyTorch's own stock of free blocks. <code>nvidia-smi</code> shows more again, since it adds the CUDA runtime and other programs.</li>
+</ul>
+<p><strong>The Windows trap.</strong> When the card is full, the NVIDIA driver can continue in ordinary RAM. The run then does not stop with an error; it becomes many times slower. So a configuration that "works" may not fit. Compare the reserved memory with 12.9 GB and look at the time per step as well. The driver's control panel has a setting for this, "CUDA – Sysmem Fallback Policy". With "Prefer No Sysmem Fallback" for this Python program one gets an honest out-of-memory error.</p>
+<h4>What to predict, on paper, before each row</h4>
+<table>
+<thead><tr><th>Configuration</th><th>Calculated sum, GB</th><th>What the comparison tests</th></tr></thead>
+<tbody>
+<tr><td>default: $T=1{,}024$, batch 1</td><td>3.3</td><td>the whole budget; after loading, about 2.7</td></tr>
+<tr><td>batch 4</td><td>4.3</td><td>slope: 0.36 per additional sequence</td></tr>
+<tr><td>$T=2{,}048$, batch 2</td><td>4.3</td><td>is the cost really tokens in total?</td></tr>
+<tr><td><code>r=64</code></td><td>4.1</td><td>three more times 0.26: a big change of rank for a small change of memory</td></tr>
+<tr><td><code>double=False</code></td><td>3.4</td><td>0.17 more, the 0.373 bit</td></tr>
+<tr><td><code>dtype="float32"</code></td><td>about 4.4</td><td>0.78 more from the embedding, and the two activation rows roughly double (about 0.35 more), since they become 32-bit too</td></tr>
+<tr><td><code>ckpt=False</code></td><td>8.9</td><td>the activations of 36 blocks</td></tr>
+</tbody>
+</table>
+<p><strong>How to read the result.</strong> Do not judge the absolute numbers first. The default row will be above 3.3 by some unknown overhead. Write that difference down once. Then look at the <em>differences</em> between rows, where a constant overhead cancels. If batch 4 adds much more than 1.1 GB, some tensor grows with the text that the table does not contain. Likely candidates are attention without an efficient kernel (memory that grows with $T^2$, which the row with $T=2{,}048$ would reveal), or a loss that builds all scores after all. If the row without checkpointing changes nothing, checkpointing was not active in the default row either. If <code>after load</code> shows 8 GB, the model was not quantized.</p>
+<p>The trainable count is an exact check: 33.0 million for the default. Any other number means that the adapters are not where you think.</p>
+<h4>Step 4: the first real run</h4>
+<p>With the settings that fit, train on 250 examples of the tutor set for three epochs, save the adapter with <code>trainer.save_model()</code>, and score three systems on dev: the original model in 16 bits, the same model in 4 bits without an adapter, and the 4-bit model with the adapter. The first comparison measures what quantization alone costs on <em>this</em> task. It is usually left out, and then a loss from rounding is blamed on the training. Predict its sign and size first. With 100 dev items, only a difference of about 11 points or more would be visible.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>LoRA trains $s\,BA$ next to a frozen matrix, with $s=\alpha/r$. For a $4{,}096\times4{,}096$ matrix and $r=16$ that is 131,072 numbers, 0.78%. It saves gradients and optimizer states, not capacity to memorize a small data set.</li>
+<li>The truncated SVD is the best rank-$r$ approximation in the Frobenius norm. This does not imply that LoRA finds it, that it is best for the loss, or that a low rank is enough for a given task.</li>
+<li>At $B=0$ the gradient of $A$ is zero and that of $B$ is $\frac{\alpha}{r}GA^\top$. With Adam, $\alpha$ acts roughly like the learning rate. Tune one of them.</li>
+<li>Use all linear layers and about ten times the learning rate of full fine-tuning. A learning rate of $2\times10^{-5}$ with BF16 adapters loses part of the updates to rounding.</li>
+<li>NF4 stores a block of 64 weights as 4-bit indices plus a scale: 4.5 bits per parameter, or 4.127 with double quantization. Embedding and output layer stay in 16 bits, or in 32 if the data type is not set. An 8B model takes about 6 GB, not 4.</li>
+<li>Activations grow with batch × length. Checkpointing reduces them from about 6 GB to 0.4 GB for one sequence of 1,024 tokens in the calculated 4B example. Rank hardly matters for memory.</li>
+<li>Merging into 4-bit weights and rounding again can erase a small adapter, because the weights already lie on the levels. Keep the adapter separate, or merge in 16 bits, and score what is served.</li>
+<li>Predict differences between configurations, measure with <code>max_memory_allocated</code>, and watch the time per step for silent use of ordinary RAM.</li>
+</ul>

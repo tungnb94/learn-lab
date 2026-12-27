@@ -1,0 +1,163 @@
+<p>This lesson draws on Lambert, <em>Reinforcement Learning from Human Feedback</em> (arXiv 2504.12501v7), chapter 12 on synthetic data and distillation, with §4.2 on instruction data, and on Zhou et al. (2023), <em>LIMA: Less Is More for Alignment</em>, used only for its three ablations (§5) and two remarks next to them. The proof, the filter arithmetic, the simulation and the recipe for the hint tutor belong to this lesson and not to these sources. Data curation in general, the technique of near-duplicate search and distillation have short lessons elsewhere: <a href="#/m/asd-finetune-data/learn/4">curation</a>, <a href="#/m/asd-finetune-data/learn/5">synthesis</a>, <a href="#/m/asd-finetune-data/learn/6">processing</a>.</p>
+
+<h3>The training set is the specification</h3>
+<p><a href="#/m/agt-finetune/learn/1">The lesson on what SFT optimizes</a> proved that a perfectly trained model reproduces the distribution of replies in its data. So there is no point at which one tells the model "give a hint, not the answer". The examples say it, and they say everything else as well: how long a hint is, how it begins, whether it is a question, what to do when the student's attempt is right. Whatever the examples share, the model will take for the rule, whether we meant it or not.</p>
+<p>The book gives the two principles from which the rest follows (§4.2): the completions are what the model learns from, and the best prompts are close to those it will meet in use. One example of the hint tutor therefore looks exactly like one call in use, with some extra fields that never reach the model:</p>
+<pre><code>{
+  "prompt": [{"role": "system", "content": "&lt;tutor_v1.txt&gt;"},
+             {"role": "user", "content": "Question: ...\nAttempt: ..."}],
+  "completion": [{"role": "assistant", "content": "Your 6% is the duration part..."}],
+  "meta": {"family": "bond-convexity-03", "topic": "fixed income",
+           "attempt": "forgets the convexity term", "answer": "6.25%",
+           "source": "teacher-A", "checks": {"key": true, "leak": false, "judge": true}}
+}</code></pre>
+<p>The <code>meta</code> part makes the later work possible: splitting by family, counting by topic, finding all examples from a source that turned out to be bad. If it is not stored when the example is made, it cannot be reconstructed.</p>
+
+<h3>Where the examples come from</h3>
+<p>There are three sources: write them, take them from somewhere, or have a stronger model write them. The third is called <strong>distillation</strong> in today's loose sense, a small model trained on the outputs of a larger one. Lambert's assessment is that for instruction data this way has largely won, because strong models now write better completions than most people can at scale, except on the hardest problems (chapter 12). For the hint tutor the practical mixture is:</p>
+<ol>
+<li><strong>Write 30 to 50 examples by hand</strong>, across all topics. This is slow and it is where the rubric becomes clear. Disagreements with oneself on day two show which criterion is still vague.</li>
+<li><strong>Plan the coverage</strong> as a grid before generating: topic (rates, equity valuation, derivatives, statistics, portfolio theory) by kind of question (calculation, concept, which statement is right) by kind of attempt (none, wrong formula, wrong sign, arithmetic slip, correct). Cells that will be frequent in use get more examples. No cell that matters stays empty.</li>
+<li><strong>Generate questions</strong> for the cells, with a worked solution, and recompute the answer <strong>in code</strong>. A question with a wrong key teaches wrong hints.</li>
+<li><strong>Let the teacher write the hint</strong>, with the solution and the hand-written examples in front of it. The teacher sees the solution and the student does not. This is deliberate: the teacher's job is to be right.</li>
+<li><strong>Check</strong>, filter, remove duplicates, and read a random sample of 50 oneself.</li>
+</ol>
+<p>Step 4 has a condition that comes before all technique. The teacher must be a model whose license or terms allow its outputs to be used for training another model. For models with open weights this is in the license text, for API models in the terms of service. The two differ between providers and change over time. "Everybody does it" is not a source. Write down which model, which version, which terms and the date on which they were read.</p>
+<h4>What synthetic data do to variety</h4>
+<p>A well-known worry is <em>model collapse</em>: train a model on its own outputs, repeat, and the distribution narrows, rare things first. The book's reading of the evidence is moderate (chapter 12). The failures are mostly tied to unfiltered, repetitive data from a single model that is trained on itself, and mixing in human or real data, several teachers, removing duplicates and strict filters largely avoid them. Our case is one round, not a loop. But the mild form is visible at once: a teacher asked 1,000 times for a hint begins half of them with the same phrase. That is not a mistake in any single example. It is a mistake of the set, and the model will learn it with great reliability. The remedy is in the prompt of the teacher (vary the attempt, the difficulty, the kind of hint) and in a table of the most frequent first five words.</p>
+<p>In a different context, preference labels, the book offers a rule of thumb that is worth carrying over (§12.1): human data have much noise and little bias, synthetic data little noise and much bias. The next section shows why the second kind is the more dangerous one for SFT.</p>
+
+<h3>What a share of bad labels does</h3>
+<p>Some examples will be wrong: a hint that gives the answer away, a false statement. Say that for prompt $x$ a share $e(x)$ of the replies in the data source is bad. How bad is the model?</p>
+<div class="thm"><p><strong>Result.</strong> Let $p_{\text{data}}(\cdot\mid x)$ be the distribution of replies in the source, let $B(x)$ be the set of bad replies, and let $e(x)=p_{\text{data}}(B(x)\mid x)$. Let the model be unrestricted and trained to the minimum of the expected SFT loss. Then for almost every prompt:</p>
+<p>(a) sampled at temperature 1, it gives a bad reply with probability exactly $e(x)$, and over all prompts with probability $\mathbb E_x[e(x)]$;</p>
+<p>(b) with greedy decoding, it gives a bad reply to $x$ with probability 0 or 1.</p></div>
+<p><em>Proof.</em> By the KL result of the previous lesson the minimizer satisfies $p_\theta(\cdot\mid x)=p_{\text{data}}(\cdot\mid x)$ for almost every $x$. Sampling at temperature 1 draws $y$ from $p_\theta(\cdot\mid x)$, so $P(y\in B(x))=\sum_{y\in B(x)}p_{\text{data}}(y\mid x)=e(x)$. Averaging over $x$ gives the overall rate. Greedy decoding takes the most probable token at every step (ties broken by a fixed rule). It involves no randomness, so $x$ is mapped to one reply $\hat y(x)$, and the probability that this reply is bad is the indicator of $\hat y(x)\in B(x)$. $\blacksquare$</p>
+<p>Part (a) means that the student does not average out the teacher's faults. It has a 10% leak rate if the teacher had one. Part (b) means that at temperature zero the same model can look perfect or hopeless on a given prompt, and which of the two is decided by what is <em>most common</em> in the data, not by what is right.</p>
+<div class="ex"><p><strong>One good reply and one bad one.</strong> If the source contains, for $x$, one good reply with share $1-e$ and one bad reply with share $e$, greedy decoding is bad if and only if $e\gt\tfrac12$. In between lies sampling at temperature $T$. If the whole choice is made at one token, probabilities are raised to the power $1/T$ and rescaled:</p>
+$$P_T(\text{bad})=\frac{e^{1/T}}{e^{1/T}+(1-e)^{1/T}},$$
+<p>where $e$ is the share, not Euler's number. At $T=0.7$ a share of 10% becomes 4.2%, 30% becomes 23% and 40% becomes 36%. Lower temperature hides rare faults and does little about common ones.</p></div>
+<!--fig agt-finetune-3-errors-->
+<p>It is tempting to conclude that a majority of good labels plus greedy decoding is enough. That is false as soon as there is more than one good reply, and for hints there always is.</p>
+<div class="ex"><p><strong>Greedy decoding picks a mode, not a majority.</strong> Let 30% of the replies in the source be bad and all begin with "The" (as in "The answer is…"). Let the 70% good ones begin with "Which" (25%), "What" (25%) and "Recall" (20%). The most probable first token is "The". Greedy decoding gives the bad reply every time, although 70% of the labels are good. Sampling at $T=1$ gives it in 30% of the cases, and at $T=0.7$ in 32%, slightly <em>more</em>, because sharpening favors the largest single option. Good hints vary, and giveaways all look alike. That is the unfavorable case, and it is ours.</p></div>
+<h4>Where the assumptions fail, and what remains</h4>
+<p>Real models are not unrestricted, and we train them on a few hundred examples with one reply each. For a single prompt "the share of bad labels" is then 0 or 1. What makes the result useful is that a real model shares its parameters across prompts. It treats similar prompts alike, so in effect $e(x)$ is an average over prompts that look like $x$. This separates two kinds of errors:</p>
+<ul>
+<li><strong>Scattered errors</strong>: 5% of the hints are bad, spread evenly. Around every prompt the good ones dominate. The model has a small leak rate everywhere, and a lower temperature reduces it, unless the bad replies are all alike as in the example above.</li>
+<li><strong>Concentrated errors</strong>: the same 5% overall, but they are nearly all the questions about option bounds, because the teacher does not understand them. There $e(x)$ is close to 1. The model learns the fault reliably, at every temperature, and adding more data of the same kind makes it more certain.</li>
+</ul>
+<p>This is the difference between noise and bias. It is why a table of errors <em>by cell of the grid</em> is worth more than a single error rate. It is also why the teacher's faults, few and always the same, deserve more attention than one's own typing errors.</p>
+
+<h3>Filtering</h3>
+<p>Checks run in the order of their cost. First, by program: the answer key is recomputed, the hint has no final number and no option letter, its length is within limits, it does not refer to "the solution above" (which the student will never see). Then a judge with the rubric. Then a person reads a sample.</p>
+<p>What does a filter leave behind? Let a share $b$ of the raw examples be bad, and let the filter keep a good example with probability $a$ and a bad one with probability $f$. By Bayes' rule the share of bad examples among those kept, and the share kept at all, are</p>
+$$b'=\frac{bf}{bf+(1-b)a},\qquad K=bf+(1-b)a .$$
+<div class="ex"><p><strong>With numbers.</strong> With $b=0.20$, $a=0.90$, $f=0.10$: $b'=0.02/0.74=2.7\%$ and $K=74\%$. For 1,000 usable examples one has to generate about 1,350. By the result above, 2.7% is then roughly the best leak or error rate one can expect from imitation at temperature 1.</p></div>
+<p>A second pass with the <em>same</em> judge does not divide the share by the same factor again. The bad examples that are left are those this judge cannot see. A different check helps: another model, another rubric, a person.</p>
+<h4>A filter also changes what is asked</h4>
+<p>Filtering removes bad replies, and it removes the prompts to which they belong. If a cell has the acceptance rate $K_c$, its share after filtering is proportional to its share before, times $K_c$.</p>
+<div class="ex"><p><strong>The hard half disappears.</strong> Half of the raw examples are easy questions with 90% accepted, half are hard ones with 45% accepted. After filtering the hard share is $0.225/(0.225+0.45)=\tfrac13$. No single decision was wrong. The set has simply become easier than the task, and nothing in the remaining examples shows it.</p></div>
+<p>This is survivorship bias in the plain sense of the word: the data base contains the questions that survived. The repair is the same as with delisted stocks. Keep the record of what dropped out, compare the shares before and after per cell, and generate more for the thin cells until the planned shares are restored. If a cell cannot be filled, because nearly all of its hints fail, the teacher is not able to do that task. Then either a person writes these hints or the topic is excluded, in writing.</p>
+
+<h3>The log of rejects</h3>
+<p>Every rejected example gets a line. Nothing is deleted.</p>
+<pre><code>{"id": "q0412-h2", "family": "put-call-parity-01", "topic": "derivatives",
+ "stage": "judge", "reason": "reveals", "judge": "judge-v3",
+ "text": "Subtract the present value of the strike, 95.12, from ...",
+ "note": "correct, but does the tested step for the student"}</code></pre>
+<p>The log answers questions that cannot be answered from the clean set:</p>
+<ul>
+<li><strong>Where is the teacher weak?</strong> Rejects by topic and reason. A reason that dominates one cell is a systematic error, which is the dangerous kind.</li>
+<li><strong>Is the filter wrong?</strong> Read 30 rejects as well as 30 accepted examples. The share of good ones among the rejects gives an estimate of what $1-a$ costs, and in which cells.</li>
+<li><strong>What has changed?</strong> After a new judge prompt, both versions can be run on the same old candidates.</li>
+<li><strong>What is a near miss?</strong> A correct hint that says one sentence too much is the most instructive kind of negative example. SFT cannot use it, since this loss knows only "imitate". The next module can use negatives, although there the rejected replies are mainly drawn from the tuned model itself, for reasons given in <a href="#/m/agt-preference/learn/2">the lesson on DPO</a>.</li>
+</ul>
+
+<h3>Near-duplicates</h3>
+<p>Two examples that differ only in the numbers are, for the loss, one example with weight two. That has two costs. <strong>Inside the training set</strong> the weights are no longer those that were planned: a family with 30 variants speaks 30 times. It also makes the set look larger than it is. <strong>Between the training set and the other three</strong> it makes the measurement worthless, as <a href="#/m/agt-finetune/learn/0">the lesson on the task</a> showed.</p>
+<p>The first protection is not an algorithm. Families are defined when the questions are made, and every variant inherits its label. The search for similar texts is the second line, for duplicates that nobody planned, such as a teacher that invents the same bond twice. A simple measure is the <strong>Jaccard similarity</strong> of the sets of all runs of three consecutive words: the size of the intersection divided by the size of the union. The one addition needed here is to replace every number by a placeholder before comparing.</p>
+<div class="ex"><p><strong>Our own computation on four questions.</strong> The reference is "A bond has modified duration 6 and convexity 50. Yields fall by 1 percentage point. Estimate the percentage price change."</p>
+<table>
+<thead><tr><th>Compared with</th><th>As written</th><th>Numbers masked</th></tr></thead>
+<tbody>
+<tr><td>the same text with duration 4.5, convexity 32, and a fall "by 0.5 percentage points"</td><td>0.24</td><td><strong>0.71</strong></td></tr>
+<tr><td>"Yields drop by 80 basis points. Using duration 7 and convexity 64, what is the approximate return on the bond?"</td><td>0.00</td><td>0.09</td></tr>
+<tr><td>"A bond has a modified duration of 6 and convexity of 50. Explain why its price falls less than duration predicts when yields rise."</td><td>0.05</td><td>0.05</td></tr>
+</tbody>
+</table>
+<p>Masking finds the first pair, which plain comparison would let through. It does not find the second, which is the <em>same exercise in other words</em>, so the same family. Word overlap sees wording, not the method of solution. An embedding model brings paraphrases closer together, and will also bring together pairs like the third one, where the topic is the same and the task is not.</p></div>
+<p>So: masked word overlap to remove copies automatically, embeddings to produce a list of suspicious pairs across the sets, and a person to decide on those. With 2,000 examples there are about two million pairs, which a computer compares directly. The hashing methods of the short lesson are needed for millions of documents, not here.</p>
+
+<h3>How many examples?</h3>
+<p>The starting guess for this project is 500 to 2,000 good examples. It is a <strong>guess, not a rule from a source</strong>, and it should not be quoted as one. What the literature offers is evidence about what the number depends on.</p>
+<h4>The three ablations of LIMA (§5)</h4>
+<p>The authors fine-tuned a 7B model on differently built sets, drew five replies per test prompt and had a language model grade helpfulness from 1 to 6.</p>
+<table>
+<thead><tr><th>Question</th><th>Comparison, 2,000 examples each</th><th>Mean grade (Figure 5)</th></tr></thead>
+<tbody>
+<tr><td>Diversity</td><td>filtered Stack Exchange (varied questions) against wikiHow (good answers, all "how to")</td><td>3.83 against 3.49</td></tr>
+<tr><td>Quality</td><td>filtered against unfiltered Stack Exchange</td><td>3.83 against 3.33</td></tr>
+<tr><td>Quantity</td><td>filtered Stack Exchange from 2,000 to 32,000 examples (Figure 6)</td><td>flat</td></tr>
+</tbody>
+</table>
+<p>The reading of the authors is that variety of prompts and quality of replies improve the result, and quantity alone may not. A footnote adds that 1,000 examples were possible at this model size, but at least 2,000 made the results more stable. How far does this carry? The diversity comparison changes the source as well as the variety, which the paper says itself. The grade is given by one automatic judge for general helpfulness, not for a strict task. "Flat" was observed when doubling examples of <em>one</em> source. And a similar study for coding agents, described in <a href="#/m/agt-optimization-data/learn/2">an earlier lesson</a>, found that four times the data beat every selection rule. The two are compatible. For a habit that the model can nearly show already, a few varied examples are enough. For a skill, more helps for longer.</p>
+<p>A second remark of the paper is useful to us. The authors found that adding just six examples with structural requirements visibly improved replies to such requests, including kinds that were not among the six (Appendix E; shown on examples, not measured on a benchmark). It costs little to add a few examples for each special case one knows about: the student's attempt is already correct, the question is incomplete, the student simply demands the answer.</p>
+<p>So the order of spending is: fill the empty cells, then repair the bad ones, and only then add more of the same.</p>
+
+<h3>Lab: the learning curve</h3>
+<p>Whether more data would help is answered by an experiment. Nothing here has been run on the target card; the training setup comes from <a href="#/m/agt-finetune/learn/3">the lesson on LoRA and memory</a>.</p>
+<p><strong>What to run.</strong> Four training sets of 125, 250, 500 and 1,000 examples, all else equal, each scored on dev with the fixed decoding settings.</p>
+<pre><code>import random
+
+random.seed(11)
+fams = sorted({ex["meta"]["family"] for ex in train})
+random.shuffle(fams)                          # order of families, fixed once
+rank = {f: i for i, f in enumerate(fams)}
+seen, rounds = {}, []
+for ex in train:                              # first one example of every family,
+    f = ex["meta"]["family"]                  # then a second one, and so on
+    seen[f] = seen.get(f, 0) + 1
+    rounds.append((seen[f], rank[f], ex))
+order = [ex for _, _, ex in sorted(rounds, key=lambda r: r[:2])]
+subsets = {n: order[:n] for n in (125, 250, 500, 1000)}</code></pre>
+<ul>
+<li><strong>The sets are nested</strong>: the 250 contain the 125. Otherwise the curve also shows the luck of four different draws.</li>
+<li><strong>Families first.</strong> The small sets take one example from as many families as possible. This makes them as varied as they can be, and it means that the step from 500 to 1,000 may add variants and not families. Print the number of families next to each size. If it stops growing, the curve measures duplicates.</li>
+<li><strong>Check the shares of the topics</strong> in each subset. With 125 examples a rare topic may be missing by chance.</li>
+</ul>
+<p><strong>Epochs or steps?</strong> "All else equal" hides a choice. With three epochs and an effective batch of 8, 125 examples give about 47 optimizer steps and 1,000 examples give 375. The larger set then wins partly because it was trained longer. With 375 steps for all, the 125 examples are seen 24 times and memorized. Neither is neutral. The main curve here uses equal epochs, since that is how one would really train, plus one control run: 125 examples for 375 steps. If the control is as good as the run with 1,000 examples, the curve was about steps and not about data.</p>
+<p><strong>What to predict, on paper, before the first run:</strong> the score at 125 examples compared with the prompted baseline; the gain from each doubling; whether the leak rate or the usefulness improves first; the cell of the grid that stays worst.</p>
+<p><strong>What to measure:</strong> the score and its three parts, the loss on held-out replies, the mean length of the replies, and the score by topic.</p>
+<h4>How much of the curve is noise?</h4>
+<p>Dev has 100 items. A pass rate near 50% has a standard error of 5 points. Two models scored on the same items differ with a standard error of $\sqrt{0.30/100}=5.5$ points if they disagree on 30% of the items, so differences below about 11 points are not significant. The steps we expect are of the order of 2 to 6 points.</p>
+<div class="ex"><p><strong>Our own simulation</strong> (no model, 20,000 repetitions, seed 1). Assume that the true pass rates are 40, 46, 50 and 52%. Each repetition scores all four on the same 100 items, where any two of neighboring quality disagree on about 30%. The measured curve rises at every step in only 30% of the repetitions. The largest set comes out strictly best in 56%. In 39% the 500 examples look at least as good as the 1,000.</p></div>
+<!--fig agt-finetune-3-curve-->
+<p><strong>The picture.</strong> The heavy line is the assumed truth. The four thin ones are four repetitions of the same experiment. Two of them dip at 500 examples, and the other two are flat at the end. Each would invite a different story.</p>
+<p>So do not read the points, read the <strong>slope</strong>. Let $u=\log_2(n/125)=0,1,2,3$ and fit a line by least squares. The slope $\hat s$ is the gain per doubling and is a weighted sum of the four scores with weights $(-1.5,-0.5,0.5,1.5)/5$. If the part of the noise that belongs to one run has variance $0.15/100$ (half of $0.30/100$, because a difference contains it twice), the slope has the standard error</p>
+$$\mathrm{SE}(\hat s)=\sqrt{\frac{0.15/100}{(-1.5)^2+(-0.5)^2+0.5^2+1.5^2}}=\frac{3.87\ \text{points}}{\sqrt5}=1.7\ \text{points per doubling}.$$
+<p>The part of the noise that all four runs share, that these 100 items are easy or hard, moves the line up or down and leaves the slope alone. In the simulated case the true slope is 4.0 points per doubling and the simulation gives the same standard error, 1.7. A slope below zero occurred in 1% of the repetitions. Four points that cannot be ranked still show a trend. The formula leaves out the randomness of training. If the budget allows, a second seed for each size measures that and reduces it.</p>
+<h4>How to read the result</h4>
+<table>
+<thead><tr><th>What you see</th><th>Likely meaning</th><th>Next step</th></tr></thead>
+<tbody>
+<tr><td>clear slope, no sign of bending</td><td>data are the limit</td><td>double the set, new families first</td></tr>
+<tr><td>rises, then flat, score still low</td><td>the data teach the wrong thing, or the model cannot do it</td><td>read 30 failures, compare with the examples of that cell</td></tr>
+<tr><td>flat from the start, at the level of the prompted model</td><td>nothing was learned, or nothing was left to learn</td><td>check labels and template as in the previous lesson before buying data</td></tr>
+<tr><td>flat overall, some topics rise and others fall</td><td>the shares of the cells are wrong</td><td>rebalance; no new total needed</td></tr>
+<tr><td>the leak rate falls and usefulness falls too</td><td>the examples are too cautious</td><td>look for vague hints among the accepted ones</td></tr>
+</tbody>
+</table>
+<p>The last row is the characteristic failure of this project. A leak is easy to see, and that a hint says nothing is easy to overlook. A filter that is strict on one side and lenient on the other produces a set of polite, empty hints, and SFT copies it faithfully.</p>
+<p>For the decision itself, continue the line by one doubling and subtract something for the bend. If the slope is 4 points and the last step was smaller, going from 1,000 to 2,000 examples is worth perhaps 1 to 3 points. Compare this with the hours of checking another 1,350 raw candidates, and with the 12 points for which the test was planned.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The examples are the specification: format, length, tone and exceptions are learned from what they have in common.</li>
+<li>Plan a grid of topic, kind of question and kind of attempt. Recompute keys in code. Use a teacher only if its license or terms allow training on its outputs, and note the date.</li>
+<li>An unrestricted model sampled at temperature 1 is bad exactly as often as its labels, $e(x)$. Greedy decoding gives 0 or 1, decided at each step by the most common next token and not by the majority of good replies.</li>
+<li>Scattered errors are diluted. Errors concentrated in one topic are learned. Count errors by cell.</li>
+<li>A filter leaves $b'=bf/(bf+(1-b)a)$ bad examples and shifts the set toward easy questions. Keep a log of rejects and restore the planned shares.</li>
+<li>Label families when questions are made. Mask numbers before comparing texts. Word overlap does not find the same exercise in other words.</li>
+<li>In LIMA's ablations variety and quality helped and quantity from one source did not. The guess of 500 to 2,000 examples is only a starting point.</li>
+<li>Decide on more data with nested subsets and the slope per doubling. With 100 dev items the slope is known to about 1.7 points, and single steps cannot be read.</li>
+</ul>

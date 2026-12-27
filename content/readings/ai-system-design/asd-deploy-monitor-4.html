@@ -1,0 +1,180 @@
+<p>This lesson follows the section on drift in chapter 16 (Data Quality) of Kästner, <a href="https://mlip-cmu.github.io/book/16-data-quality.html">Machine Learning in Production</a>. The statistics come from Lipton, Wang &amp; Smola (2018) on label shift, Rabanser, Günnemann &amp; Lipton (2019) on detecting shift, Gretton et al. (2012) on the kernel two-sample test, and Podkopaev &amp; Ramdas (2022) on tracking the risk of a deployed model. The provider, its students and all its numbers are invented.</p>
+
+<h3>Four things that can move</h3>
+<p>The at-risk flag was trained on past cohorts. For each student and week it has features $x$ (activity, practice accuracy, mock scores) and later an outcome $y$, with $y=1$ for a student who fails or drops out. Write $p_s$ for the distribution in the training cohorts (the source) and $p_t$ for the current cohort (the target). A joint distribution can be factored in two ways:</p>
+$$p(x,y)=p(x)\,p(y\mid x)=p(y)\,p(x\mid y).$$
+<p>Drift is a change in $p(x,y)$. Its useful names say which factor moved and, more to the point, which factor stayed.</p>
+<div class="thm"><p><strong>Definition (kinds of drift).</strong></p>
+<ul>
+<li><strong>Data drift</strong> (covariate shift): $p(x)$ changes and $p(y\mid x)$ stays.</li>
+<li><strong>Label shift</strong> (prior shift): $p(y)$ changes and $p(x\mid y)$ stays.</li>
+<li><strong>Concept drift</strong>: $p(y\mid x)$ changes. The same record now means something else.</li>
+<li><strong>Schema drift</strong>: the recording of $x$ changes. The students are the same; the numbers that describe them are not.</li>
+</ul></div>
+<p>Kästner's chapter treats data, concept and schema drift. Label shift comes from the statistics literature and is added here because it is one of only two cases that can be repaired without new labels.</p>
+<table>
+<thead><tr><th>Event at the provider</th><th>Kind</th><th>Visible in the inputs?</th><th>Repair</th></tr></thead>
+<tbody>
+<tr><td>An app release logs practice time in seconds instead of minutes</td><td>Schema</td><td>Yes, as a jump on one day</td><td>Fix the source and recompute. No statistics.</td></tr>
+<tr><td>A partner sends more students who work full-time and practice less; at equal practice their risk is the usual one</td><td>Data</td><td>Yes</td><td>Often none; otherwise reweight, or collect more such cases</td></tr>
+<tr><td>A hard exam season: more students are in trouble, and students in trouble look as they always did</td><td>Label</td><td>Yes, through $p(x)$</td><td>Estimate the new rate, correct the probabilities</td></tr>
+<tr><td>The syllabus drops two topics, so good practice accuracy on them stops helping</td><td>Concept</td><td>No</td><td>New labels</td></tr>
+</tbody>
+</table>
+<p>Two remarks prevent common mistakes. First, data drift does not by itself make a model wrong. If the model had learned $p(y\mid x)$ correctly everywhere, it would stay correct for every new mix of students. It fails in practice because it learned the relation well only where it had data. Its average accuracy can also move without any new error, because the new mix contains more hard cases. Second, the names describe a model of the change, not a fact in the data. A real intake change usually moves several factors at once.</p>
+<p>One more source of change is the product itself. Once tutors help flagged students, the outcome at a given $x$ improves, which is concept drift made by the system. That case is the subject of <a href="#/m/asd-deploy-monitor/learn/3">Why deployed models fail, and feedback loops</a>.</p>
+
+<h3>Rule out schema drift first</h3>
+<p>A broken feed and a changed population can produce the same alarm. They need opposite reactions: a model retrained on seconds recorded as minutes has learned the bug. So the first question after any alarm is about the pipeline, and it has a cheap answer.</p>
+<ul>
+<li><strong>Shape in time.</strong> Populations change over weeks. A step between Tuesday and Wednesday is a release, a vendor change or a failed job.</li>
+<li><strong>Shape across the data.</strong> A bug follows technical lines: one app version, one device type, one import job. A population change follows human lines: a partner, a country, a program.</li>
+<li><strong>Exact factors.</strong> A median that moves by a factor of 60, 100 or 1.6 is a unit.</li>
+</ul>
+<p>A schema check catches a changed type or a missing column. It cannot catch a change of meaning, such as "session" now ending after ten idle minutes and not thirty. For that, the only defenses are release notes that reach the people who own the model, and the distribution checks below. Schemas and checks at the source are covered in <a href="#/m/asd-deploy-monitor/learn/5">Data quality</a>.</p>
+
+<h3>Compared with what?</h3>
+<p>Every drift number compares a current window with a reference window, and the choice of reference decides what the number means. The training data answer "is the model being used outside what it learned?" The previous weeks answer "did something break?" For a course, neither is right alone, because students in week 3 never look like students in week 10. A comparison of this week with the whole training set mostly rediscovers the calendar.</p>
+<p>For the flag, use the same course week of earlier cohorts as the reference for slow change, and last week's value of the same statistic for breaks. Fix the length of the window by what it must catch. A one-day window sees a broken release quickly and reacts to every weekend. A four-week window is calm and reports a break a month late. Two windows with different jobs are better than one compromise.</p>
+
+<h3>PSI: a ranking, not a test</h3>
+<p>The population stability index is the most common drift score. Cut the feature into $B$ bins on the reference window. Let $e_b$ be the reference share and $a_b$ the current share of bin $b$. Then</p>
+$$\mathrm{PSI}=\sum_{b=1}^{B}(a_b-e_b)\ln\frac{a_b}{e_b}=\mathrm{KL}(a\,\|\,e)+\mathrm{KL}(e\,\|\,a).$$
+<p>Every term is nonnegative, since both factors have the same sign. The score is infinite if a bin is empty in one window, so implementations merge bins or add a small count, and the result then depends on that choice.</p>
+<div class="ex"><p><strong>One feature by hand.</strong> Weekly practice minutes, four bins that hold 25% each in the reference. The current shares are 18%, 22%, 28% and 32%. The four terms are $0.0230$, $0.0038$, $0.0034$ and $0.0173$, so $\mathrm{PSI}=0.048$. Almost all of it comes from the two outer bins: fewer students with little practice, more with a lot.</p></div>
+<p>A rule of thumb calls values under 0.1 stable and values over 0.25 a major change. The rule ignores the size of the windows. How large is PSI when nothing changed? Suppose both windows are samples from the same distribution with bin probabilities $p_b$, of sizes $n$ and $m$. For small differences $\ln(a_b/e_b)\approx(a_b-e_b)/p_b$, and $a_b-e_b$ has variance $p_b(1-p_b)(1/n+1/m)$. Hence</p>
+$$\mathbb E[\mathrm{PSI}]\approx\sum_b\frac{p_b(1-p_b)}{p_b}\Bigl(\frac1n+\frac1m\Bigr)=(B-1)\Bigl(\frac1n+\frac1m\Bigr).$$
+<p>With ten bins and 3,000 students in each window this is $9\cdot 2/3000=0.006$. With 200 in each window it is $0.09$: the average value under no change sits just below the line for "changed". In a simulation, 37% of such comparisons passed 0.1. A provider that computes PSI per partner, with a few hundred students each, will find drift everywhere.</p>
+<!--fig asd-deploy-monitor-4-psi-->
+<p>So use PSI to rank: which five of our forty features moved most, with the noise level $(B-1)(1/n+1/m)$ printed next to them. The ranking tells a person where to look. A fixed threshold across features, windows and segments of different sizes has no meaning.</p>
+
+<h3>Two-sample tests, and what they answer</h3>
+<p>A two-sample test asks whether two windows could come from the same distribution. Three are enough for this system.</p>
+<ul>
+<li><strong>Kolmogorov–Smirnov</strong>, for one continuous feature: the largest vertical distance between the two empirical distribution functions.</li>
+<li><strong>Maximum mean discrepancy (MMD)</strong>, for many features or for text embeddings. With a kernel $k(x,x')$ that measures similarity,</li>
+</ul>
+$$\mathrm{MMD}^2=\mathbb E\,k(x,x')+\mathbb E\,k(z,z')-2\,\mathbb E\,k(x,z),\qquad x,x'\sim p_s,\quad z,z'\sim p_t.$$
+<p>In words: are records more similar to others in their own window than to records in the other window? Replacing the expectations by averages over distinct pairs gives an unbiased estimate, which may come out slightly negative when nothing changed. Gretton et al. set the width of the Gaussian kernel to the median distance between points, and call it a heuristic. The threshold can be found by shuffling: permute the window labels many times and recompute.</p>
+<ul>
+<li><strong>A domain classifier</strong>: train a classifier to tell old records from new ones and test it on held-out records. If it does no better than chance, it found no difference. If it does better, its most important features say what moved.</li>
+</ul>
+<p>Rabanser et al. compared such methods on image data with artificial shifts. Testing the softmax outputs of the already trained label classifier, one output at a time with a Bonferroni correction, was the best method overall, even for shifts that were not label shift. Separate tests on each reduced dimension did about as well as one multivariate test. The domain classifier was weak with 100 samples or fewer and caught up with more. The lesson for the flag is convenient: test the distribution of the predicted risk first. It is one number per student, and it weighs every feature by how much the model uses it. These are results on two image benchmarks, so treat them as a sensible default and not as a law.</p>
+<p>Two limits matter more than the choice of test.</p>
+<p><strong>A test measures evidence of a difference, not its size or harm.</strong> With enough rows any harmless difference is significant. With 200 rows a harmful one may not be. Always report the size of the change next to the p-value.</p>
+<p><strong>The rows are not independent.</strong> Eight weekly rows of one student are far from eight independent rows. We simulated 300 students per window with eight rows each, a within-student correlation of 0.6 and no change at all. The usual Kolmogorov–Smirnov test at 5% rejected in about 40% of the runs. With independent rows it rejected in 5%. The repair is to use one row per student, or to permute whole students and not rows.</p>
+<div class="ex"><p><strong>Counting alarms.</strong> The flag has 40 features. Each is tested weekly at 5% over a 36-week course, and nothing ever changes. By linearity of expectation there are $40\cdot0.05=2$ false alarms a week and 72 in the course, whatever the dependence between features. If the tests were independent, the chance of at least one alarm in a week would be $1-0.95^{40}=0.87$. A Bonferroni level of $0.05/40$ brings the weekly chance of any false alarm to at most 5% under any dependence. Over 36 weeks that still allows up to $1.8$ false alarms on average.</p></div>
+<p>Control over a family of tests, and the less strict false discovery rate, are proved in <a href="#/m/hds-mult/learn/1">FWER and FDR</a>. For a ranking that a person reads on Monday, no correction is needed. For anything that interrupts a person, it is.</p>
+
+<h3>Covariate shift: reweighting, and when it breaks</h3>
+<p>Suppose the diagnosis is data drift: a new partner sends students with less practice, and at equal practice the risk is unchanged. No outcomes exist yet. How good is the flag for the new mix? The old cohorts have outcomes. If each old student counts as often as such students now occur, the old data answer the question.</p>
+<div class="thm"><p><strong>Proposition (importance weighting).</strong> Let $p_t(y\mid x)=p_s(y\mid x)$, and suppose that $p_s(x)\gt0$ wherever $p_t(x)\gt0$. Put $w(x)=p_t(x)/p_s(x)$. Then for every loss $\ell(x,y)$ with $\mathbb E_t|\ell|\lt\infty$,</p>
+$$\mathbb E_s[w(x)\,\ell(x,y)]=\mathbb E_t[\ell(x,y)].$$
+</div>
+<p><em>Proof.</em> Write the left side as an integral over the source and use the two assumptions in turn:</p>
+$$\int p_s(x)\,\frac{p_t(x)}{p_s(x)}\int \ell(x,y)\,p_s(y\mid x)\,dy\,dx=\int_{\{p_s\gt0\}} p_t(x)\int\ell(x,y)\,p_t(y\mid x)\,dy\,dx=\mathbb E_t[\ell].$$
+<p>The first equality cancels $p_s(x)$, which is allowed where it is positive, and replaces $p_s(y\mid x)$ by $p_t(y\mid x)$. The last holds because the region with $p_s(x)=0$ has target probability zero by the support condition. $\blacksquare$</p>
+<p>Without the support condition the integral silently loses the part of the target that the source never contained. If no earlier student ever enrolled in a new evening program, no weight can say how the flag works there. Nothing in the output warns you: the estimate is a perfectly ordinary number about the other programs.</p>
+<p>The weights need not come from two density estimates. Train a domain classifier on $n_s$ old and $n_t$ new records and let $g(x)$ be its probability of "new". By Bayes' rule $g/(1-g)=n_t\,p_t(x)/(n_s\,p_s(x))$, so $w(x)=\frac{n_s}{n_t}\,\frac{g(x)}{1-g(x)}$. The classifier must be calibrated, and its errors are largest exactly where weights are large.</p>
+<h4>The price is sample size</h4>
+<p>Weights are paid for in variance. Condition on the weights, and let the losses be independent with variance $\sigma^2$ that does not depend on the weight. The weighted mean $\sum w_i\ell_i/\sum w_i$ then has variance $\sigma^2\sum w_i^2/(\sum w_i)^2$, which is the variance of a plain mean of</p>
+$$n_{\mathrm{eff}}=\frac{(\sum_i w_i)^2}{\sum_i w_i^2}$$
+<p>observations. By the law of large numbers $n_{\mathrm{eff}}/n\to(\mathbb E_s w)^2/\mathbb E_s w^2=1/\mathbb E_s w^2$, since $\mathbb E_s w=1$.</p>
+<div class="thm"><p><strong>Proposition (Gaussian mean shift).</strong> If $p_s=\mathcal N(0,1)$ and $p_t=\mathcal N(\mu,1)$, then $\mathbb E_s w^2=e^{\mu^2}$, so in the large-sample limit $n_{\mathrm{eff}}=n\,e^{-\mu^2}$.</p></div>
+<p><em>Proof.</em> $\mathbb E_s w^2=\int p_t(x)^2/p_s(x)\,dx$. The exponent of the integrand is</p>
+$$-(x-\mu)^2+\tfrac12x^2=-\tfrac12x^2+2\mu x-\mu^2=-\tfrac12(x-2\mu)^2+\mu^2,$$
+<p>and the constant in front is $1/\sqrt{2\pi}$. The integral of the normal density with mean $2\mu$ is one, which leaves $e^{\mu^2}$. $\blacksquare$</p>
+<!--fig asd-deploy-monitor-4-weights-->
+<table>
+<thead><tr><th>Shift $\mu$ in standard deviations</th><th>0.5</th><th>1</th><th>1.5</th><th>2</th></tr></thead>
+<tbody><tr><td>$n_{\mathrm{eff}}/n$</td><td>0.78</td><td>0.37</td><td>0.11</td><td>0.018</td></tr></tbody>
+</table>
+<p>Small shifts in many features add up. For $d$ independent features each shifted by $\mu$, the second moments multiply and $n_{\mathrm{eff}}=n\,e^{-d\mu^2}$. Twenty features with a shift of only $0.3$ leave $e^{-1.8}=17\%$ of the data. So weight on the few features that explain the change of intake, not on all forty.</p>
+<p>The computed $n_{\mathrm{eff}}$ flatters. It is estimated from the same weights, and the rare huge weights that would sink it are the ones missing from the sample. With $n=1000$ and $\mu=2$ the formula gives 18, while the median computed value in our simulation was about 53. With $\mu=3$ the formula gives $0.12$ of one observation, and the computed value was still about 12. Read a small $n_{\mathrm{eff}}$ as "stop", and a moderate one with suspicion.</p>
+<p>The same weights extend prediction intervals to a shifted population, at the same price. That is done in <a href="#/m/hds-conf/learn/3">When the distribution moves: weights and adaptive levels</a>.</p>
+
+<h3>Label shift: reading the new rate off the flags</h3>
+<p>Now the other repairable case. More students are in trouble this season, and students in trouble look as before. The flag is a fixed function of $x$. Let $\hat y$ be its output, in one of $K$ classes, and define the confusion matrix by columns, $C_{ij}=p_s(\hat y=i\mid y=j)$. Let $\pi_t$ be the vector of class rates in the target and $\mu_t$ the vector of output rates there, $(\mu_t)_i=p_t(\hat y=i)$.</p>
+<div class="thm"><p><strong>Proposition (Lipton, Wang &amp; Smola).</strong> Under label shift $\mu_t=C\,\pi_t$. If $C$ is invertible, $\pi_t=C^{-1}\mu_t$.</p></div>
+<p><em>Proof.</em> The output depends on $y$ only through $x$, and $p_t(x\mid y)=p_s(x\mid y)$. Hence $p_t(\hat y=i\mid y=j)=\sum_{x:\hat y(x)=i}p_s(x\mid j)=C_{ij}$ (an integral for continuous $x$). The law of total probability gives $p_t(\hat y=i)=\sum_jC_{ij}\,(\pi_t)_j$. $\blacksquare$</p>
+<p>The classifier may be weak and badly calibrated. It only has to respond differently to the classes, which is what invertible means. With two classes the system reduces to one line. If the flag catches a share $\mathrm{TPR}$ of the students who will fail and wrongly flags a share $\mathrm{FPR}$ of the others, a flagged share $q$ implies</p>
+$$\pi_t=\frac{q-\mathrm{FPR}}{\mathrm{TPR}-\mathrm{FPR}}.$$
+<p>Each probability can then be corrected. By Bayes' rule, with an unchanged $p(x\mid y)$,</p>
+$$p_t(y\mid x)\;\propto\;\frac{\pi_t(y)}{\pi_s(y)}\,p_s(y\mid x).$$
+<div class="ex"><p><strong>An easier season.</strong> In past cohorts 20% failed, with $\mathrm{TPR}=0.60$ and $\mathrm{FPR}=0.05$, so 16% were flagged. This season the flag marks 12% of 800 students.</p>
+<ul>
+<li>Estimated failure rate: $(0.12-0.05)/0.55=0.127$.</li>
+<li>Standard error from the flags alone: $\sqrt{0.12\cdot0.88/800}/0.55=0.021$, so roughly 8.6% to 16.8%. The division by $\mathrm{TPR}-\mathrm{FPR}$ nearly doubles the noise. Errors in the two rates come on top.</li>
+<li>Factors: $0.127/0.20=0.636$ for failing and $0.873/0.80=1.091$ for passing.</li>
+<li>A student with a score of $0.50$ is corrected to $0.318/(0.318+0.545)=0.37$, and one with $0.30$ to $0.20$. The order of students does not change. Thresholds and calibrated statements do.</li>
+</ul></div>
+
+<h3>The same data, two diagnoses, two answers</h3>
+<p>Which repair is right? The unlabeled data cannot say. This is the most important limit in the lesson, and one small example shows it.</p>
+<div class="ex"><p><strong>One feature with two values.</strong> In past cohorts 25% of students had low activity. Of these 50% failed; of the active ones 10% failed. The overall failure rate was $0.125+0.075=0.20$. In the new cohort 40% have low activity.</p>
+<ul>
+<li><strong>If this is data drift</strong>, risk given activity is unchanged: $0.40\cdot0.5+0.60\cdot0.1=0.26$.</li>
+<li><strong>If this is label shift</strong>, activity given outcome is unchanged. From the past, $P(\text{low}\mid\text{fail})=0.125/0.20=0.625$ and $P(\text{low}\mid\text{pass})=0.125/0.80=0.156$. Then $\pi_t=(0.40-0.156)/(0.625-0.156)=0.52$.</li>
+</ul>
+<p>The same 40% means a failure rate of 26% or of 52%. The number of tutors to hire depends on an assumption that these data cannot test.</p></div>
+<p>So the choice rests on how the data arise. Did something change who enrolls, with low activity as a cause of failing? Then the first reading is plausible. Did something make more students struggle, with low activity as a symptom of struggling? Then the second. Often it is some of both, and an honest report gives the two numbers as a range.</p>
+<p>A partial check exists when the model gives more output levels than classes. Use three risk bands and past data: students who fail fall into high, medium and low with shares $(0.50,0.30,0.20)$, those who pass with $(0.05,0.15,0.80)$. Under label shift one unknown rate must explain all three band shares. Suppose the new shares are $(0.14,0.30,0.56)$. The high band says $\pi_t=(0.14-0.05)/0.45=0.20$. The medium band says $(0.30-0.15)/0.15=1.0$. No single rate fits, so this is not label shift alone. If the bands had agreed, label shift would have survived one check. That is not a proof.</p>
+
+<h3>Concept drift: only labels can tell</h3>
+<p>If $p(y\mid x)$ changes and $p(x)$ does not, every method above reports silence, correctly. The syllabus change is the standard case. It cannot be found by watching inputs, but it can be <em>known</em>: somebody at the exam board announced it. A calendar of planned changes (syllabus, grading, prices, app releases) is a better detector of concept drift than any statistic without labels.</p>
+<p>For the rest, labels must come sooner than the final exam. Early proxies help: a mock exam in week 6, thirty days without a login. A proxy can drift too, so its relation to the final outcome must be checked on each finished cohort.</p>
+<div class="ex"><p><strong>How many early labels?</strong> The share of wrong flags was 15% and a rise to 25% would matter. Draw 101 students at random, give them a mock exam under the new syllabus, and raise the alarm if more than 21 flags are wrong. If nothing changed, this happens with probability $0.043$. If the rate is 25%, it happens with probability $0.80$ (exact binomial). About a hundred labels settle a question that a million unlabeled rows cannot.</p></div>
+<p>Labels often arrive in a trickle, and somebody will look every week. Repeated looks at a fixed-size test inflate its false alarms. Podkopaev &amp; Ramdas give a version made for looking, which also asks the right question. The null hypothesis is not "nothing changed" but "the risk has not risen by more than a tolerance":</p>
+$$H_0:\;R_t(f)\le R_s(f)+\varepsilon.$$
+<p>Take an upper confidence bound $U$ for the source risk that fails with probability at most $\alpha/2$. Take a <em>confidence sequence</em> for the target risk: lower bounds $L_1,L_2,\dots$ that are <em>all</em> valid at once with probability at least $1-\alpha/2$. Raise the alarm the first time $L_n\gt U+\varepsilon$. Under $H_0$ an alarm requires that $U\lt R_s$ or that some $L_n\gt R_t$, because otherwise $L_n\le R_t\le R_s+\varepsilon\le U+\varepsilon$. By the union bound the probability of ever raising a false alarm is at most $\alpha$, however often one looks. The method needs a bounded loss, true labels (late ones are fine) and independent cases. Harmless drift does not trigger it. The betting idea behind such bounds is in <a href="#/m/hds-mult/learn/3">E-values and optional continuation</a>.</p>
+
+<h3>Drift in the study assistant</h3>
+<p>The assistant receives text, so there are no bins to compare. Three measures replace them.</p>
+<ul>
+<li><strong>What students ask.</strong> Turn questions into embedding vectors and run MMD or a domain classifier between windows. Then read twenty questions that the classifier finds most typical of the new window. In exam week the shift is real, expected and harmless.</li>
+<li><strong>What the sources say.</strong> The course notes are part of the input. An edited chapter changes the right answer to an old question. That is concept drift with a known date: the date of the edit.</li>
+<li><strong>What the model does.</strong> A hosted model can change behind the same name. No student changed, so no input statistic moves. A fixed set of questions, run daily against the model, isolates this cause. The measures are in <a href="#/m/asd-inference-arch/learn/6">Monitoring, observability and pipeline orchestration</a>.</li>
+</ul>
+
+<h3>What to do when something moved</h3>
+<p>The usual advice, retrain on recent data, is right only for some rows of this table. An automatic retrain on every alarm is wrong for most.</p>
+<table>
+<thead><tr><th>Question, in this order</th><th>If yes</th></tr></thead>
+<tbody>
+<tr><td>1. Is it a step, along technical lines?</td><td>Schema drift. Stop using the feature, fix the source, recompute the affected scores.</td></tr>
+<tr><td>2. Was it expected from the calendar?</td><td>Correct the reference window. No alarm next time.</td></tr>
+<tr><td>3. Did the predicted risk move, or the share flagged?</td><td>If not, note it and go on. The model does not use what changed, or uses it little.</td></tr>
+<tr><td>4. Is there new territory, with students unlike any past ones?</td><td>Say that the flag is untested there. Let tutors review these students without it, and collect outcomes.</td></tr>
+<tr><td>5. Is one factor plausibly fixed?</td><td>Reweight (data drift) or correct the rate (label shift). Report the assumption and $n_{\mathrm{eff}}$ or the standard error.</td></tr>
+<tr><td>6. Do early labels show more errors than the tolerance?</td><td>Concept drift. Retrain once enough new labels exist; until then widen the group that tutors see.</td></tr>
+</tbody>
+</table>
+<p>How often to retrain without any alarm is a separate question of cost, answered in <a href="#/m/asd-deploy-monitor/learn/10">Updating models</a>.</p>
+<p>At a few thousand students, one weekly report with a ranked list and two charts is enough. A platform that watches hundreds of models needs automatic thresholds per model and a false-discovery budget. The provider needs a named person who reads the report.</p>
+
+<h3>For the design document</h3>
+<p>Write a drift section with four parts: the reference, the measures, the known changes, and who does what. A filled-in example for the flag, with invented numbers:</p>
+<table>
+<thead><tr><th>Item</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td>Reference</td><td>Same course week, last three cohorts; last week's values for breaks. One row per student.</td></tr>
+<tr><td>Main measure</td><td>Distribution of predicted risk and share flagged, weekly, overall and by partner. Kolmogorov–Smirnov at 1% per week, by student.</td></tr>
+<tr><td>Ranking for diagnosis</td><td>PSI of all 40 features, ten bins, with the no-change level printed. Nobody is alerted by it.</td></tr>
+<tr><td>Early labels</td><td>Mock exam in week 6 for 101 randomly drawn students; more than 21 wrong flags opens a review.</td></tr>
+<tr><td>Known changes</td><td>New syllabus on 1 September: features on topics 4 and 9 lose their meaning. New partner from week 5.</td></tr>
+<tr><td>Correction allowed</td><td>Reweighting on program and hours worked only, reported if $n_{\mathrm{eff}}$ is at least 200. Two failure rates, one per assumption.</td></tr>
+<tr><td>Not allowed</td><td>Automatic retraining on a drift alarm.</td></tr>
+<tr><td>Owner</td><td>The analyst, every Monday, 20 minutes. Data engineer for rows 1 and 2 of the decision table.</td></tr>
+</tbody>
+</table>
+
+<h3>Summary</h3>
+<ul>
+<li>Name the factor that moved and the one that stayed. Data drift keeps $p(y\mid x)$, label shift keeps $p(x\mid y)$, concept drift keeps nothing useful, schema drift is a bug.</li>
+<li>Check for schema drift first. Never retrain on it.</li>
+<li>PSI ranks features. Its average under no change is about $(B-1)(1/n+1/m)$, which is $0.09$ for ten bins and two windows of 200.</li>
+<li>Tests detect differences, not harm. Repeated rows of one student break them, and 40 tests at 5% give two false alarms per run on average.</li>
+<li>Importance weighting is unbiased if $p(y\mid x)$ is fixed and the source covers the target. A mean shift of $\mu$ leaves $n\,e^{-\mu^2}$ observations.</li>
+<li>Under label shift $\mu_t=C\pi_t$, so the share flagged reveals the new rate. The same data read as data drift can give half that rate.</li>
+<li>Concept drift needs labels or a calendar. A hundred random early labels are worth more than any amount of unlabeled data.</li>
+</ul>

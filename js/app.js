@@ -515,18 +515,31 @@
   /* ---------- teach it back ---------- */
   function paneTeach(pane, u) {
     const st = Store.load(), text = st.teach[u.id] || "";
-    const ideas = u.isMaterial ? u.outline.map(o => o.title) : (u.lessons.flatMap(l => [l.title].concat((l.html || l.focus || "").match(/<h3[^>]*>(.*?)<\/h3>/g) || []).map(h => strip(h))).concat(u.cheatsheet.map(c => c.term)));
+    // Lesson titles, the headings of lessons written here (an overview's fixed headings such as "Watch for" are not ideas), cheatsheet terms.
+    const FIXED = /^(watch for|predict before you read|leave with|equity-qr angle|outline|key ideas|running case|summary|for the design document)\b/i;
+    const ideasOf = ls => ls.flatMap(l => [l.title].concat(((l.html || "").match(/<h3[^>]*>(.*?)<\/h3>/g) || []).map(strip).filter(h => !FIXED.test(h))));
+    const ideas = [...new Set(u.isMaterial ? u.outline.map(o => o.title) : ideasOf(u.lessons).concat(u.cheatsheet.map(c => c.term)))];
     pane.innerHTML = `
       <p class="lede">Explain <b>${esc(u.title)}</b> to a junior quant researcher in about 300 words, without looking at the lesson. Gaps you cannot explain are gaps you do not understand yet.</p>
       <label class="notes big">Your explanation<textarea id="teach" rows="12" placeholder="Start from the problem it solves, then the mechanism, then when it breaks.">${esc(text)}</textarea></label>
       <p class="meta" id="wc"></p>
+      <p class="meta" id="teachMsg" role="status" hidden>Write your explanation in the box first; Claude reviews what you wrote.</p>
       <div class="row"><button class="btn primary" type="button" id="review">Ask Claude to find the gaps</button><button class="btn" type="button" id="check">Show the idea checklist</button></div>
       <div id="checklist" hidden><h4>Did you cover…</h4><ul class="checks">${ideas.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
     const wc = () => { const n = ($("#teach").value.trim().match(/\S+/g) || []).length; $("#wc").textContent = n + " words"; };
     wc();
     $("#teach").addEventListener("input", e => { st.teach[u.id] = e.target.value; Store.save(); wc(); });
     $("#check").addEventListener("click", () => { $("#checklist").hidden = false; });
-    $("#review").addEventListener("click", e => { if (!$("#teach").value.trim()) { const b = e.currentTarget, t = b.textContent; b.textContent = "Write your explanation first"; setTimeout(() => { b.textContent = t; }, 1800); return; } askClaude(`You are a demanding senior quant researcher reviewing a junior colleague's understanding.\nTopic: "${u.title}".\nKey ideas the explanation should cover: ${ideas.join("; ")}.\n\nHere is my explanation:\n"""\n${$("#teach").value}\n"""\n\n1) List every statement that is wrong or imprecise, and why.\n2) List important ideas that are missing.\n3) Ask me three probing questions that would expose whether I really understand it. Do not give the answers.`, "Review my explanation: what is wrong, what is missing, and three probing questions.", e.currentTarget); });
+    $("#teach").addEventListener("input", () => { $("#teachMsg").hidden = true; });
+    $("#review").addEventListener("click", e => {
+      const mine = $("#teach").value.trim();
+      if (!mine) { $("#teachMsg").hidden = false; $("#teach").focus(); return; }
+      const done = u.isMaterial ? [] : u.lessons.filter(l => st.lessons[l.id]), part = done.length > 0 && done.length < u.lessons.length;
+      const scope = u.isMaterial ? "" : part
+        ? `\nI have studied only these lessons so far: ${done.map(l => l.title).join("; ")}. Look for missing ideas in these lessons only; name the lessons I have not studied in one line at most.`
+        : "";
+      askClaude(`You are a demanding senior quant researcher reviewing a junior colleague's understanding.\nTopic: "${u.title}"${u.isMaterial ? "" : ` (module id ${u.id})`}. Check my explanation against what the lessons in this folder say, not only against the list below.\nIdeas in the topic: ${ideas.join("; ").slice(0, 3000)}.${scope}\n\nMy explanation, between the lines:\n---\n${mine}\n---\n\n1) List every statement that is wrong or imprecise, and why. Quote my words. If a statement is right, do not pad the list with it.\n2) List the important ideas that are missing, the most important first, at most six.\n3) Ask me three probing questions that would expose whether I really understand it. Do not give the answers; I will answer them here next, and then you mark my answers.\nWrite the whole reply in the language of my explanation${/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(mine) ? " (Vietnamese; keep technical terms in English)" : ""}.`, "Review my explanation: what is wrong, what is missing, and three probing questions.", e.currentTarget);
+    });
   }
 
   /* ---------- flashcards and review sessions ---------- */

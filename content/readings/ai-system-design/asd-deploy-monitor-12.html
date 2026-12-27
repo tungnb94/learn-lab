@@ -1,0 +1,150 @@
+<p>This lesson covers the first half of chapter 19 of Kästner's <a href="https://mlip-cmu.github.io/book/19-testing-and-experimenting-in-production.html"><em>Machine Learning in Production</em></a> (measuring success and model quality with telemetry) and the measurement part of <a href="https://mlip-cmu.github.io/book/05-setting-and-measuring-goals.html">chapter 5</a>. It adds three sources the book does not use in this place: Lakkaraju et al. (2017) on <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5958915/">selective labels</a>, Shankar et al. (2024), <a href="https://arxiv.org/abs/2404.12272"><em>Who Validates the Validators?</em></a>, and the practitioners' guide <a href="https://applied-llms.org/">applied-llms.org</a>. The proofs and all numbers about the course provider are ours; the provider and its data are invented.</p>
+
+<h3>Three things you could be measuring</h3>
+<p>The provider runs an at-risk flag for students and an LLM study assistant. Somebody asks: "is it working?" The question has three different answers, and chapter 19 separates them.</p>
+<ul>
+<li><strong>System success.</strong> Do students stay, finish and pass? This is what the provider wants. It is easy to count and almost impossible to attribute: a better pass rate has many causes.</li>
+<li><strong>Feature success.</strong> Do students use the assistant again after the first try? Do tutors open the list of flagged students? These numbers belong to one component and move within days. They say that a feature is used, not that it is right.</li>
+<li><strong>Model quality.</strong> Was this answer correct? Would this student have failed? This is the hardest to observe, because production gives inputs and outputs but rarely the truth.</li>
+</ul>
+<p>Production has one advantage over any test set. Its inputs are by definition the ones that matter, they are recent, and they did not exist when the model was trained, so they cannot have leaked into training. The whole difficulty has moved to the label. This lesson is about getting labels, and about what may be concluded from the labels you happen to get.</p>
+<h4>Write a measure in three parts</h4>
+<p>Chapter 5 asks for three items whenever a number will be used in a decision: the <strong>measure</strong> (what quantity), the <strong>data collection</strong> (which events, from whom, sampled how) and the <strong>operationalization</strong> (how the events become the number). The test is whether an outsider could recompute it.</p>
+<div class="ex"><p><strong>From a wish to a measure.</strong> "The assistant is accurate" becomes:</p>
+<ul>
+<li><em>Measure.</em> The share of answers given to students in a calendar week that contain a factual or mathematical error, or that contradict the course material.</li>
+<li><em>Data collection.</em> Every Monday, a random sample of last week's answers is drawn with recorded probabilities, stripped of names, and shown with the question and the retrieved passages to a subject tutor who does not know which version wrote the answer.</li>
+<li><em>Operationalization.</em> The tutor marks error or no error by a written rubric. The weekly number is the weighted estimate derived below, with its interval.</li>
+</ul></div>
+<p>Two properties of a measure need different cures. Lack of <em>precision</em> is noise: repeat the measurement and it changes. More data reduces it, and you can see it in the interval. Lack of <em>accuracy</em> is a systematic error, for example counting only answers somebody complained about. It survives any amount of data and shows no symptom. Most of this lesson concerns the second kind.</p>
+
+<h3>Telemetry is designed, not found</h3>
+<p><strong>Telemetry</strong> is the data a running system records about itself and its use. Chapter 19 lists recurring ways to turn it into evidence on correctness. Here they are for the provider's systems, with what each cannot tell.</p>
+<table>
+<thead><tr><th>Pattern</th><th>At the provider</th><th>Delay</th><th>What it cannot tell</th></tr></thead>
+<tbody>
+<tr><td>Wait and see</td><td>Exam results against the flag</td><td>Months</td><td>What would have happened without the tutor's help</td></tr>
+<tr><td>Label a sample</td><td>A tutor grades sampled answers</td><td>Days</td><td>Rare errors, unless the sample is large</td></tr>
+<tr><td>Ask the user</td><td>"Did this help?" after some answers</td><td>Seconds</td><td>Correctness: a student who is wrong may be satisfied</td></tr>
+<tr><td>Let users complain</td><td>A "report this answer" button</td><td>Hours</td><td>Anything about answers nobody reported</td></tr>
+<tr><td>Record corrections</td><td>A tutor edits a drafted reply</td><td>Hours</td><td>Whether an unedited reply was read</td></tr>
+<tr><td>Observe reactions</td><td>The student asks the same thing again</td><td>Minutes</td><td>Why: the answer may be wrong, or only hard</td></tr>
+<tr><td>Shadow execution</td><td>The flag is computed and shown to nobody; the tutors work as before</td><td>Months</td><td>The effect of showing it</td></tr>
+</tbody>
+</table>
+<p>The patterns trade off accuracy, reliability, cost and delay, so a system uses two or three: one that is fast and rough, one that is slow and trusted, and a regular check that they agree.</p>
+<p>The interface decides which patterns are possible. If tutors receive the flags as an email attachment, nothing comes back. If the list is a page where a tutor marks "contacted", "already known" or "not needed", with one click each, the provider learns which flags were acted on. That record turns out to be indispensable in the section on treated outcomes. The same holds for the assistant: an answer that shows its source passage can be checked and reported by the student; one without a source can only be believed. Decide the telemetry while you design the screen.</p>
+<p>Two limits apply. Logs of a study assistant contain what students write about themselves, so what is recorded, for how long and who may read it is a design decision with its own lesson, <a href="#/m/asd-infra-people/learn/8">Privacy of student data</a>. And at a few thousand users volume is no problem: store every request. Sampling at collection time matters at a scale of millions of requests a day.</p>
+
+<h3>Labels arrive late, and not in random order</h3>
+<p>The <strong>label lag</strong> is the time from a prediction to its label. For the assistant it is as long as you take to review. For the flag it is the rest of the term. The lag has an obvious cost, late news, and a less obvious one: the labels that arrive first are not a random part of all labels.</p>
+<div class="ex"><p><strong>Judging the term in week 8 (invented numbers).</strong> 1,000 students start. By the end, 60 will have withdrawn before week 8, 100 will fail the exam and 840 will pass. Counting withdrawals as failures, the bad outcome rate is 16%.</p>
+<ul>
+<li>In week 8 the only final labels are the 60 withdrawals. "Use the rows that have a label" gives a failure rate of $60/60=100\%$.</li>
+<li>"Treat no label as a pass" gives $60/1000=6\%$.</li>
+<li>Neither is near 16%, and more students would not help.</li>
+</ul></div>
+<p>The cure is to fix the horizon. Define a label that is known for everybody after the same time, and evaluate only predictions old enough to have it. "Did the student withdraw, or stop all activity for 14 days, within 30 days of the prediction?" is known for every prediction once 30 days have passed. In week 8 you evaluate the predictions made up to 30 days earlier, all of them. The price is that this label is a <strong>proxy</strong>. Its relation to the exam result must be checked on past terms and again each time real results arrive.</p>
+
+<h3>Complaints say nothing about the answers nobody complained about</h3>
+<p>The cheapest review process reads what students report. It is worth doing: each report is a probable bug. It is not a measurement of quality, and this can be proved.</p>
+<p>Let $Y=1$ if an answer is wrong and $R=1$ if it is reviewed. Only reviewed answers have a known $Y$. The data determine two numbers, the review rate $r=\Pr(R=1)$ and the error rate among reviewed answers $e_1=\Pr(Y=1\mid R=1)$. The target is $\theta=\Pr(Y=1)$.</p>
+<div class="thm"><p><strong>Proposition (what reviewed answers identify).</strong> Without an assumption on how answers get reviewed, the data imply exactly</p>
+$$r\,e_1\ \le\ \theta\ \le\ r\,e_1+(1-r),$$
+<p>and every value in this interval is compatible with the same data, however many answers are reviewed.</p></div>
+<p><em>Proof.</em> Let $e_0=\Pr(Y=1\mid R=0)$ be the error rate of the answers nobody reviewed. By total probability $\theta=r\,e_1+(1-r)\,e_0$, and $e_0\in[0,1]$ gives the interval. Conversely, take any $\theta$ in the interval and set $e_0=(\theta-re_1)/(1-r)$, which lies in $[0,1]$. The distribution with $\Pr(R=1)=r$ and these two conditional error rates has overall error rate $\theta$. It gives the observable pair, $R$ and $Y$ when $R=1$, the same distribution as any other choice of $e_0$. So no function of the data, at any sample size, can tell two values of $\theta$ in the interval apart. $\blacksquare$</p>
+<div class="ex"><p><strong>One week of the assistant.</strong> 4,000 answers, 60 reported, and the tutor confirms 45 of the 60 as wrong. So $r=0.015$ and $e_1=0.75$. The error rate is at least $45/4000=1.1\%$ and at most $(45+3940)/4000=99.6\%$. That is all the reports say.</p></div>
+<p>It is tempting to keep the count of reports as a trend. The number of confirmed reports is roughly $N\theta c$, where $N$ is the number of answers and $c$ the probability that a wrong answer is noticed and reported. The trend in reports is the trend in $\theta$ only if $c$ stays the same. It often does not. A more fluent model makes errors harder to notice, so $c$ falls while $\theta$ rises. Students who stopped trusting the assistant also stop reporting. Moving the button changes $c$ in a day. The book allows complaint rates for comparing two models or following a trend; the condition to check is a constant $c$, and a change of model is exactly the moment when it is doubtful.</p>
+
+<h3>A random audit repairs it</h3>
+<p>The bounds collapse once every answer has a known, positive chance of being reviewed. Let the week's answers be $i=1,\dots,N$ with errors $y_i\in\{0,1\}$, and treat the $y_i$ as fixed numbers. Randomness enters only through our own draw. Answer $i$ is reviewed with probability $\pi_i$, and $R_i\in\{0,1\}$ says whether it was.</p>
+<div class="thm"><p><strong>Theorem (Horvitz–Thompson).</strong> Suppose $\pi_i\gt0$ for every $i$, the $\pi_i$ are known, and a review reveals the true $y_i$. Then</p>
+$$\hat\theta=\frac1N\sum_{i=1}^{N}\frac{R_i\,y_i}{\pi_i}$$
+<p>is unbiased for $\theta=\frac1N\sum_iy_i$. If the draws are also independent across answers, $\operatorname{Var}(\hat\theta)=\dfrac1{N^2}\displaystyle\sum_{i=1}^N\frac{1-\pi_i}{\pi_i}\,y_i^2$.</p></div>
+<p><em>Proof.</em> $\mathbb E[R_i]=\pi_i$, so $\mathbb E[R_iy_i/\pi_i]=y_i$, and summing gives $\mathbb E\hat\theta=\theta$. No independence is used. For the variance, $\operatorname{Var}(R_i)=\pi_i(1-\pi_i)$, so each term contributes $y_i^2\,\pi_i(1-\pi_i)/\pi_i^2=y_i^2(1-\pi_i)/\pi_i$, and independent terms add. $\blacksquare$</p>
+<p>In words: a reviewed answer that had a 5% chance of being drawn stands for 20 answers. The probabilities may depend on anything known before the review, such as a complaint, the topic or a judge model's suspicion. What is not allowed is a probability of zero, or one that nobody wrote down. If a tutor "picks a few interesting ones", $\pi_i$ is unknown and the theorem is lost.</p>
+<div class="ex"><p><strong>The same week, with an audit.</strong> Review all 60 reported answers ($\pi=1$) and a simple random sample of 200 of the other 3,940 ($\pi=200/3940$, so each stands for $19.7$). The tutor finds 45 errors in the first group and 8 in the second.</p>
+<ul>
+<li>Estimated wrong answers: $45+8\times19.7=202.6$, an error rate of $202.6/4000=5.1\%$.</li>
+<li>For a simple random sample the standard error comes from the usual formula. With $\hat p=8/200=0.04$ it is $3940\sqrt{\tfrac{0.04\cdot0.96}{199}\left(1-\tfrac{200}{3940}\right)}=53.3$ answers, or $1.3$ points. The reported group adds none, because all of it was read.</li>
+<li>The 95% interval is about $2.5\%$ to $7.7\%$, against $1.1\%$ to $99.6\%$ before.</li>
+<li>Pooling the two groups without weights gives $53/260=20\%$, four times too high. It is a common number on dashboards.</li>
+</ul>
+<p>Also note who reported: 45 of about 203 wrong answers, so roughly one in four or five wrong answers was noticed by a student. That is an estimate of $c$, and worth following by itself.</p></div>
+<h4>Spending the reading hours well</h4>
+<p>Suppose a cheap signal splits the answers into groups $h$ of size $N_h$, for instance a judge model that marks some as suspicious. If group $h$ has error rate $p_h$ and you read $n_h$ of it, the variance of the weighted estimate is, ignoring the finite-population factor, $\frac1{N^2}\sum_hN_h^2S_h^2/n_h$ with $S_h=\sqrt{p_h(1-p_h)}$. By the Cauchy–Schwarz inequality $\left(\sum_hN_hS_h\right)^2\le\left(\sum_hN_h^2S_h^2/n_h\right)\left(\sum_hn_h\right)$, with equality when $n_h\propto N_hS_h$. So for a fixed total, read in proportion to $N_hS_h$: more where there are many answers and where the verdict is uncertain.</p>
+<div class="ex"><p><strong>A judge as a pointer.</strong> A judge marks 400 of the 4,000 answers as suspicious. Among those 30% are wrong, among the other 3,600 it is 1.5%, so $\theta=4.35\%$. With 200 reviews, $N_hS_h$ is $400\cdot0.458=183$ and $3600\cdot0.122=438$, which gives 59 reviews in the first group and 141 in the second. The standard error is $1.10$ points. A simple random sample needs about 345 reviews for that. The judge does not have to be right for the estimate to be unbiased. It only decides where to look, and a bad judge merely saves nothing.</p></div>
+<p>A second use of the judge is as a <em>baseline</em> that the audit corrects. Let $g_i$ be the judge's verdict on every answer. The average of $g_i$ over all answers plus the average of $y_i-g_i$ over a simple random audit is unbiased for $\theta$, because the audit average estimates exactly the judge's mean error. Its variance is governed by $\operatorname{Var}(y-g)$ instead of $\operatorname{Var}(y)$. If the judge misses errors on 1.5% of answers and raises a false alarm on 1%, then $\operatorname{Var}(y-g)=0.025-0.005^2\approx0.025$, against $0.0475$ for a 5% error rate: about half the reading for the same precision.</p>
+
+<h3>How many answers to read</h3>
+<p>Two questions fix the size. To <em>estimate</em> a rate $p$ within $\pm d$ at 95% confidence, a simple random sample needs $n\approx1.96^2\,p(1-p)/d^2$. For $p=5\%$ that is 456 answers for $\pm2$ points and 203 for $\pm3$. The size of the population hardly matters while $n$ is a small part of it: a provider with a thousand times the traffic reads the same number.</p>
+<p>To <em>exclude</em> a rare and serious error, for example an answer that gives away a live exam question, you hope to see none.</p>
+<div class="thm"><p><strong>Result (rule of three).</strong> If $n$ independent random answers contain no serious error, then with 95% confidence the rate of serious errors is at most $1-0.05^{1/n}\le3/n$.</p></div>
+<p><em>Proof.</em> The probability of seeing none is $(1-p)^n$. The rates not rejected at level 5% are those with $(1-p)^n\ge0.05$, that is $p\le1-0.05^{1/n}$. Write $0.05^{1/n}=e^{-a/n}$ with $a=\ln20=2.996$. As $1-e^{-x}\le x$, the bound is at most $2.996/n\lt3/n$. $\blacksquare$</p>
+<div class="ex"><p><strong>What a clean sample is worth.</strong> 100 clean answers allow a serious-error rate of up to 3%. At 4,000 answers a week that is still up to 120 a week. Excluding 1% takes 299 clean answers. Read the other way: if the true rate is 1%, a sample of 100 shows nothing with probability $0.99^{100}=37\%$. For rare and severe errors random reading is the wrong tool on its own. Use automatic checks on every answer (does it contain a live exam item?) and use reading to check the check.</p></div>
+<p>At three minutes per answer, 100 answers a week are five hours of a tutor's time. What does that buy as an alarm? Suppose the error rate is normally 4% and doubles to 8%. An alarm at 9 or more errors in 100 fires falsely in 1.9% of normal weeks and catches the doubling in only 41% of bad weeks. Pooling four weeks, an alarm at 25 or more in 400 has the same false-alarm rate and catches it 92% of the time. So a small team should use the weekly reading to find <em>kinds</em> of errors and the four-week total to follow the <em>rate</em>. For sudden damage it needs the fast operational alerts of <a href="#/m/asd-deploy-monitor/learn/7">Service levels, observability, incidents</a>.</p>
+<p>One caveat on all these sizes: answers are assumed independent. Ten answers from one conversation share their question and their mistakes. Sample one answer per conversation, or use the design effect derived in <a href="#/m/asd-deploy-monitor/learn/11">Experiments in production</a>.</p>
+<!--fig asd-deploy-monitor-12-audit-->
+
+<h3>Reading traces, and trusting a judge</h3>
+<p>A <strong>trace</strong> is the full record of one request: the student's question, the system prompt version, the retrieved passages with their identifiers, every tool call and its result, the model that answered, the answer, latency, tokens and cost. A final answer shows that something went wrong. The trace shows where. "Wrong formula" may be a retrieval failure (the right page was not fetched), a generation failure (it was fetched and ignored) or a content failure (the course page itself is wrong). The three have different owners.</p>
+<p>The authors of applied-llms.org recommend looking at samples of inputs and outputs every day and turning each new kind of failure into an automatic check at once. A working routine for a small team:</p>
+<ol>
+<li>Read 50 random traces without a rubric. Write one free sentence about the first thing that went wrong in each, or "fine".</li>
+<li>Group the sentences into five to eight categories and count. The counts say what to fix first.</li>
+<li>Write the rubric from the categories. Give each one a passing and a failing example.</li>
+<li>Label a fresh random sample by the rubric. Two people label the same 50 and compare.</li>
+<li>Automate what can be automated: code for what code can check, a judge model for the rest.</li>
+</ol>
+<p>Why not write the rubric first? Shankar and colleagues observed nine practitioners who graded LLM outputs to build automatic evaluators. The participants needed criteria to grade, but grading changed their criteria: they added new ones when they met new kinds of bad output, and they reinterpreted old ones to fit what the model did. The paper calls this <strong>criteria drift</strong>. It has a practical consequence. The first labels were made under a different standard from the last ones. When the rubric changes, give it a new version number and grade the early items again, or a trend in your chart may be a trend in the graders.</p>
+<p>The same paper's title question applies to the judge model. It is a classifier with its own error rates, and its verdicts need validation against people on your data. <a href="#/m/asd-fm-eval/learn/4">AI as a judge</a> covers its biases and <a href="#/m/agt-evaluation/learn/2">LLM-as-judge and evaluation infrastructure</a> derives how a judge's false-positive and true-positive rates distort a score and how to correct it. What production adds is that this calibration ages. New topics, a new assistant model or a new judge model change the judge's error rates. The weekly random audit serves here as well: each audited answer also has a judge verdict, so the comparison is refreshed for free.</p>
+
+<h3>The outcome of a flagged student is a treated outcome</h3>
+<p>For the flag, truth arrives by itself at the end of term. It arrives altered. A flagged student got a call from a tutor, and the call was meant to prevent the failure that would have proved the flag right.</p>
+<p>Write $Y(0)$ for the student's outcome without help and $Y(1)$ with help, 1 meaning failure. The model predicts $Y(0)$. For flagged students who are helped we see $Y(1)$, for the others $Y(0)$. Suppose help cuts any risk $p$ to $(1-\tau)p$.</p>
+<div class="ex"><p><strong>A good flag that looks bad.</strong> 200 students are flagged, each with a 40% risk of failing if left alone. Help cuts risk by $\tau=30\%$.</p>
+<ul>
+<li>Expected failures without help: 80. With help: 56. The program prevents 24.</li>
+<li>The report at the end of term says that 56 of 200 flagged students failed, a precision of 28%. The model's true precision for $Y(0)$ is 40%.</li>
+<li>The better the tutors, the worse the flag looks. With $\tau=100\%$ its measured precision is zero.</li>
+<li>Rankings break as well. A helped student with risk $0.40$ now fails with probability $0.28$, less often than an unflagged student with risk $0.34$. Measures of ranking, such as the area under the ROC curve, fall although the model has not changed.</li>
+</ul></div>
+<p><strong>The picture.</strong> Plot the observed failure rate against the predicted risk. Below the flag threshold a calibrated model follows the diagonal. At the threshold the observed rate drops by the factor $1-\tau$ and continues below the diagonal. An analyst who does not know about the tutors reads the drop as overconfidence at high risk and "recalibrates" the model, and next term those students are no longer flagged. The dynamics of that mistake are worked out in <a href="#/m/asd-deploy-monitor/learn/3">Why deployed models fail, and feedback loops</a>.</p>
+<!--fig asd-deploy-monitor-12-treated-->
+<p>Lakkaraju and colleagues describe a close relative, the <strong>selective labels problem</strong>. A judge decides whether to release a defendant before trial. Whether the defendant would fail to appear is observed only for those released, so the past decisions determine which cases have labels at all. Their medical example is nearly ours: if the treatment works, the outcome without treatment is seen only for patients the doctor left untreated. In our notation, $Y(0)$ is missing for every helped student. It is also missing in a way that depends on things the data do not contain, because a tutor who hears a student's voice knows more than the model.</p>
+<p>What can be done, from strongest to weakest:</p>
+<ol>
+<li><strong>A random holdout.</strong> Among flagged students, choose a small random part who get the ordinary support instead of the extra call. Their outcomes estimate $Y(0)$ without bias, and the comparison also gives $\tau$. The cost is precision. With 200 flagged a term and 40 held out, the difference between 40% and 28% has a standard error of $\sqrt{0.24/40+0.2016/160}=8.5$ points, so it takes about four pooled terms to detect it with 80% power. Whether withholding is acceptable is discussed in <a href="#/m/asd-deploy-monitor/learn/11">Experiments in production</a>. If tutors cannot reach everyone anyway, a lottery among flagged students costs nobody anything.</li>
+<li><strong>A silent period.</strong> Before launch, compute the flag for one term and show it to no one. This is the shadow pattern, and it is the last time that clean labels are free.</li>
+<li><strong>Different decision makers.</strong> Lakkaraju et al. use the fact that some judges release more people than others. If cases reach the judges as if at random, the decisions of the most lenient one contain labels for most cases. The model can then be compared with a stricter judge by letting it withdraw releases from the lenient judge's list, the riskiest first, until it releases as few as the stricter judge. Failures are counted against all of the lenient judge's cases. Their name for this is <em>contraction</em>. At the provider it would need several tutors with similar students and different habits of intervening, which is rare in a small team.</li>
+<li><strong>An honest label.</strong> If none of this is possible, record who was contacted, when and how, report outcomes separately for helped and unhelped students, and write "outcome under current support" on the chart. Do not call it the precision of the model.</li>
+</ol>
+<p>Students who were <em>not</em> flagged are not treated by the flag, so failures among them are clean evidence of misses, as long as tutors do not find some of them by other means. The count of missed failures is therefore the most trustworthy outcome number the provider has. Recall still needs the number of flagged students who would have failed, and this requires $\tau$.</p>
+
+<h3>For the design document</h3>
+<p>Write one table of measures. Each row has the measure, the way labels are obtained, the sampling probability, the delay, the owner and the decision it can change. A row that cannot change a decision is deleted. The provider's version:</p>
+<table>
+<thead><tr><th>Measure</th><th>Labels and sampling</th><th>Delay</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td>Wrong answers, share of all answers</td><td>All reports, plus 100 random other answers a week, one per conversation; weighted estimate; four-week total</td><td>1 week; 4 for the rate</td><td>25 or more errors among the 400 random answers: stop changes and investigate</td></tr>
+<tr><td>Live exam item in an answer</td><td>Automatic check on every answer; the checker itself is tested on planted cases</td><td>Seconds</td><td>Block the answer, tell the content owner</td></tr>
+<tr><td>Share of wrong answers that students report</td><td>Reports divided by the audit estimate</td><td>4 weeks</td><td>If it falls, do not trust the report trend</td></tr>
+<tr><td>Agreement of judge and tutor</td><td>The audited answers</td><td>4 weeks</td><td>Recalibrate or replace the judge</td></tr>
+<tr><td>Inactive 14 days within 30 days of the prediction</td><td>Every student, predictions at least 30 days old</td><td>30 days</td><td>Early warning about the flag; checked against exam results each term</td></tr>
+<tr><td>Failures among unflagged students</td><td>Everyone, exam results</td><td>1 term</td><td>Threshold and features</td></tr>
+<tr><td>Failure with and without extra help</td><td>Flagged students beyond tutor capacity, chosen by lottery</td><td>4 terms</td><td>Whether the program works; the only valid precision</td></tr>
+</tbody>
+</table>
+<p>Below the table, one sentence of warning for whoever reads the dashboard: "The failure rate of flagged students is measured after help and is not the model's precision."</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Separate system success, feature success and model quality. Define each measure by quantity, data collection and calculation.</li>
+<li>Telemetry follows from the interface. Combine a fast rough signal with a slow trusted one.</li>
+<li>Early labels are not random labels. Use a fixed horizon and evaluate only predictions old enough to have reached it.</li>
+<li>Reviewed complaints bound the error rate only between $re_1$ and $re_1+1-r$. A complaint trend is a quality trend only if the chance of reporting an error stays constant.</li>
+<li>With known positive sampling probabilities, weighting by $1/\pi_i$ gives an unbiased error rate. A judge can direct the sampling or serve as a baseline without having to be right.</li>
+<li>For $\pm2$ points at a 5% error rate read about 456 answers. No serious error in $n$ answers excludes only rates above $3/n$.</li>
+<li>Read traces before writing the rubric, version the rubric, and grade again when it changes.</li>
+<li>Outcomes of flagged students are treated outcomes. Only a random holdout or a silent period shows the model's precision.</li>
+</ul>

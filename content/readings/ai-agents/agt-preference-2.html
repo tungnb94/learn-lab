@@ -1,0 +1,160 @@
+<p>This lesson draws on Lambert, <em>Reinforcement Learning from Human Feedback</em> (<a href="https://arxiv.org/abs/2504.12501">arXiv 2504.12501v7</a>), chapter 6, §9.3 and chapters 14 and 15; Stiennon et al. (2020), <em>Learning to summarize from human feedback</em> (<a href="https://arxiv.org/abs/2009.01325">arXiv 2009.01325</a>), §4.3 and Appendices C.6 and G.3; Ouyang et al. (2022), the InstructGPT paper (<a href="https://arxiv.org/abs/2203.02155">arXiv 2203.02155</a>), §3.5 and Appendix C.4; and Gao, Schulman and Hilton (2022), <em>Scaling Laws for Reward Model Overoptimization</em> (<a href="https://arxiv.org/abs/2210.10760">arXiv 2210.10760</a>). The papers state the KL of best-of-$n$ and the curves of over-optimization without proof or peak formulas; the derivations are given here. The optimum of the KL-penalized objective comes from <a href="#/m/rlt-pg/learn/4">the lesson on natural policy gradient</a>. The model problem near the end is ours, and its results are marked "Our own run".</p>
+<p><strong>Notation.</strong> $x$ is a prompt, $y$ a reply, $\pi_{\mathrm{ref}}(y\mid x)$ the fine-tuned model we start from, $\pi$ any other policy, $r(x,y)$ a reward. $\mathrm{KL}(p\,\|\,q)=\sum_yp(y)\log\frac{p(y)}{q(y)}$ with natural logarithms, so the unit is the nat. Most formulas are for one fixed prompt; for a data set, average over prompts.</p>
+
+<h3>Start from the leak filter</h3>
+<p>The simplest improvement of the tutor uses no training. Draw a hint, test whether it reveals the answer, and if it does, draw again. This was one of the baselines in <a href="#/m/agt-finetune/learn/0">the lesson on the task and the bar</a>. It is worth asking what it does to the distribution of replies.</p>
+<p>Let $p$ be the probability that a draw passes. Resampling until one passes gives $\pi_{\mathrm{ref}}$ conditioned on passing: $\pi(y\mid x)=\pi_{\mathrm{ref}}(y\mid x)/p$ for passing replies and 0 for others. So</p>
+$$\mathrm{KL}(\pi\,\|\,\pi_{\mathrm{ref}})=\sum_{y\text{ passes}}\pi(y\mid x)\log\frac1p=\log\frac1p.\tag{1}$$
+<p>If 70% of the drafts are clean this is $0.357$ nats, a small change. Among clean replies the relative probabilities are exactly those of the original model. The filter removes something and adds nothing: it never makes a vague hint better.</p>
+<p>To also prefer good hints, replace the yes-or-no test by a score and keep the best of $n$ drafts. That is <strong>best-of-$n$</strong>: draw $y_1,\dots,y_n$ independently from $\pi_{\mathrm{ref}}(\cdot\mid x)$ and return the one with the largest $r(x,y_i)$. The model is unchanged. What changes is the distribution of what the student sees, which we call $\pi_n$. This lesson compares three ways of using a reward, by how far each moves away from $\pi_{\mathrm{ref}}$ and by what it gets for that.</p>
+<p>How often the <em>selected</em> reply is right when the scorer makes mistakes is worked out in <a href="#/m/agt-self-improving/learn/1">the lesson on verifiers</a>. Here the question is the distance.</p>
+
+<h3>What best-of-n costs in KL (Stiennon et al. 2020, App. G.3)</h3>
+<div class="thm"><p><strong>Result (KL of best-of-$n$).</strong> For every reward and every $\pi_{\mathrm{ref}}$,</p>
+$$\mathrm{KL}(\pi_n\,\|\,\pi_{\mathrm{ref}})\ \le\ \log n-\frac{n-1}n,\tag{2}$$
+<p>with equality if the score of a random reply has a continuous distribution, so that ties have probability zero. In case of a tie the winner is drawn at random among the tied drafts, or is the first of them, which gives the same distribution.</p></div>
+<p><em>Proof.</em> <em>Continuous scores.</em> Let $F$ be the distribution function of $r(x,y)$ for $y\sim\pi_{\mathrm{ref}}$, and $U(y)=F(r(x,y))$, the rank of a reply on a scale from 0 to 1. For a random draft $U$ is uniform on $[0,1]$. A given reply $y$ is returned if it is one of the $n$ drafts and the other $n-1$ have smaller rank. Hence</p>
+$$\frac{\pi_n(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}=n\,U(y)^{n-1}.\tag{3}$$
+<p>(This is a ratio of densities, the discrete case follows.) The rank of the returned reply is the maximum of $n$ uniform variables, with $\Pr(U\le u)=u^n$. Then $\Pr(-\log U\gt s)=\Pr(U\lt e^{-s})=e^{-ns}$, so $-\log U$ is exponential with mean $\frac1n$. Therefore</p>
+$$\mathrm{KL}(\pi_n\,\|\,\pi_{\mathrm{ref}})=\mathbb E_{y\sim\pi_n}\big[\log n+(n-1)\log U(y)\big]=\log n-\frac{n-1}n.$$
+<p><em>Any scores.</em> Real replies are strings, so the same reply can be drawn twice and scores can tie. Give every draft an independent uniform number $V$ and break ties by the larger $V$. Set $U(y,V)=\Pr(\text{score}\lt r(x,y))+V\cdot\Pr(\text{score}=r(x,y))$, with probabilities for one random draft. This is again uniform for a random draft, and the winner is the draft with the largest $U$. The argument above, applied to the pair $(y,V)$, gives exactly $\log n-\frac{n-1}n$ for the KL between the <em>pairs</em>. The chain rule writes the KL of the pairs as the KL of the replies plus an average of KL divergences of $V$ given $y$, which are nonnegative. So the KL of the replies alone is at most as large. $\blacksquare$</p>
+<div class="ex"><p><strong>By hand, $n=16$.</strong> $\log16-\frac{15}{16}=2.7726-0.9375=1.835$ nats, or $2.65$ bits.</p>
+<table><thead><tr><th>$n$</th><th>2</th><th>4</th><th>8</th><th>16</th><th>64</th><th>128</th><th>256</th><th>1,000</th><th>60,000</th></tr></thead><tbody>
+<tr><td>$\log n-\frac{n-1}n$</td><td>0.19</td><td>0.64</td><td>1.20</td><td>1.84</td><td>3.18</td><td>3.86</td><td>4.55</td><td>5.91</td><td>10.00</td></tr>
+</tbody></table>
+<p>Stiennon et al. list 3.9 for $n=128$ and 4.5 for $n=256$ (Table 10). The last two columns are the ranges used by Gao et al.: "6 nats" when they chose the formula and "10 nats" when they tested it.</p></div>
+<p>The number depends on neither the reward nor the model nor the length of the reply. It is a property of selecting by rank. The bound is far from tight when scores tie often. Take the leak filter as a score, 1 for clean and 0 for a leak, with $p=0.7$ and $n=4$. A clean reply comes out with probability $1-0.3^4=0.9919$, and the KL is $0.9919\log\frac{0.9919}{0.7}+0.0081\log\frac{0.0081}{0.3}=0.316$, half of the bound $0.636$. As $n$ grows the bound goes to infinity and the actual value to $\log\frac1{0.7}=0.357$, in agreement with (1).</p>
+<p>By (3), best-of-$n$ uses only the <em>order</em> of the scores. Any increasing transformation of the reward gives the same policy. The arbitrary size of the gap between a hint and a leak, a trouble in <a href="#/m/agt-preference/learn/0">the lesson on preferences</a>, does no harm here.</p>
+
+<h3>The RLHF objective and its optimum (RLHF book §15.1)</h3>
+<p>Selection costs $n$ generations for every answer, for ever. Training puts the preference into the weights. One cannot simply maximize the expected reward: the reward is learned from a limited set of replies, and the best-scoring string of all is probably not a hint. So the objective charges for the distance from the starting model:</p>
+$$J(\pi)=\mathbb E_{y\sim\pi(\cdot\mid x)}[r(x,y)]-\beta\,\mathrm{KL}\big(\pi(\cdot\mid x)\,\|\,\pi_{\mathrm{ref}}(\cdot\mid x)\big),\qquad\beta\gt0.\tag{4}$$
+<div class="thm"><p><strong>Result (the optimum and the loss from missing it).</strong> Let</p>
+$$\pi^\star(y\mid x)=\frac{\pi_{\mathrm{ref}}(y\mid x)\,e^{r(x,y)/\beta}}{Z(x)},\qquad Z(x)=\sum_y\pi_{\mathrm{ref}}(y\mid x)\,e^{r(x,y)/\beta},\tag{5}$$
+<p>and assume $Z(x)\lt\infty$, which holds for a bounded reward. Then for every policy $\pi$</p>
+$$J(\pi)=\beta\log Z(x)-\beta\,\mathrm{KL}\big(\pi(\cdot\mid x)\,\|\,\pi^\star(\cdot\mid x)\big).\tag{6}$$
+<p>So $\pi^\star$ is the unique maximizer and the maximum is $\beta\log Z(x)$.</p></div>
+<p><em>Proof.</em> This is the Gibbs identity of <a href="#/m/rlt-pg/learn/4">the lesson on natural policy gradient</a>, $\langle v,p\rangle-\mathrm{KL}(p\,\|\,q)=\log Z-\mathrm{KL}(p\,\|\,p^+)$ with $p^+\propto q\,e^{v}$ (written there with $x$ for the vector $v$, a letter that here means the prompt), for $p=\pi$, $q=\pi_{\mathrm{ref}}$ and $v=r/\beta$, multiplied by $\beta$. Directly: by (5), $r(x,y)=\beta\log\frac{\pi^\star(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}+\beta\log Z(x)$. Insert this into (4):</p>
+$$J(\pi)=\beta\log Z(x)+\beta\sum_y\pi(y\mid x)\Big[\log\frac{\pi^\star(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}-\log\frac{\pi(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}\Big]=\beta\log Z(x)-\beta\,\mathrm{KL}(\pi\,\|\,\pi^\star).$$
+<p>The divergence is nonnegative and zero only for $\pi=\pi^\star$. $\blacksquare$</p>
+<div class="ex"><p><strong>Two kinds of replies.</strong> The model gives a clean hint with probability $0.6$ and a leak with probability $0.4$. The reward is 2 for a hint and 0 for a leak. With $\beta=1$ the odds of a hint are multiplied by $e^2=7.39$: from $1.5$ to $11.08$, so $\pi^\star(\text{hint})=0.917$. Here $Z=0.6\,e^2+0.4=4.833$ and the best value is $\log Z=1.576$.</p>
+<table><thead><tr><th>$\beta$</th><th>$\pi^\star(\text{hint})$</th><th>$\mathbb E[r]$</th><th>KL to $\pi_{\mathrm{ref}}$</th><th>$J(\pi^\star)=\beta\log Z$</th></tr></thead><tbody>
+<tr><td>2</td><td>0.803</td><td>1.606</td><td>0.095</td><td>1.417</td></tr>
+<tr><td>1</td><td>0.917</td><td>1.834</td><td>0.259</td><td>1.576</td></tr>
+<tr><td>0.5</td><td>0.988</td><td>1.976</td><td>0.450</td><td>1.751</td></tr>
+<tr><td>0.25</td><td>0.9998</td><td>2.000</td><td>0.509</td><td>1.872</td></tr>
+</tbody></table>
+<p>Check (6) with the policy that never leaks, at $\beta=1$. Its KL to $\pi_{\mathrm{ref}}$ is $\log\frac1{0.6}=0.511$, so $J=2-0.511=1.489$. The shortfall is $1.576-1.489=0.086$, and $\mathrm{KL}(\pi\,\|\,\pi^\star)=\log\frac1{0.917}=0.086$.</p></div>
+<h4>What the formula says</h4>
+<ul>
+<li><strong>A shift per prompt changes nothing.</strong> Replace $r(x,y)$ by $r(x,y)+c(x)$: the factor $e^{c(x)/\beta}$ cancels in (5). The constant that comparisons cannot determine is not needed.</li>
+<li><strong>Only $r/\beta$ matters.</strong> A value of $\beta$ means nothing without the scale of the reward. InstructGPT used $\beta=0.02$ with its own reward model (App. C.4), and copying the number is pointless. When the gap between hint and leak keeps growing with training time, twice the gap acts like half the $\beta$.</li>
+<li><strong>Nothing new appears.</strong> If $\pi_{\mathrm{ref}}(y\mid x)=0$ then $\pi^\star(y\mid x)=0$. A good hint of reference probability $10^{-6}$ needs $r/\beta$ to be $13.8$ higher than for typical replies to become common. Preferences reweight what the fine-tuned model can already do, and this is why supervised fine-tuning comes first.</li>
+<li><strong>Training is a projection.</strong> By (6), maximizing $J$ over a family of networks means minimizing $\mathrm{KL}(\pi_\theta\,\|\,\pi^\star)$. This direction punishes probability where $\pi^\star$ has little, and tolerates missing some of what $\pi^\star$ covers. Loss of variety is a natural result.</li>
+<li><strong>Read backward</strong>, (5) expresses the reward through two policies, $r=\beta\log\frac{\pi^\star}{\pi_{\mathrm{ref}}}+\beta\log Z$. DPO is built on this line, in <a href="#/m/agt-preference/learn/2">a lesson of its own</a>.</li>
+</ul>
+
+<h3>Reward against distance: why the square root of KL</h3>
+<div class="thm"><p><strong>Result (the frontier).</strong> Let the reward be bounded, let $t=1/\beta$, let $\pi^\star_t$ be the optimum (5), and $\Lambda(t)=\log\mathbb E_{\pi_{\mathrm{ref}}}[e^{tr}]$.</p>
+<p>(a) No policy with KL at most $K_t=\mathrm{KL}(\pi^\star_t\,\|\,\pi_{\mathrm{ref}})$ has a higher expected reward than $\pi_t^\star$.</p>
+<p>(b) $\mathbb E_{\pi^\star_t}[r]=\Lambda'(t)$, $K_t=t\Lambda'(t)-\Lambda(t)$, and $\frac{dK_t}{dt}=t\,\mathrm{Var}_{\pi^\star_t}(r)\ge0$.</p>
+<p>(c) For small $t$, the gain in expected reward is approximately $\mathrm{sd}_{\mathrm{ref}}(r)\cdot\sqrt{2K_t}$.</p></div>
+<p><em>Proof.</em> (a) If $\mathrm{KL}(\pi\,\|\,\pi_{\mathrm{ref}})\le K_t$, then $\mathbb E_\pi[r]=J(\pi)+\beta\,\mathrm{KL}(\pi\,\|\,\pi_{\mathrm{ref}})\le J(\pi^\star_t)+\beta K_t=\mathbb E_{\pi^\star_t}[r]$. (b) Differentiating under the sum, $\Lambda'(t)=\mathbb E_{\mathrm{ref}}[re^{tr}]/\mathbb E_{\mathrm{ref}}[e^{tr}]=\mathbb E_{\pi_t^\star}[r]$, and in the same way $\Lambda''(t)=\mathrm{Var}_{\pi^\star_t}(r)$. The log-ratio of $\pi^\star_t$ to $\pi_{\mathrm{ref}}$ is $tr-\Lambda(t)$; average it to get $K_t$, and differentiate. (c) With $s^2=\mathrm{Var}_{\mathrm{ref}}(r)$, expanding at $0$ gives gain $\Lambda'(t)-\Lambda'(0)\approx ts^2$ and $K_t\approx\frac12t^2s^2$. Eliminate $t$. $\blacksquare$</p>
+<p>So the reward gained at first grows in proportion to $d=\sqrt{\mathrm{KL}}$, and that is the natural unit of distance on the horizontal axis of the plots below. Part (a) also gives best-of-$n$ something to be measured against. If scores are normal with standard deviation $s$, the reweighted distribution $\pi_t^\star$ is the normal shifted by $ts^2$, and (c) is exact. The mean of the maximum of 16 standard normals is $1.77$. At the same KL of $1.835$ the best possible gain is $\sqrt{2\cdot1.835}=1.92$. Best-of-16 reaches 92% of it, without any training.</p>
+<p>The two are also relatives in form. By (3), $\log\frac{\pi_n}{\pi_{\mathrm{ref}}}=\log n+(n-1)\log F(r)$. So best-of-$n$ <em>is</em> the optimum (5), for the reward $\beta(n-1)\log F(r(x,y))$, a bounded-above version of $r$ that depends on ranks only.</p>
+
+<h3>Optimizing with PPO (RLHF book ch. 6; Ouyang et al. 2022, §3.5)</h3>
+<p>Formula (5) cannot be sampled from directly, since $Z(x)$ sums over all replies. RLHF approaches it by gradient steps. For a network $\pi_\theta$ the gradient of (4) is a policy gradient with a modified reward:</p>
+$$\nabla_\theta J=\mathbb E_{y\sim\pi_\theta}\Big[\Big(r(x,y)-\beta\log\frac{\pi_\theta(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}\Big)\nabla_\theta\log\pi_\theta(y\mid x)\Big].\tag{7}$$
+<p>To see this, differentiate $\sum_y\pi_\theta(r-\beta\log\frac{\pi_\theta}{\pi_{\mathrm{ref}}})$. Where the derivative hits $\pi_\theta$ outside the bracket, the result is (7). Where it hits the logarithm, the result is $-\beta\sum_y\nabla_\theta\pi_\theta=0$. The log-ratio of a reply is a sum over its tokens, so the KL term can be charged token by token while the reward arrives at the end:</p>
+$$\log\frac{\pi_\theta(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}=\sum_t\log\frac{\pi_\theta(y_t\mid x,y_{\lt t})}{\pi_{\mathrm{ref}}(y_t\mid x,y_{\lt t})}.$$
+<p>One round of InstructGPT's training: take a batch of prompts; sample a reply to each from the current policy; score it with the reward model; compute the per-token penalty with the frozen starting model; estimate advantages with a value network, initialized from the reward model; take PPO steps; repeat. The derivation of PPO, its clip and the advantage estimate are in <a href="#/m/rlt-npg/learn/3">the lesson on TRPO and PPO</a>, and the version for language models in <a href="#/m/agt-self-improving/learn/3">the lesson on train-time scaling</a>.</p>
+<p><strong>Two different leashes.</strong> PPO's clip limits the step from the <em>previous</em> policy, so that old samples stay usable. The penalty in (4) limits the total distance from the <em>starting</em> policy. A hundred small, well-clipped steps can end far away. The first leash is about the reliability of the optimizer and the second about the reliability of the reward.</p>
+<p><strong>The cost.</strong> Four networks take part: policy, reference, reward model and value model. At 4 billion parameters and 16 bits each has about 8 GB of weights, 32 GB together, before gradients and activations. Adapters on a shared base and 4-bit weights reduce this. It remains the wrong first experiment for a 12 GB card, one reason why this project uses best-of-$n$ and then DPO.</p>
+<table><thead><tr><th></th><th>Best-of-$n$</th><th>Best-of-$n$, then fine-tune on the winners</th><th>RLHF with PPO</th></tr></thead><tbody>
+<tr><td>Changes the weights</td><td>no</td><td>yes</td><td>yes</td></tr>
+<tr><td>Target</td><td>$\pi_n$, exactly</td><td>$\pi_n$, by imitation</td><td>$\pi^\star$ of (5), by projection</td></tr>
+<tr><td>Distance set by</td><td>$n$</td><td>$n$ and the training</td><td>$\beta$ and the number of steps</td></tr>
+<tr><td>Uses from the reward</td><td>order within a prompt</td><td>order within a prompt</td><td>gaps within a prompt</td></tr>
+<tr><td>Cost</td><td>$n$ generations per answer</td><td>$n$ generations per training prompt, one training run</td><td>the full loop</td></tr>
+</tbody></table>
+<p>The middle column is called rejection sampling in the RLHF literature (book, ch. 9), although nothing is rejected with a probability as in the statistical method of that name. Its training step is ordinary supervised fine-tuning, so by <a href="#/m/agt-finetune/learn/1">the lesson on what SFT optimizes</a> it minimizes $\mathrm{KL}(\pi_n\,\|\,\pi_\theta)$, the opposite direction from RLHF.</p>
+
+<h3>The reward is a proxy (RLHF book ch. 14)</h3>
+<p>Everything so far treated $r$ as the goal. It is a model of the goal, fitted to limited comparisons. Write $g(x,y)$ for what we want, the <em>gold</em> reward, and $\hat r(x,y)$ for what we optimize, the <em>proxy</em>. Over-optimization means that $\hat r$ continues to rise while $g$ stops rising and then falls.</p>
+<p>This is not overfitting in the usual sense. In overfitting, the same quantity is good on the training data and poor on new data. Here the proxy score is truly high, on new prompts too. It is another quantity. Stiennon et al. saw it with human judges: as optimization against the reward model increased, summaries first improved and then got worse than the prediction, until the model's score was anti-correlated with human preference (§4.3, Figure 5, an earlier reward model).</p>
+<h4>Noise alone lowers the gain but makes no peak</h4>
+<p>Let $\hat r=g+e$ with $g$ and $e$ independent and normal under $\pi_{\mathrm{ref}}$, with variances $s^2$ and $v^2$. Optimizing the proxy at strength $t=1/\beta$ multiplies the density by $e^{t(g+e)}$, which shifts the mean of $g$ by $ts^2$ and that of $e$ by $tv^2$. The proxy reports a gain of $t(s^2+v^2)$. The share $\frac{s^2}{s^2+v^2}$ of it is real. Gao et al. call this <em>regressional</em> Goodhart (§4.2.1): the promise is too high, as with the in-sample Sharpe ratio of the best of many backtests, but more optimization still helps. For a peak, the error must become worse in the region where optimization goes.</p>
+<h4>A model problem with a peak</h4>
+<p>Give each reply two independent features, standard normal under $\pi_{\mathrm{ref}}$: quality $q$ and length $\ell$, in standard deviations from the average. The gold reward is</p>
+$$g=q+\ell-\tfrac12\ell^2.$$
+<p>A bit longer than average is better, and the best length is $\ell=1$. After that, more length hurts. Now train a reward model that can only be linear, $\hat r=a\,q+b\,\ell$, on pairs of ordinary replies. In that range longer replies do win more often, so it learns $b\gt0$.</p>
+<div class="thm"><p><strong>Result.</strong> For $g=q+\ell-\kappa\ell^2$ and $\hat r=aq+b\ell$, the optimum (5) for the proxy at any $\beta$, with $d=\sqrt{\mathrm{KL}(\pi^\star\,\|\,\pi_{\mathrm{ref}})}$, has</p>
+$$\text{gain in }\hat r=d\,\sqrt{2(a^2+b^2)},\qquad\text{gain in }g=d\,(A-B\,d),\qquad A=\frac{\sqrt2\,(a+b)}{\sqrt{a^2+b^2}},\quad B=\frac{2\kappa b^2}{a^2+b^2}.$$</div>
+<p><em>Proof.</em> With $t=1/\beta$ the density is multiplied by $e^{t(aq+b\ell)}$. Then $q$ is normal with mean $ta$ and $\ell$ normal with mean $tb$, both with variance 1. The KL is $\frac12t^2(a^2+b^2)$, so $t=d\sqrt{2/(a^2+b^2)}$. The proxy gains $t(a^2+b^2)$. The gold reward gains $t(a+b)-\kappa t^2b^2$, because $\mathbb E[\ell^2]$ goes from $1$ to $1+t^2b^2$. Substitute $t$. $\blacksquare$</p>
+<p>The proxy rises on a straight line for ever. The gold reward follows a parabola in $d$.</p>
+<div class="ex"><p><strong>Our own run</strong> (synthetic; 2,000 training pairs labeled at random with probability $\sigma(\text{gold gap})$, seed 0). The fit gives $a=0.869$, $b=0.889$. By the usual checks this is an excellent reward model. On 100,000 new pairs it orders 90.4% as the gold reward does, and predicts 75.7% of the noisy choices, where the gold reward itself predicts 78.2%. Then $A=2.00$, $B=0.511$.</p>
+<table><thead><tr><th>$\beta$</th><th>KL</th><th>Mean length $\ell$</th><th>Proxy gain</th><th>Gold gain</th></tr></thead><tbody>
+<tr><td>2</td><td>0.19</td><td>0.44</td><td>0.77</td><td>0.78</td></tr>
+<tr><td>1</td><td>0.77</td><td>0.89</td><td>1.55</td><td>1.36</td></tr>
+<tr><td>0.45</td><td>3.82</td><td>1.98</td><td>3.43</td><td>1.96 (peak)</td></tr>
+<tr><td>0.3</td><td>8.59</td><td>2.96</td><td>5.15</td><td>1.47</td></tr>
+<tr><td>0.2</td><td>19.32</td><td>4.45</td><td>7.73</td><td>−1.09</td></tr>
+</tbody></table>
+<p>For best-of-$n$ on the same proxy (exact integrals over the maximum of $n$ normals) the gold gain is $1.32$ at $n=4$, $1.88$ at $16$, $2.11$ at $64$, $2.17$ at its peak near $n=240$, $2.12$ at $1{,}024$ and $1.82$ at $16{,}384$. With seeds 1 to 3 the peak for the optimum (5) moves between KL $4.4$ and $5.5$.</p></div>
+<!--fig agt-preference-2-overopt-->
+<p>Three things to take from it. The held-out accuracy of the reward model gave no warning, because it was measured where the mistake is small. The peak comes early: at KL $3.8$ the average reply is two standard deviations longer than usual, which nobody would call broken text. And at the peak the proxy claims a gain of $3.4$ where $2.0$ was obtained, while nothing in the proxy curve marks the point. Only a second measurement can. Gao et al. call this <em>extremal</em> Goodhart (§4.2.2), use answer length as their own example, and consider it the main reason for the falling part of their curves.</p>
+
+<h3>The measured curves and their peaks (Gao et al. 2022)</h3>
+<p>To measure many points without paying people, Gao et al. let a 6-billion-parameter reward model play the gold standard. It labels 100,000 pairs (10% held out), on which proxy models from 3 million to 3 billion parameters are trained. A policy is then optimized against a proxy, by best-of-$n$ or by PPO, and scored by both. With $d=\sqrt{\mathrm{KL}}$ and $R$ the gain in gold reward, these formulas fit:</p>
+$$R_{\mathrm{bon}}(d)=d\,(a-b\,d),\qquad R_{\mathrm{RL}}(d)=d\,(a-b\log d),\tag{8}$$
+<p>with separate positive coefficients $a,b$ for each method and proxy. (The paper writes $\alpha,\beta$. We avoid $\beta$, which is the penalty here, and these $a,b$ are not the weights of the last section.)</p>
+<div class="thm"><p><strong>Result (where the gold reward peaks).</strong></p>
+<ul>
+<li>Best-of-$n$: at $d^\ast=\frac a{2b}$, with height $\frac{a^2}{4b}$. The gain is back to zero at $2d^\ast$.</li>
+<li>RL: at $d^\ast=e^{a/b-1}$, with height $b\,d^\ast$. The gain is back to zero at $e\,d^\ast$.</li>
+</ul></div>
+<p><em>Proof.</em> $R_{\mathrm{bon}}'(d)=a-2bd$ is positive before $\frac a{2b}$ and negative after. The height is $\frac a{2b}\big(a-\frac a2\big)$. For RL, $R'_{\mathrm{RL}}(d)=a-b\log d-b$, which decreases in $d$ and is zero for $\log d=\frac ab-1$. There $a-b\log d^\ast=b$, so the height is $b\,d^\ast$. The zeros solve $d=\frac ab$ and $\log d=\frac ab$. $\blacksquare$</p>
+<div class="ex"><p><strong>With numbers</strong> (coefficients chosen for illustration, not taken from the paper). Best-of-$n$ with $a=1$, $b=0.25$: peak at $d^\ast=2$, that is KL $4$, height $1$. By (2), KL $4$ is reached at $n\approx148$. RL with $a=0.6$, $b=0.25$: $d^\ast=e^{1.4}=4.06$, that is KL $16.4$, height $1.01$. Nearly the same gold reward, at four times the KL.</p></div>
+<!--fig agt-preference-2-peaks-->
+<p>The peak of the RL curve is exponentially sensitive to $a/b$: with $b=0.2$ instead of $0.25$ it moves from $d=4.1$ to $e^{2}=7.4$. An estimate of the peak from points before it is not reliable. The authors also note that the RL formula cannot be right near $d=0$, where its slope is infinite. By the frontier result, the gain there is at most proportional to $d$. Both formulas were chosen because they fit. They are not derived, although the best-of-$n$ form agrees with the parabola of our model problem.</p>
+<p><strong>What they found</strong>, in one environment and with one family of models:</p>
+<ul>
+<li><strong>Larger proxies peak later and higher.</strong> The coefficients change smoothly with proxy size. Read from their Figure 1, the 3-million-parameter proxy peaks at a gold gain of about $0.5$ near KL 5 with best-of-$n$, while the 3-billion one is still rising at KL 10.</li>
+<li><strong>More comparisons help, after a threshold.</strong> Below about 2,000 comparisons their reward models were hardly better than chance, at every size (§3.3). That was for a broad mix of instructions. A narrow task may need fewer. But for a tutor with a few hundred pairs, a reward model trained from scratch on them is not a safe thing to optimize against.</li>
+<li><strong>KL does not compare methods.</strong> PPO spends much more KL than best-of-$n$ for the same gain (§3.5). KL can be spent on changes that affect neither reward. As a function of the proxy score, the two methods look much more alike. Stiennon et al. report the same: at equal average reward, similar quality and a larger distance for PPO (G.3).</li>
+<li><strong>The KL penalty acted like early stopping.</strong> With various penalties the gold score depended only on the KL reached (§3.6). The penalty bought a higher proxy score at a given KL and no higher gold score. The authors warn that this may be sensitive to hyperparameters. The book (§14.2) says instead that a higher penalty reduces over-optimization at a given KL distance. This paper's data do not show that.</li>
+<li><strong>Larger policies did not over-optimize more.</strong> A 6-billion policy gained less than a 1.2-billion one, since it started from a better place, and peaked at almost the same KL (§3.4).</li>
+</ul>
+
+<h3>Choosing n for the tutor</h3>
+<p>The project now has a component worth keeping whatever happens to the training: filter, then select. The procedure below has not been run for the project yet, and this section contains no measured result.</p>
+<ol>
+<li>For each dev question draw $N=16$ hints from the fine-tuned model at a fixed temperature. Store them all.</li>
+<li>Apply the leak check. Score the survivors with the selecting judge, <em>for usefulness only</em>. If none survives, use a fixed fallback such as "Which formula connects the quantities you are given?", and count how often this happens.</li>
+<li>Score all drafts once with the gold measure: your own labels, or a different judge calibrated on your labels. If the same judge selects and evaluates, the curve can only rise.</li>
+<li>Compute the expected gold score of best-of-$m$ for $m=1,2,4,8,16$ from the same 16 drafts, plot it against $\sqrt{\log m-\frac{m-1}m}$, and add the selecting score.</li>
+<li>Take the smallest $m$ whose gold score is within the error bar of the best. Each step up doubles the generation cost of every hint.</li>
+</ol>
+<p>Step 4 needs no new samples. Sort the $N$ drafts by the selecting score, from lowest to highest, and let $g_{(i)}$ be the gold score of the $i$-th. Choosing $m$ of the $N$ at random, the $i$-th is the best of them if it is chosen together with $m-1$ of the $i-1$ below it. Averaging over all subsets of size $m$,</p>
+$$\widehat R(m)=\sum_{i=m}^N\frac{\binom{i-1}{m-1}}{\binom Nm}\,g_{(i)}.\tag{9}$$
+<p>Every subset of $m$ drafts is a fair best-of-$m$ experiment, so this is an unbiased estimate, and it is less noisy than using one subset. Gao et al. use an estimator of this kind. For $N=4$, $m=2$ the weights are $0,\frac16,\frac26,\frac36$. Note what happens at $m=N$: a single draft has all the weight, so the last point of the curve is the noisiest. With the filter, give a draft that fails the lowest selecting score and, as its gold score, that of the fallback. Failing drafts are ties, so the horizontal axis is then an upper bound of the distance, by (2). This holds as long as the fallback is rare: the fallback is not a draft of the model, and (2) says nothing about it.</p>
+<p><strong>What to watch, whichever method is used.</strong></p>
+<table><thead><tr><th>Signal</th><th>What it may mean</th></tr></thead><tbody>
+<tr><td>Proxy rises, gold flat or falling</td><td>past the peak; go back to a smaller $n$, a larger $\beta$ or an earlier checkpoint</td></tr>
+<tr><td>Mean length or share of one phrase moves steadily with $n$</td><td>a shortcut in the reward; build pairs that contradict it</td></tr>
+<tr><td>Proxy and gold rise together, KL large</td><td>not a problem in itself; KL is a budget, not a measure of quality</td></tr>
+<tr><td>The top-scored hints read oddly</td><td>the most informative test: read the 20 highest-scoring drafts of the whole set</td></tr>
+</tbody></table>
+<p><strong>Repairs.</strong> A better proxy moves the peak: more pairs, pairs taken from the optimized policy, a larger reward model. Fresh pairs matter most, since they come from the region where the old reward was never tested. Less pressure keeps you before the peak. And rules that can be checked by code, such as "does not contain the final number", should be checked by code. That proxy has blind spots of its own, which is the subject of <a href="#/m/agt-preference/learn/3">the lesson on rewards computed by code</a>.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Resampling until a filter passes costs $\log\frac1p$ in KL. Best-of-$n$ costs $\log n-\frac{n-1}n$ when scores are continuous, and at most that when they can tie. For $n=16$ this is 1.84 nats. It uses only the order of the scores.</li>
+<li>$J(\pi)=\mathbb E_\pi[r]-\beta\,\mathrm{KL}(\pi\,\|\,\pi_{\mathrm{ref}})=\beta\log Z-\beta\,\mathrm{KL}(\pi\,\|\,\pi^\star)$ with $\pi^\star=\pi_{\mathrm{ref}}\,e^{r/\beta}/Z$. Shifts per prompt cancel, only $r/\beta$ matters, and replies the reference never writes stay impossible.</li>
+<li>At small distance the best possible gain is $\mathrm{sd}(r)\sqrt{2\,\mathrm{KL}}$, so $d=\sqrt{\mathrm{KL}}$ is the natural axis. For normal scores best-of-16 gets 92% of the best gain at its KL.</li>
+<li>PPO's clip limits each step and the KL penalty limits the total distance.</li>
+<li>Independent noise in the reward makes promises too high. A peak needs errors that grow where the optimizer goes. A reward model with 90% correct order can still have one, and its own score does not show it.</li>
+<li>Gao's fits peak at $d=\frac a{2b}$ for $d(a-bd)$ and at $d=e^{a/b-1}$ for $d(a-b\log d)$. KL compares runs of one method, not different methods.</li>
+<li>For the tutor: filter leaks by a rule, select for usefulness with a judge, choose $n$ on the dev set with a second, calibrated measure.</li>
+</ul>

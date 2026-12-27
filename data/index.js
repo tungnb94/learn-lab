@@ -46,6 +46,8 @@ window.LAB_FILES = [
   "ai-agents/agt-safety.js",
   "ai-agents/agt-applications.js",
   "ai-agents/agt-self-improving.js",
+  "ai-agents/agt-finetune.js",
+  "ai-agents/agt-preference.js",
   "ai-agents/agt-project-analyst.js",
   "ai-agents/q/agt-foundations.js",
   "ai-agents/q/agt-blocks.js",
@@ -56,6 +58,8 @@ window.LAB_FILES = [
   "ai-agents/q/agt-safety.js",
   "ai-agents/q/agt-applications.js",
   "ai-agents/q/agt-self-improving.js",
+  "ai-agents/q/agt-finetune.js",
+  "ai-agents/q/agt-preference.js",
   "ai-agents/q/agt-project-analyst.js",
   "convex-opt/r/cvx-functions.js",
   "convex-opt/r/cvx-problems.js",
@@ -160,5 +164,13 @@ window.LAB_FILES = [
   "hds/r/hds-ridge.js",
   "hds/r/hds-rmt.js",
   "hds/r/hds-sparse.js",
-  "why.js"
+  "why.js",
+  "ai-agents/r/agt-finetune.js",
+  "ai-agents/r/agt-preference.js",
+  "ai-agents/r/agt-project-analyst.js",
+  "ai-system-design/r/asd-deploy-monitor.js",
+  "ai-system-design/r/asd-infra-people.js",
+  "ai-system-design/r/asd-data.js",
+  "ai-system-design/r/asd-foundations.js",
+  "ai-system-design/r/asd-modeling.js"
 ];

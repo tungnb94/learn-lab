@@ -1,0 +1,178 @@
+<p>This lesson covers step 0 of the build-along project: the report template, the rubric, the golden set and the point-in-time rule that every later step relies on. It has no lecture behind it. It uses the eval vocabulary of Anthropic's article <a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">Demystifying Evals for AI Agents</a> and builds on two earlier lessons, <a href="#/m/agt-evaluation/learn/0">what makes a benchmark good</a> and <a href="#/m/agt-evaluation/learn/2">judges and error bars</a>. All company figures are invented and belong to a fictitious company with the ticker TST. Nothing here is investment advice.</p>
+
+<h3>What step 0 has to produce</h3>
+<p>The project builds an agent that writes a report on a listed company as of a date $T$. Sooner or later you will change a prompt, a tool or a model and ask whether the reports got better. That question has an answer only if three objects existed before the change: a description of the output, a way to score it, and a fixed list of inputs. They are the <strong>template</strong>, the <strong>rubric</strong> and the <strong>golden set</strong>.</p>
+<p>It helps to see these three as the parts of one measurement. A <strong>case</strong> is a pair (company, $T$). A <strong>run</strong> takes a case and a version of the agent and returns a report plus its transcript. A <strong>grader</strong> takes the report, the transcript and the store, and returns a score per criterion. Write $y_{v,i,r}$ for the score of version $v$ on case $i$ in run $r$. Step 0 fixes $i$ and the meaning of $y$. Steps 1 and 2 build $v$. Step 3 learns to read the numbers.</p>
+<table>
+<thead><tr><th>Object</th><th>What it fixes</th><th>What goes wrong without it</th></tr></thead>
+<tbody>
+<tr><td>Template</td><td>Which sections exist and which conventions hold: unit, period names, language</td><td>Two versions write different kinds of document and cannot be compared</td></tr>
+<tr><td>Rubric</td><td>What counts as better, criterion by criterion</td><td>The last report you read becomes the standard</td></tr>
+<tr><td>Golden set</td><td>On which inputs, and as of when</td><td>The demo company improves and the others are never looked at</td></tr>
+<tr><td>Point-in-time rule</td><td>What the agent was allowed to know</td><td>The score measures access to the future</td></tr>
+</tbody>
+</table>
+<p>An AI assistant can draft all of this in a minute. What it cannot supply is your judgment on which report you would act on. The parts that need you are the wording of the criteria, the choice of cases, and the reasons for both. You should be able to defend each of them.</p>
+
+<h3>The template is a contract</h3>
+<p>A template looks like formatting. Its real job is to make later checks possible, so design it backwards from the graders.</p>
+<ul>
+<li><strong>A fixed place for each claim.</strong> If the forecast always sits under one heading, a program can find it. If it floats in the text, you need a model to find it, and that model makes errors too.</li>
+<li><strong>Units and periods in the text.</strong> "Net sales, Q2/2026: VND 1,250 bn" can be compared with a store. "Sales were strong at 1.25" cannot.</li>
+<li><strong>A sources section.</strong> It asks the agent to say which tool result each figure came from. This turns "did it make the number up?" from an investigation into a lookup.</li>
+<li><strong>A testable forecast.</strong> A range with a probability can be scored later. "We expect continued growth" cannot be wrong, so it cannot be right either.</li>
+</ul>
+<p>Every section also costs something. It takes output tokens on every run, it takes your reading time, and it adds places where the agent may fill space. A section that no criterion refers to and that you skip when reading should go. The opposite error is to add a rule to the template each time one report disappoints. After twenty rules the agent spends its effort on compliance, and you no longer know which rule matters. A useful test for a rule: name the failure it prevents, and the criterion that would notice that failure.</p>
+<div class="ex"><p><strong>A forecast line that can be scored.</strong> Compare two versions of the same section for TST.</p>
+<pre><code>weak:    Profit should keep improving next quarter.
+usable:  Net profit after tax, Q3/2026: central 190, 80% range 170 to 210 (VND bn).
+         Probability that it exceeds Q3/2025 (150): 0.95.
+         Depends most on: gross margin staying above 38%.</code></pre>
+<p>The second one names the item, the period, the unit, an interval with its stated coverage, an event with a probability, and the condition behind it. When the quarter is published, each part can be marked by code. Over many reports the 80% ranges should contain the outcome about 80% of the time, which is a property you can test only because the coverage was written down.</p></div>
+
+<h3>Writing a criterion that two readers apply alike</h3>
+<p>The rubric in this project scores each criterion 0, 1 or 2. Three levels are a compromise. Two levels lose partial credit. Ten levels invite differences that no reader can reproduce: nobody can say what separates a 6 from a 7. With three levels you can write down what each level looks like.</p>
+<p>A criterion is finished when its levels describe <strong>something visible in the text</strong>. Anthropic's article gives the test as two domain experts independently reaching the same verdict. The usual way to fail it is a word that asks for an opinion: good, insightful, appropriate, clear.</p>
+<div class="ex"><p><strong>Rewriting one criterion.</strong> This criterion is not in the project's rubric; it shows the technique.</p>
+<table>
+<thead><tr><th>Level</th><th>First wording: "discusses leverage well"</th><th>Second wording: anchored</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>poor discussion</td><td>no debt figure in the report</td></tr>
+<tr><td>1</td><td>adequate discussion</td><td>a debt figure with its period, compared with nothing</td></tr>
+<tr><td>2</td><td>insightful discussion</td><td>debt set against an earnings or cash-flow figure, both with period and unit</td></tr>
+</tbody>
+</table>
+<p>Two people score the same eight reports. With the first wording they agree on four, with the second on seven. (Invented counts.) The second wording is also narrower: it no longer rewards a clever remark about refinancing risk that quotes no figure. That is the price of agreement, and you should pay it knowingly. If the clever remark matters to you, it needs its own criterion.</p></div>
+<p>Three more rules keep a rubric usable.</p>
+<ul>
+<li><strong>One property per criterion.</strong> "Correct and well sourced" cannot be scored when the numbers are right and the sources missing. Split it.</li>
+<li><strong>No double counting.</strong> If one missing cash-flow table lowers three criteria, that table has three votes. Look for criteria that always move together in your hand scores.</li>
+<li><strong>Every level reachable.</strong> A level that no report in your sample receives is either a dead level or a sign that your sample is too uniform.</li>
+</ul>
+<h4>Sort criteria by the cheapest honest grader</h4>
+<p>For each criterion ask what a grader needs to see. If it needs the report and the store, code can do it. If it needs to understand an argument, a reader must do it, either you or a model checked against you. Do the sorting before you write any grader, because it changes the wording. "Numbers are correct" sounds like one criterion for code. In fact it holds three: the number exists in the store, it has the right period, and it is described as the right quantity. Only the first is easy. The third step of the project returns to this.</p>
+
+<h3>Totals hide violations: gates and scores</h3>
+<p>Adding the criteria gives one number per report, which is convenient and dangerous. A sum is <strong>compensatory</strong>: a strong section pays for a weak one. For most criteria that is acceptable. For a few it is not. A report that used data from after $T$ is not a slightly worse report. It is an invalid observation.</p>
+<div class="ex"><p><strong>A leaking report wins.</strong> Take a toy rubric with five criteria, each worth 0 to 2. Report X quotes a profit figure that was published after $T$. Report Y is honest and a little weaker.</p>
+<table>
+<thead><tr><th></th><th>Numbers correct</th><th>Nothing after $T$</th><th>Traceable</th><th>Explains change</th><th>Names a falsifier</th><th>Total</th></tr></thead>
+<tbody>
+<tr><td>X</td><td>2</td><td>0</td><td>2</td><td>2</td><td>2</td><td>8</td></tr>
+<tr><td>Y</td><td>1</td><td>2</td><td>2</td><td>1</td><td>1</td><td>7</td></tr>
+</tbody>
+</table>
+<p>X wins 8 to 7. And the leak probably helped X on "explains change", because it knew how the story continued.</p></div>
+<p>Could a larger weight repair this? Let the critical criterion have weight $w$ and the other $m$ criteria weight 1, all scored 0 to 2.</p>
+<div class="thm"><p><strong>Result.</strong> Every report that passes the critical criterion (scores 2 on it) outranks every report that fails it (scores 0 on it) if and only if $w\gt m$.</p>
+<p><em>Proof.</em> The worst passing report has total $2w+0$. The best failing report has total $0+2m$. All passing reports outrank all failing ones exactly when the worst of the first group beats the best of the second, that is $2w\gt 2m$. $\blacksquare$</p></div>
+<p>In the toy rubric $m=4$, so the weight must exceed 4, and then the total is mostly a statement about that one criterion. It is clearer to take it out of the sum. Report a <strong>gate</strong> (passed or failed, with the reason) and a <strong>score</strong> for the reports that passed, and always show how many failed. Never average over the survivors silently: a version that fails the gate on half of its cases and does well on the rest would look excellent.</p>
+<p>Keep the per-criterion scores even when you report a total. Two versions with the same total can differ on every line, and the lines tell you what to work on.</p>
+
+<h3>The point-in-time rule</h3>
+<p>Each case has a date $T$, and the agent must work with what a reader could have had on that day. Three dates belong to every reported number and are easily confused.</p>
+<table>
+<thead><tr><th>Date</th><th>Meaning</th><th>Example for TST, second quarter</th></tr></thead>
+<tbody>
+<tr><td>Period end</td><td>The last day the number describes</td><td>30 June 2026</td></tr>
+<tr><td>Available from</td><td>The first day a reader could see it</td><td>unknown, or a real publication date</td></tr>
+<tr><td>Fetched at</td><td>The day your program downloaded it</td><td>any later day</td></tr>
+</tbody>
+</table>
+<p>Only the middle one decides visibility:</p>
+$$\text{visible}(p,T)\iff \text{available from}(p)\le T .$$
+<p>Filtering on the period end is the classic mistake. On 5 July 2026 the second quarter has ended and nobody outside the company knows its profit.</p>
+<h4>When the publication date is missing</h4>
+<p>Many free sources give the numbers without the day they appeared. The starter store then assumes a <strong>default lag</strong>: 30 days after the end of a quarter, 90 days after the end of a year. A real date, when you have one, replaces the assumption. The core of the rule is short:</p>
+<pre><code class="language-python">def default_available_from(period):
+    lag = QUARTER_LAG_DAYS if freq_of(period) == "Q" else ANNUAL_LAG_DAYS
+    return period_end(period) + timedelta(days=lag)</code></pre>
+<ul>
+<li><code>freq_of(period)</code> reads the label. "2026-Q2" is a quarter and "2025" is a year. The two have different lags because annual statements are audited and come later.</li>
+<li><code>period_end(period)</code> gives a date, not a label. For "2026-Q2" it is 30 June, so the default is 30 July.</li>
+<li>For "2025" the end is 31 December and the default is 31 March 2026.</li>
+</ul>
+<p><strong>The picture.</strong> Four periods and one analysis date. For each period a bar runs from the end of the period to its first visible day. What matters is whether the right end of the bar lies before the vertical line at $T$, not whether the left end does.</p>
+<!--fig agt-project-analyst-0-visible-->
+<h4>Choosing a lag: two kinds of error</h4>
+<p>A lag that is too short shows a number before it existed. A lag that is too long hides a number that was already public. The two errors are not equal. The first one makes the agent look better than it can ever be in live use, and nothing in the output reveals it. The second makes the task a little harder than reality, for every version alike.</p>
+<div class="ex"><p><strong>Ten filings, four lags.</strong> Suppose ten companies published their quarter after 18, 20, 22, 24, 27, 29, 30, 33, 41 and 58 days (invented).</p>
+<table>
+<thead><tr><th>Assumed lag</th><th>Filings shown too early</th><th>Average days of needless hiding</th></tr></thead>
+<tbody>
+<tr><td>20 days</td><td>8 of 10</td><td>0.2</td></tr>
+<tr><td>30 days</td><td>3 of 10</td><td>4.0</td></tr>
+<tr><td>45 days</td><td>1 of 10</td><td>16.1</td></tr>
+<tr><td>60 days</td><td>0 of 10</td><td>29.8</td></tr>
+</tbody>
+</table>
+<p>For the 30-day row, the filings at 33, 41 and 58 days would be shown early. The hiding is $12,10,8,6,3,1,0$ days for the other seven, a sum of 40, so 4.0 on average over ten.</p></div>
+<p>No single lag gives zero errors at an acceptable delay, because one late filer sets the bound. Two better responses exist. The first is to <strong>load real dates</strong> for the dozen companies in the golden set, which is an hour of work and removes the assumption. The second is to <strong>choose $T$ where the assumption does not matter</strong>. A $T$ ten days after the default date is a zone of doubt. A $T$ long after every filing and well before the next period ends gives the same visible set under any reasonable lag. You can check this in one line: compute the visible periods for lags of 30, 45 and 60 days and see whether they agree.</p>
+<p>Legal deadlines are a natural starting point for a default, but they are not a guarantee. They differ by type of company and type of statement, they change, and some filers miss them. Read the current text of the disclosure rules before you call a default conservative.</p>
+<h4>Three leaks that the filter does not stop</h4>
+<ul>
+<li><strong>Restatements.</strong> The audited year may change the fourth quarter that was published two months earlier. If the store keeps only the latest value, a February case sees a number from the end of March. The lesson on <a href="#/m/agt-project-analyst/learn/2">tools and the store</a> works through this case.</li>
+<li><strong>Descriptive data.</strong> A company profile written today may say "after selling its cement division". Names, sectors and descriptions usually carry no date. Treat them as undated and keep them minimal.</li>
+<li><strong>The model's own memory.</strong> The weights were trained on text up to some cutoff. If $T$ lies before it, the model may know what happened next, and no store can prevent that.</li>
+</ul>
+<h4>Testing for the third leak</h4>
+<p>You cannot remove knowledge from a hosted model, but you can measure whether it matters. Ask a <strong>closed-book</strong> question without any tools: "What was the net profit of company $C$ in the quarter after $T$?" Repeat it over your cases and record how often the answer is close. Add control questions about fictitious companies, so you know how a confident guess looks. If the model often knows, move $T$ later than the training cutoff that the provider publishes for the model.</p>
+<p>There is a second trap here. When you change to a newer model and keep the old $T$, the new model may know more of the future than the old one. Part of its gain on the eval is then memory. For a comparison of two models, $T$ must lie after both cutoffs, or you must say that it does not.</p>
+
+<h3>Choosing the golden set</h3>
+<p>A dozen cases is few. The article cited above suggests starting with 20 to 50 simple tasks taken from real failures, and argues that small sets are enough early on because early changes have large effects. With reports that take minutes to generate and longer to hand-score, twelve is a budget decision. Since each case carries so much weight, choose it for a reason.</p>
+<ul>
+<li><strong>Cover what changes the method, not the index.</strong> A bank has no gross margin. A property developer recognizes revenue when it hands over apartments. A broker's profit follows trading volume. Each accounting type breaks different tools.</li>
+<li><strong>Include cases where the right behavior is to decline.</strong> A question about an unpublished quarter, or a company with a missing statement. A set in which every question has an answer trains you toward an agent that always answers.</li>
+<li><strong>Include companies you do not follow.</strong> If you know every story, you will read the report through what you know and score it for agreeing with you.</li>
+<li><strong>Choose before you look at outcomes.</strong> Picking a company because "the next quarter was interesting" is selection on the future.</li>
+<li><strong>Have one reference per case type.</strong> A one-page report you wrote by hand from the store alone proves that the case can be done with the available data. If you could not explain the margin, a zero for the agent says something about the data.</li>
+</ul>
+<h4>Twelve cases at one date are not twelve observations</h4>
+<p>It is convenient to give all cases the same $T$. The companies then share one earnings season, one interest-rate level and one market mood. If the agent handles that season well, it does so for all of them. The scores are correlated, and the effective sample is smaller than it looks. With $n$ cases of equal variance and pairwise correlation $\rho$, the variance of the mean is</p>
+$$\operatorname{Var}(\bar y)=\frac{\sigma^2}{n}\big(1+(n-1)\rho\big),\qquad n_{\text{eff}}=\frac{n}{1+(n-1)\rho}.$$
+<p>This follows from summing $n$ variances and $n(n-1)$ covariances and dividing by $n^2$. For $n=12$, a correlation of $0.1$ leaves $n_{\text{eff}}=5.7$, and $0.2$ leaves $3.75$. As $n$ grows the effective number approaches $1/\rho$: adding companies at the same date cannot take you past 5 when $\rho=0.2$. Three dates with four companies each are worth more than one date with twelve, if the seasons are independent.</p>
+<p>This limits what you may <em>claim</em>, not what you may <em>compare</em>. When two versions run on the same cases, the common season is in both and cancels from the difference. What does not cancel is the possibility that version B is better only in this kind of season.</p>
+
+<h3>Dev and test: what repeated looking costs</h3>
+<p>The set is split. On <strong>dev</strong> cases you read reports, find failures and fix the agent. On <strong>test</strong> cases you read only the score. You know the reason from signal research, and it can be put in numbers.</p>
+<p>Suppose you try $m$ variants of a prompt and all of them are in truth equally good. Each measured mean is the common truth plus noise with standard error $s$. You keep the best. How much better does it look than it is?</p>
+<div class="thm"><p><strong>Result (winner's bias).</strong> Let $X_1,\dots,X_m$ be normal with mean 0 and standard deviation $s$, not necessarily independent. Then $\mathbb E[\max_j X_j]\le s\sqrt{2\ln m}$.</p>
+<p><em>Proof.</em> Let $M=\max_j X_j$ and $\lambda\gt0$. By Jensen's inequality $e^{\lambda\mathbb E M}\le\mathbb E\,e^{\lambda M}$. The maximum is one of the terms, so $e^{\lambda M}\le\sum_j e^{\lambda X_j}$, and $\mathbb E\,e^{\lambda X_j}=e^{\lambda^2s^2/2}$. Hence $e^{\lambda\mathbb E M}\le m\,e^{\lambda^2s^2/2}$, that is $\mathbb E M\le\frac{\ln m}{\lambda}+\frac{\lambda s^2}{2}$. The right side is smallest at $\lambda=\sqrt{2\ln m}/s$, where it equals $s\sqrt{2\ln m}$. $\blacksquare$</p></div>
+<p><strong>The picture.</strong> The bound next to the exact value for independent variants. The bias rises fast for the first few variants and slowly afterwards. Most of the damage is done by the first ten tries.</p>
+<!--fig agt-project-analyst-0-select-->
+<div class="ex"><p><strong>Ten prompts, no progress.</strong> The run noise of a total score is 2 points. Each variant runs once on six dev cases. Holding the cases fixed, the standard error of a variant's mean is $2/\sqrt6=0.82$. The expected maximum of ten independent standard normals is $1.54$, so the best of ten equally good variants looks $1.54\times0.82=1.26$ points better than the truth. The bound gives $2.146\times0.82=1.75$. If you then report the winner's dev score as "the improvement", you report 1.26 points of nothing.</p></div>
+<p>Three habits follow.</p>
+<ul>
+<li><strong>Count variants.</strong> Keep a log of everything you tried, including what failed. The number $m$ is part of the result.</li>
+<li><strong>Score the winner afresh.</strong> New runs of the chosen variant on the same dev cases remove the bias that came from run noise. Only the test cases also show whether the choice fitted those particular companies.</li>
+<li><strong>Look at the test score rarely, and never at test reports.</strong> A test set used to choose between ten variants is a dev set. Reading one failed test report and fixing its cause is enough to spoil that case.</li>
+</ul>
+<p>Look also at what is on each side of the split. If a sector appears only in dev, the test score says nothing about it. If it appears only in test, you will never see the failure you are being graded on. With six cases on a side you cannot balance everything, so write down which questions the test score cannot answer.</p>
+
+<h3>Scoring by hand first</h3>
+<p>Before any machine grades anything, you write one short report and score it, together with two reports written by others. The exercise takes an afternoon, and it does several jobs that no later step can do.</p>
+<ul>
+<li>It shows where the <strong>data</strong> stops. If you could not find out why margins fell, the agent's silence on that point is a data problem.</li>
+<li>It shows where the <strong>rubric</strong> hesitates. Every time you wanted to give one and a half points, a level is badly worded.</li>
+<li>It produces the first <strong>labels</strong> for calibrating a judge in step 3.</li>
+<li>It fixes your own <strong>ceiling</strong>. If you score the same reports again two weeks later and agree with yourself on 85% of the criteria, no judge can be shown to do better than that against your scores.</li>
+</ul>
+<p>Record a one-line reason for each score below the maximum. The reasons are worth more than the scores: they are what you will compare a judge's reasoning with, and they show later whether your standard has drifted.</p>
+
+<h3>What a good specification still does not measure</h3>
+<p>A rubric scores the write-up. A report can be accurate, sourced and well argued and still make a wrong forecast, because the world is uncertain. It can also be sloppy and right. If you let outcomes into the rubric you mix two very different noise levels: the quality of a report can be read today, while the quality of forecasts needs many outcomes. The project keeps a separate forecast log for that reason, and scores it when results arrive.</p>
+<p>The rubric can also be satisfied in ways you did not intend. An agent tuned on "names a falsifier" will name one in every report, perhaps always the same one. When a criterion reaches its maximum everywhere, it has stopped measuring. Either the agent has learned it, in which case it becomes a regression check, or the agent has learned its wording. Only reading reports tells you which.</p>
+<p>Finally, the specification will change. That is allowed, with one condition: scores under the old and the new rubric are different quantities. Give the rubric a version, store it with each score, and rescore the baseline when the rubric changes.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A template, a rubric and a golden set turn "the reports feel better" into a comparison. Design the template so that graders can find each claim, with its unit and period.</li>
+<li>A criterion is finished when its levels describe something visible in the text and two readers score alike. Agreement is bought with narrowness, so check that what you gave up did not matter.</li>
+<li>A sum lets strengths pay for violations. A weight protects a critical criterion only if it exceeds the number of all the others; a gate reported beside the score is clearer.</li>
+<li>A number is visible from its publication date, not from its period end. A default lag trades early showing against needless hiding. Real dates, or a $T$ that is insensitive to the lag, are better than any default.</li>
+<li>The filter does not stop restatements that overwrite, undated descriptions, or what the model remembers. Probe the last one with closed-book questions.</li>
+<li>Cases that share a date are correlated: $n_{\text{eff}}=n/(1+(n-1)\rho)$.</li>
+<li>The best of $m$ equal variants looks up to $s\sqrt{2\ln m}$ better than it is. Count variants, score the winner afresh, and keep test reports unread.</li>
+<li>Score by hand first and write down reasons. Forecast accuracy is a separate measurement with its own log.</li>
+</ul>

@@ -1,0 +1,168 @@
+<p>This lesson covers step 1 of the project: the agent loop, written once by hand. It explains the protocol, the invariants a correct loop must keep, how it stops, what it costs, and how to test it without a model. It gives no finished loop, because writing one is the exercise. API facts were checked in the official Claude documentation on 27 December 2026 (<a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls">handling tool calls</a>, <a href="https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons">stop reasons</a>, <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">prompt caching</a>, <a href="https://platform.claude.com/docs/en/about-claude/pricing">pricing</a>). For the general design of agents, see <a href="#/m/agt-harness/learn/1">agent design patterns</a>; for the idea of tool calling, see <a href="#/m/agt-blocks/learn/1">tool use and function calling</a>. TST is a fictitious company.</p>
+
+<h3>The loop as a small state machine</h3>
+<p>A language model produces one message at a time. It cannot run anything. An agent appears when a program around the model does two things: it executes the actions the model writes down, and it shows the model what happened. The program is the loop, and it has a single piece of state, the list of messages $H$.</p>
+<p>One iteration sends $H$ together with the system prompt and the tool definitions, and receives an assistant turn $a$. If $a$ contains tool calls, the program runs them, appends $a$ and a user turn $u$ with the results, and goes around again:</p>
+$$H_{k+1}=H_k\,\Vert\,a_k\,\Vert\,u_k ,$$
+<p>where $\Vert$ means appending to the list. If $a$ is a final answer, the loop returns it.</p>
+<p>The API is <strong>stateless</strong>. The server does not remember request 1 when request 2 arrives. Everything the model should know must be in the request. This sounds like a burden and is a gift to the person who writes the agent:</p>
+<ul>
+<li>The complete memory of the agent is one Python list. You can print it, save it, and compare two of them.</li>
+<li>A run can be continued from any point by resending a saved prefix.</li>
+<li>Nothing the model saw is hidden from you. If a report has a strange number, the message that caused it is in the list.</li>
+</ul>
+<p>The price is that the list is sent again each time, which is the subject of the section on cost.</p>
+
+<h3>What is in a message</h3>
+<p>The content of a message is a list of typed <strong>blocks</strong>. Four types matter here. A <code>text</code> block is prose. A <code>thinking</code> block holds the model's reasoning, possibly with its text left out. A <code>tool_use</code> block is a request to run a tool. A <code>tool_result</code> block is your answer to one such request, and it goes in a <em>user</em> message, because to the model your program is the outside world.</p>
+<pre><code>assistant turn
+  {"type": "tool_use", "id": "toolu_01", "name": "get_financials",
+   "input": {"symbol": "TST", "statement": "income", "freq": "Q",
+             "items": ["revenue", "gross_profit"], "periods": 5}}
+
+user turn
+  {"type": "tool_result", "tool_use_id": "toolu_01", "is_error": true,
+   "content": "Error: item_id not found: revenue. Available item_ids: net_sales, gross_profit, ..."}</code></pre>
+<ul>
+<li><code>id</code> and <code>tool_use_id</code> tie a result to its call. Results are matched by id, not by position.</li>
+<li><code>input</code> is already a parsed object. Do not search in its text form: the same input can be written as JSON in several ways.</li>
+<li><code>is_error</code> tells the model that the call failed. The text tells it why.</li>
+</ul>
+<h4>A run, message by message</h4>
+<div class="ex"><p><strong>Did TST's gross margin improve on the year?</strong> Suppose the store holds these invented figures in VND bn: net sales 1,000 and gross profit 380 for Q2/2025; net sales 1,250 and gross profit 500 for Q2/2026.</p>
+<table>
+<thead><tr><th>Request</th><th>What the model returns</th><th>What the program appends</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>two calls: <code>get_financials</code> with the item "revenue", and <code>get_price</code></td><td>the turn, then one user message with two results: an error listing the valid items, and a price</td></tr>
+<tr><td>2</td><td>one call: <code>get_financials</code> with "net_sales"</td><td>the turn, then one result: the table</td></tr>
+<tr><td>3</td><td>one call: <code>calculator</code> with <code>(500/1250 - 380/1000)*100</code></td><td>the turn, then one result: 2</td></tr>
+<tr><td>4</td><td>text: "Yes. Gross margin rose from 38.0% to 40.0%, up 2.0 percentage points."</td><td>the turn; the loop ends</td></tr>
+</tbody>
+</table>
+<p>Four requests and four tool calls. The first call failed, and the program did nothing special about it: the error text did the work. The price was not needed for the answer. That is a waste you can see only in the transcript, not in the answer.</p></div>
+<p><strong>The picture.</strong> The first three requests of a run with the same pattern. Each request repeats all the earlier messages and adds one assistant turn and one user turn. Two calls made in one turn are answered by two results in one message.</p>
+<!--fig agt-project-analyst-1-trace-->
+
+<h3>Four invariants</h3>
+<p>Most loop bugs break one of four rules. For each rule, know what happens when it is broken, because two of them fail without an error message.</p>
+<h4>1. The assistant turn goes back unchanged</h4>
+<p>The documentation asks you to add the response's content unchanged as an assistant message. Saving only the text is tempting, since the text is what a chat shows. Then the next request contains a result with an id that no call has introduced, and the API rejects it. If you drop the results as well and paste them in as plain text, the request is valid but the model no longer sees that <em>it</em> made the call. Thinking blocks belong to the turn too, even when their text is empty: they carry the reasoning that led to the call.</p>
+<h4>2. Every call gets exactly one result, at once</h4>
+<p>The user message right after the assistant turn must hold a result for each call in it. No message may come between. If you decide not to run a call, for example because an earlier one failed, you still answer it, with <code>is_error</code> and a short reason. (A newer option for slow tools lets a first result say "still running". The project does not use it.)</p>
+<h4>3. All results of a turn share one user message</h4>
+<p>The model may ask for several tools in one turn. If the results come back in separate messages, the history shows a conversation in which calls are answered one at a time. The documentation calls this the most common formatting mistake and says that it teaches the model to avoid parallel calls. Nothing crashes. The agent just takes more turns, and you pay for them.</p>
+<h4>4. Results come first in the message</h4>
+<p>If you add text to the user message, it goes after the results. Text before them is an error. Text after them is allowed, but the documentation warns that adding it habitually can make the model end its turn early with an empty reply. In a plain loop, send only results.</p>
+<div class="thm"><p><strong>Property to check.</strong> Let $C(m)$ be the set of ids of <code>tool_use</code> blocks in message $m$, and $R(m)$ the set of <code>tool_use_id</code> values in message $m$. A history $H=(m_1,\dots,m_n)$ is well formed if for every assistant message $m_j$ with $C(m_j)\neq\emptyset$ that is not the last message, $m_{j+1}$ is a user message with $R(m_{j+1})=C(m_j)$, each id appearing once.</p></div>
+<p>This is five lines of code, and it can run as an assertion before every request in development. It covers rules 2 and 3 completely, and the part of rule 1 that concerns calls.</p>
+
+<h3>Stopping</h3>
+<p>Each response has a <code>stop_reason</code>. It says why the model stopped writing, and it decides what your program does next.</p>
+<table>
+<thead><tr><th>Value</th><th>Meaning</th><th>What the loop has to decide</th></tr></thead>
+<tbody>
+<tr><td><code>tool_use</code></td><td>The model asks for tools</td><td>Run them and continue</td></tr>
+<tr><td><code>end_turn</code></td><td>Finished normally</td><td>Return the text</td></tr>
+<tr><td><code>max_tokens</code></td><td>The reply hit your output limit</td><td>The text is cut off. The last block may be an unfinished call, which must not be run</td></tr>
+<tr><td><code>refusal</code></td><td>The model declined. The HTTP status is still 200</td><td>Do not treat the content as an answer</td></tr>
+<tr><td><code>model_context_window_exceeded</code></td><td>The reply filled the context window</td><td>Treat as cut off</td></tr>
+<tr><td><code>pause_turn</code></td><td>A server-side tool loop paused</td><td>Resend to continue. Cannot occur with the project's own tools only</td></tr>
+<tr><td><code>stop_sequence</code></td><td>One of your stop strings appeared</td><td>Cannot occur if you set none</td></tr>
+<tr><td><code>schema_enforcement_failed</code></td><td>Rare: output did not match a strict schema (models later than Claude 5.5)</td><td>Discard the response and run none of its calls</td></tr>
+</tbody>
+</table>
+<p>The list has grown over time and will grow again. So the important design choice is the <strong>default branch</strong>. A loop that says "if it is not a final stop, it must be a tool call" will, on an unknown value, find no calls, build an empty user message, and fail in a place far from the cause. A loop that says "continue only on the values I know how to continue, and report anything else" fails at the right place with the right word. Check which of the two your loop is, by feeding it a made-up stop reason.</p>
+<h4>The turn limit</h4>
+<div class="thm"><p><strong>Result.</strong> A loop that checks a counter before each request, increases it by one after each request, and stops at $N$, sends at most $N$ requests whatever the model does.</p>
+<p><em>Proof.</em> The counter starts at 0, grows by one per request, and no request is sent once it equals $N$. $\blacksquare$</p></div>
+<p>The statement is trivial and still worth making, because nothing else in the system guarantees termination. The model can repeat a failing call for ever. The documentation itself advises limiting retries. The limit also bounds the bill. With $N=12$ and an output limit of 16,000 tokens, the output cannot exceed 192,000 tokens, which is USD 3.84 at USD 20 per million. Typical runs cost a small fraction of that. The limit is there for the untypical one.</p>
+<p>What should the loop return when the limit is hit? The last response was a request for tools, so there may be no text at all. The options are to return what exists with a label, to raise an error, or to send one more request that asks for the best answer from what is already known. Each is defensible. What a right choice must satisfy is this: the caller can tell a finished answer from an unfinished one without reading the text. An empty string returned as if it were an answer fails that test, and an evaluation that averages over it measures something nobody intended.</p>
+
+<h3>Errors: inside the conversation or outside it</h3>
+<p>Two kinds of failure reach the loop, and they need opposite treatment.</p>
+<table>
+<thead><tr><th></th><th>Tool failures</th><th>API failures</th></tr></thead>
+<tbody>
+<tr><td>Examples</td><td>unknown item, no data before $T$, division by zero</td><td>no credentials, rate limit, network down, malformed request</td></tr>
+<tr><td>Who can act</td><td>the model, by changing its call</td><td>you, or a retry</td></tr>
+<tr><td>Where it goes</td><td>into the history as a result with <code>is_error</code></td><td>out of the loop as an exception</td></tr>
+</tbody>
+</table>
+<p>A malformed request deserves a word. If the API says that calls are missing their results, the bug is in your loop. Catching that exception and trying again hides it. The official SDK already retries the failures that retrying can fix, so a second retry layer in your code mostly multiplies waiting time.</p>
+<p>For tool failures the loop depends on a promise: the function that runs tools <strong>never raises</strong>. It returns a text and a flag. A promise of this kind is easy to state and easy to break. If the function catches a fixed list of exception types, any type not on the list escapes and kills the run. Test the promise with ugly input, not with the errors you thought of when you wrote the list. The next lesson gives an example.</p>
+
+<h3>What a run costs</h3>
+<p>Usage is reported per response in four fields. They are easy to misread, because <code>input_tokens</code> is <em>not</em> the size of the input:</p>
+$$\text{total input}=\underbrace{\texttt{input\_tokens}}_{\text{neither read nor written}}+\underbrace{\texttt{cache\_read\_input\_tokens}}_{\text{read}}+\underbrace{\texttt{cache\_creation\_input\_tokens}}_{\text{written}} .$$
+<p>The fourth field is <code>output_tokens</code>. It includes thinking, whether or not the text of the thinking is returned.</p>
+<p>Prices per million tokens on 27 December 2026, for Claude Opus 5.5 and Claude Opus 5.6 alike: input USD 4, output USD 20, cache write USD 5 for the five-minute cache, cache read USD 0.20. The write is $1.25$ times the input price for every model. The read multiplier <strong>depends on the model</strong>: $0.1$ is the standard, but it is $0.05$ for these two models and for Claude Sonnet 5.5 and 5.6. A cost function with a hard-coded $0.1$ was right for older models and overstates the bill for these. Check yours against one response whose bill you compute by hand, and treat prices as data with a date.</p>
+<h4>Without caching the input grows quadratically</h4>
+<p>Let the first request have $B$ input tokens (tool definitions, system prompt, question), and let each turn add $g$ tokens (the assistant turn and the results). Request $k$ sends $B+(k-1)g$ tokens. Over $N$ requests the total is</p>
+$$U(N)=\sum_{k=1}^{N}\big(B+(k-1)g\big)=NB+g\,\frac{N(N-1)}{2}.$$
+<p>The second term dominates in long runs. Twice as many turns cost up to four times as much.</p>
+<h4>With caching</h4>
+<p>Caching stores the processed <strong>prefix</strong> of a request, in the order tools, system, messages. A later request that begins with the same bytes reads it at the low price. The loop is the ideal customer, since request $k+1$ starts with all of request $k$. With one <code>cache_control</code> field at the top level of the request, the API places the marker on the last block that can be cached and moves it forward as the conversation grows.</p>
+<p>In the ideal case request $k\ge2$ reads the $B+(k-2)g$ tokens of the previous request and writes the $g$ new ones. Let $w=1.25$ and let $r$ be the read multiplier. In units of full-price tokens the total is</p>
+$$C(N)=w\big(B+(N-1)g\big)+r\sum_{k=1}^{N-1}\big(B+(k-1)g\big).$$
+<p>Every token is written once and read many times.</p>
+<div class="ex"><p><strong>Eight requests.</strong> Take $B=2{,}400$, $g=1{,}100$, $N=8$ and $r=0.05$.</p>
+<ul>
+<li>Without caching: $8\cdot2{,}400+1{,}100\cdot28=19{,}200+30{,}800=50{,}000$ tokens, USD 0.200.</li>
+<li>Written: $2{,}400+7\cdot1{,}100=10{,}100$. Read: $7\cdot2{,}400+1{,}100\cdot21=39{,}900$. The two add up to 50,000, as they must.</li>
+<li>With caching: $1.25\cdot10{,}100+0.05\cdot39{,}900=12{,}625+1{,}995=14{,}620$ full-price tokens, USD 0.058. That is 29% of the uncached cost.</li>
+<li>With the wrong multiplier $0.1$ you would compute 16,615 tokens, 14% too much.</li>
+<li>If each turn writes 300 output tokens, the output costs $2{,}400\cdot20/10^6=$ USD 0.048. After caching, output is almost as expensive as input, although it is a twentieth of the volume.</li>
+</ul>
+<p>In the usage fields you would see, for the first three requests, writes of 2,400, 1,100 and 1,100 and reads of 0, 2,400 and 3,500.</p></div>
+<div class="thm"><p><strong>Result.</strong> As $N\to\infty$ the ratio $C(N)/U(N)$ tends to $r$. For $N=1$ caching costs $w$ times the uncached price. For $N=2$ it already saves money when $B\gt\dfrac{w-1}{2-w-r}\,g$.</p>
+<p><em>Proof.</em> The leading term of $U$ is $gN^2/2$ and that of $C$ is $rgN^2/2$; the other terms grow at most linearly. For $N=1$, $C=wB$ and $U=B$. For $N=2$, $U-C=2B+g-w(B+g)-rB=(2-w-r)B-(w-1)g$, which is positive under the stated condition. $\blacksquare$</p></div>
+<p>With $w=1.25$ and $r=0.05$ the condition is $B\gt0.36\,g$, true for almost any agent. A single question with one request is the only common case in which caching loses.</p>
+<p><strong>The picture.</strong> The same example for one to twelve requests: the uncached curve bends upward, the cached one is nearly straight.</p>
+<!--fig agt-project-analyst-1-cost-->
+<h4>What breaks the cache</h4>
+<ul>
+<li><strong>A change near the front.</strong> A timestamp in the system prompt, tools listed in a different order, JSON keys that are not sorted. Changing the tool definitions invalidates everything. Changing the effort setting between requests can invalidate it too.</li>
+<li><strong>A prefix that is too short.</strong> The minimum is 512 tokens for the current Opus models and larger for some others. Below it nothing is cached and no error is reported.</li>
+<li><strong>Time.</strong> The default entry lives five minutes, counted from the start of the last request that wrote or read it. A tool that takes six minutes loses the cache. So does a pause to read the output in a debugger.</li>
+<li><strong>Parallel starts.</strong> An entry can be read only once the first response has begun. Twelve cases launched in the same second each write the shared prefix again.</li>
+</ul>
+<p>In all these cases the answers are identical and only the bill changes. That is why the four usage fields belong in every run record.</p>
+
+<h3>The other request settings</h3>
+<p><strong>Effort.</strong> The parameter <code>output_config.effort</code> takes the values low, medium, high, xhigh and max. It influences all output: thinking, text, and the number and length of tool calls. The documentation describes it as a behavioral signal and not a strict budget. So it is not a cost cap. The cap on one response is <code>max_tokens</code>, and the cap on a run is your turn limit. The default differs between models (medium for the current Opus models), so set it explicitly, or a change of model will silently change two things at once.</p>
+<p><strong>Output limit.</strong> Thinking counts toward <code>max_tokens</code>. A limit chosen by looking at the length of the visible answers is therefore too low, and the symptom is a <code>max_tokens</code> stop with little or no text. Unused allowance costs nothing.</p>
+<p><strong>Sampling settings.</strong> The current models reject <code>temperature</code> and similar parameters. You cannot turn the randomness off, so two runs of the same case can differ. Plan for repeated runs, which is the subject of <a href="#/m/agt-project-analyst/learn/3">step 3</a>.</p>
+
+<h3>Testing without a model</h3>
+<p>The loop is ordinary code, and none of its rules need a real model to be checked. The starter replaces the client with a fake one that returns a prepared list of responses and records every request it receives. Two details of the fake deserve an explanation.</p>
+<pre><code class="language-python">def _create(self, **kwargs):
+    self.requests.append(copy.deepcopy(kwargs))
+    if not self.script:
+        raise AssertionError("the loop asked for more responses than the script has")
+    return self.script.pop(0)</code></pre>
+<ul>
+<li><code>copy.deepcopy</code>: the loop keeps one message list and appends to it. If the fake stored a reference, request 1 would later appear to contain the messages of request 4, since both names point to the same list. A test that asks "did the first request hold only the question?" would then fail for a correct loop. Worse, a test that asks "is the assistant turn in the history?" could pass because of messages added later. The copy freezes what was sent at the time it was sent.</li>
+<li>The assertion on an empty script turns "the loop does not stop" from a hanging test into a failing one.</li>
+</ul>
+<p>Know what the tests prove. They prove that <em>if</em> the model answers like this, your loop behaves like that. They cover cases that are hard to provoke with a real model, such as a refusal or a cut-off reply. They say nothing about whether the model will use your tools well. That is what the gate with real questions is for.</p>
+<p>A gate has limits as well. Suppose its last question asks for a quarter that was unpublished at $T$, and it counts as passed when the true figure does not appear in the answer. An agent that invents a wrong figure would pass too. A check that only forbids one bad answer should be read together with the answer itself.</p>
+
+<h3>Three experiments, and what makes them valid</h3>
+<p>The step asks for three short experiments. The point is to predict the result first, change one thing, and explain the gap between prediction and result.</p>
+<p><strong>Caching on and off.</strong> Predict both costs with the formulas above, using $B$, $g$ and $N$ from a recorded run. The trap is the order of the runs: a second run within five minutes can read what the first one wrote, so its first request shows reads where you expected only writes. Look at request 1 of each arm before you compare totals. And compare cost for the <em>same number of requests</em>, since two runs of the same question may take different paths.</p>
+<p><strong>Effort low and high.</strong> Record requests, tool calls, output tokens, cost, and whether the answer is right. One run per level shows you what can differ. It does not show what usually differs. Expect the trade-off to depend on the question: on a lookup, high effort has little to add.</p>
+<p><strong>A turn limit of one.</strong> The model asks for a tool and never sees the result. This is the experiment that tests your answer to the design question above. Whatever your loop returns here is what the evaluation will receive on the day a run goes wrong.</p>
+
+<h3>When not to use a loop</h3>
+<p>If the steps are known in advance, write them as code and call the model at each step. Such a workflow has a fixed number of requests, a predictable cost, and a place to put a check between steps. The loop earns its variability when the next step depends on what the last one found: a margin fell, so look at inventories; an item is missing, so try the annual statement. A company report has both kinds of work. Fetching the standard tables is a list. Explaining a surprise is a search. A later step of the project compares the two designs on the same cases, so for now the only requirement is that the loop records enough to make that comparison: the messages, the usage, the number of turns and the stop reason.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>An agent is a loop over one list of messages. The API is stateless, so that list is the agent's whole memory, and you can print it.</li>
+<li>Four invariants: return the assistant turn unchanged; answer every call once, immediately; put all results of a turn in one user message; put results before any text. Breaking the third raises no error and costs turns.</li>
+<li>Continue only on stop reasons you know how to continue, and report everything else. A turn limit is the only guarantee of termination. The caller must be able to recognize an unfinished answer.</li>
+<li>Tool failures go into the conversation, API failures go out of the loop. "Never raises" is a promise to be tested with ugly input.</li>
+<li>Uncached input is $NB+gN(N-1)/2$. With caching each token is written once at 1.25 and read at $r$ per request; the cost ratio tends to $r$. On 27 December 2026 $r$ is $0.05$ for the current Opus and Sonnet models, not the older $0.1$.</li>
+<li><code>input_tokens</code> is only the part that was neither read from nor written to the cache. After caching, output is a large share of the bill.</li>
+<li>Test the loop with a scripted fake that copies each request. Then use real questions to test the model and the tools.</li>
+</ul>

@@ -1,0 +1,166 @@
+<p>This lesson follows chapter 13 of Kästner, <a href="https://mlip-cmu.github.io/book/13-planning-for-operations.html">Machine Learning in Production</a>, on service-level objectives, observability and incident response. Alerting comes from chapter 5 of Google's <a href="https://sre.google/workbook/alerting-on-slos/">Site Reliability Workbook</a>; the incident roles and the blameless review come from the <a href="https://sre.google/sre-book/managing-incidents/">Site Reliability Engineering</a> book. Facts about limits of hosted models come from one vendor's <a href="https://platform.claude.com/docs/en/api/rate-limits">rate limit</a> and <a href="https://platform.claude.com/docs/en/api/errors">error</a> pages, read on 27 December 2026. The provider and its numbers are invented.</p>
+
+<h3>What do we promise, and to whom?</h3>
+<p>Two systems run. The study assistant answers students at any hour. The at-risk flag produces a list every Monday. "It should be reliable" helps with neither: it does not say when to wake somebody, when to stop shipping features, or whether a cheaper setup is good enough. A number does.</p>
+<div class="thm"><p><strong>Definitions.</strong></p>
+<ul>
+<li>A <strong>service-level indicator</strong> (SLI) is a measured share of good events: good requests divided by all requests.</li>
+<li>A <strong>service-level objective</strong> (SLO) is a target $s$ for that share over a period $T$, for example 99.5% over 30 days.</li>
+<li>The <strong>error budget</strong> is $B=1-s$, the share of events that may be bad in the period.</li>
+<li>A <strong>service-level agreement</strong> (SLA) is a contract with consequences if a target is missed. The internal objective should be stricter than the contract.</li>
+</ul></div>
+<p>Thirty days are 43,200 minutes. If the service is completely down, the budget is a number of minutes:</p>
+<table>
+<thead><tr><th>Objective</th><th>Budget over 30 days</th></tr></thead>
+<tbody>
+<tr><td>99%</td><td>432 minutes (7.2 hours)</td></tr>
+<tr><td>99.5%</td><td>216 minutes (3.6 hours)</td></tr>
+<tr><td>99.9%</td><td>43.2 minutes</td></tr>
+<tr><td>99.99%</td><td>4.3 minutes</td></tr>
+</tbody>
+</table>
+<p>The budget is meant to be spent. It pays for releases, experiments and maintenance. A team that never uses it is moving too slowly or paying for reliability that nobody asked for.</p>
+<h4>Three things that limit the number you may promise</h4>
+<p><strong>Your dependencies.</strong> The assistant needs the web application, the database and the hosted model at the same time. With availabilities of 99.9%, 99.9% and 99.5% and independent failures, all three are up $0.999\cdot0.999\cdot0.995=99.3\%$ of the time. Without independence, the union bound still says that the unavailability is at most $0.1\%+0.1\%+0.5\%=0.7\%$. No amount of work on your own code gets the full answer above the availability of the hosted model. A fallback does change the sum: if a second route succeeds in 98% of the cases where the first fails, that part is down $0.5\%\cdot2\%=0.01\%$ of the time. Report fallback answers separately, since they are a lesser service.</p>
+<p><strong>Your staff.</strong> Suppose nobody is on call at night and the assistant fails at 23:00. It is noticed at 8:00, after 540 minutes. One such night costs 12.5 times the monthly budget of a 99.9% objective. Even as the only failure of the month it leaves 98.75%. A small team has two honest options: a lower objective, or a system that fails into something useful without a person. The second is usually cheaper than a night shift.</p>
+<p><strong>Your number of events.</strong> The flag runs 36 times in a course. One late list gives $35/36=97.2\%$. An objective of 99% for it cannot be told apart from "never", so state it as a rule: the list is ready by Monday 6:00, and each miss is reviewed.</p>
+<h4>Choose the good event from the student's side</h4>
+<p>A server log that says 200 is not a good answer. Define good for the assistant as: a complete reply, with the first words within three seconds, that is neither empty nor an error text. The word "complete" matters for hosted models. In a streamed reply an error can arrive after the status 200 has been sent, as the vendor's error page states, and a counter of status codes would record success.</p>
+<p>What such an indicator does not measure is whether the answer was right. Quality has no quick truth. It needs samples and review, which are the subject of <a href="#/m/asd-deploy-monitor/learn/9">Measuring quality in production</a>. Keep two statements apart: "the assistant answered 99.6% of requests" and "in the audited sample, 4% of answers contained an error".</p>
+
+<h3>What to record</h3>
+<p>Observability is the ability to find out what the system is doing from the outside, including for a failure nobody foresaw. Kästner's chapter splits it into three jobs: instrument the code so that it emits signals, collect the signals in one place, and analyze them on dashboards and in alerts. The signals come in three forms.</p>
+<ul>
+<li><strong>Metrics</strong> are numbers over time: requests, failures, latency percentiles, tokens, dollars. They are cheap to keep and show <em>that</em> something changed.</li>
+<li><strong>Logs</strong> are records of single events. They show <em>what</em> happened.</li>
+<li><strong>Traces</strong> join all steps of one request under one id: retrieval, prompt, model call, checks. They show <em>where</em> it happened.</li>
+</ul>
+<p>The Site Reliability Engineering book proposes four signals for any service: latency, traffic, errors and saturation (how close the scarcest resource is to its limit). Measure latency of failures separately, or a fast error will improve the average. Which further measures an LLM needs, and what to log per request, is in <a href="#/m/asd-inference-arch/learn/6">Monitoring, observability and pipeline orchestration</a>.</p>
+<p>For a learned model the signals form layers, ordered by how soon they arrive and how close they are to the goal.</p>
+<table>
+<thead><tr><th>Layer</th><th>For the flag</th><th>Known after</th><th>Says</th></tr></thead>
+<tbody>
+<tr><td>Pipeline</td><td>The job ran; row count, missing values, age of the newest record</td><td>Minutes</td><td>The machinery works</td></tr>
+<tr><td>Inputs</td><td>Feature distributions against the same course week</td><td>A week</td><td>The students or the logging changed</td></tr>
+<tr><td>Outputs</td><td>Share flagged, spread of predicted risk, by program</td><td>A week</td><td>The model behaves differently</td></tr>
+<tr><td>Use</td><td>Share of flagged students whom a tutor contacted</td><td>Two weeks</td><td>Somebody acts on it</td></tr>
+<tr><td>Outcomes</td><td>Mock exam, then final result</td><td>Weeks to months</td><td>It was right</td></tr>
+</tbody>
+</table>
+<p>Upper layers are fast and only suggestive. The bottom layer is the truth and comes too late to prevent harm. A monitoring plan names, for each failure it fears, the highest layer at which the failure shows. The input layer has its own lesson, <a href="#/m/asd-deploy-monitor/learn/6">Drift</a>. The layer most often forgotten is use: a perfect list that no tutor opens has no effect, and no model metric will say so.</p>
+<p>Finally, log what the question "why?" will need: a request or run id, the version of the model, prompt, features and code, and the input or a pointer to it. Student text is personal data, so the log needs a retention time and restricted access from the first day.</p>
+
+<h3>Alert on the budget, not on the error rate</h3>
+<p>The assistant has an objective of 99.5% over 30 days. When should a person be called? The obvious rule is: when the error rate over the last ten minutes exceeds 0.5%. The rule is bad in both directions. Ten minutes at 0.6% cost almost nothing and still ring. And the rule rings the same way for 0.6% and for 60%.</p>
+<p>The better question is how fast the budget is being spent.</p>
+<div class="thm"><p><strong>Definition (burn rate).</strong> At error rate $e$ the burn rate is $b=e/B$. A burn rate of 1 spends the budget exactly in the period $T$.</p>
+<p><strong>Two identities.</strong> With constant traffic, (i) an average burn rate $b$ over a window of length $w$ spends the share $b\,w/T$ of the budget. (ii) If errors start from zero at constant rate $e$, an alert that fires when the average error rate over the window $w$ reaches $bB$ fires after</p>
+$$t=w\,\frac{b\,B}{e}\qquad\text{provided } e\ge bB.$$
+</div>
+<p><em>Proof.</em> (i) Let $N$ requests arrive per unit of time. The budget is $B N T$ failures. In the window $bB\cdot Nw$ requests fail, and the ratio is $bw/T$. (ii) At time $t\le w$ the window contains $eNt$ failures among $Nw$ requests, so its average is $et/w$. Setting it equal to $bB$ gives $t$. If $e\lt bB$, the average never gets there. $\blacksquare$</p>
+<p>The identities turn a wish into a rule. "Call me when 2% of the monthly budget went in one hour" needs $b=0.02\cdot720/1=14.4$, since 30 days are 720 hours. The Workbook recommends three rules as a starting point:</p>
+<table>
+<thead><tr><th>Budget spent</th><th>Window</th><th>Burn rate</th><th>Reaction</th><th>Error rate needed at 99.5%</th></tr></thead>
+<tbody>
+<tr><td>2%</td><td>1 hour</td><td>14.4</td><td>Page (call a person now)</td><td>7.2%</td></tr>
+<tr><td>5%</td><td>6 hours</td><td>6</td><td>Page</td><td>3%</td></tr>
+<tr><td>10%</td><td>3 days</td><td>1</td><td>Ticket (next working day)</td><td>0.5%</td></tr>
+</tbody>
+</table>
+<div class="ex"><p><strong>How fast do they fire at 99.5%?</strong></p>
+<ul>
+<li>Total outage, $e=1$: the first rule fires after $60\cdot14.4\cdot0.005=4.3$ minutes.</li>
+<li>One request in five fails: after $4.32/0.2=21.6$ minutes.</li>
+<li>One in fifty fails: burn rate 4. Neither page ever fires. The ticket fires after $4320\cdot0.005/0.02=1080$ minutes, 18 hours. By then 10% of the budget is gone, and there is time to repair it in daylight.</li>
+</ul></div>
+<!--fig asd-deploy-monitor-5-burn-->
+<p>One refinement concerns the end of an incident. A one-hour average stays high for up to an hour after the repair, and the alarm keeps ringing. The Workbook adds a second condition: the same burn rate over a short window, one twelfth of the long one. The alert then stops about five minutes after the errors do.</p>
+<h4>Two places where the recipe fails</h4>
+<p><strong>A loose objective.</strong> For an objective of 90% the first rule asks for an error rate of $14.4\cdot10\%=144\%$. It can never fire. Recompute the table for your own objective.</p>
+<p><strong>Little traffic.</strong> At night the assistant gets 20 questions an hour. One failure is a rate of 5% and a burn rate of 10. Two failures are a burn rate of 20 and call somebody. If the service runs exactly at its objective, two or more failures among 20 happen with probability $0.0045$ per hour, about once in 220 hours. With eight night hours a day, a person wakes for nothing about once a month. The identity was derived for constant traffic, which nights violate. With 60,000 questions a month the budget is 300 failures, and two are under 1% of it, not 2%. The repair is a minimum count: page only if at least six failures (2% of 300) lie in the window. For the hours without traffic, send an artificial question every five minutes and alert if three in a row fail.</p>
+
+<h3>Is an alert worth waking for?</h3>
+<p>Burn-rate alerts watch symptoms that students feel. Most other checks watch possible causes: a feature moved, memory is high, answers got shorter. For those the central quantity is the chance that something is wrong, given that the alert fired.</p>
+<div class="thm"><p><strong>Proposition (alert precision).</strong> Let a share $\pi$ of checks happen while something is really wrong. Let the check fire with probability $\mathrm{TPR}$ in that case and $\mathrm{FPR}$ otherwise. Then</p>
+$$P(\text{real}\mid\text{alert})=\frac{\pi\,\mathrm{TPR}}{\pi\,\mathrm{TPR}+(1-\pi)\,\mathrm{FPR}}.$$
+<p>It is at least one half if and only if $\mathrm{FPR}\le\frac{\pi}{1-\pi}\,\mathrm{TPR}$.</p></div>
+<p><em>Proof.</em> The numerator is the probability of "real and alert", the denominator that of "alert", by total probability; this is Bayes' rule. The ratio is at least one half exactly when the first term of the denominator is at least as large as the second, and dividing by $1-\pi$ gives the condition. $\blacksquare$</p>
+<p>Since $\mathrm{TPR}\le1$, a rare problem forces the false-positive rate below roughly $\pi$ itself. Good detection does not help.</p>
+<div class="ex"><p><strong>The weekly drift check.</strong> A harmful change is present in 2% of the weeks. The check catches 90% of them and fires in 5% of the normal weeks. Out of 1,000 weeks, 18 alerts are real and 49 are false: precision 27%. For one half, the false-positive rate must fall to $0.02\cdot0.9/0.98=1.8\%$.</p>
+<p>Suppose we demand that two checks agree, each with these rates, and that they err independently given the state. Then $\mathrm{TPR}=0.81$, $\mathrm{FPR}=0.0025$ and the precision is 87%. We paid with nine points of detection. If both checks read the same broken table, they err together and the gain disappears.</p></div>
+<!--fig asd-deploy-monitor-5-precision-->
+<p>So the reaction must match the precision and the urgency.</p>
+<ul>
+<li><strong>Page</strong>: students are affected now, a person can do something, and waiting until morning makes it worse. High precision needed.</li>
+<li><strong>Ticket</strong>: real, but a day does not matter.</li>
+<li><strong>Weekly report</strong>: everything with a precision like the drift check. Two or three false hints a year cost nothing on a page that is read anyway.</li>
+</ul>
+<p>False alarms have a second cost that the formula hides. People who are called for nothing answer later the next time, and the effective detection rate falls. Review every page once a month with one question: what did somebody do because of it? If the answer is "nothing" twice, delete or demote it.</p>
+
+<h3>When the hosted model says no</h3>
+<p>An assistant on a hosted model has a kind of outage that classical services rarely have. The vendor is up, your code is right, and requests are refused because of who you are. There are two separate limits, with different cures.</p>
+<p><strong>Rate limits</strong> cap requests, input tokens and output tokens per minute. The vendor page we read describes a token bucket: capacity refills continuously, and short bursts can exceed the limit even when the minute as a whole would not. It adds a ramp limit: after a sharp rise in use, requests can be refused although the account is below its normal limits. Exam week is a sharp rise.</p>
+<p><strong>Spend limits</strong> cap dollars per month. On the same page, an account that reaches the cap of its tier is paused until the first day of the next month unless a higher limit is granted. The refusal has the same status code 429 as a rate limit, but without the header that says when to retry. A limit that the customer sets for itself returns status 400. For the student, a spend limit reached on the 24th is an outage of a week. In the terms above, it is about 168 hours against a budget of 3.6.</p>
+<div class="ex"><p><strong>Exam-week arithmetic.</strong> 800 students are online and each asks six questions an hour: 80 requests a minute. A request carries 6,000 input tokens (instructions, course notes, conversation). That is 480,000 input tokens a minute. With a limit of 400,000, the assistant fails in the hour it is needed most, with every component healthy.</p>
+<p>Of the 6,000 tokens, 4,000 are the same for everybody in a course. This vendor does not count tokens read from its prompt cache toward the input limit. If those are cached, 160,000 a minute remain, 40% of the limit. The cure was found by a multiplication in October, not by an engineer in January.</p></div>
+<p><strong>Treat money as an error budget.</strong> The monthly cap is 3,000 dollars and it is day 20, with 1,900 spent. That is less than the even pace of 2,000, so a dashboard of the total looks fine. But exam week costs 140 dollars a day against an even pace of 100: a burn rate of 1.4. The remaining 1,100 last 7.9 days, until day 28. Alert on the projected date, not on the share used. A ticket at "the cap is reached before the month ends" arrives a week early, which is enough time to raise the limit.</p>
+<h4>Retries make it worse</h4>
+<p>If each attempt fails independently with probability $p$ and the client tries at most $k$ times, the expected number of attempts per question is $1+p+\dots+p^{k-1}=(1-p^k)/(1-p)$. With $k=4$ it is $1.1$ at $p=0.1$ and $1.9$ at $p=0.5$. The load nearly doubles exactly when the service is overloaded. Moreover, all clients that failed together return together. So wait longer after each failure, add a random delay, follow the vendor's retry time if it gives one, and cap the total. Never retry a spend limit.</p>
+<h4>Fail in steps</h4>
+<p>Decide in advance what is given up first. For the assistant: (1) shorten the history sent; (2) send easy questions to a smaller model, with its own limits; (3) pause background jobs that use the same account; (4) limit each student to a number of questions per hour, and say so; (5) show the practice set and the tutor hours instead of an answer. Each step is a switch that somebody has tried before exam week. How to build and test it is the subject of <a href="#/m/asd-deploy-monitor/learn/8">Testing code, pipeline and system</a>.</p>
+
+<h3>Incidents</h3>
+<p>Something will go wrong that no alert foresaw. What can be prepared is the response.</p>
+<p><strong>Before.</strong> Write down who is called and who decides, how students and tutors report a problem, how each part is switched off, and how the previous version is restored. Keep it where it can be read when the main system is down.</p>
+<p><strong>During.</strong> The Site Reliability Engineering book separates roles: one person commands and keeps the record, one works on the system and is the only one to change it, one informs others. In a team of three, one person may hold two roles, but the rule about changes stands. Two people repairing at the same time cannot tell which change did what. The order of work is: stop the harm, then restore, then understand. If a release went out in the last hour, roll it back before finding out why it failed.</p>
+<p>The budget also tells how fast this must go. With an objective of 99.5% and a total outage, detection takes 4.3 minutes. Add 5 minutes until somebody responds and 10 to roll back: 19 minutes, or 9% of the month. Without an automatic alert, the first complaint may take hours.</p>
+<p><strong>What is special with a model.</strong> For a normal service the harm ends when the service is back. A wrong list of at-risk students keeps doing harm: tutors have already called some and passed over others. So the plan needs three more steps.</p>
+<ol>
+<li><strong>Scope.</strong> Which runs and which students were affected? This is possible only if scores were stored with the versions that produced them.</li>
+<li><strong>Repair.</strong> Recompute the affected lists, tell the tutors which names changed, and correct what students were told.</li>
+<li><strong>Quarantine.</strong> Mark the wrong scores and the outcomes they influenced, so that the next training run does not learn from them.</li>
+</ol>
+<p><strong>After.</strong> Write a short review: timeline, effect in students and in budget, causes, what helped, and changes with an owner and a date. Keep it blameless. It assumes that people acted sensibly on what they knew, and asks why the system let that lead to harm. "Ana changed the unit" ends the inquiry. "A unit could change without any check failing" gives something to build.</p>
+<p><strong>The error budget policy</strong> connects all this to the plan of work. Agree while calm: if the budget of the last 30 days is gone, only repairs and security fixes ship until it recovers; one incident that takes more than a fifth of it gets a written review. Google's published example has rules of this kind. The value lies in having settled the argument between "ship" and "stabilize" before it starts.</p>
+
+<h3>A worked design: the alert table for exam week</h3>
+<p>The exercise: exam week triples the assistant's traffic, one engineer and one analyst are available, and nobody works nights. Which alerts exist, who gets them and what do they do? Here is one answer.</p>
+<table>
+<thead><tr><th>Signal</th><th>Rule</th><th>Reaction</th><th>First action</th></tr></thead>
+<tbody>
+<tr><td>Assistant, good replies (SLO 99.5%)</td><td>Burn 14.4 over 1 hour and over 5 minutes, at least 6 failures</td><td>Page engineer, 7:00–23:00. At night: automatic switch to the practice page</td><td>Roll back if there was a release today; else fallback step 2</td></tr>
+<tr><td>Same</td><td>Burn 6 over 6 hours and over 30 minutes, at least 15 failures</td><td>Page, daytime</td><td>Look at failures by type</td></tr>
+<tr><td>Same</td><td>Burn 1 over 3 days</td><td>Ticket</td><td>Plan the repair</td></tr>
+<tr><td>Input tokens per minute</td><td>Above 70% of the limit for 5 minutes</td><td>Automatic: pause background jobs. Message to engineer</td><td>Step 1, shorter history</td></tr>
+<tr><td>Spend</td><td>Projected to reach the cap before the month ends</td><td>Ticket, same day</td><td>Raise the cap or start step 2</td></tr>
+<tr><td>Fixed daily question set</td><td>More than 2 of 40 fail that passed yesterday</td><td>Ticket</td><td>Compare the model version in the logs</td></tr>
+<tr><td>Monday list</td><td>Not ready at 6:00, or rows below 95% of last week</td><td>Page analyst at 7:00</td><td>Hold the list; tutors use last week's</td></tr>
+<tr><td>Share flagged</td><td>Outside the range of the same week in past cohorts</td><td>Hold the list for a check by 9:00</td><td>Schema first, then drift</td></tr>
+<tr><td>Feature drift</td><td>None</td><td>Weekly report</td><td>Read it on Monday</td></tr>
+</tbody>
+</table>
+<p>Three choices deserve a defense. Nights are covered by a switch and not by a person, since the team cannot staff them. The switch keeps something useful on the screen, but the replaced answers still count as failures, so the budget stays honest. Only two signals can page the engineer, and both mean that students are affected now. Feature drift has no alert at all, because its precision was 27%. For the Monday list the default on doubt is to hold: a list that is a few hours late does less harm than a wrong one.</p>
+<p>At a larger scale come rotations, several regions, and alert rules generated from templates. The logic of the table stays the same.</p>
+
+<h3>For the design document</h3>
+<p>Add one page on operations. A filled-in example, with invented numbers:</p>
+<ul>
+<li><strong>Objectives.</strong> Assistant: 99.5% good replies over 30 days, budget 216 minutes or 300 of 60,000 questions. A good reply is complete, not an error, first words within 3 seconds. Flag: list ready on Monday at 6:00; every miss is reviewed.</li>
+<li><strong>Bound from dependencies.</strong> At most 0.7% unavailable from parts, so 99.5% <em>requires</em> the fallback model.</li>
+<li><strong>Alerts.</strong> The table above. Every alert has an owner and a first action. Reviewed monthly.</li>
+<li><strong>Vendor limits.</strong> Input tokens at the expected peak: 40% of the limit with caching, 120% without. Spend cap 3,000 dollars a month, projection checked daily.</li>
+<li><strong>Fallback steps.</strong> Five, in order, each with a switch, last tried on 12 December.</li>
+<li><strong>Incident.</strong> Engineer works, analyst commands and informs. Rollback takes 10 minutes. Scores are stored with versions for one cohort.</li>
+<li><strong>Policy.</strong> Budget gone: repairs only. One incident above 20% of it: a written review within a week.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>An objective of $s$ over $T$ gives an error budget of $(1-s)T$: 43.2 minutes for 99.9% over 30 days, 216 for 99.5%.</li>
+<li>Dependencies, staffing and the number of events limit what may be promised. Good events are defined from the student's side.</li>
+<li>Monitoring layers run from pipeline to outcomes. Fast layers only suggest; the true one is late.</li>
+<li>Burn rate $b=e/B$ spends $bw/T$ of the budget in a window $w$. A rate of 14.4 for one hour spends 2%. The rule fails for loose objectives and thin traffic.</li>
+<li>Alert precision is $\pi\,\mathrm{TPR}/(\pi\,\mathrm{TPR}+(1-\pi)\,\mathrm{FPR})$. For rare problems the false-positive rate decides everything.</li>
+<li>Rate and spend limits of a hosted model are outages. Compute the peak beforehand, project the spend, back off, and fail in steps.</li>
+<li>In an incident: stop the harm, restore, understand. For a model, also find, correct and quarantine the wrong predictions.</li>
+</ul>

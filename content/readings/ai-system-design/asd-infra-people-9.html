@@ -1,0 +1,155 @@
+<p>This lesson covers Kästner, <em>Machine Learning in Production</em>, chapter 25 (Explainability) and the transparency, oversight and appeals parts of chapter 29 (Transparency and Accountability). Further sources, opened for this lesson: Vaccaro, Almaatouq &amp; Malone (2024), a meta-analysis of human-AI teams (arXiv version); Bansal et al. (2021) on explanations and team performance; Poursabzi-Sangdeh et al. on interpretable models and Buçinca et al. (2021) on cognitive forcing (abstracts); Turpin et al. (2023) on explanations written by language models (abstract); Rudin (2019); GDPR Article 22; and Articles 14 and 86 of the EU AI Act. The provider, its students and all its numbers are invented.</p>
+
+<h3>Who needs an explanation, and to do what</h3>
+<p>The provider flags students at risk of failing, and a tutor decides whether to call. The product owner writes one line in the plan: "add explanations". Before anybody picks a tool, that line has to be split, because at least five people want an explanation and each will do something different with it.</p>
+<table>
+<thead><tr><th>Who</th><th>Question</th><th>What answers it</th><th>How you know it worked</th></tr></thead>
+<tbody>
+<tr><td>Developer</td><td>Is the model using something silly?</td><td>Feature importance, response curves, the worst errors</td><td>Faults found before release</td></tr>
+<tr><td>Auditor</td><td>Does it depend on something it should not?</td><td>The feature list, results per group, access to the model</td><td>A planted dependence is found</td></tr>
+<tr><td>Tutor</td><td>Do I follow this flag, and what do I talk about?</td><td>The inputs behind the flag, their dates, what the model cannot see</td><td>Wrong flags are dismissed, right ones are not</td></tr>
+<tr><td>Student</td><td>What do you hold about me, is it right, what can I do?</td><td>Plain facts, a way to correct them, a person</td><td>Errors in the data get corrected</td></tr>
+<tr><td>Person handling a complaint</td><td>Was this decision in order?</td><td>The recorded inputs, version, rule and reason for this case</td><td>The case can be decided from the record</td></tr>
+</tbody>
+</table>
+<p>The last column is the one that is usually missing. An explanation is a component with a job, so it has a test, and "users liked it" is not the test for any of the five rows.</p>
+<h4>Four words that are often mixed up</h4>
+<ul>
+<li>A model is <strong>interpretable</strong> if a person can follow the computation itself: a scorecard, a short rule list, a linear model with a handful of terms.</li>
+<li>It is <strong>explainable</strong> if some method produces partial information about it, such as the most influential inputs. When the method only observes inputs and outputs, the explanation is <strong>post hoc</strong>.</li>
+<li>A <strong>justification</strong> shows that a decision agrees with the rules. It is not an account of how the decision was reached; a different justification might support the opposite decision.</li>
+<li><strong>Transparency</strong> is disclosure: that a model exists, what data it uses, how it was tested, who answers for it.</li>
+</ul>
+<p>The complaint handler mainly needs a justification and the student mainly needs transparency. A chart of feature influences serves neither.</p>
+<h4>An explanation of the score is not an explanation of the student</h4>
+<p>"Flagged because of ten days without a login" is a statement about the model: change this input and the score moves. It does not say that the absence causes the risk, nor that a login would reduce it. The student may be working from a printed book, or may be ill. Every method in the next section answers a question about the function $f$, and none of them answers a causal question about the world. The interface should use words that keep the difference visible: "the score is high mainly because of" instead of "the student is at risk because of".</p>
+
+<h3>The forms an explanation can take, on one student</h3>
+<p>Take a flag simple enough to compute by hand. The log-odds of failing are modeled from three inputs: $m$, the number of quizzes missed in the last four weeks; $d$, the days since the last login; and $q$, the mean quiz score.</p>
+$$z=-2.8+0.4\,m+0.1\,d-0.05\,(q-70),\qquad P(\text{fail})=\frac{1}{1+e^{-z}}.$$
+<p>A student is flagged when the probability is at least $0.30$, that is when $z\ge\ln(0.3/0.7)=-0.847$. The average student in the course has $m=1$, $d=4$, $q=70$, so $z=-2.0$ and the probability is $0.12$. Consider a student, call her case 118, with $m=3$, $d=10$, $q=58$.</p>
+<div class="ex"><p><strong>Case 118, explained four ways.</strong> $z=-2.8+1.2+1.0+0.6=0$, so the probability is $0.50$ and she is flagged.</p>
+<ul>
+<li><strong>Influences.</strong> Compare each input with its average: missed quizzes $0.4(3-1)=0.8$, days $0.1(10-4)=0.6$, score $-0.05(58-70)=0.6$. They add up to $2.0$, exactly the distance from the average student's $-2.0$ to $0$. For a linear model with independent inputs these are the Shapley values that SHAP reports, on the log-odds scale.</li>
+<li><strong>Counterfactuals.</strong> What would have to be different for no flag? A login yesterday ($d=1$) gives $z=-0.90$ and probability $0.29$: not flagged. No missed quizzes ($m=0$) gives $0.23$: not flagged. One missed quiz instead of three gives $0.31$: still flagged. A mean score of 75 instead of 58 gives $0.299$: not flagged, just.</li>
+<li><strong>An anchor</strong>, a condition that is sufficient by itself: with $m\ge3$ and $q\le58$, every value $d\ge2$ gives a flag. The exact number of days is irrelevant from there on.</li>
+<li><strong>Similar cases.</strong> "Of the 40 past students closest to this one, 19 failed." It is the easiest form to understand and the hardest to choose, because "closest" hides a distance that somebody picked.</li>
+</ul></div>
+<p>Four true explanations, and they do not suggest the same action. The influences put missed quizzes first. The smallest change of behavior that removes the flag is one login. This plurality has a name in the literature, the Rashomon effect, after the film in which every witness tells a different story. Someone has to choose what is displayed, and that choice steers the tutor.</p>
+<p>The counterfactual deserves suspicion before it is shown to the student. "Log in and the flag disappears" is true of the model and useless as advice: she can open the page, close it, and remove the flag without learning anything. An input that can be moved without moving the outcome is a <strong>weak proxy</strong>, and a counterfactual explanation is a very efficient way to find weak proxies. Run it yourself first. If the easiest change is one you would not recommend, the problem is the feature, not the wording. "Complete the two open quizzes" is an explanation you can stand behind, because doing it is what you want.</p>
+<h4>Explanations of the model as a whole</h4>
+<p>For the developer and the auditor the question is about all students. Permutation importance (shuffle one column, measure the loss of accuracy) and its weaknesses are treated in <a href="#/m/fml-feature-importance/learn/0">MDI, MDA and SFI</a>, what correlated inputs do to it in <a href="#/m/fml-feature-importance/learn/1">substitution effects</a>, and SHAP with its limits in <a href="#/m/fml-feature-importance/learn/2">clustered importance and SHAP</a>. All of it carries over, since days since login and missed quizzes are as entangled as two momentum signals. Two additions for this setting. A partial dependence curve (the average prediction as one input varies) should be read together with the curves of individual students, because an average can be flat while two groups move in opposite directions. And a global surrogate, a small readable model fitted to the predictions of a large one, is a guess about the large model that has to be tested as such.</p>
+
+<h3>How explanations mislead</h3>
+<h4>They can be wrong about the model</h4>
+<p>A post hoc explanation approximates the model, usually where the data are. Suppose that in the past data every missed quiz went together with four days of absence, $d=4m$ exactly, and the deployed model uses only quizzes: $f=0.4\,m$. A surrogate fitted on days gives $g=0.1\,d$. On all the historical data $g=f$, so the fit is perfect, $R^2=1$. Yet $g$ says that the model looks at logins, which it never sees. Take a student who logs in daily and misses three quizzes: the model gives $f=1.2$ and the surrogate $g=0$ (with $d=0$). A perfect fit on the available data does not establish what the model uses. Checking $f$ on inputs off the old pattern does, and you can do that only if you may query the model freely.</p>
+<h4>They can be right and still raise trust where it is not earned</h4>
+<p>This is the better documented problem, and it is a finding about people. Bansal et al. (2021) gave participants an AI adviser about as accurate as they were, on three text tasks. The advice improved the results over working alone. Adding explanations did not improve them further than showing the adviser's confidence; explanations raised the chance that a person accepts the advice, whether it was right or wrong. Poursabzi-Sangdeh et al. ran preregistered experiments with 3,800 participants who saw the same model in more or less readable form. Those who saw a clear model with few features could predict better what the model would say, but they did not follow it more closely when that was beneficial, and they were <em>worse</em> at noticing its large mistakes, which the authors attribute to information overload.</p>
+<h4>A language model explaining itself</h4>
+<p>When the study assistant writes "I marked this step wrong because the sign changed", that sentence is another output of the model, not a log of the computation. Turpin et al. (2023) showed that the difference is real: they biased prompts, for instance by arranging the examples so that the right option was always "(A)", the models of the time moved toward the biased answer, and the written reasoning did not mention the pattern. Treat such text as a justification. It can be useful when its claims can be checked without trusting the model: a quoted line of the course notes, a calculation that can be redone. For the assistant, "show the passage" is worth more than "explain your reasoning".</p>
+<h4>So start from a readable model</h4>
+<p>Rudin (2019) argues that for high-stakes decisions one should not explain opaque models but use interpretable ones, and that on structured data with meaningful features the loss of accuracy is often small or absent. That is a claim to test on your own data, not a law. For the at-risk flag the test is cheap: fit a logistic model with a handful of inputs and a boosted tree on the same folds, and compare the number of failing students each one finds at the capacity of the tutors. With a few hundred failing students in the training data, the difference will often be smaller than its own standard error. Then the readable model wins, because it makes the explanation exact and the appeal decidable.</p>
+
+<h3>When does a person in the loop help?</h3>
+<p>"A tutor reviews every flag" is offered as the answer to almost every objection: errors, fairness, regulation. Whether it answers anything depends on two numbers that can be measured.</p>
+<p>Take a yes-or-no decision, for example "will this student fail without help". The model is right with probability $a$. The person sees its output and either follows it or overrides it.</p>
+<div class="thm"><p><strong>Definition (reliance rates).</strong> $s_1=P(\text{follow}\mid\text{model right})$ and $s_0=P(\text{follow}\mid\text{model wrong})$. Good oversight means $s_1$ near 1 and $s_0$ near 0. Over-reliance is a large $s_0$, under-reliance a small $s_1$.</p></div>
+<div class="thm"><p><strong>Proposition (when the team beats the model).</strong> Let the decision be binary, so that overriding a wrong answer gives the right one, and let $0\lt a\lt1$. The accuracy of the team is</p>
+$$T=a\,s_1+(1-a)(1-s_0).$$
+<p>If $s_1\lt1$, then $T\gt a$ if and only if</p>
+$$\frac{1-s_0}{1-s_1}\gt\frac{a}{1-a}.$$
+<p>If the person overrides at all, this is equivalent to $P(\text{model wrong}\mid\text{override})\gt\tfrac12$.</p></div>
+<p><em>Proof.</em> The team is right in two disjoint cases: the model is right and is followed, probability $a\,s_1$, or the model is wrong and is overridden, probability $(1-a)(1-s_0)$. In the other two cases the final answer is wrong, because with two possible answers the opposite of a right one is wrong. This gives $T$. Subtract $a$:</p>
+$$T-a=(1-a)(1-s_0)-a(1-s_1).$$
+<p>The first term is the probability that an override repairs an error, the second that an override destroys a correct answer. The difference is positive exactly when $(1-a)(1-s_0)\gt a(1-s_1)$; dividing by $(1-a)(1-s_1)\gt0$ gives the ratio form. For the last claim, by Bayes' rule</p>
+$$P(\text{wrong}\mid\text{override})=\frac{(1-a)(1-s_0)}{(1-a)(1-s_0)+a(1-s_1)},$$
+<p>and a fraction $u/(u+v)$ with $u,v\ge0$ and $u+v\gt0$ exceeds $\tfrac12$ exactly when $u\gt v$. $\blacksquare$</p>
+<p>The assumptions matter. All three numbers refer to the cases the person actually reviews. If tutors see only flagged students, $a$ is the share of flags that are right (the precision of the flag, not the accuracy of the model over all students), and the bar $a/(1-a)$ is computed from that. With more than two possible answers, overriding a wrong answer may give another wrong answer, so $(1-a)(1-s_0)$ becomes an upper bound for the repairs, the formula for $T$ an upper bound, and the condition necessary but no longer sufficient. Also, $T$ counts a missed failing student and an unnecessary call as equal errors, which they are not. With costs the same comparison is made separately for the two kinds of override, each error multiplied by its cost: dismissing a flag is worth it only if the expected cost of the calls saved is larger than the expected cost of the students missed.</p>
+<div class="ex"><p><strong>A person and a good model, worse than either.</strong> The model is right in 80% of cases, $a=0.8$. The tutors alone would be right in 75%. Working together, they follow the model in 85% of the cases where it is right and in 80% of those where it is wrong. Then</p>
+$$T=0.8\cdot0.85+0.2\cdot0.20=0.68+0.04=0.72.$$
+<ul>
+<li>The team is worse than the model ($0.80$) and worse than the tutors alone ($0.75$).</li>
+<li>In 1,000 cases the tutors override 160 times. They repair 40 errors and break 120 correct answers: an override is right in 25% of cases, and it needed more than 50%.</li>
+<li>In ratio form: $0.20/0.15=1.33$, and the bar is $0.8/0.2=4$.</li>
+<li>With $s_1=0.85$ unchanged, the tutors would have to override more than 60% of the model's errors to come out ahead of the model, since $4\cdot0.15=0.60$.</li>
+</ul></div>
+<p>The tutors are not foolish here. They hardly distinguish right from wrong advice (85% against 80%), and an override that is nearly independent of whether the model is right is noise added to an answer that is mostly right. Read $a/(1-a)$ as the bar: at 80% accuracy overrides must be 4 times as frequent on errors as on correct answers, at 95% they must be 19 times as frequent. <strong>The better the model, the harder it is for the same reviewer to add anything.</strong></p>
+<p><strong>The picture.</strong> Put the override rate on correct answers on the horizontal axis and the override rate on errors on the vertical one. It is the ROC curve of the person as a detector of the model's mistakes. The team beats the model above a line through the origin with slope $a/(1-a)$; the diagonal is a person who overrides at random.</p>
+<!--fig asd-infra-people-9-override-->
+<h4>What an explanation can do to these numbers</h4>
+<p>If explanations make people accept the advice more often regardless of its quality, both rates rise. Say each rises by $\delta$. Then $T$ changes by $a\delta-(1-a)\delta=(2a-1)\delta$, which is positive for every model better than a coin. In the example, $\delta=0.05$ lifts $T$ from $0.72$ to $0.75$. The pilot would report a success. But the person now catches 15% of the errors instead of 20%: accuracy went up because oversight went down, and the limit of that road is $T=a$, the model without a person. If the tutor is there to catch errors, report $s_0$ and $s_1$ separately. Team accuracy or agreement alone cannot tell better judgment from obedience.</p>
+<h4>What the experiments say on average</h4>
+<p>Vaccaro, Almaatouq and Malone (2024) pooled 370 effect sizes from 106 experiments published between January 2020 and June 2023 that measured the person alone, the AI alone and the two together. Effects are standardized differences (Hedges' $g$).</p>
+<ul>
+<li>Against the better of the two alone, the combination was worse on average: $g=-0.23$, 95% interval $-0.39$ to $-0.07$. Against the person alone it was better: $g=0.64$. Help for the person was common, and beating the best single party was not.</li>
+<li>Where the person was better than the AI, the combination gained ($g=0.46$). Where the AI was better, it lost ($g=-0.54$). The proposition points the same way: a high $a$ sets a high bar.</li>
+<li>Tasks with a decision among given options showed losses ($g=-0.27$). Creating content showed a gain that was not significant by itself ($g=0.19$), but the difference between the two kinds of task was.</li>
+<li>Whether an explanation or a confidence level was shown made no significant difference to performance.</li>
+</ul>
+<p>The spread between studies was very large ($I^2=97.7\%$), so the averages do not predict your case. The paper also measures quality only. A person in the loop may be required for other reasons: someone must be able to answer for the decision, and notice what no input contains.</p>
+
+<h3>Designing oversight that oversees</h3>
+<ul>
+<li><strong>Give the person something the model does not have.</strong> The tutor knows that a student wrote last week about a hospital stay. If tutor and model look at the same three numbers, the tutor will rarely beat the model on them. Show which inputs the model used, so that the tutor can look for what is missing.</li>
+<li><strong>Let the person commit first, where it counts.</strong> Buçinca et al. (2021) compared designs that make people think before accepting advice with ordinary explanations (199 participants). These designs reduced over-reliance; they were also the ones people liked least, and they helped those who enjoy effortful thinking more than others. Use them for the few decisions with serious consequences, not for every call.</li>
+<li><strong>Require a reason for an override, and accept a short one.</strong> "Spoke to student", "data wrong", "other". The reasons are the error analysis of next month.</li>
+<li><strong>Make sure an override is possible.</strong> The tutor needs the time, the right and no penalty for deviating. Count the time: 120 flags a week at 5 minutes each is 10 hours. If the plan has 3 hours, the design is automation with a signature.</li>
+<li><strong>Measure $s_0$ and $s_1$.</strong> The difficulty is that a flagged student who was called and passed proves nothing about the flag, because the call may have worked; <a href="#/m/asd-deploy-monitor/learn/9">measuring quality in production</a> deals with this. A cheap instrument is a set of past cases with known outcomes and no intervention, mixed into the training of tutors and marked as an exercise afterward. With 50 cases on which the model was wrong, an override rate of 20% has a standard error of $\sqrt{0.2\cdot0.8/50}=0.057$: enough to tell 20% from 60%, not from 25%.</li>
+</ul>
+<p>Whether to automate, prompt or merely inform is decided in <a href="#/m/asd-deploy-monitor/learn/4">designing for mistakes</a>. What this lesson adds is the condition under which "prompt a person" is better than "automate".</p>
+<p>At a scale of millions of decisions, reviewing everything is out of the question, and the design becomes a routing rule: which cases go to a person. For a few thousand students a person can see every flag, and nobody can see every non-flag, so the students the model missed need their own channel: tutors and students may start a call without a flag.</p>
+
+<h3>Telling people, and letting them object</h3>
+<p>Review happens before a decision takes effect. An <strong>appeal</strong> happens after it, starts with the person affected, and catches errors no reviewer can see, because the student knows things that are in no table. It needs five parts, and it fails when any one is missing.</p>
+<ol>
+<li><strong>Notice.</strong> The student knows that a score exists and what it is used for. Nobody appeals a decision they have never heard of.</li>
+<li><strong>Facts.</strong> The inputs that were used, with dates, in words. A wrong input is the easiest thing for the student to spot and prove, but only if the inputs are shown.</li>
+<li><strong>A person with authority.</strong> Someone who can change the outcome and did not take the first decision.</li>
+<li><strong>A deadline and an answer</strong> with a reason.</li>
+<li><strong>A consequence for the system.</strong> A successful appeal corrects the record, the other decisions that used it, and enters the error log.</li>
+</ol>
+<div class="ex"><p><strong>What case 118 reads.</strong> No probability, no word like "at risk", no feature chart.</p>
+<pre>Your tutor would like to check in with you.
+
+We look at course activity to decide whom to call first. For you, it was:
+  - 3 quizzes not submitted since 2 March (units 4, 5 and 6)
+  - last visit on 12 March
+  - average quiz score 58
+
+Is something wrong here, or were you studying another way? Tell us:
+[This is not correct]   [I would rather not be called]
+A tutor reads every reply and answers within 3 working days.
+This does not affect your grades or your access to the course.</pre>
+<p>The three facts are the inputs of the model. The last line is a promise about the system, so somebody has to check that it is true.</p></div>
+<p>How much to show also depends on whether showing helps people cheat. If the inputs are what you want students to do, "gaming" the flag means submitting the quizzes, and openness is free. If the inputs are weak proxies, secrecy only delays the problem.</p>
+<h4>What the law asks, in outline</h4>
+<p>Two European texts are useful as a checklist even where they do not apply. GDPR Article 22 restricts decisions based <em>solely</em> on automated processing that have legal or similarly significant effects. Where such a decision is allowed because of a contract or explicit consent, the person must at least be able to obtain human intervention, state a view and contest the decision. An offer of a call is probably far from that threshold; exclusion from an exam would be close to it or beyond. A rubber stamp invites the question whether the decision was not "solely automated" after all. The EU AI Act asks in Article 14 that people overseeing a high-risk system can understand its limits, stay aware of automation bias (the tendency to over-rely), interpret the output, and decide not to use it. Article 86 gives people affected by certain decisions based on high-risk systems a right to clear and meaningful explanations of the role of the system and the main elements of the decision. Whether the provider is in scope, and from which date, belongs to <a href="#/m/asd-infra-people/learn/9">responsibility, documentation and regulation</a> and finally to a lawyer.</p>
+
+<h3>For the design document</h3>
+<p>Write the section <em>Explanations and oversight</em>: one row per audience, the reliance targets, the appeal path. Filled in for the flag:</p>
+<div class="ex">
+<table>
+<thead><tr><th>Item</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td>Model form</td><td>Logistic, at most 6 inputs. A more complex model replaces it only if it finds at least 5 more failing students per 100 at the same number of calls, outside the error bar.</td></tr>
+<tr><td>Tutor sees</td><td>The inputs with dates, the two largest influences, "not known to the model: messages, illness, work". No probability to two decimals; bands "high" and "very high".</td></tr>
+<tr><td>Student sees</td><td>The three facts, the purpose, two buttons. Wording approved by the head of tutoring.</td></tr>
+<tr><td>Rejected inputs</td><td>Days since login as the only trigger: one visit removes the flag without any study.</td></tr>
+<tr><td>Oversight target</td><td>$1-s_0\ge0.5$ and $1-s_1\le0.1$ on 60 past cases, half of them model errors, per tutor group and half-year. If $(1-s_0)/(1-s_1)$ is below $a/(1-a)$, tutors keep the choice of <em>how</em> to help and stop dismissing flags without a stated reason.</td></tr>
+<tr><td>Time budget</td><td>120 flags a week × 5 minutes = 10 tutor hours, in the staffing plan.</td></tr>
+<tr><td>Appeal</td><td>Reply button, answer in 3 working days by the head of tutoring, corrections written back to the source table.</td></tr>
+<tr><td>Study assistant</td><td>Every factual claim about the course shows the passage it relies on. Self-explanations are never shown as evidence.</td></tr>
+</tbody>
+</table>
+<p>The targets fit a model with $a=0.8$: $0.5/0.1=5$ is above the bar of 4. For a model with $a=0.95$ the same tutors would fall short of the bar of 19.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Ask who will do what with an explanation, and test it by that action. Developer, auditor, tutor, student and complaint handler need five different things.</li>
+<li>Influences, counterfactuals, anchors and similar cases are all partial and can all be true at once. They describe the model, not the causes of the student's situation.</li>
+<li>A post hoc explanation can fit perfectly and still misname what the model uses. An explanation a language model writes about itself is a justification, not a trace. Where a readable model is as good, use it.</li>
+<li>$T=a\,s_1+(1-a)(1-s_0)$, and the team beats the model if and only if overrides are right more often than wrong: $(1-s_0)/(1-s_1)\gt a/(1-a)$. The better the model, the higher the bar.</li>
+<li>Explanations that raise acceptance equally for right and wrong advice improve team accuracy and weaken oversight. Report both reliance rates.</li>
+<li>In 106 experiments the combination was on average better than the person alone and worse than the better of the two.</li>
+<li>An appeal needs notice, facts, a person with authority, a deadline and a consequence for the system.</li>
+</ul>

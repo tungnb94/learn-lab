@@ -1,0 +1,149 @@
+<p>This lesson covers "Framing ML Problems" and "Decoupling Objectives" in chapter 2 of Huyen, <em>Designing Machine Learning Systems</em> (in the early release these sections stand in chapter 5), together with her remarks on objective functions. Second sources, read on 27 December 2026: Gensheimer and Narasimhan (2019) on survival models in discrete time, and Sener and Koltun (2018) on learning several tasks at once. The comparison of the four framings, the cost of a new class and the results on decoupling are worked out here and are ours. All data about the course provider are invented.</p>
+
+<h3>What has to be fixed before there is a problem to solve</h3>
+<p>"Find students in danger" is a wish. A learning algorithm needs more, and each item is a decision that somebody will otherwise make by accident:</p>
+<ul>
+<li><strong>Unit.</strong> One row is what: a student, a student in a week, a student and a question?</li>
+<li><strong>Moment.</strong> At what time is the prediction made? Everything known later is forbidden as input.</li>
+<li><strong>Label and horizon.</strong> What happened, and by when?</li>
+<li><strong>Output.</strong> A category, a number, an order, a curve?</li>
+<li><strong>Loss.</strong> Which errors count, and how much?</li>
+</ul>
+<p>The last two are what textbooks call the task type: classification, regression, ranking. The first three do more damage when they are wrong. Consider the flag. If the row is a student and the features are totals over the whole course, the model learns that students with little activity in the last week fail. In week 5 that column does not exist. With the row "student at the end of week 5, features up to that evening", the same data become usable.</p>
+<p>The label is a choice too. Some students fail the exam. Others withdraw and never sit it. If the label is "failed the exam", the students who gave up count as "did not fail", and the model learns that giving up is safe.</p>
+
+<h3>One problem, four framings</h3>
+<p>Take the flag at the end of week 5 and frame it in four ways. The table is the overview; each row is then examined.</p>
+<table>
+<thead><tr><th>Framing</th><th>Label</th><th>Usual loss</th><th>Output</th><th>Decision it serves</th></tr></thead>
+<tbody>
+<tr><td>Classification</td><td>1 if failed or withdrawn by the exam</td><td>Log loss</td><td>Risk $p$</td><td>Act above a risk; also top $k$</td></tr>
+<tr><td>Regression</td><td>Exam points</td><td>Squared error</td><td>Expected points</td><td>Show progress; plan course level</td></tr>
+<tr><td>Ranking</td><td>Pairs: who did worse</td><td>Loss on pairs or on the top of the list</td><td>An order</td><td>Fill a fixed number of places</td></tr>
+<tr><td>Survival</td><td>Week of withdrawal, or last week seen</td><td>Log loss per week</td><td>Risk for each coming week</td><td>When to act, and on whom</td></tr>
+</tbody>
+</table>
+
+<h4>Regression keeps more, and answers another question</h4>
+<p>Huyen notes that the two basic types convert into each other: cut a number into bands and you have classes, put a threshold on a score and you have a decision. The conversion is not free in either direction.</p>
+<div class="ex"><p><strong>Expected points are not risk.</strong> The pass mark is 50. For student A the model expects 54 points with a standard deviation of 4, for student B 58 points with a standard deviation of 16. Treat the errors as normal, with $\Phi$ the standard normal distribution function.</p>
+<ul>
+<li>Risk of A: $\Phi((50-54)/4)=\Phi(-1)=0.16$.</li>
+<li>Risk of B: $\Phi((50-58)/16)=\Phi(-0.5)=0.31$.</li>
+</ul>
+<p>Sorted by expected points, A is called first. Sorted by risk, B is. The ordinary regression output has lost the spread, and near a threshold the spread decides.</p></div>
+<p>So a regression serves the flag only if it also predicts the spread. In return it uses the data better. A student with 49 points and one with 12 are the same row for a classifier, and so are 51 and 95. How much is thrown away can be computed in a simple case.</p>
+<div class="thm"><p><strong>Result 1 (price of cutting a number in two).</strong> Let $Y\sim N(\mu,\sigma^2)$ with $\sigma$ known, and let $Z=1$ if $Y\lt c$ and $0$ otherwise. For estimating $\mu$, an observation of $Z$ contains the share</p>
+$$R=\frac{\varphi(z)^2}{\Phi(z)\,(1-\Phi(z))},\qquad z=\frac{c-\mu}{\sigma}$$
+<p>of the Fisher information in $Y$, where $\varphi$ is the standard normal density. In large samples one therefore needs $1/R$ times as many binary labels for the same precision.</p></div>
+<p><em>Proof.</em> The information in $Y$ about $\mu$ is $1/\sigma^2$. $Z$ is a Bernoulli variable with success probability $P=\Phi(z)$. The information of a Bernoulli variable about its own $P$ is $1/(P(1-P))$, and about $\mu$ it is $(dP/d\mu)^2/(P(1-P))$. Since $dP/d\mu=-\varphi(z)/\sigma$, this equals $\varphi(z)^2/(\sigma^2P(1-P))$. Divide by $1/\sigma^2$. $\blacksquare$</p>
+<p>At a failure rate of 50% ($z=0$) we get $R=2/\pi=0.64$. At 15% ($z=-1.04$) it is $0.43$, so one needs $2.3$ times as many students. With two exam sessions a year, that is years of waiting. The result compares ideal cases: points must really be normal with constant spread. If the exam has a fail rule for a missing section, or if points below 20 mean "left early", the number misleads and the binary label is the honest one.</p>
+<p>There is one more difficulty with points. Students who withdrew have none. Leaving them out trains the model on survivors. Setting their points to 0 invents data. This is the reason to look at the fourth framing.</p>
+
+<h4>Ranking: only the order</h4>
+<p>If the output will be used to fill 120 places, only the order matters (<a href="#/m/asd-foundations/learn/2">business and ML objectives</a>), so one can train on the order directly: take pairs of students of the same week and course, and punish the model when the one who failed is ranked lower. Losses that weight pairs near the top of the list go one step further.</p>
+<p>What you give up is the meaning of the number. A score of 2.7 says nothing without the other students. You cannot stop calling in a week in which few are in danger, cannot compare a student in week 5 with one in week 8, and cannot tell a tutor how serious it is. Ranking suits problems in which a fixed number of places is filled from a set of candidates every time, as in search or in choosing the next question. For the flag, a risk model that is evaluated by its order is usually the better compromise.</p>
+
+<h4>Survival: when the outcome has not happened yet</h4>
+<p>At any moment some students have withdrawn, and others are still active. The second group has no label yet. The course sold to a new customer started late, so its students have been seen for one week only. What is their label? "Did not withdraw" is false, since we do not know. Leaving them out is a bias. The honest statement is "had not withdrawn by week 1". Such an observation is called <strong>censored</strong>.</p>
+<p>Divide the time into weeks. The <strong>hazard</strong> $h_t(x)$ is the probability that a student withdraws in week $t$, given still active at its start. The probability of being active after week $t$ is the product $S_t=(1-h_1)(1-h_2)\cdots(1-h_t)$.</p>
+<div class="ex"><p><strong>Ten students, four weeks.</strong> At the start of the weeks 10, 8, 5 and 3 students are under observation. One withdraws in each of the first three weeks, none in the fourth. After week 1 one student drops out of view because the course started late, after week 2 two, after week 3 one.</p>
+<table>
+<thead><tr><th>Week</th><th>Observed</th><th>Withdrew</th><th>Hazard</th><th>Still active, $S_t$</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>10</td><td>1</td><td>0.100</td><td>0.900</td></tr>
+<tr><td>2</td><td>8</td><td>1</td><td>0.125</td><td>0.788</td></tr>
+<tr><td>3</td><td>5</td><td>1</td><td>0.200</td><td>0.630</td></tr>
+<tr><td>4</td><td>3</td><td>0</td><td>0.000</td><td>0.630</td></tr>
+</tbody>
+</table>
+<p>Estimated share withdrawn after four weeks: 37%. Counting the four unseen students as "stayed" gives $3/10=30\%$. Leaving them out gives $3/6=50\%$. Both shortcuts are wrong, in opposite directions.</p></div>
+<p><strong>The picture.</strong> The first panel shows students A and B: the wide curve has the higher mean and the larger area below the pass mark. The second panel shows $S_t$ for the ten students, with a step down in each week in which somebody withdrew.</p>
+<!--fig asd-foundations-5-frames-->
+<p>One need not learn new software for this. The survival framing is a classification with other rows.</p>
+<div class="thm"><p><strong>Result 2 (survival is classification on student-weeks).</strong> Let student $i$ be observed for $t_i$ weeks, with $d_i=1$ if the withdrawal happened in week $t_i$ and $d_i=0$ if the student was then lost from view. Suppose that being lost from view does not depend on the coming withdrawal, given $x$, and that the way students are lost has no parameters in common with the hazard. Make one row for each student and each week $s\le t_i$, with label $y_{is}=1$ if $s=t_i$ and $d_i=1$, else $0$. Then the likelihood of the survival data equals, up to a factor that does not contain the hazard, that of independent binary labels $y_{is}$ with probabilities $h_s(x_i)$.</p></div>
+<p><em>Proof.</em> A student who withdrew in week $t_i$ was active through the weeks before, which has probability $\prod_{s\lt t_i}(1-h_s)$, and then withdrew, with probability $h_{t_i}$. A student lost from view after week $t_i$ was active through all $t_i$ weeks: $\prod_{s\le t_i}(1-h_s)$. By assumption, the probability of being lost adds a factor that does not contain $h$. Both cases are written as</p>
+$$\prod_{s\le t_i}h_s(x_i)^{y_{is}}\,(1-h_s(x_i))^{1-y_{is}},$$
+<p>because all $y_{is}$ are zero except possibly the last. This is the Bernoulli likelihood of the rows. Multiply over the students. $\blacksquare$</p>
+<p>So any classifier that is trained with log loss can estimate the hazard: one row per student-week, the week number as a feature, and features as they were <em>in that week</em>. Gensheimer and Narasimhan use the same likelihood for neural networks. Two warnings. The rows of one student belong together when data are split. And the assumption about being lost is a real one: if students of one customer vanish from the data because the customer cancelled over poor results, it fails.</p>
+<p>What the framing gives the provider is <em>when</em>. A student with a 30% risk in the coming week needs a call today. One with the same total risk spread over ten weeks can wait for the next round.</p>
+
+<h4>Which one for the flag?</h4>
+<p>Decide from the action backwards. The action is a call this week, with 120 places, for students who will withdraw or fail. A reasonable choice is two models of the simplest kind: the weekly hazard of withdrawing, on student-weeks (the risk for the next three weeks is then $1-(1-h_1)(1-h_2)(1-h_3)$), and the probability of failing the exam among those who sit it. Both are classifications, both give probabilities, and together they give the risk of not passing: if $w$ is the probability of withdrawing before the exam and $f$ that of failing if the exam is taken, the risk is $w+(1-w)f$. The tutor sees which part is large, because the conversation is a different one. If the first release has to be ready in two weeks, take one binary label, "did not pass, for whatever reason", and record the week of withdrawal for later.</p>
+
+<h3>The cost of one more class</h3>
+<p>In its simplest form a classification has two classes. With more, exactly one may be right (<strong>multiclass</strong>: the queue of a forum post) or several (<strong>multilabel</strong>: the topics in which a student is weak). The first uses one softmax, whose probabilities sum to one. The second uses one yes-or-no probability per label. Choosing the first for the second problem forces a student to have one weakness.</p>
+<p>Lists of classes grow. The provider sorts forum posts into billing, technical problems and course content. Now a queue for certificates is wanted. What does it cost?</p>
+<h4>For a trained softmax</h4>
+<p>The tempting shortcut is to keep the old scores and add one for the new class.</p>
+<div class="thm"><p><strong>Result 3 (a new class takes from all alike).</strong> Let the old probabilities be $p_j=e^{z_j}/\sum_{i\le K}e^{z_i}$, and add a class with score $z_{K+1}$ while the old scores stay as they are. If the new class gets probability $r$, each old class gets $(1-r)p_j$. The ratio of any two old classes does not change.</p></div>
+<p><em>Proof.</em> With $D=\sum_{i\le K}e^{z_i}$, the new probability of an old class is $e^{z_j}/(D+e^{z_{K+1}})=p_j\cdot D/(D+e^{z_{K+1}})$, and $D/(D+e^{z_{K+1}})=1-r$. $\blacksquare$</p>
+<div class="ex"><p><strong>A post about paying for a certificate.</strong> The old model says billing 0.70, technical 0.20, content 0.10. The new class deserves 0.60. The shortcut gives billing 0.28, technical 0.08, content 0.04. But certificate posts used to be filed under billing. The new class should take its share from there: billing 0.10, technical 0.20, content 0.10. The shortcut puts billing at almost three times its proper value and technical at less than half.</p></div>
+<p>So the old scores have to be learned again, on data whose old labels are partly wrong now. The bill:</p>
+<ul>
+<li><strong>Relabeling.</strong> Every post labeled billing may be a certificate post. In a test set of 600 posts with 180 in billing, these 180 must be read again, and part of the training set likewise.</li>
+<li><strong>Finding examples.</strong> Huyen's rule of thumb is at least 100 examples per class. If certificates are 2% of 200 posts a day, 100 examples take 25 days, or reading 5,000 old posts. A keyword search is faster and finds the easy ones, which makes the test look good.</li>
+<li><strong>Testing the others.</strong> Three classes have 3 pairs that can be confused, four have 6. A new queue can worsen an old one.</li>
+<li><strong>Everything downstream.</strong> Reports, routing rules and last year's comparison have to learn about it too.</li>
+</ul>
+<h4>For a language model</h4>
+<p>With a hosted model the class is one more line in the prompt, and live in minutes. The first cost, training, has gone. The other three are still there: test posts must be relabeled, rare examples must be found, old classes must be tested again, because a changed instruction moves decisions everywhere. The temptation is to skip them, since nothing forces you. There is also a new cost: the answer is a word, not a probability. If the application needs "unsure" cases, that ability has to be built and measured separately.</p>
+<h4>Two framings that avoid the problem</h4>
+<p><strong>Hierarchical classes.</strong> First billing, technical or teaching, then the finer queue. A new fine class touches one branch. The price is that errors multiply: if the first level is right in 95% of cases and the second in 90% of those, both are right in 85.5%.</p>
+<p><strong>Score pairs.</strong> The recommender chooses the next question out of 4,000, and 50 are added every month. As a softmax over questions, each addition changes the output layer, and a new question cannot be recommended before it has been learned. Huyen's example is the prediction of the next application on a phone, and her solution applies: make the question part of the <em>input</em>. The model gets a student and a question, with topic, difficulty and text, and returns one number. The size of the model no longer depends on the catalog, and a new question can be scored on the day it is written. How well is another matter, since its features must carry the information that no answers have provided yet.</p>
+
+<h3>The loss decides what is predicted</h3>
+<p>Once the output is fixed, the loss says which feature of the outcome it approaches. Squared error is smallest at the conditional mean, absolute error at the conditional median, log loss at the conditional probability. If exam points are usually 60 with a few zeros, mean and median differ by several points, and neither is "wrong". Choose the loss whose target the decision needs. A different loss or a class weight also changes the meaning of the output: a model trained with failures counted five times no longer returns the risk (<a href="#/m/asd-data/learn/4">class imbalance</a>).</p>
+
+<h3>Two objectives: one weighted loss, or two models?</h3>
+<p>The recommender should choose questions that teach, and that students do. Let $q$ be the learning value of a question for a student, scaled to $[0,1]$, and $e=1$ if the student attempts it, else $0$. The product team wants to weigh them with $\alpha$ and $\beta$. Huyen describes two ways: train <em>one</em> model on $\alpha L_q+\beta L_e$, or train <em>two</em> and add the scores when choosing, $s=\alpha\hat q+\beta\hat e$. She recommends the second, because weights can then be changed without training and each model can be renewed at its own pace. Are the two ways the same recommendation, apart from convenience? Under some conditions exactly, and it is worth knowing where this ends.</p>
+<h4>What is equal</h4>
+<div class="thm"><p><strong>Result 4 (one score against a weighted loss).</strong> Let one model return a single score $f(x)$ and be trained on $\alpha\,\ell(q,f(x))+\beta\,\ell(e,f(x))$ with $\alpha,\beta\gt0$. If $\ell$ is the squared error, or the log loss with $q,e,f\in[0,1]$, the best function of $x$ is</p>
+$$f^*(x)=\frac{\alpha\,\mathbb E[q\mid x]+\beta\,\mathbb E[e\mid x]}{\alpha+\beta}.$$
+<p>It orders the questions exactly as $\alpha\hat q+\beta\hat e$ does with the ideal separate models $\hat q=\mathbb E[q\mid x]$ and $\hat e=\mathbb E[e\mid x]$.</p></div>
+<p><em>Proof.</em> The best function can be found for each $x$ separately. <em>Squared error:</em> the expected loss at $f$ is $\alpha(f-\hat q)^2+\beta(f-\hat e)^2$ plus terms without $f$. Its derivative is zero at $f=(\alpha\hat q+\beta\hat e)/(\alpha+\beta)$, and the function is convex. <em>Log loss:</em> $\ell(y,f)=-y\ln f-(1-y)\ln(1-f)$ is linear in $y$, so the expected loss is $(\alpha+\beta)$ times $-m\ln f-(1-m)\ln(1-f)$ with $m=(\alpha\hat q+\beta\hat e)/(\alpha+\beta)$. This is smallest at $f=m$. Dividing by $\alpha+\beta$ does not change an order. $\blacksquare$</p>
+<p>The ideal case assumes unlimited data and a model that can represent any function. For linear models the equality needs neither.</p>
+<div class="thm"><p><strong>Result 5 (linear least squares).</strong> Let both models be linear in the same features, fitted by least squares on the same rows, and let the features not be collinear. For every sample and all weights with $\alpha+\beta=1$, the model fitted to the mixed target $\alpha q+\beta e$ equals $\alpha$ times the model for $q$ plus $\beta$ times the model for $e$. The same holds for ridge regression with one common penalty. The single-score model fitted on $\alpha\|\mathbf q-X\theta\|^2+\beta\|\mathbf e-X\theta\|^2$ is the same model again.</p></div>
+<p><em>Proof.</em> The coefficients are $\hat\theta(\mathbf y)=(X^\top X+\lambda I)^{-1}X^\top\mathbf y$, with $\lambda=0$ for least squares. This is linear in $\mathbf y$, which gives the first two claims. For the last, $\alpha\|\mathbf q-X\theta\|^2+\beta\|\mathbf e-X\theta\|^2=\|\alpha\mathbf q+\beta\mathbf e-X\theta\|^2+$ a term without $\theta$, as one sees by expanding with $\alpha+\beta=1$. So both problems have the same minimizer, also with the penalty $\lambda\|\theta\|^2$ added. $\blacksquare$</p>
+<p>And if the one model has <em>two outputs</em>, $f_q$ and $f_e$, that share no parameters, the weighted loss is a sum of two unconnected problems. Each output reaches its own best value, whatever the positive weights are. The weights then express no trade-off at all. It has to be made when the outputs are combined, which is decoupling under another name.</p>
+<h4>What is not equal</h4>
+<ol>
+<li><strong>Other losses.</strong> With the absolute error, take a question for which $q$ and $e$ are certain. The expected loss $\alpha|q-f|+\beta|e-f|$ is smallest at $f=q$ whenever $\alpha\gt\beta$. With weights 0.6 and 0.4 the single score is the learning value, and engagement is ignored completely. The two-model score would still count it with 40%.</li>
+<li><strong>Limited shared capacity.</strong> Let $q=x_1$ and $e=x_2$ be centered, independent and of variance 1 (scaled scores). Two output layers sit on <em>one</em> shared feature $h=x_1\cos\theta+x_2\sin\theta$. From $h$, the best prediction of $x_1$ leaves the variance $\sin^2\theta$, that of $x_2$ leaves $\cos^2\theta$. The weighted loss is $\alpha\sin^2\theta+\beta\cos^2\theta$. With $\alpha=0.6$ and $\beta=0.4$ it is smallest at $\theta=0$: the shared feature is $x_1$, and the output for engagement is a constant. At $\alpha=0.49$ it turns over completely. Two separate models with one feature each would represent both. Here the weights decide what the network <em>knows</em>, and not only what it prefers. This is the conflict that Sener and Koltun start from: weighting the losses works only if the tasks do not compete, and that is rarely so.</li>
+<li><strong>Different rows and different settings.</strong> Whether a question was attempted is known for every question shown. Its learning value is known only where it was attempted. The two models then have different data, and probably different best penalties and tree depths. Result 5 no longer applies. This is an argument <em>for</em> two models, each with its own data, and at the same time a warning: the learning value was measured on students who chose to attempt.</li>
+<li><strong>Utility that is not a sum.</strong> A question teaches only if it is attempted. The expected learning is therefore a product: the probability of an attempt times the learning value <em>given an attempt</em>, $\mathbb E[qe\mid x]=\mathbb P(e=1\mid x)\,\mathbb E[q\mid x,e=1]$. This is exact and needs just two separate models, if the second is trained on attempted questions. The sum $\alpha\hat q+\beta\hat e$ is a different policy. It will give a good place to a brilliant question that nobody opens.</li>
+</ol>
+<p>Sharing also has a good side. If few learning values are known and many attempts, a common representation can carry information from the second task to the first. That is a statistical reason for one network, and it can be combined with decoupling: share the lower layers, keep two outputs, and make the trade-off outside.</p>
+<h4>What the sum needs</h4>
+<p>For $\alpha\hat q+\beta\hat e$ to mean what the team intends, both parts must be conditional means in fixed units. Then $\alpha$ is the value of one unit of learning and $\beta$ that of one attempt. Probabilities need not be used: a well-estimated expected number of clicks is just as good, with a value per click. What breaks the sum is a score whose scale can move, such as a raw logit, or a score standardized anew in each batch. After the next training the same $\alpha$ and $\beta$ are then another policy, and nobody has decided on it. So test the scale of each model before release, like an interface.</p>
+<p>Two more ways belong in the toolbox. A <strong>limit</strong> is often what people mean: "at least 60% of recommended questions attempted, and beyond that the most learning". And a <strong>filter</strong> is right for things that must not be traded: a question outside the syllabus is not made acceptable by being popular. Huyen's news feed has the same structure, with spam filtered and quality weighed against engagement. Which questions can win under a weighted sum at all is shown in the exercise on Pareto items of this module.</p>
+
+<h3>Design exercise: frame the next question</h3>
+<p>Write the framing of the question recommender on half a page. A worked answer:</p>
+<ul>
+<li><strong>Decision.</strong> After each answer, one question is chosen out of the candidates of the current chapter and earlier ones, about 200 per student. Limit: 100 ms.</li>
+<li><strong>Unit and moment.</strong> One row per question <em>shown</em>, with the student's state just before it was shown.</li>
+<li><strong>Labels.</strong> $e$: attempted within the session. $q$: did the student solve a similar question seven days later, minus the rate expected for this student without the exercise? The second is noisy and late, and exists only for attempted questions. Until enough of it exists, use a rule from teaching: a question is worth most if the chance of solving it is about 70%.</li>
+<li><strong>Framing.</strong> Score pairs of student and question. Two models with probabilities as output: attempt, and correct answer. No softmax over the 4,000 questions, because 50 are added every month.</li>
+<li><strong>Combination, outside the models.</strong> Filter: syllabus, not seen in the last ten days. Score: probability of an attempt times learning value given an attempt. Limit: at least one question in five from an earlier chapter.</li>
+<li><strong>Owner of the numbers</strong> 70%, ten days, one in five: the teaching team, in a configuration file with a change log.</li>
+<li><strong>Baseline.</strong> The next question of the book. It is good, because authors have thought about the order.</li>
+<li><strong>Rejected.</strong> One model for "engagement and learning" together: weights could not be changed without training, and the two labels have different rows. Regression on exam points: a single question moves them by too little to be measured.</li>
+</ul>
+<p>The critical line is the second label. It decides whether the system optimizes learning or entertainment, and it costs one additional question per student and week.</p>
+
+<h3>For the design document</h3>
+<p>One framing table per model. Filled in for the flag:</p>
+<blockquote><p><strong>At-risk flag, framing.</strong> Unit: student and week, from week 3. Moment: Sunday 24:00; features only from events before that. Label 1: withdraws in this week (hazard, student-weeks; students lost from view count for the weeks seen). Label 2: fails, among those who sit the exam. Output: two probabilities, combined as $w+(1-w)f$ with $w$ accumulated over the weeks to the exam. Loss: log loss, no class weights. Evaluation: precision among the first 120. Alternatives considered: regression on points (no points for those who withdraw), ranking (no meaning across weeks). First release: one binary label "did not pass"; week of withdrawal stored from day one. Adding a third outcome, "postponed", requires relabeling the last two sessions: 40 hours.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Unit, moment and label come before the task type and cause the worse errors.</li>
+<li>Classification gives a risk, regression an expected value, ranking an order, survival a risk per week. Expected points and risk can order two students differently.</li>
+<li>Cutting a normal outcome in two keeps 64% of the information at a rate of 50%, and 43% at 15%.</li>
+<li>Survival in discrete time is classification on student-weeks. It is the honest treatment of students whose outcome is not yet known.</li>
+<li>A new class takes proportionally from all old ones if old scores are kept, which is usually wrong. Its main cost is relabeling and retesting, and a language model removes only the training.</li>
+<li>If the set of outputs grows, make the output part of the input and score pairs.</li>
+<li>One weighted loss and a weighted sum of two models give the same order for squared error and log loss in the ideal case, and always for linear least squares on the same rows. They differ for other losses, limited shared capacity, different rows, and utilities that are products.</li>
+<li>Keep the trade-off outside the models, in fixed units, with an owner.</li>
+</ul>

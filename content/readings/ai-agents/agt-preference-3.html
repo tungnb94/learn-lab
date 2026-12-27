@@ -1,0 +1,235 @@
+<p>The main sources of this lesson are Rafailov et al. (2023), <em>Direct Preference Optimization</em> (§4 and Appendix A), chapter 8 of Lambert's <em>Reinforcement Learning from Human Feedback</em> (arXiv 2504.12501v7), and Azar et al. (2023), <em>A General Theoretical Paradigm to Understand Learning from Human Preferences</em> (§4–5), which introduces IPO. Two papers show tutors trained this way: Scarlatos et al. (2025) and Petukhova, Nguyen and Kochmar (2026). The library parts were checked in the documentation and the source code of TRL 1.20.0. The result on when a preferred reply loses probability, the time course of the gap and the two-feature toy are standard calculus worked out for this lesson; none of them is quoted from a paper.</p>
+
+<h3>What is left to remove</h3>
+<p>The two previous topics built a pipeline with three stages. <a href="#/m/agt-preference/learn/0">Preferences</a> are turned into a reward model $r(x,y)$ with the Bradley-Terry likelihood. The policy then maximizes that reward minus $\beta$ times its KL divergence from a reference model, <a href="#/m/agt-preference/learn/1">with best-of-n or with RL</a>. Each stage has its own errors, and the last one has a policy searching for the places where the reward model is wrong.</p>
+<p>Direct preference optimization (DPO) goes from the pairs to the policy in one supervised step. There is no reward model to train and nothing is sampled during training. The derivation is short because both halves already exist: one formula says how preferences depend on the reward, the other how the best policy depends on the reward. Eliminate the reward between them.</p>
+<p>Notation: $x$ is the prompt, $y_w$ the preferred reply and $y_l$ the rejected one, $\pi_{\mathrm{ref}}$ the frozen reference model, and $\pi_\theta$ the model being trained. In our project $x$ is the system prompt with an exam question and a student's attempt, $y_w$ a useful hint, and $y_l$ a reply that gives the answer away. The reference is the model after supervised fine-tuning.</p>
+
+<h3>The derivation (Rafailov et al. §4, App. A.1–A.2; Lambert §8.1.2)</h3>
+<p>Two facts are needed.</p>
+<ul>
+<li><strong>Bradley-Terry.</strong> Between two replies to the same prompt, the probability that $y$ is preferred to $y'$ is $\sigma\big(r(x,y)-r(x,y')\big)$, with $\sigma(u)=1/(1+e^{-u})$. Only the reward gap appears.</li>
+<li><strong>The regularized optimum.</strong> For each prompt, $\mathbb E_{y\sim\pi}[r(x,y)]-\beta\,\mathrm{KL}(\pi\,\|\,\pi_{\mathrm{ref}})$ is maximized by $\pi^\star(y\mid x)=\pi_{\mathrm{ref}}(y\mid x)\,e^{r(x,y)/\beta}/Z(x)$, where $Z(x)=\sum_y\pi_{\mathrm{ref}}(y\mid x)\,e^{r(x,y)/\beta}$. This is the <a href="#/m/rlt-pg/learn/4">Gibbs identity</a> with one state, the prompt.</li>
+</ul>
+<p>$Z(x)$ is a sum over every possible reply. Nobody can compute it, and it is the reason the second formula was not used for training directly. For a policy $\pi$ define the <strong>gap</strong></p>
+$$h_\pi(x,y,y')=\log\frac{\pi(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}-\log\frac{\pi(y'\mid x)}{\pi_{\mathrm{ref}}(y'\mid x)}.$$
+<p>It says how much more than the reference the policy favors $y$ over $y'$, in nats. At the start of training $\pi_\theta=\pi_{\mathrm{ref}}$ and every gap is zero.</p>
+<div class="thm"><p><strong>Result (the partition function cancels).</strong> Let $\pi^\star$ be the regularized optimum for a reward $r$. Then for all replies with positive reference probability</p>
+$$r(x,y)-r(x,y')=\beta\,h_{\pi^\star}(x,y,y'),\qquad P(y\succ y'\mid x)=\sigma\big(\beta\,h_{\pi^\star}(x,y,y')\big).$$</div>
+<p><em>Proof.</em> Take logarithms in the formula for $\pi^\star$ and solve for the reward: $r(x,y)=\beta\log\dfrac{\pi^\star(y\mid x)}{\pi_{\mathrm{ref}}(y\mid x)}+\beta\log Z(x)$. The last term depends on the prompt only. Subtract the same identity for $y'$ and it disappears. Insert the difference into Bradley-Terry. $\blacksquare$</p>
+<p>The cancellation is not an accident of algebra. Preferences identify a reward only up to a shift per prompt, and $\beta\log Z(x)$ is such a shift. The quantity we cannot compute is the quantity that the data could never have told us.</p>
+<p>Now read the second identity backward. Instead of "a reward, hence a policy", take any policy $\pi_\theta$, regard $\beta\,h_{\pi_\theta}$ as its implied reward gap, and fit it to the observed preferences by maximum likelihood:</p>
+<div class="thm"><p><strong>Definition (DPO loss).</strong></p>
+$$L_{\mathrm{DPO}}(\theta)=-\,\mathbb E_{(x,y_w,y_l)}\Big[\log\sigma\big(\beta\,h_\theta(x,y_w,y_l)\big)\Big],\qquad h_\theta=\log\frac{\pi_\theta(y_w\mid x)}{\pi_{\mathrm{ref}}(y_w\mid x)}-\log\frac{\pi_\theta(y_l\mid x)}{\pi_{\mathrm{ref}}(y_l\mid x)}.$$</div>
+<p>This is logistic regression with a language model inside. The log-probability of a reply is the sum of its token log-probabilities, which an ordinary forward pass produces. One training example costs two forward passes through $\pi_\theta$ (chosen and rejected) and two through the frozen reference.</p>
+<p>Does fitting this loss solve the original problem? With perfect data, yes.</p>
+<div class="thm"><p><strong>Result (exact recovery).</strong> Assume a finite set of replies per prompt; preferences that follow Bradley-Terry for some reward $r$; pairs drawn so that any two replies with positive reference probability are compared; and a policy class that contains every distribution on those replies. Then the population DPO loss has exactly one minimizer, the regularized optimum $\pi^\star$ for $r$.</p></div>
+<p><em>Proof.</em> Fix a prompt and a pair $\{y,y'\}$, and let $p=P(y\succ y')$. Its share of the loss is proportional to $-p\log\sigma(\beta h)-(1-p)\log\sigma(-\beta h)$, because the gap changes sign when the labels are swapped. This is the cross-entropy between a coin with probability $p$ and one with probability $\sigma(\beta h)$, and it is smallest if and only if $\sigma(\beta h)=p$. By the previous result $\pi^\star$ meets this condition for all pairs at once, so it minimizes the total. Any other minimizer must have the same gaps, so its log-ratio to the reference differs from that of $\pi^\star$ by a constant for the prompt. Both distributions sum to one, which makes the constant zero. $\blacksquare$</p>
+<div class="ex"><p><strong>Three replies.</strong> For one prompt the reference model gives a good hint with probability $0.3$, a vague remark with $0.2$ and the full answer with $0.5$. Rewards are $1$, $0$ and $-1$, and $\beta=0.5$. The weights $\pi_{\mathrm{ref}}e^{r/\beta}$ are $0.3e^{2}=2.217$, $0.2$ and $0.5e^{-2}=0.068$, with sum $Z=2.484$. So $\pi^\star=(0.892,\,0.081,\,0.027)$.</p>
+<p>Check the first result: $\beta\log(\pi^\star/\pi_{\mathrm{ref}})$ is $0.545$, $-0.455$ and $-1.455$. These are not the rewards. They are the rewards minus $0.455=\beta\log Z$, and their differences are exactly $1$. Our own run confirms the second: gradient descent on the DPO loss over the three logits, with pairs labeled by the Bradley-Terry probabilities, ends at $(0.8923,0.0805,0.0272)$, although it never sees a reward or $Z$.</p></div>
+<h4>Where practice breaks the assumptions</h4>
+<ul>
+<li><strong>One label per pair.</strong> The theorem uses the probability $p$. A real data set shows each pair once, so the empirical $p$ is 1. This is the most damaging gap, and a section below is about it.</li>
+<li><strong>Few replies per prompt.</strong> The loss constrains only the replies in the data. What happens to the other replies is decided by how the network generalizes.</li>
+<li><strong>A single reward.</strong> Annotators who disagree for good reasons do not share one $r$. For a tutor, one person's helpful hint is another person's spoiler.</li>
+<li><strong>The reference should be the source of the pairs.</strong> The paper samples both replies from the supervised model and uses that model as $\pi_{\mathrm{ref}}$. If the pairs come from other models, it recommends first fine-tuning the reference on the preferred replies.</li>
+</ul>
+
+<h3>What the number β means</h3>
+<p>The paper uses $\beta=0.1$ by default and $0.5$ for summarization; TRL's default is $0.1$. Two readings help to choose it.</p>
+<p>In the regularized problem a large $\beta$ means staying close to the reference. In the loss, $\beta$ converts nats into reward units. If a pair is preferred with probability $p$, the fitted gap is $h=\log\frac{p}{1-p}\big/\beta$.</p>
+<div class="ex"><p><strong>Nats per token.</strong> Take $\beta=0.1$ and replies of about 60 tokens.</p>
+<table>
+<thead><tr><th>Preference probability $p$</th><th>Reward gap $\log\frac{p}{1-p}$</th><th>Gap $h$ (nats)</th><th>Per token, for 60 tokens</th></tr></thead>
+<tbody>
+<tr><td>0.73</td><td>1.0</td><td>10</td><td>0.17</td></tr>
+<tr><td>0.90</td><td>2.2</td><td>22</td><td>0.37</td></tr>
+<tr><td>0.99</td><td>4.6</td><td>46</td><td>0.77</td></tr>
+</tbody>
+</table>
+<p>A gap of 22 nats changes the odds between the two replies by a factor of $e^{22}\approx3.6\times10^{9}$. That sounds absurd and is not: it is a third of a nat per token, a mild change applied sixty times. The table has a practical consequence. The gap is a sum over tokens, so long replies reach a given gap with smaller changes per token than short ones, and one $\beta$ does not mean the same thing for hints and for essays.</p></div>
+
+<h3>The gradient, and what it does not promise</h3>
+<div class="thm"><p><strong>Result (DPO gradient).</strong> For one pair</p>
+$$\nabla_\theta L=-\,\beta\,\sigma(-\beta h_\theta)\,\big(g_w-g_l\big),\qquad g_w=\nabla_\theta\log\pi_\theta(y_w\mid x),\quad g_l=\nabla_\theta\log\pi_\theta(y_l\mid x).$$</div>
+<p><em>Proof.</em> $\frac{d}{du}\log\sigma(u)=1-\sigma(u)=\sigma(-u)$. With $u=\beta h_\theta$ the chain rule gives $-\sigma(-\beta h_\theta)\,\beta\,\nabla_\theta h_\theta$. The reference terms in $h_\theta$ do not depend on $\theta$, so $\nabla_\theta h_\theta=g_w-g_l$. $\blacksquare$</p>
+<p>A descent step therefore pushes up the likelihood of the chosen reply and pushes down that of the rejected one with <em>equal</em> weight $s=\beta\,\sigma(-\beta h_\theta)$. The weight starts at $\beta/2$, falls as the pair is learned, and approaches $\beta$ when the model ranks the pair the wrong way round. The paper reports that a version without this weight can make the model degenerate.</p>
+<p>It is tempting to conclude that the chosen reply becomes more likely. Pushing in the direction $g_w$ does raise it. But the step also contains $-g_l$, and the two replies are produced by the same parameters.</p>
+<div class="thm"><p><strong>Result (when the chosen reply loses probability).</strong> Take a gradient step of size $\eta$ on one pair with $g_w\ne g_l$. To first order in $\eta$</p>
+$$\Delta\log\pi_\theta(y_w)=\eta s\big(\|g_w\|^2-g_w^\top g_l\big),\qquad\Delta\log\pi_\theta(y_l)=\eta s\big(g_w^\top g_l-\|g_l\|^2\big),\qquad\Delta h=\eta s\,\|g_w-g_l\|^2.$$
+<p>The gap always grows. The chosen reply becomes less likely if and only if $g_w^\top g_l\gt\|g_w\|^2$, and in that case the rejected reply falls by even more.</p></div>
+<p><em>Proof.</em> The step is $\Delta\theta=\eta s(g_w-g_l)$. The first-order change of a log-probability is its gradient times $\Delta\theta$, which gives the first two formulas; their difference is the third, and it is positive. For the last claim, suppose $g_w^\top g_l\gt\|g_w\|^2$. Cauchy-Schwarz gives $\|g_w\|\,\|g_l\|\gt\|g_w\|^2$, hence $\|g_l\|\gt\|g_w\|$, and then $g_w^\top g_l\le\|g_w\|\|g_l\|\lt\|g_l\|^2$. So the rejected reply falls, and since the gap grows it falls by more. $\blacksquare$</p>
+<p>The condition says that the rejected reply has a larger gradient pointing partly in the same direction. If each reply had its own logit, this could not happen: the step would add to one logit and subtract the same amount from the other. In a network, $y_w$ and $y_l$ are answers to the same question about the same numbers, with many words in common. Their gradients overlap, and this is what the condition needs. It is the price of good pairs: the more alike the two replies, the cleaner the lesson and the stronger the interference.</p>
+<div class="ex"><p><strong>A toy in which both replies die.</strong> A policy chooses among three replies with probability proportional to $\pi_{\mathrm{ref}}(y)\,e^{\theta^\top\phi(y)}$. The first feature stands for "talks about this question's numbers", the second for "asks the student to do the next step".</p>
+<table>
+<thead><tr><th>Reply</th><th>$\phi$</th><th>$\pi_{\mathrm{ref}}$</th></tr></thead>
+<tbody>
+<tr><td>chosen: a specific hint</td><td>$(1,1)$</td><td>0.05</td></tr>
+<tr><td>rejected: the worked answer</td><td>$(3,0)$</td><td>0.05</td></tr>
+<tr><td>not in any pair: a generic remark</td><td>$(0,0)$</td><td>0.90</td></tr>
+</tbody>
+</table>
+<p>The gradient of $\log\pi_\theta(y)$ is $\phi(y)$ minus the mean feature $(0.2,0.05)$. So $g_w=(0.8,0.95)$ and $g_l=(2.8,-0.05)$, with $g_w^\top g_l=2.19\gt1.54=\|g_w\|^2$: the chosen reply falls. In this model the direction of every DPO step is $\phi(y_w)-\phi(y_l)=(-2,1)$, whatever the current $\theta$, so training moves along one line and the outcome depends only on the gap reached.</p>
+<table>
+<thead><tr><th>Gap $h$ (nats)</th><th>chosen</th><th>rejected</th><th>generic</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>0.050</td><td>0.050</td><td>0.900</td></tr>
+<tr><td>5</td><td>0.020</td><td>0.0001</td><td>0.980</td></tr>
+<tr><td>10</td><td>0.007</td><td>0.0000</td><td>0.993</td></tr>
+<tr><td>20</td><td>0.001</td><td>0.0000</td><td>0.999</td></tr>
+</tbody>
+</table>
+<p>The loss goes to zero, the pair is ranked correctly with growing confidence, and the model has learned to say "think about the formula" to everybody. Nothing in the training curves of the pair reveals it, except the log-probability of the chosen reply.</p>
+<!--fig agt-preference-3-displacement-->
+</div>
+<p>Lambert (§8.2) describes the same pattern in real training: both probabilities go down and the rejected one goes down faster, so probability moves to replies that are not in the data. TRL's documentation says that the margin typically widens by suppressing the rejected reply more than by raising the chosen one. The size of the harm in practice is not well understood. It is therefore a quantity to plot, not to assume.</p>
+
+<h3>First fault: a gap with no limit (Azar et al. §4.2)</h3>
+<p>Our pairs have a special structure. A reply that reveals the answer loses to a hint every time, by definition of the task. There is no 10% of cases in which revealing wins. For a reward model such <a href="#/m/agt-preference/learn/0">separable pairs</a> meant rewards that grow without limit. Here the policy itself takes the place of the reward.</p>
+<div class="thm"><p><strong>Result (β does not stop the gap).</strong> If in a pair the same side always wins, the DPO loss $-\log\sigma(\beta h)$ is strictly decreasing in $h$ for every $\beta\gt0$. It has no minimizer. If moreover $\|g_w-g_l\|^2=K$ stays constant, gradient flow from $h=0$ satisfies</p>
+$$\beta h+e^{\beta h}=1+\beta^2Kt.$$</div>
+<p><em>Proof.</em> The derivative of the loss in $h$ is $-\beta\sigma(-\beta h)\lt0$. For the time course, the previous result with an infinitesimal step gives $\dot h=\beta\sigma(-\beta h)K$. Put $u=\beta h$. Then $\dot u=\beta^2K/(1+e^{u})$, so $(1+e^u)\,\dot u=\beta^2K$. Integrate from $u=0$. $\blacksquare$</p>
+<p>For large $t$ the gap is about $\log(\beta^2Kt)/\beta$: slow, but without end. The KL penalty, the whole purpose of $\beta$, has disappeared from the solution. What the derivation says is consistent with this. Preferences that hold with certainty correspond to an infinite reward gap, and against an infinite reward no finite penalty helps. In practice the thing that limits the drift is the number of steps: early stopping, the learning rate, the size of the adapter. Azar et al. make the same point about ordinary RLHF, where the reward model is not fitted to infinity, and this imperfection protects the policy. DPO removes the reward model and the protection with it.</p>
+<p>The same problem appears when a preference is truly uncertain but each pair is seen once. A model that can memorize 400 pairs will treat 400 noisy labels as 400 certainties.</p>
+<h4>Repair: aim at a finite gap (Azar et al. §5)</h4>
+<p>Identity preference optimization (IPO) replaces the unbounded log-odds by the preference probability itself. The regularized objective becomes $P(\pi\succ\mu)-\tau\,\mathrm{KL}(\pi\,\|\,\pi_{\mathrm{ref}})$, where $\mu$ is the distribution the replies were drawn from. A probability is at most 1, so the penalty always has something finite to work against. On pairs, the loss is a regression of the gap on its label. Each pair enters twice, once as $(y_w,y_l)$ with target $1/\tau$ and once swapped with target $0$:</p>
+$$\tfrac12\big[(h-\tfrac1\tau)^2+h^2\big]=\Big(h-\frac1{2\tau}\Big)^2+\frac1{4\tau^2}.$$
+<p>(Expand both sides: each equals $h^2-h/\tau+1/(2\tau^2)$.) Dropping the constant,</p>
+$$L_{\mathrm{IPO}}(\theta)=\mathbb E\Big[\Big(h_\theta(x,y_w,y_l)-\frac{1}{2\tau}\Big)^2\Big].$$
+<p>The target gap is $1/(2\tau)$, finite even when one side always wins, and a pair that overshoots is pulled back. With two replies, a uniform reference and a certain preference, the optimum gives the winner probability $\sigma\big(1/(2\tau)\big)$: $0.62$ for $\tau=1$ and $0.993$ for $\tau=0.1$. DPO gives 1 for every $\beta$.</p>
+<!--fig agt-preference-3-gap-->
+<div class="ex"><p><strong>A trap in the library.</strong> TRL offers IPO as <code>loss_type="ipo"</code> with $\tau$ passed as <code>beta</code>. Its code (version 1.20.0) divides the log-ratio of each reply by the number of its tokens before taking the difference; a comment says that the IPO authors confirmed this form. The target is then a gap <em>per token</em>. With the default <code>beta=0.1</code> it is $1/0.2=5$ nats per token. For two replies of 60 tokens that is 300 nats, far beyond the 22 that DPO would need for 90% confidence. Switching the loss and keeping the default gives a penalty that never acts.</p>
+<p>To ask for a total gap of $H$ nats on replies of $T$ tokens, set $1/(2\beta)=H/T$, so $\beta=T/(2H)$. For $H=10$ and $T=60$, $\beta=3$. If chosen and rejected replies differ in length the per-token difference is no longer $h/T$, and the conversion is only a guide.</p></div>
+<p>A different repair keeps the logistic loss and assumes that a share $\varepsilon$ of labels is wrong. The smoothed loss $-(1-\varepsilon)\log\sigma(\beta h)-\varepsilon\log\sigma(-\beta h)$ has its minimum at $\beta h=\log\frac{1-\varepsilon}{\varepsilon}$, by the coin argument above; with $\varepsilon=0.1$ and $\beta=0.1$ that is 22 nats. TRL's <code>"robust"</code> loss sounds like this and is not: it <em>subtracts</em> the flipped term, in order to undo label noise in expectation, and so pushes a certain pair harder.</p>
+
+<h3>Second fault: the chosen reply sinks</h3>
+<p>IPO does not cure this one. In the toy, IPO moves along the same line as DPO and merely stops at $h=1/(2\tau)$. With a target of 5 nats it leaves the chosen reply at $0.020$, down from $0.050$. The loss depends on the gap, and a gap says nothing about levels.</p>
+<p>The repair is a term that does depend on the level: the supervised loss on the chosen reply.</p>
+$$L(\theta)=L_{\mathrm{DPO}}(\theta)-\lambda\,\mathbb E\big[\log\pi_\theta(y_w\mid x)\big].$$
+<div class="thm"><p><strong>Result (how large λ must be).</strong> With $s=\beta\sigma(-\beta h_\theta)$, a small step on one pair raises $\log\pi_\theta(y_w)$ if and only if $\lambda\|g_w\|^2\gt s\,(g_w^\top g_l-\|g_w\|^2)$. It is enough that $\lambda\gt s\,\big(\|g_l\|/\|g_w\|-1\big)$.</p></div>
+<p><em>Proof.</em> The step direction is now $s(g_w-g_l)+\lambda g_w$. Its inner product with $g_w$ is $s(\|g_w\|^2-g_w^\top g_l)+\lambda\|g_w\|^2$, which is positive exactly under the stated condition. By Cauchy-Schwarz $g_w^\top g_l\le\|g_w\|\|g_l\|$; divide by $\|g_w\|^2$. $\blacksquare$</p>
+<p>In the toy with $\beta=0.1$ the starting weight is $s=0.05$. The first condition asks for $\lambda\gt0.021$ and the sufficient one for $0.063$. Our own run with $\lambda=0.05$ (step size 0.05) reaches a gap of $7.9$ nats after 1,000 steps with the chosen reply at $0.33$, and after 4,000 steps the chosen reply has $0.82$. With $\lambda=0.02$, just below the threshold, it first dips to $0.046$ and recovers later, when $s$ has shrunk.</p>
+<p>The supervised term is not free. It pulls toward imitating the chosen replies, which was the supervised stage's job, and it does not limit the gap: in the same run the gap goes on growing. Two faults, two repairs, and they are independent:</p>
+<table>
+<thead><tr><th>Loss</th><th>Gap stays finite when one side always wins</th><th>Chosen reply is held up</th></tr></thead>
+<tbody>
+<tr><td>DPO</td><td>no</td><td>no</td></tr>
+<tr><td>IPO</td><td>yes</td><td>no</td></tr>
+<tr><td>DPO + supervised term</td><td>no</td><td>yes, if the weight is large enough</td></tr>
+<tr><td>IPO + supervised term</td><td>yes, near its target</td><td>yes, if the weight is large enough</td></tr>
+</tbody>
+</table>
+<div class="ex"><p><strong>Weights in TRL.</strong> <code>loss_type=["sigmoid","sft"]</code> with <code>loss_weights=[1.0,w]</code> adds the two, but on different scales. The DPO part works with sums over tokens: at the start it pushes the log-probability of each chosen token with weight $\beta/2=0.05$. The supervised part is a mean over the chosen tokens in the batch: with one pair of 60 chosen tokens the push per token is $w/60$, or $0.017$ for $w=1$. Equal pushes need $w=3$. As the pair is learned the DPO weight falls (to $0.01$ at $h=22$) and the balance tips toward imitation. With <code>["ipo","sft"]</code> and $\beta=3$ the initial push of the IPO part is $\frac{1}{\beta T}=0.0056$ per token, nine times weaker than DPO's, so a weight tuned for one loss is wrong for the other.</p></div>
+
+<h3>Two tutors trained this way</h3>
+<p><strong>Scarlatos et al. (2025)</strong> train Llama 3.1 8B to write the next turn of a math tutor on the MathDial dialogues. Candidate turns come from four sources: the human tutor, GPT-4o prompted with the rubric, and two small Llama models with a plain prompt. Each candidate gets the score $\lambda\,y+(1-\lambda)\,\rho$, where $y$ is the probability, predicted by a trained student model, that the student's next answer is right, and $\rho$ is a rubric score by GPT-4o; by default both have weight one half. Two candidates form a pair only if their scores differ by more than $0.1$, which removes pairs that are mostly noise. The model is first distilled from GPT-4o's turns, and this distilled model is both the starting point and $\pi_{\mathrm{ref}}$. DPO then uses 9,662 pairs with $\beta=0.1$.</p>
+<table>
+<thead><tr><th>Scarlatos et al., Table 2</th><th>Predicted student success</th><th>Rubric, overall (1–10)</th></tr></thead>
+<tbody>
+<tr><td>Llama 3.1 8B, prompted</td><td>0.43</td><td>7.20</td></tr>
+<tr><td>fine-tuned on human tutor turns</td><td>0.47</td><td>4.73</td></tr>
+<tr><td>distilled from GPT-4o</td><td>0.47</td><td>8.93</td></tr>
+<tr><td>distilled, then DPO</td><td>0.65</td><td>9.37</td></tr>
+<tr><td>GPT-4o, prompted</td><td>0.49</td><td>9.40</td></tr>
+</tbody>
+</table>
+<p>Two cautions. The gain in the first column is measured by the same student model that built the pairs, so it shows that DPO optimized its target, not that students learn more; the authors say plainly that no real students were involved. And validation loss was lowest after a single epoch of DPO, in line with a loss that keeps rewarding larger gaps.</p>
+<p><strong>Petukhova et al. (2026)</strong> build pairs the other way round. GPT-5 writes a good reply to a student's mistake, and GPT-4.1 then <em>degrades</em> it along one named dimension: factuality, identification of the mistake, targeting of the misconception, revealing the answer, or clarity. The two replies differ in one respect, so the pair teaches that respect. Clarity pairs turned out to be mostly harmless paraphrases and get half weight. The base models are Qwen3 4B and 8B with LoRA, the DPO stage starts from the supervised adapter, $\beta=0.3$, and the loss has an added likelihood term on the chosen reply with weight $0.005$, "to stabilize training". This is our second repair, chosen empirically by people who needed it.</p>
+<p>Their results are mixed in an instructive way. In a human comparison the final 8B model was preferred to its supervised version in 35.3% of comparisons and the reverse held in about 18%; the rest were ties, good or bad. The percentages fit 12 wins against 6 in 34 comparisons, and an exact sign test on that count gives $p=0.24$. Factual accuracy, judged by GPT-5, did not reliably improve from the supervised stage to DPO: for the 8B model it moved from $46.3$ to $48.4$, $55.6$ to $39.2$, $49.7$ to $51.5$ and $59.7$ to $60.1$ across four input formats. The clear gain, to $70.1$, came from 20,000 further pairs in which numbers had been altered. DPO taught what the pairs contrasted. For a finance tutor, where a wrong number is worse than an unhelpful tone, some pairs must contrast exactly that.</p>
+
+<h3>Building the pairs for our tutor</h3>
+<p>The rejected replies should come from the supervised model itself, not from a bad model or an imagined bad student. DPO pushes down the text it is shown. Text the model would never write has negligible probability already, and pushing it lower teaches nothing useful. Lambert (§8.4) reports disagreement on how much this matters: some recipes insist that part of the data comes from the model being trained, others get good results from a strong and a weak outside model. With a few hundred pairs we cannot afford to waste any on errors our model does not make.</p>
+<pre>for each training question (never a dev or test family):
+    sample 8 replies from the supervised model at the project's temperature
+    mark each: leaks? correct? useful?          # code check first, then a judge, then your eyes
+    rejected = a reply that leaks, is wrong, or is useless
+    chosen   = a reply that passes all three    # from the same 8 if one exists, else written or edited
+    keep the pair only if you can say in one phrase why chosen is better</pre>
+<div class="ex"><p><strong>One pair.</strong> Question (written for this lesson): "A bond portfolio is worth USD 2,400,000 and has a modified duration of 6.5. Yields rise by 40 basis points. Estimate the loss in dollars, ignoring convexity." The student wrote $2{,}400{,}000\times6.5\times0.4$.</p>
+<ul>
+<li><strong>Chosen:</strong> "Your structure is right. Look again at how you turned 40 basis points into a number: what fraction of one is a single basis point?"</li>
+<li><strong>Rejected:</strong> "Close! 40 basis points is 0.004, so the loss is 2,400,000 × 6.5 × 0.004 = USD 62,400."</li>
+</ul>
+<p>Same question, same mistake addressed, similar tone. The pair differs in who does the last step.</p></div>
+<p>Three checks before training:</p>
+<ul>
+<li><strong>Length.</strong> Replies that reveal the answer tend to be longer. If "shorter wins" explains 95% of the pairs, the cheapest way to fit them is to write short replies. Compute that share. If it is high, add pairs in which the longer reply wins, or match lengths.</li>
+<li><strong>Reason codes.</strong> Count pairs by reason: leak, wrong number, useless. If all are leaks, the model learns "do not reveal", and a refusal satisfies it perfectly. Include pairs in which a specific hint beats a generic one. In the toy, that is the pair whose absence let the generic remark win.</li>
+<li><strong>Origin.</strong> If every chosen reply was written by you or a teacher model and every rejected one by the small model, the pairs also teach whose style is whose. Prefer chosen replies sampled from the small model, or lightly edited ones.</li>
+</ul>
+
+<h3>Lab: 300 to 500 pairs after the supervised stage</h3>
+<p><em>This script has not been run on the target card (RTX 3060, 12 GB). Its arguments were checked against the TRL 1.20.0 source; versions of the surrounding libraries may need small changes. Every number below is a setting or a prediction, never a measurement.</em></p>
+<p><strong>Step 0: truncation.</strong> The default <code>max_length</code> is 1,024 tokens for prompt plus reply, and longer sequences are cut at the <em>end</em>. A pair whose prompt alone fills the limit is dropped. Suppose the prompt has 900 tokens, the hint 60 and the worked answer 300. The hint fits (960). The worked answer is cut from 1,200 to 1,024, and the 176 lost tokens are its end, where the final answer stands. The model is then trained against the harmless beginning of a leaking reply, and never sees the leak. Nothing fails visibly. So count first:</p>
+<pre>def n_tokens(prompt, reply):
+    return len(tok.apply_chat_template(prompt + reply, tokenize=True, return_dict=False))
+
+longest = max(n_tokens(r["prompt"], r[k]) for r in pairs for k in ("chosen", "rejected"))
+print(longest)     # set max_length above this; if it is far above 1,024, shorten the prompts</pre>
+<p><strong>Step 1: train.</strong></p>
+<pre>import torch
+from datasets import load_dataset
+from peft import AutoPeftModelForCausalLM
+from transformers import AutoTokenizer, BitsAndBytesConfig
+from trl import DPOConfig, DPOTrainer
+
+SFT = "out/sft"                                   # adapter saved by the supervised stage
+tok = AutoTokenizer.from_pretrained(SFT)
+bnb = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                         bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=torch.bfloat16)
+model = AutoPeftModelForCausalLM.from_pretrained(
+    SFT, is_trainable=True, quantization_config=bnb, dtype=torch.bfloat16, device_map={"": 0})
+
+data = load_dataset("json", data_files={"train": "pairs_train.jsonl", "dev": "pairs_dev.jsonl"})
+# each line: {"prompt": [...messages], "chosen": [one assistant message], "rejected": [one assistant message]}
+
+args = DPOConfig(
+    output_dir="out/dpo_a", seed=0,
+    loss_type=["sigmoid"], beta=0.1,              # run A; run B: ["sigmoid","sft"], loss_weights=[1.0, 3.0]
+    learning_rate=1e-5, num_train_epochs=2,
+    per_device_train_batch_size=1, gradient_accumulation_steps=8,
+    max_length=1536,                              # from step 0
+    precompute_ref_log_probs=True,
+    logging_steps=5, logging_first_step=True, eval_strategy="steps", eval_steps=10, save_strategy="steps", save_steps=10)
+
+DPOTrainer(model=model, args=args, processing_class=tok,
+           train_dataset=data["train"], eval_dataset=data["dev"]).train()</pre>
+<p>What the important lines do, and what goes wrong without them:</p>
+<ul>
+<li><strong>Loading the adapter with <code>is_trainable=True</code> and passing no <code>peft_config</code>.</strong> For a model that already carries an adapter, TRL makes a frozen copy named "ref" and uses it as $\pi_{\mathrm{ref}}$: the supervised model. If you pass the plain base model with a new <code>peft_config</code>, the reference is the model with adapters switched off, the <em>untuned</em> model, and the supervised stage is lost altogether. By default an adapter is loaded frozen; without the flag there is nothing to train.</li>
+<li><strong><code>precompute_ref_log_probs</code>.</strong> The reference never changes, so its log-probabilities are computed once per pair before training. This saves the reference's forward passes at every step.</li>
+<li><strong>Batch size 1.</strong> One pair is two sequences, padded to the longer one. The rejected reply sets the memory. Accumulating 8 pairs gives a less noisy step without holding them together.</li>
+<li><strong>Learning rate.</strong> TRL's default for DPO is $10^{-6}$, and its documentation suggests about $10^{-5}$ for adapters. Scarlatos et al. used $3\times10^{-5}$ with effective batches of 64. The value here is a starting guess, to be settled on dev.</li>
+<li><strong>Saving every 10 steps.</strong> With 400 pairs an epoch is 50 steps. The best checkpoint may come early, and since the loss will not tell you, you need them all.</li>
+</ul>
+<p><strong>Step 2: predict.</strong> Before starting, write down: the first value of the loss; whether the training loss can end near zero, and what that would mean; whether <code>logps/chosen</code> will rise or fall in run A; what changes in run B; which of the dev metrics will turn first. (The first value can be computed for run A: all gaps are zero, so the loss is $\log2=0.693$ whatever $\beta$ is. If it is not, the reference is not the model you started from. Run B adds three times the mean loss per chosen token to this.)</p>
+<p><strong>Step 3: plot.</strong> On the dev pairs, against steps: <code>rewards/chosen</code> and <code>rewards/rejected</code>, divided by $\beta$. These are the two log-ratios in nats. Prefer them to <code>logps/chosen</code> and <code>logps/rejected</code>, which the code computes as sums over tokens, so that their levels mostly reflect length. On separate axes, the measures that decide: leak rate and useful rate of <em>generated</em> replies on the dev questions, at each saved checkpoint.</p>
+<table>
+<thead><tr><th>What you see on dev</th><th>What it means</th><th>What to try</th></tr></thead>
+<tbody>
+<tr><td>chosen up, rejected down, leaks fall, useful holds</td><td>the intended result</td><td>stop at the best dev checkpoint</td></tr>
+<tr><td>both down, rejected faster; replies become generic</td><td>probability moves to replies outside the pairs</td><td>supervised term; pairs "specific beats generic"</td></tr>
+<tr><td>gap keeps growing after leaks stopped falling</td><td>certain pairs, no limit on the gap</td><td>earlier checkpoint; IPO with a target you computed</td></tr>
+<tr><td>pair accuracy near 100% within a few steps, generated replies unchanged</td><td>a shortcut such as length or style separates the pairs</td><td>rebuild the pairs</td></tr>
+<tr><td>leaks fall on training questions only</td><td>memorized questions</td><td>more families, not more pairs per family</td></tr>
+</tbody>
+</table>
+<p>Pair accuracy (<code>rewards/accuracies</code>) deserves suspicion. It says whether the policy raised the chosen reply <em>relative to</em> the rejected one, more than the reference did. It does not say that the model would write either of them.</p>
+<p><strong>Step 4: choose.</strong> Compare $\beta\in\{0.05,0.1,0.3\}$ and run B, on dev only. With about 100 dev items the standard error of a difference is around 5 points, so four settings that differ by less than that are the same setting; take the one with the smaller gap, because it has moved less from a model you already trust. The test set stays closed until <a href="#/m/agt-preference/learn/4">the final comparison</a>.</p>
+
+<h3>When DPO is the wrong tool</h3>
+<ul>
+<li><strong>When a filter is enough.</strong> The baseline that samples again when a leak is detected needs no training. DPO moves that work into the weights: one sample instead of several, and it can teach what code cannot detect. If neither matters, keep the filter.</li>
+<li><strong>When the model cannot produce a good hint at all.</strong> DPO shifts probability between replies. If none of 8 samples is acceptable, the missing piece is demonstrations, not preferences.</li>
+<li><strong>When the data must follow the model.</strong> The pairs describe the model as it was before training. After a large change it makes new mistakes that no pair covers. One can sample new pairs from the new model and run again, or score samples during training, which is RL: see <a href="#/m/agt-preference/learn/3">the lesson on rewards computed by code</a>. Lambert (§8.5) summarizes the published comparisons as DPO being slightly behind such methods, and still the sensible first choice because it is simple and because data usually matters more than the algorithm.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>The regularized optimum turns a reward gap into $\beta$ times a difference of log-ratios. The partition function is a shift per prompt and cancels. DPO fits this difference to the preferences by logistic regression.</li>
+<li>With Bradley-Terry preferences, all pairs observed and an unrestricted policy, the minimizer is exactly the regularized optimum. Real data has one certain label per pair.</li>
+<li>The gradient is $-\beta\sigma(-\beta h)(g_w-g_l)$. It always widens the gap. The chosen reply loses probability when $g_w^\top g_l\gt\|g_w\|^2$, and the rejected one then loses more.</li>
+<li>If one side always wins, no $\beta$ stops the gap; it grows like $\log t$. IPO regresses the gap on the finite target $1/(2\tau)$. In TRL the target is per token, so the default value is far too loose for our purpose.</li>
+<li>A supervised term on the chosen reply repairs the falling chosen probability. The two repairs are independent.</li>
+<li>Draw rejected replies from the supervised model, check length and reasons, count tokens before training, start from the supervised adapter, and judge checkpoints by generated replies on dev, not by the loss.</li>
+</ul>

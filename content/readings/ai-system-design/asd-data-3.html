@@ -1,0 +1,194 @@
+<p>This lesson covers the section "Sampling" of chapter 4, "Training Data", in Chip Huyen, <em>Designing Machine Learning Systems</em>: nonprobability sampling, simple random, stratified, weighted, importance and reservoir sampling. The book describes the methods; the variances, the proofs and the examples are added here. Second sources, read on 27 December 2026: Bradley et al. (2021) on large biased surveys, Efraimidis (2015) on weighted reservoirs, and Byrd and Lipton (2019) on importance weights in deep networks. All data about the course provider are invented.</p>
+
+<h3>Every dataset is a sample</h3>
+<p>Somebody or something decided which rows you have. Sometimes you made the choice: a random tenth of the log to try an idea, a split into training and test data, 400 practice questions for a teacher to check. More often nobody chose, and the rows are simply those that arrived. In both cases three questions decide what the data can tell you.</p>
+<ul>
+<li><strong>Which population?</strong> The set of cases you want to make a statement about: all enrolled students, or all questions the assistant will get next month.</li>
+<li><strong>Which unit?</strong> Students, students per week, conversations, or single answers.</li>
+<li><strong>With what probability did each unit enter?</strong> If you know it, you can correct for it. If it is unknown, or zero for some units, you cannot.</li>
+</ul>
+<p>The second question looks harmless and is often answered by accident.</p>
+<div class="ex"><p><strong>Students or answers.</strong> The provider has three kinds of students:</p>
+<table>
+<thead><tr><th>Share of students</th><th>Answers per week</th><th>Correct</th><th>Share of answers</th></tr></thead>
+<tbody>
+<tr><td>60%</td><td>10</td><td>55%</td><td>18%</td></tr>
+<tr><td>30%</td><td>40</td><td>65%</td><td>36%</td></tr>
+<tr><td>10%</td><td>150</td><td>75%</td><td>45%</td></tr>
+</tbody>
+</table>
+<p>The average student gives $0.6\cdot10+0.3\cdot40+0.1\cdot150=33$ answers a week. The average rate of correct answers per student is $0.6\cdot0.55+0.3\cdot0.65+0.1\cdot0.75=0.60$. A random sample of rows from the answer log estimates $0.18\cdot0.55+0.36\cdot0.65+0.45\cdot0.75=0.68$ (with unrounded shares). Both numbers are right. One describes answers, the other students, and an at-risk flag is about students. The most active tenth supplies almost half of the log.</p></div>
+<p>In general, sampling events shows each student with a probability proportional to the number of events $N$, so the expected value of a student's rate $r$ is $\mathbb E[Nr]/\mathbb E[N]$ instead of $\mathbb E[r]$. The two agree only if activity and the measured quantity are uncorrelated.</p>
+
+<h3>Nonprobability sampling, and what selection does to an average</h3>
+<p>In nonprobability sampling, no known chance decides who gets in. The book lists four kinds. All of them occur at a small company:</p>
+<ul>
+<li><strong>Convenience:</strong> the students who fill in the feedback form.</li>
+<li><strong>Snowball:</strong> interview five students, and ask each for two friends.</li>
+<li><strong>Judgment:</strong> a teacher picks thirty "typical" essays.</li>
+<li><strong>Quota:</strong> ten students from each course, whoever answers first.</li>
+</ul>
+<p>Such samples are fine for finding problems and for a first prototype. They are dangerous as soon as a number is reported from them, because the error does not show in the usual standard error. The following identity, used by Bradley et al. (2021) and due to Meng, says how large it is.</p>
+<div class="thm"><p><strong>Result 1 (error of any sample).</strong> A population has $N$ units with values $Y_1,\dots,Y_N$, mean $\bar Y$ and standard deviation $\sigma$ (divisor $N$). Let $R_i=1$ if unit $i$ is in the sample and $0$ otherwise, $n=\sum_iR_i$ with $0\lt n\lt N$, and let $\rho$ be the correlation of $R$ and $Y$ over the $N$ units. Then</p>
+$$\bar Y_{\text{sample}}-\bar Y=\rho\cdot\sqrt{\frac{N-n}{n}}\cdot\sigma.$$</div>
+<p><em>Proof.</em> Write $f=n/N$. Then $\bar Y_{\text{sample}}-\bar Y=\frac1n\sum_iR_i(Y_i-\bar Y)=\frac Nn\operatorname{Cov}(R,Y)=\operatorname{Cov}(R,Y)/f$, where the covariance is taken over the population and we used $\sum_i(Y_i-\bar Y)=0$. Since $R$ takes the values 0 and 1 with mean $f$, its standard deviation is $\sqrt{f(1-f)}$. So $\operatorname{Cov}(R,Y)=\rho\,\sigma\sqrt{f(1-f)}$. Divide by $f$. $\blacksquare$</p>
+<p>It is an identity and assumes nothing about how the sample came about. Three factors make the error: how strongly being in the sample goes together with the value, how much of the population is missing, and how much the values vary. For a simple random sample $\rho$ is random with mean 0 and $\mathbb E[\rho^2]=1/(N-1)$, so it shrinks as the population grows. For a self-selected sample $\rho$ has no reason to shrink. Then the size of the sample hardly helps: only the <em>fraction</em> $n/N$ enters.</p>
+<div class="ex"><p><strong>The mock exam.</strong> The provider has 3,000 students and wants to know what share would pass today. 1,080 students took a voluntary mock exam.</p>
+<table>
+<thead><tr><th>Group</th><th>Students</th><th>Would pass</th><th>Took the mock</th><th>Passed the mock</th></tr></thead>
+<tbody>
+<tr><td>active</td><td>1,800</td><td>80%</td><td>900</td><td>738 (82%)</td></tr>
+<tr><td>little active</td><td>1,200</td><td>50%</td><td>180</td><td>117 (65%)</td></tr>
+</tbody>
+</table>
+<ul>
+<li>Truth: $0.6\cdot0.80+0.4\cdot0.50=0.68$.</li>
+<li>Mock exam: $855/1{,}080=0.792$, with a nominal standard error of 0.012. The interval $0.77$ to $0.82$ is narrow and wrong by 11 points.</li>
+<li>Weighted by group, a correction anybody can make: $0.6\cdot0.82+0.4\cdot0.65=0.752$. This removes a third of the error. The rest remains, because within each group the better prepared students took the exam, and preparation is not a column.</li>
+</ul>
+<p>Here $\sigma=\sqrt{0.68\cdot0.32}=0.466$ and $\sqrt{1{,}920/1{,}080}=1.333$, so $\rho=0.1117/(1.333\cdot0.466)=0.18$. A simple random sample of size $m$ has mean squared error $\frac{\sigma^2}{m}\cdot\frac{N-m}{N-1}$. Setting this equal to $0.1117^2$ gives $m\approx17$. The 1,080 mock exams locate the pass rate as well as 17 students drawn at random.</p></div>
+<p>This is not a peculiarity of invented numbers. Bradley et al. (2021) compare surveys of first-dose COVID-19 vaccination in the United States with the official counts. In May 2021 a survey with about 250,000 answers per week was 17 percentage points too high. An online panel of about 1,000 people, recruited with care, was reliable. The authors put the large survey at the accuracy of a random sample of about ten. Large biased samples mislead twice: the center is wrong and the interval is narrow.</p>
+<h4>What repairs it</h4>
+<p>Weights repair selection on what you recorded. For the rest, change how the data are collected. Draw 100 of the 1,920 students who did not take the mock exam at random, and get them to take it, with a voucher or a phone call. In our example 61.7% of the non-takers would pass. The estimate $0.36\cdot\bar y_{\text{takers}}+0.64\cdot\bar y_{\text{drawn}}$ has no selection bias, and its standard error is $0.64\cdot\sqrt{0.617\cdot0.383/100}\approx0.03$ (a little less with the finite-population correction). One hundred random students correct what a thousand volunteers cannot. The condition is that nearly all of the hundred take part. If only the willing do, the problem is back in a smaller form.</p>
+<p>The same view applies to language models. Their training text is a convenience sample of what could be collected, on a scale where nobody can state the sampling probabilities. "It has seen everything" is a statement about $n$. Your students' questions, in their language and about your course, may still be rare in it, which is a reason to test on your own data.</p>
+
+<h3>Simple random sampling</h3>
+<p>Every subset of size $n$ has the same chance. The sample mean is unbiased and has variance $\sigma^2/n$, times the finite-population factor $\frac{N-n}{N-1}$ when units are drawn without replacement. Nothing about the population has to be known in advance, and that makes the method the honest default.</p>
+<p>Its weakness is rare cases. If a share $p$ of the practice questions has two correct options and you check $n$ questions, you find none of them with probability $(1-p)^n$. For $p=0.2\%$ and $n=500$ that is $0.998^{500}=0.37$. The absence of a rare defect in a sample is weak evidence (how weak is worked out as the rule of three in <a href="#/m/asd-deploy-monitor/learn/9">measuring quality in production</a>), and a model trained on such a sample may never see the case.</p>
+<p>The variance formula also assumes independent units. Suppose you draw 40 students and read 10 answers of each. Answers of one student resemble each other; let their correlation be $r=0.2$. The variance of the average is that of independent answers times $1+(10-1)\cdot0.2=2.8$: each of the 400 answers has variance $\sigma^2$, and it shares a covariance $r\sigma^2$ with nine others. So 400 answers are worth 143. Drawing one answer each from 400 students costs the same reading time and is worth 400. For training data with overlapping labels a related effect is treated in <a href="#/m/fml-sample-weights/learn/0">concurrency and uniqueness</a>.</p>
+
+<h3>Stratified sampling</h3>
+<p>Divide the population into groups, the strata, and draw from each separately. A rare group then cannot be missed. The second benefit is a smaller variance, and we can say exactly how much smaller.</p>
+<p>Let stratum $h$ have population share $W_h$, mean $\mu_h$ and variance $\sigma_h^2$, and let $n_h$ units be drawn from it at random, $\sum_hn_h=n$. The estimate is $\hat\mu=\sum_hW_h\bar y_h$. It uses the population shares and not the shares in the sample.</p>
+<div class="thm"><p><strong>Result 2 (stratified sampling).</strong> Assume independent draws and strata large enough to ignore the finite-population factor. Then $\hat\mu$ is unbiased, $\operatorname{Var}\hat\mu=\sum_hW_h^2\sigma_h^2/n_h$, and</p>
+<ul>
+<li>with proportional allocation $n_h=nW_h$: $\;V_{\text{prop}}=\dfrac1n\sum_hW_h\sigma_h^2=V_{\text{random}}-\dfrac1n\sum_hW_h(\mu_h-\mu)^2$;</li>
+<li>the smallest variance over all allocations is $V_{\text{opt}}=\dfrac1n\Bigl(\sum_hW_h\sigma_h\Bigr)^2$, reached for $n_h\propto W_h\sigma_h$ (Neyman allocation).</li>
+</ul></div>
+<p><em>Proof.</em> $\mathbb E\hat\mu=\sum_hW_h\mu_h=\mu$, and the variance follows because the strata are drawn independently. With $n_h=nW_h$ it becomes $\frac1n\sum_hW_h\sigma_h^2$. The variance of one random draw splits into a part within strata and a part between them: $\sigma^2=\sum_hW_h\sigma_h^2+\sum_hW_h(\mu_h-\mu)^2$. Since $V_{\text{random}}=\sigma^2/n$, the first claim follows. The second is the Cauchy–Schwarz inequality for the numbers $W_h\sigma_h/\sqrt{n_h}$ and $\sqrt{n_h}$: $\bigl(\sum_hW_h\sigma_h\bigr)^2\le\bigl(\sum_hW_h^2\sigma_h^2/n_h\bigr)\,n$, with equality exactly if $n_h\propto W_h\sigma_h$. $\blacksquare$</p>
+<p>So proportional stratification never hurts (up to rounding), and it helps to the extent that the strata have different means. Optimal allocation helps further if they have different spreads.</p>
+<div class="ex"><p><strong>Checking 400 questions.</strong> A language model has drafted 60,000 candidate practice questions with answer keys. A teacher can check 400. Suppose the shares of wrong keys by kind are:</p>
+<table>
+<thead><tr><th>Kind</th><th>Share $W_h$</th><th>Wrong keys $\mu_h$</th><th>$n_h$ proportional</th><th>$n_h$ optimal</th></tr></thead>
+<tbody>
+<tr><td>facts from the course</td><td>0.7</td><td>0.04</td><td>280</td><td>218</td></tr>
+<tr><td>calculations</td><td>0.2</td><td>0.15</td><td>80</td><td>113</td></tr>
+<tr><td>exam rules</td><td>0.1</td><td>0.25</td><td>40</td><td>69</td></tr>
+</tbody>
+</table>
+<ul>
+<li>Overall share of wrong keys: $0.028+0.030+0.025=0.083$.</li>
+<li>Standard error, simple random: $\sqrt{0.083\cdot0.917/400}=0.0138$.</li>
+<li>Proportional: the part within strata is $0.0711$ of $0.0761$, so $\sqrt{0.0711/400}=0.0133$.</li>
+<li>Optimal: $\sum_hW_h\sigma_h=0.252$, so $0.252/\sqrt{400}=0.0126$.</li>
+</ul></div>
+<p>The gain for the overall rate is small: the standard error falls by 3% and 9%. This is typical for yes-or-no outcomes with small rates: most of the variance is within the strata, however well they are chosen. The reason to stratify here is another one. "How often is the key wrong in questions about exam rules?" rests on 40 questions under proportional allocation, a standard error of 0.068, and on 133 under equal allocation, 0.038. Decide first which numbers must be reliable, then allocate.</p>
+<p>Equal allocation has a price that is often forgotten. The plain average of such a sample is $(0.04+0.15+0.25)/3=0.147$, almost twice the true rate. Once the strata are drawn at different rates, every total needs the weights $W_h$. The same holds for a training set in which a rare class was enriched; what this does to predicted probabilities is the subject of <a href="#/m/asd-data/learn/4">class imbalance</a>.</p>
+<p>Two limits. A question can belong to several kinds; then define the strata as combinations, or use the inclusion probabilities described below. And a stratified train-test split balances classes, not time or students. If the rows of one student fall on both sides, or future rows are in the training part, stratification does not help; see <a href="#/m/asd-data/learn/6">data leakage</a>.</p>
+
+<h3>Weighted sampling and sample weights</h3>
+<p>There are two ways to let some examples count more. <strong>Weighted sampling</strong> draws them more often. <strong>Sample weights</strong> leave the draw alone and multiply their loss. Say example $i$ should have relative weight $w_i$ among $m$ examples, with $\sum_iw_i=m$. Drawing with probability $w_i/m$ gives a gradient whose expectation is $\sum_i\frac{w_i}{m}\nabla\ell_i$. Drawing evenly and weighting gives $\sum_i\frac1m\,w_i\nabla\ell_i$. The expectations are the same. The noise is not: a rare example with weight 50 appears seldom and then moves the model a lot, while the same example drawn fifty times as often moves it a little each time.</p>
+<p>Three practical points.</p>
+<ul>
+<li>Python's <code>random.choices</code>, the function that the book uses for weighted sampling, draws <em>with</em> replacement. Copies of one example are not new information. If you split into training and test data afterwards, copies land on both sides. Split first, then resample the training part.</li>
+<li>Weights move a model only as far as it has to compromise. A linear model that cannot fit everything shifts its boundary toward the heavy examples. A deep network that separates all training examples has no compromise to make. Byrd and Lipton (2019) find that in this case the effect of importance weights fades as training goes on, that L2 regularization and batch normalization bring part of it back, and that dropout does not. Do not assume that a weight of 10 did anything: compare the trained models.</li>
+<li>Weights that make recent data count more are a statement about drift. Choose them on a validation period that lies after the training period.</li>
+</ul>
+
+<h3>Importance sampling</h3>
+<p>We want the mean of $f(x)$ under a distribution $P$, but the draws come from another distribution $Q$. This happens by necessity, when the data were collected elsewhere, or on purpose, when drawing from $Q$ is cheaper or more informative. Let $w(x)=P(x)/Q(x)$, and let</p>
+$$\hat\mu=\frac1n\sum_{i=1}^nw(x_i)f(x_i),\qquad x_i\sim Q\text{ independently.}$$
+<div class="thm"><p><strong>Result 3 (importance sampling).</strong> Assume $Q(x)\gt0$ wherever $P(x)f(x)\ne0$, and let $\mu=\mathbb E_P[f]$ be finite. Then $\mathbb E\hat\mu=\mu$ and</p>
+$$\operatorname{Var}\hat\mu=\frac1n\Bigl(\mathbb E_Q[w^2f^2]-\mu^2\Bigr)=\frac1n\Bigl(\mathbb E_P[wf^2]-\mu^2\Bigr).$$
+<p>Among all $Q$ the variance is smallest for $Q^*(x)\propto P(x)\,|f(x)|$.</p></div>
+<p><em>Proof.</em> For discrete $x$ (replace sums by integrals otherwise), $\mathbb E_Q[wf]=\sum_{x:Q(x)\gt0}Q(x)\frac{P(x)}{Q(x)}f(x)=\sum_xP(x)f(x)=\mu$; the terms left out are zero by assumption. The variance of a mean of $n$ independent terms is $\frac1n(\mathbb E_Q[w^2f^2]-\mu^2)$, and $\mathbb E_Q[w^2f^2]=\sum_xP(x)w(x)f(x)^2$. For the last claim, $\mathbb E_Q[w^2f^2]\ge(\mathbb E_Q[w|f|])^2=(\mathbb E_P|f|)^2$, since a variance is not negative. Equality holds if $w|f|$ is constant, that is, $Q\propto P|f|$. $\blacksquare$</p>
+<p>The ideal $Q^*$ cannot be used directly, since it contains the unknown $f$. It gives the direction: draw more where the quantity is large <em>and</em> the population has mass. If $f$ is itself random given $x$, as when an answer of a certain kind is wrong with some probability, replace $f(x)^2$ by $\mathbb E[f^2\mid x]$ in the variance and $|f(x)|$ by $\sqrt{\mathbb E[f^2\mid x]}$ in $Q^*$; the proof is the same.</p>
+<h4>A worked example: use a cheap signal to choose what people check</h4>
+<div class="ex"><p>Another 60,000 questions come from a publisher, and few of their keys are wrong. A language model solves every question. On 5% of them its answer differs from the key, and these are flagged. It is a mediocre solver: suppose that the key is wrong in 40% of the flagged and in 1% of the other questions. The true rate is $\mu=0.05\cdot0.40+0.95\cdot0.01=0.0295$. The teacher checks $n=400$ questions, and each is drawn from the flagged ones with probability $q$, otherwise from the rest. The weights are $0.05/q$ for flagged and $0.95/(1-q)$ for other questions, and</p>
+$$n\operatorname{Var}\hat\mu=\frac{0.05^2\cdot0.40}{q}+\frac{0.95^2\cdot0.01}{1-q}-\mu^2.$$
+<table>
+<thead><tr><th>$q$</th><th>Weights (flagged, other)</th><th>Standard error</th><th>Wrong keys found</th></tr></thead>
+<tbody>
+<tr><td>0.05 (same as random)</td><td>1, 1</td><td>0.0085</td><td>12</td></tr>
+<tr><td>0.25 (best)</td><td>0.20, 1.27</td><td>0.0062</td><td>43</td></tr>
+<tr><td>0.50</td><td>0.10, 1.90</td><td>0.0069</td><td>82</td></tr>
+<tr><td>0.90</td><td>0.056, 9.50</td><td>0.0150</td><td>144</td></tr>
+</tbody>
+</table>
+<p>The best share is $q^*=\dfrac{0.05\sqrt{0.40}}{0.05\sqrt{0.40}+0.95\sqrt{0.01}}=0.25$.</p></div>
+<p>Two goals pull apart. If you want to find wrong keys, to repair them, check mainly flagged questions. If you want the <em>rate</em>, too many flagged questions make the estimate worse than random sampling: from about $q=0.68$ on, everything hangs on the few unflagged questions, each of which stands for many. At $q=0.9$, one wrong key among the 40 unflagged questions moves the estimate by $9.5/400=2.4$ points, almost the size of the rate itself.</p>
+<p>The solver decides what is checked, and people decide what is wrong. If the solver is bad, the estimate gets less precise, and it stays unbiased, because the selection probability is known for each question. The weekly audit of the assistant in <a href="#/m/asd-deploy-monitor/learn/9">measuring quality in production</a> rests on the same principle.</p>
+<h4>Effective sample size, and what it does not know</h4>
+<p>Often $P$ is known only up to a constant, or the weights are estimated. Then one divides by the sum of the weights:</p>
+$$\tilde\mu=\frac{\sum_iw_if_i}{\sum_iw_i}.$$
+<p>It is a ratio of two averages, so it has a bias of order $1/n$, and for large $n$ its variance is about $\frac1n\mathbb E_Q\bigl[w^2(f-\mu)^2\bigr]$, with the weights scaled to mean 1. If the weights have nothing to do with the values, $w^2$ and $(f-\mu)^2$ are uncorrelated and this is about $\frac{\sigma^2}n\mathbb E_Q[w^2]$. In other words, $n$ weighted draws are worth</p>
+$$n_{\text{eff}}=\frac{\bigl(\sum_iw_i\bigr)^2}{\sum_iw_i^2}\approx\frac n{\mathbb E_Q[w^2]}$$
+<p>unweighted ones. The formula explains the price of repairing a sample by weights, and it is a good warning light. It is also only a rule of thumb, since the condition "weights have nothing to do with the values" was used. In the example with $q=0.5$, $\mathbb E_Q[w^2]=0.05^2/0.5+0.95^2/0.5=1.81$, so $n_{\text{eff}}=221$. The actual variance of $\hat\mu$ is that of $597$ random questions (560 for $\tilde\mu$). The weights were chosen <em>because</em> they relate to the defects, and the rule cannot see that.</p>
+<p><strong>The picture.</strong> The horizontal axis is the share $q$ of the sample taken from flagged questions. The first panel shows the standard error of $\hat\mu$: it falls from the value of random sampling to its minimum at a quarter, crosses the random level again near $0.68$ and rises steeply. The second panel translates this into a number of random questions of equal value, next to the rule of thumb. The rule of thumb peaks at $q=0.05$, where all weights are 1, and then only falls.</p>
+<!--fig asd-data-3-share-->
+<p>So report $n_{\text{eff}}$ for weights that repair a sample you did not design, and compute the variance of the actual quantity when you design one.</p>
+<h4>When weights fail</h4>
+<p><strong>No support.</strong> If $Q(x)=0$ where $P(x)\gt0$, no weight exists. Students who never open the app do not appear in its log. The weighted estimate silently describes the others.</p>
+<p><strong>Heavy weights.</strong> Let $Q=N(0,1)$ and $P=N(0,s^2)$. Then $w^2Q\propto\exp\bigl(-x^2/s^2+x^2/2\bigr)$, and $\mathbb E_Q[w^2]$ is finite only if $1/s^2\gt1/2$, that is, $s^2\lt2$. If the population is noticeably wider than the source of the draws, the variance is infinite. In a finite sample this looks harmless until one extreme draw arrives. The rule: the proposal should have the heavier tails.</p>
+<p><strong>Many dimensions.</strong> If $P$ is $Q=N(0,I)$ shifted by a vector $\delta$, then $w(x)=\exp(\delta^\top x-\|\delta\|^2/2)$ and $\mathbb E_Q[w^2]=e^{\|\delta\|^2}$. One feature shifted by half a standard deviation leaves $e^{-0.25}=78\%$ of the sample. Ten independent features shifted by the same amount leave $e^{-2.5}=8\%$. This is why reweighting last year's students to look like this year's on all features at once rarely works. Weight on the two or three features that matter. What weights can do under drift is discussed in <a href="#/m/asd-deploy-monitor/learn/6">drift</a>, and for prediction intervals in <a href="#/m/hds-conf/learn/3">conformal prediction when the distribution moves</a>.</p>
+<p>A common remedy for large weights is to cut them off at a limit $c$. This usually lowers the variance and introduces a bias, since $\mathbb E_Q[\min(w,c)f]\ne\mu$ in general. Report the limit, and how the estimate changes with it.</p>
+
+<h3>Reservoir sampling</h3>
+<p>Now the data arrive one by one, their number is unknown, and you want a random sample of size $k$ at any moment, without storing the stream. The standard method keeps an array of $k$ places:</p>
+<ol>
+<li>Put the first $k$ items into the reservoir.</li>
+<li>When item $t\gt k$ arrives, draw $i$ evenly from $1,\dots,t$. If $i\le k$, item $t$ replaces the item in place $i$. Otherwise drop it.</li>
+</ol>
+<p>The usual statement is that each item is present with probability $k/t$. That alone would not make it a good sample. If you divide a stream of $2k$ items into the first and the second half and keep one half by a coin toss, each item also has probability $1/2$, and the sample is terrible. What we need is that all <em>subsets</em> are equally likely, and this is true.</p>
+<div class="thm"><p><strong>Result 4 (plain reservoir).</strong> After $t\ge k$ items, the reservoir is equal to each of the $\binom tk$ subsets of size $k$ with the same probability.</p></div>
+<p><em>Proof.</em> By induction on $t$. For $t=k$ there is one subset. Assume the claim for $t$, and let $S$ be a subset of size $k$ of the first $t+1$ items.</p>
+<p><em>Case 1: $S$ does not contain item $t+1$.</em> Then the reservoir was already $S$ and the new item was dropped, which has probability $1-\frac k{t+1}$, independently of the past:</p>
+$$\frac1{\binom tk}\cdot\frac{t+1-k}{t+1}=\frac1{\binom{t+1}k},\qquad\text{since }\binom{t+1}k=\binom tk\cdot\frac{t+1}{t+1-k}.$$
+<p><em>Case 2: $S$ contains item $t+1$.</em> Then the reservoir was $S$ without item $t+1$ plus one other item $j$, and the new item took the place of $j$. There are $t-(k-1)$ choices of $j$. Each such reservoir had probability $1/\binom tk$, and the place of $j$ is drawn with probability $\frac1{t+1}$. The sum is $\frac{t-k+1}{t+1}\cdot1/\binom tk$, the same value as in case 1. $\blacksquare$</p>
+<p>In particular each item is present with probability $k/t$. The sample is valid whenever you stop. It needs $k$ places and one counter.</p>
+<h4>The same with random keys</h4>
+<p>An equivalent method is easier to extend. Give each item a random number $U_i$, uniform on $(0,1)$, and keep the $k$ items with the largest numbers. By symmetry every subset is equally likely to have the largest numbers. Because the key travels with the item, two machines can each keep their top $k$, and the top $k$ of the union is a valid sample of both streams. If the key is a hash of the student number instead of a random draw, the same students are kept every day.</p>
+<h4>With weights</h4>
+<p>Suppose items have weights $w_i\gt0$, and heavier items should be preferred. Efraimidis and Spirakis found that one change is enough: use the key $U_i^{1/w_i}$.</p>
+<div class="thm"><p><strong>Result 5 (weighted reservoir).</strong> Let $U_1,\dots,U_t$ be independent and uniform on $(0,1)$. The $k$ items with the largest keys $U_i^{1/w_i}$, ordered from the largest key down, have the same distribution as $k$ successive draws without replacement, in which each draw takes a remaining item $i$ with probability $w_i$ divided by the total weight of the remaining items.</p></div>
+<p><em>Proof.</em> Let $T_i=-\ln(U_i^{1/w_i})=-\ln(U_i)/w_i$. The largest keys belong to the smallest $T_i$. Since $\Pr(T_i\gt s)=\Pr(U_i\lt e^{-w_is})=e^{-w_is}$, the $T_i$ are independent exponential variables with rates $w_i$. Let $W=\sum_jw_j$. The probability that $T_i$ is the smallest and falls near $s$ has density $w_ie^{-w_is}\prod_{j\ne i}e^{-w_js}=w_ie^{-Ws}$. Integrating over $s$ gives $w_i/W$, so the first item is drawn as claimed. Given that $T_i=s$ is the smallest, the others satisfy only $T_j\gt s$. By the memoryless property of the exponential distribution, the $T_j-s$ are again independent exponentials with rates $w_j$. The situation is the original one without item $i$, and the argument repeats. $\blacksquare$</p>
+<div class="ex"><p><strong>By hand.</strong> Four items arrive with weights $1,1,1,2$, and $k=2$. The random numbers are $0.60,\ 0.35,\ 0.80,\ 0.70$. The keys are $0.60,\ 0.35,\ 0.80$ and $0.70^{1/2}=0.837$.</p>
+<ul>
+<li>After two items the reservoir holds 1 and 2.</li>
+<li>Item 3 has key $0.80$ and replaces item 2, which has the smallest key.</li>
+<li>Item 4 has key $0.837$ and replaces item 1. The sample is $\{3,4\}$.</li>
+</ul>
+<p>How likely is item 4 to be in the sample? First draw: $2/5$. If another item is drawn first ($3$ ways, $1/5$ each), the second draw takes item 4 with probability $2/4$. Together $0.4+0.6\cdot0.5=0.70$. Each other item has $(2-0.7)/3=0.433$.</p></div>
+<p>The last lines contain a warning. Item 4 has twice the weight, but $0.70/0.433=1.6$ times the chance. In draws without replacement the inclusion probabilities are not proportional to the weights. If you later divide by the weights as if they were, the estimate is biased. Efraimidis (2015) separates the two meanings of a weight and gives another algorithm, due to Chao, for the case where the inclusion probability itself must be proportional.</p>
+<h4>The simple alternative: independent coins</h4>
+<p>If you do not need an exact sample size, let each item enter independently with a probability $\pi_i\gt0$ that you choose, and store $\pi_i$ with it. Weighting each sampled item by $1/\pi_i$ gives an unbiased total, since item $i$ contributes $\pi_i\cdot y_i/\pi_i=y_i$ on average (the Horvitz–Thompson estimate). The probabilities may depend on anything known when the item arrives, such as topic, flag or length. With $\pi=0.02$ for ordinary questions and $0.2$ for flagged ones, the 60,000 questions yield about $57{,}000\cdot0.02+3{,}000\cdot0.2=1{,}740$ questions, each with its correct weight. For most logs of a small product this is the method to use. Reservoirs are for a fixed budget of memory or reading time on a stream without a known end.</p>
+
+<h3>Choosing a design</h3>
+<table>
+<thead><tr><th>Purpose at the provider</th><th>Unit</th><th>Method</th><th>Store with each row</th></tr></thead>
+<tbody>
+<tr><td>Pass rate of all students</td><td>student</td><td>random invitation, plus volunteers as a second group</td><td>invited or volunteered, answered or not</td></tr>
+<tr><td>Share of wrong keys in purchased questions</td><td>question</td><td>strata by kind and flag, mild oversampling</td><td>stratum, inclusion probability</td></tr>
+<tr><td>Finding wrong keys to repair</td><td>question</td><td>mostly flagged; no rate reported from it</td><td>"not for estimation"</td></tr>
+<tr><td>Fixed sample from an endless log</td><td>event or student</td><td>reservoir, or hash of the student number</td><td>date, size of the stream</td></tr>
+<tr><td>Quick experiment on less data</td><td>student</td><td>hash of the student number, for instance 10%</td><td>hash seed</td></tr>
+</tbody>
+</table>
+<p>Language models have changed the economics of this table. Having a model look at every item costs little compared with an hour of a teacher's time, so there is nearly always an auxiliary signal to stratify by. The design decides what that hour is worth. The old rule remains: a probability that was not recorded when the row was drawn can rarely be reconstructed.</p>
+
+<h3>For the design document</h3>
+<p>Add a table "How each dataset was drawn", one block per dataset. A filled-in example:</p>
+<blockquote><p><strong>Check of the purchased questions.</strong> Population: the 60,000 questions delivered by the publisher on 1 March. Unit: one question. Strata: flagged by the solver (5%) or not. Sample: 100 flagged and 300 other questions, drawn with a stored seed. Estimate: $0.05\cdot\bar y_{\text{flagged}}+0.95\cdot\bar y_{\text{other}}$. Expected standard error 0.6 points. Labels: two teachers who do not see the flag. Not covered: questions added after 1 March.</p>
+<p><strong>Mock exam data.</strong> Convenience sample, 36% of students. Not used for the pass rate of the whole cohort. Each term 100 non-takers are drawn at random and invited with a voucher; the response rate is reported next to the result.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Name the population, the unit and the inclusion probability of every dataset. Sampling events describes activity, not people.</li>
+<li>The error of any sample is $\rho\sqrt{(N-n)/n}\,\sigma$. With self-selection, $\rho$ does not shrink, and a thousand volunteers can be worth 17 random students.</li>
+<li>Weights repair selection on recorded features only. A small random sample of the missing group repairs the rest.</li>
+<li>Proportional stratification saves exactly the variance between strata. The optimal allocation is $n_h\propto W_h\sigma_h$. For small error rates the gain is modest; reliable numbers for small groups are the better reason.</li>
+<li>Importance weights give an unbiased estimate if $Q$ covers $P$. The variance depends on $\mathbb E_Q[w^2f^2]$, so oversampling a signal helps up to a point and then hurts.</li>
+<li>$n_{\text{eff}}=(\sum w)^2/\sum w^2$ is a rule of thumb for weights unrelated to the values. It falls exponentially with the squared size of a shift.</li>
+<li>A reservoir makes all subsets equally likely at any time. With keys $U^{1/w}$ it draws successively by weight, and the inclusion probabilities are then not proportional to the weights.</li>
+<li>Store the inclusion probability with each row.</li>
+</ul>

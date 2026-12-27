@@ -1,0 +1,211 @@
+<p>This lesson covers step 3 of the project: code graders for the numbers, a calibrated model judge for the rest, and a baseline with error bars. It assumes the lesson on <a href="#/m/agt-evaluation/learn/2">judges and evaluation infrastructure</a>, which defines the confusion matrix, Cohen's kappa, pass@k and the standard-error formulas of Miller (<a href="https://arxiv.org/abs/2411.00640">Adding Error Bars to Evals</a>). Those are used here, not derived again. What is new is the small sample: six cases, three runs, ten hand-scored reports. API facts and prices were checked in the Claude documentation on 27 December 2026. All scores and company figures are invented.</p>
+
+<h3>From a report to a row in a table</h3>
+<p>One evaluation is a chain: case, run, report and transcript, graders, scores, table. Every link must be recorded, because a score you cannot trace cannot be argued about.</p>
+<table>
+<thead><tr><th>Field</th><th>Why it is needed later</th></tr></thead>
+<tbody>
+<tr><td>case, $T$, run number</td><td>pairing and repeated runs</td></tr>
+<tr><td>agent version: code, prompt, tools, model id, effort</td><td>"what changed?" must have one answer</td></tr>
+<tr><td>version of the data store</td><td>a refresh can change old cases</td></tr>
+<tr><td>full messages, usage, number of requests, stop reason, seconds</td><td>tracing numbers, cost, failures</td></tr>
+<tr><td>grader version, rubric version, judge model</td><td>scores from different graders are different quantities</td></tr>
+<tr><td>score per criterion, with evidence</td><td>totals hide where a change happened</td></tr>
+</tbody>
+</table>
+<p>Keep <strong>running</strong> and <strong>grading</strong> separate. The run costs money and its result is random. Save it once. Graders will be corrected many times, and each correction should be applied to the same saved reports. If you generate new reports whenever you fix the grader, you change two things at once.</p>
+<p>Decide in advance what happens to a run that stopped early: at the turn limit, at the output limit, or by a refusal. It must stay in the table, as a failure or with the score the graders give to what exists. Leaving it out makes the version with more crashes look better.</p>
+
+<h3>Checking numbers by code</h3>
+<p>The question sounds simple: is every number in the report correct? Three different claims hide in it.</p>
+<table>
+<thead><tr><th>Claim</th><th>What to compare</th><th>Example of a failure</th></tr></thead>
+<tbody>
+<tr><td>Traceable</td><td>the number occurs in a tool result of this run</td><td>a market share that no tool returned</td></tr>
+<tr><td>Correct</td><td>the number equals the value for the <em>item, period and unit</em> named in the sentence</td><td>"Q2 sales of 1,100", which are the sales of Q4</td></tr>
+<tr><td>Used correctly</td><td>the comparison or derived figure makes sense</td><td>a growth rate against the wrong base period</td></tr>
+</tbody>
+</table>
+<p>A program that extracts all numbers and looks for each one among the tool results tests only the first claim. It is a good start. You should know how weak it is.</p>
+<h4>How often does a wrong number match by accident?</h4>
+<p>Suppose the transcript contains $K$ different values, and a number counts as found if it lies within a relative tolerance $\tau$ of any of them. A wrong number can land near some value by chance. For a rough estimate, let the wrong number be spread evenly on a logarithmic scale over $D$ powers of ten, the usual assumption for quantities of very different size. Its logarithm is then uniform on an interval of length $D\ln10$. Each value covers a window of length about $2\tau$ on that scale. So</p>
+$$\mathbb P[\text{false match}]\ \lesssim\ \frac{2\tau K}{D\ln 10}.$$
+<div class="ex"><p><strong>A normal run.</strong> With $K=200$ values, $\tau=0.5\%$ and $D=6$, the bound is $2\cdot0.005\cdot200/13.8=0.145$. A simulation with random values gives 0.13; it is a little lower because windows overlap. So about one invented number in seven would be "found in the data".</p>
+<ul>
+<li>With $\tau=0.05\%$ the bound falls to 1.4%.</li>
+<li>If each number is compared only with the value for its own item, period and unit, then $K=1$, and even at $\tau=0.5\%$ the chance is 0.07%.</li>
+<li>If the extractor reads "13.788" both as 13.788 and as 13,788, to be safe with Vietnamese and English formats, it makes two attempts per number and roughly doubles the chance.</li>
+</ul></div>
+<p>The estimate is crude, and in one respect too kind: wrong numbers in real reports are not random. They are typically true figures from another period or another line, and those are in the transcript with certainty. The conclusion holds either way. A tight tolerance helps. Comparing with the right cell helps far more, and it requires the report to state item, period and unit near the number. This is the reason for the template's conventions.</p>
+<h4>Which tolerance?</h4>
+<p>Let the text decide. A number printed as 1,250.0 claims a precision of half its last digit, $\pm0.05$. The same amount written as "1.25 trillion" claims $\pm0.005$ trillion, which is $\pm5$ bn or 0.4%. A fixed relative tolerance is too strict for the second or too loose for the first. The rule "does the true value round to the printed number?" treats both fairly.</p>
+<h4>A number has more than two outcomes</h4>
+<p>"Right or wrong" is too coarse. A number can be correct, wrong (the cell exists and differs), untraceable (no source found), or not checkable by this program (a year, a list number, an assumption the agent chose). Report the four shares separately. A drop in "wrong" that comes with a rise in "untraceable" is not an improvement.</p>
+<h4>Test the grader before you trust it</h4>
+<p>A grader is a program and needs its own evaluation. Take a few correct reports and <strong>plant errors</strong>: change a digit, swap two periods, turn bn into mn, add a figure from after $T$. Count how many are caught, and how many untouched numbers are flagged by mistake. Suppose 17 of 20 planted errors are caught. The estimated recall is 85%, with a 95% Wilson interval from 64% to 95%. More useful than the rate are the three that got through, because they show what kind of error your score cannot see. Then the statement "98% of numbers verified" has a meaning.</p>
+<p>The importance of this part is not special to the project. On FinanceBench, a set of questions about public companies, its authors report that a strong general model of 2023 with a retrieval system answered wrongly or declined on 81% of the questions they examined (<a href="https://arxiv.org/abs/2311.11944">Islam et al., 2023</a>). Models have improved since. The habit of checking numbers against the source has not lost its value.</p>
+
+<h3>The judge</h3>
+<p>Criteria that need understanding go to a model that reads the report and applies the rubric. The general design is in the earlier lesson. Here are the decisions for this project, each with its reason.</p>
+<ul>
+<li><strong>One criterion per call.</strong> A judge that scores eight criteria at once lets one impression color them all. Separate calls also let you change one criterion without disturbing the others.</li>
+<li><strong>Evidence before score.</strong> The judge first quotes the sentence it relies on, then gives the score. Your code can check that the quote really occurs in the report. A score whose quote does not exist is rejected.</li>
+<li><strong>A way out.</strong> Allow "cannot tell". Otherwise the judge must invent a score when the report is empty or the criterion does not apply.</li>
+<li><strong>No version label.</strong> Remove file names, headers and dates that reveal which agent wrote the report. Style can still give it away. That is why the calibration set should contain reports from more than one version.</li>
+<li><strong>A different role from the agent.</strong> The judge gets the rubric and the report, not the agent's system prompt. An agent prompt says how to write. A judge that receives it tends to reward obedience to it.</li>
+</ul>
+<p>The output should have a fixed form. On the current Opus and Sonnet models you cannot force a tool call to obtain it: forcing one with <code>tool_choice</code> returns an error. The documented way is a structured output.</p>
+<pre><code class="language-python">output_config = {
+  "effort": "low",
+  "format": {"type": "json_schema", "schema": {
+     "type": "object",
+     "properties": {
+        "evidence": {"type": "string", "description": "Exact quote from the report, or empty"},
+        "reason":   {"type": "string", "description": "One sentence"},
+        "score":    {"type": "string", "enum": ["0", "1", "2", "cannot_tell"]}},
+     "required": ["evidence", "reason", "score"],
+     "additionalProperties": False}}}</code></pre>
+<ul>
+<li>The order of the properties matters. Required properties are written in the order of the schema, so the quote comes before the score and the score can depend on it.</li>
+<li><code>enum</code> limits the answer to four strings. A numerical range such as "minimum 0" is not supported in these schemas.</li>
+<li>The effort level is a choice to test in the calibration, not a detail. Changing it makes a new judge.</li>
+<li>Check the stop reason before parsing. A refusal or a cut-off reply does not have to follow the schema.</li>
+</ul>
+<div class="ex"><p><strong>What the judge costs.</strong> Eight criteria, six cases, three runs: 144 calls. Suppose a call has 3,500 input tokens (3,000 for the report, 500 for the criterion) and 400 output tokens, on Claude Opus 5.5 or 5.6 at USD 4 and 20 per million.</p>
+<ul>
+<li>Plain: $(3{,}500\cdot4+400\cdot20)/10^6=$ USD 0.022 per call, USD 3.17 in all.</li>
+<li>With the report first, as a cached prefix, and the criterion after it: per report one write ($3{,}000\cdot5$), seven reads ($7\cdot3{,}000\cdot0.2$), eight criteria ($8\cdot500\cdot4$) and the output ($8\cdot400\cdot20$). Together that is USD 0.099 per report, USD 1.79 in all.</li>
+</ul>
+<p>Two details decide whether the second figure is reached. The schema must be the same for all criteria, because changing the output format invalidates the cache. And the first call for a report must have begun to answer before the other seven are sent. Alternatively, the batch interface halves the price if you can wait for the result.</p></div>
+
+<h3>Calibrating the judge on ten reports</h3>
+<p>A judge is a measuring instrument. Before you use it you compare it with a reference, which is your own scores. For each criterion, put the pairs in a table.</p>
+<div class="ex"><p><strong>One criterion, ten reports.</strong></p>
+<table>
+<thead><tr><th></th><th>Judge 0</th><th>Judge 1</th><th>Judge 2</th><th>Total</th></tr></thead>
+<tbody>
+<tr><td>You 0</td><td>1</td><td>2</td><td>0</td><td>3</td></tr>
+<tr><td>You 1</td><td>0</td><td>3</td><td>1</td><td>4</td></tr>
+<tr><td>You 2</td><td>0</td><td>0</td><td>3</td><td>3</td></tr>
+<tr><td>Total</td><td>1</td><td>5</td><td>4</td><td>10</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Exact agreement:</strong> $(1+3+3)/10=0.70$.</li>
+<li><strong>Chance agreement:</strong> $0.3\cdot0.1+0.4\cdot0.5+0.3\cdot0.4=0.35$. So $\kappa=(0.70-0.35)/(1-0.35)=0.54$.</li>
+<li><strong>Bias:</strong> the judge scores one point higher three times and never lower, $+0.3$ points on average.</li>
+</ul></div>
+<h4>Counting near misses</h4>
+<p>Plain kappa treats a judge that says 1 instead of 0 like one that says 2 instead of 0. For ordered scores there is a weighted version. Give a pair of scores $(a,b)$ on the scale $0,1,2$ the credit $1-(a-b)^2/4$, so that equal scores earn 1, neighbors $0.75$ and opposite ends 0. Replace both agreement rates by average credits:</p>
+$$\kappa_w=\frac{\bar c_{\text{observed}}-\bar c_{\text{chance}}}{1-\bar c_{\text{chance}}} .$$
+<p>Here seven pairs earn 1 and three earn $0.75$, so the observed credit is $0.925$. The credit expected from the row and column totals alone is $0.725$. Hence $\kappa_w=0.200/0.275=0.73$. The higher number is not a better judge. It is another question: "how close?" instead of "how often equal?". Choose one before you look, and always print the table beside it.</p>
+<h4>What ten reports can show</h4>
+<p>The agreement rate is itself an estimate. These are 95% Wilson intervals:</p>
+<table>
+<thead><tr><th>Agreement seen</th><th>Interval</th></tr></thead>
+<tbody>
+<tr><td>7 of 10</td><td>40% to 89%</td></tr>
+<tr><td>8 of 10</td><td>49% to 94%</td></tr>
+<tr><td>9 of 10</td><td>60% to 98%</td></tr>
+<tr><td>10 of 10</td><td>72% to 100%</td></tr>
+<tr><td>32 of 40</td><td>65% to 90%</td></tr>
+</tbody>
+</table>
+<p>So a threshold of "at least 8 of 10" does not prove a judge that agrees 80% of the time. It screens out bad ones. Even the bias in the example is uncertain: three disagreements all in one direction have a two-sided probability of $2\cdot(1/2)^3=0.25$ if both directions are equally likely. Ten reports are enough to find a broken criterion, not to certify a good one. Pooling eight criteria gives 80 pairs, but they come from ten reports and are not independent, so do not treat them as 80.</p>
+<h4>Fix the wording first, then the prompt, then test on new reports</h4>
+<p>When you and the judge differ, reread your own reason. Often the criterion allowed both scores, and then the rubric needs the change. Only when the wording is clear and the judge misapplies it should you work on its prompt.</p>
+<p>Each change is made while you look at the ten reports, so agreement on those ten will rise in any case. This is fitting to the sample. Keep a few hand-scored reports aside, or score new ones, and quote the agreement on those. Also remember the ceiling from step 0: if you agree with your own earlier scores on 85% of the items, a judge that reaches 85% is as good as this test can show.</p>
+<h4>When does a biased judge still compare fairly?</h4>
+<p>Let the judge add an average error $b_v$ to the reports of version $v$. If the true mean difference between B and A is $\delta$, the measured one has expectation</p>
+$$\mathbb E[\hat\delta]=\delta+(b_B-b_A).$$
+<p>A judge that is generous to everyone by $0.3$ points spoils the level and leaves the comparison intact. A judge that is generous only to long reports does harm as soon as version B writes longer reports. So the dangerous question is not "is the judge biased?" but "is the bias related to what I changed?". You can check it cheaply: plot the judge's error on the hand-scored reports against length, and against version. If B is much longer than A, read a few pairs yourself, whatever the average says.</p>
+
+<h3>Noise in six cases</h3>
+<p>Now you have scores $y_{v,i,r}$ for version $v$, case $i$ and run $r$. Three things make them vary: some cases are harder than others, the agent answers differently each time, and a change may help some cases more than others. Write</p>
+$$y_{v,i,r}=\mu_v+c_i+\eta_{v,i}+\varepsilon_{v,i,r},$$
+<p>with the case effect $c_i$, an effect $\eta_{v,i}$ of this version on this case, and run noise $\varepsilon$ of variance $\sigma^2$. The noise of the judge is part of $\varepsilon$ when each report is judged once.</p>
+<p>For a comparison, average the $k$ runs and take the difference per case, $d_i=\bar y_{B,i}-\bar y_{A,i}$. The case effect $c_i$ is in both and drops out. Let $\eta_i=\eta_{B,i}-\eta_{A,i}$ have variance $\sigma_I^2$. Then</p>
+$$\operatorname{Var}(\bar d)=\frac{1}{n}\Big(\sigma_I^2+\frac{2\sigma^2}{k}\Big).$$
+<p>More runs shrink only the second term. If B helps banks and hurts developers, that spread is in $\sigma_I^2$, and only more cases reduce its share.</p>
+<div class="ex"><p><strong>A complete comparison.</strong> Six dev cases, three runs each, total rubric points.</p>
+<table>
+<thead><tr><th>Case</th><th>A, three runs</th><th>Mean A</th><th>B, three runs</th><th>Mean B</th><th>$d_i$</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>13, 15, 14</td><td>14</td><td>15, 16, 17</td><td>16</td><td>2</td></tr>
+<tr><td>2</td><td>11, 10, 12</td><td>11</td><td>12, 13, 11</td><td>12</td><td>1</td></tr>
+<tr><td>3</td><td>16, 17, 15</td><td>16</td><td>16, 18, 17</td><td>17</td><td>1</td></tr>
+<tr><td>4</td><td>9, 8, 10</td><td>9</td><td>10, 9, 8</td><td>9</td><td>0</td></tr>
+<tr><td>5</td><td>14, 13, 12</td><td>13</td><td>16, 15, 17</td><td>16</td><td>3</td></tr>
+<tr><td>6</td><td>12, 12, 15</td><td>13</td><td>13, 16, 13</td><td>14</td><td>1</td></tr>
+</tbody>
+</table>
+<ul>
+<li>Means: 12.67 and 14.00. Mean difference $\bar d=8/6=1.33$.</li>
+<li>Standard deviation of the $d_i$: $1.03$. Standard error: $1.03/\sqrt6=0.42$.</li>
+<li>95% interval with $t_{5,\,0.975}=2.571$: $1.33\pm1.08$, that is $0.25$ to $2.42$. It excludes zero.</li>
+<li>If you ignore the pairing and compare two averages of six case means, the standard error is $1.58$ and the interval (with $t_{10,\,0.975}=2.228$) is $1.33\pm3.53$. The difference between cases (standard deviations of 2.4 and 3.0) buries the effect.</li>
+</ul></div>
+<p><strong>The picture.</strong> First the six cases: the distance between cases is large, and within a case B is usually a little above A. Then the two intervals that result from the same data.</p>
+<!--fig agt-project-analyst-3-paired-->
+<h4>Two shortcuts that give false confidence</h4>
+<p><strong>Using 1.96 instead of $t$.</strong> With six differences the standard deviation is itself poorly known. The usual $\pm1.96$ standard errors cover the truth only 89% of the time, not 95%, when the differences are normal. In the example it would give $0.51$ to $2.16$, too narrow by a quarter.</p>
+<p><strong>Treating 18 runs as 18 observations.</strong> The three runs of one case share that case. They tell you about run noise and nothing about other companies. The unit of analysis is the case, so compute one difference per case first and the interval afterwards.</p>
+<h4>A check without the normal assumption</h4>
+<p>If B and A were equivalent, each $d_i$ could as well have had the opposite sign. There are $2^6=64$ ways to assign signs. Count how many give a mean at least as far from zero as the observed one. Here only the all-positive and the all-negative assignment do, and each counts twice because $d_4=0$ has no sign. That is 4 of 64, so $p=0.0625$.</p>
+<p>The $t$ test on the same data gives $p=0.025$. The two disagree about the famous 5% line, and that is the honest state of knowledge with six cases. Even in the best case, six nonzero differences all in one direction, this sign-flip test cannot go below $2/64=0.031$. No amount of care in the analysis turns six cases into strong evidence.</p>
+
+<h3>Planning: how much can you detect, and where to spend runs</h3>
+<p>Turn the question around. Before an experiment, ask which true effect you would probably find. Measured in standard deviations of $d_i$, the effect that a two-sided 5% $t$ test detects with 80% probability is</p>
+<table>
+<thead><tr><th>Cases $n$</th><th>Detectable effect, in units of $s_d$</th><th>Half-width of the 95% interval when $s_d=2$</th></tr></thead>
+<tbody>
+<tr><td>6</td><td>1.43</td><td>2.10</td></tr>
+<tr><td>12</td><td>0.89</td><td>1.27</td></tr>
+<tr><td>24</td><td>0.60</td><td>0.84</td></tr>
+</tbody>
+</table>
+<p>With six cases and $s_d=2$ you can expect to find improvements of about 2.9 points, not of 1. So use the dev set early for changes that should have large effects, and do not try to tune small details with it.</p>
+<h4>More runs or more cases?</h4>
+<p>A comparison needs $N=2nk$ runs. For fixed $N$, substitute $n=N/(2k)$:</p>
+$$\operatorname{Var}(\bar d)=\frac{2k\sigma_I^2+4\sigma^2}{N}.$$
+<p>This grows with $k$. If cases were free, one run per case on many cases would be best. With $\sigma=2$, $\sigma_I=1$ and 36 runs, the standard error is $0.71$ for 18 cases with one run, $0.78$ for 6 cases with three runs, and $0.88$ for 3 cases with six.</p>
+<p>But a case costs work: loading data, checking dates, writing a reference. Let a case cost $c_c$ and a run $c_r$, so that the budget is $n(c_c+2kc_r)$.</p>
+<div class="thm"><p><strong>Result.</strong> For a fixed budget the variance is smallest at $k^*=\dfrac{\sigma}{\sigma_I}\sqrt{\dfrac{c_c}{c_r}}$.</p>
+<p><em>Proof.</em> With budget $M$, $n=M/(c_c+2kc_r)$, so $M\operatorname{Var}(\bar d)=(\sigma_I^2+2\sigma^2/k)(c_c+2kc_r)=\sigma_I^2c_c+4\sigma^2c_r+2k\sigma_I^2c_r+2\sigma^2c_c/k$. The derivative in $k$ is $2\sigma_I^2c_r-2\sigma^2c_c/k^2$. It is zero at $k^2=\sigma^2c_c/(\sigma_I^2c_r)$, and the function is convex for $k\gt0$. $\blacksquare$</p></div>
+<p>If a new case costs as much as four runs, and $\sigma/\sigma_I=2$, then $k^*=4$. In this project a case costs you an hour and a run costs minutes and cents, which is why several runs on few cases is reasonable, and why it also has a limit.</p>
+<p>You can estimate the parts from the baseline. In the example the average variance within a case is $1.33$, so run noise contributes $2\cdot1.33/3=0.89$ to the variance of $d_i$. The observed variance is $1.07$. What remains, $0.18$, is the estimate of $\sigma_I^2$. It is very uncertain with six cases, but it says that run noise was the larger part here, so that more runs would still have helped.</p>
+
+<h3>Many criteria, many variants</h3>
+<p>With eleven criteria and a 5% test on each, the chance that at least one looks significant when nothing changed can approach $1-0.95^{11}=43\%$ (exactly this if the criteria were independent). Decide on <strong>one</strong> primary measure before the comparison: the total of the scores for the reports that passed the gates, for instance. Read the other lines as hints about where to look.</p>
+<p>The same holds for variants. If you tried ten prompts and kept the best, its dev score is inflated by the winner's bias of <a href="#/m/agt-project-analyst/learn/0">step 0</a>, and no $t$ interval corrects that. Run the winner again, and use the test set once.</p>
+
+<h3>Quality has a price</h3>
+<p>A score without its cost cannot support a decision. Put cost, seconds, number of requests and failed tool calls in the same table as the quality, and compare them in pairs by case too, since expensive cases are expensive for both versions.</p>
+<div class="ex"><p><strong>The same gain, two decisions.</strong> Version B scores 1.3 points higher. Version A costs USD 0.11 per report. If B costs USD 0.12, adopt it unless the interval shows it may be worse by an amount you care about. If B costs USD 0.33, the question is whether 1.3 points on this rubric are worth USD 0.22 per report. For fifty reports a quarter that is USD 11, and reading time matters far more. For an evaluation with thousands of runs it may decide the matter. (Invented prices.)</p></div>
+<p>Statistics tells you how large the difference may be. It does not tell you whether you want it. An interval from $-0.1$ to $2.5$ for a version that costs nothing extra is a good reason to switch. An interval from $0.2$ to $0.4$ for one that triples the cost may be a good reason not to.</p>
+
+<h3>The baseline</h3>
+<p>Baseline v0 is the first agent, measured before any improvement. All later claims are differences from it, so it must be possible to run it again. A complete record answers these questions:</p>
+<ul>
+<li>What exactly was measured? Commit, model id, effort, prompt, tools, data version, rubric and judge versions.</li>
+<li>How did it do? Gate failures as a count. Mean per criterion and in total, with an interval computed over cases.</li>
+<li>How noisy is it? The variance within a case, for planning the next comparison.</li>
+<li>What did it cost? Money, seconds and requests per report, with the date of the prices.</li>
+<li>How good is the ruler? The agreement table of the judge, and the recall of the number checker on planted errors.</li>
+<li>How does it fail? The three most common failures in words, from reading the transcripts.</li>
+</ul>
+<p>The last item is what you will work from. A mean tells you that something is wrong, and a transcript tells you what. Read all dev reports of the baseline once, in full. With 18 reports it is a day's work at most, and it is also the best test of the graders, since you will meet reports whose score you cannot accept.</p>
+<p>Two boundaries are worth writing at the top of the file. First, the baseline describes these cases, at this date, under this rubric. Second, it measures the quality of the report and not of the forecast. Whether the forecasts come true is measured with outcomes, over many quarters, in a log of its own.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Save runs once and grade them as often as you like. Record versions of everything, and keep failed runs in the table.</li>
+<li>"The number is in the data" is a weak check: with 200 values and a tolerance of 0.5% about one random wrong number in seven matches. Compare with the cell for the stated item, period and unit, at the printed precision.</li>
+<li>Test the graders with planted errors before you believe their rates.</li>
+<li>Judge one criterion per call, quote before score, allow "cannot tell", hide the version. Use a structured output with one schema for all criteria, so that the report can be cached.</li>
+<li>Ten hand-scored reports find broken criteria. They do not certify a judge: 8 of 10 is compatible with 49% to 94%. Report the table, the bias and one agreement measure chosen in advance, on reports not used for tuning.</li>
+<li>A judge's constant bias cancels in a comparison. A bias related to what you changed does not.</li>
+<li>Compute one difference per case and use the $t$ interval. The unit is the case, not the run. With six cases only large effects can be seen.</li>
+<li>$\operatorname{Var}(\bar d)=(\sigma_I^2+2\sigma^2/k)/n$, and the best number of runs per case is $\frac{\sigma}{\sigma_I}\sqrt{c_c/c_r}$.</li>
+<li>One primary measure, a log of variants, the test set once, and cost beside every score.</li>
+</ul>

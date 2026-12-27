@@ -1,0 +1,158 @@
+<p>This lesson covers Huyen, <em>Designing Machine Learning Systems</em>, chapter 4, sections "Class Imbalance" (Challenges of Class Imbalance, Handling Class Imbalance) and "Data Augmentation" (Simple Label-Preserving Transformations, Perturbation, Data Synthesis). Second sources, read on 27 December 2026: van den Goorbergh et al. (<a href="https://arxiv.org/abs/2202.09101">2022</a>), Carriero et al. (<a href="https://arxiv.org/abs/2404.19494">2024</a>), Elor and Averbuch-Elor (<a href="https://arxiv.org/abs/2201.08528">2022</a>), and Buda, Maki and Mazurowski (<a href="https://arxiv.org/abs/1710.05381">2018</a>) on resampling; McDermott et al. (<a href="https://arxiv.org/abs/2401.06091">2024</a>) on metrics; Byrd and Lipton (<a href="https://arxiv.org/abs/1812.03372">2019</a>) on weights in deep networks; Zhang et al. (<a href="https://arxiv.org/abs/1710.09412">2018</a>) on mixup. The book presents resampling as a standard remedy. The evidence since then is less friendly to it, and the lesson says where we depart from the book. The proofs are ours, and so are the simulations. All data about the course provider are invented.</p>
+
+<h3>What imbalance is, and which part of it is a problem</h3>
+<p>A task is imbalanced if one class is much rarer than another. For the at-risk flag, say that 5% of the students fail. The book gives three reasons why this hurts. They call for different answers, so keep them apart.</p>
+<ul>
+<li><strong>Few positive examples.</strong> With 60 failing students in the data, little can be learned about failing, and little can be measured: a recall of 75% on 60 cases has a 95% interval of about $\pm11$ points. The trouble is the 60, not the 5%. With 60,000 failing students among 1.2 million the share is the same and the trouble is gone. Copying the 60 does not help either. Only more positives do: older terms, similar courses, a broader definition of the event.</li>
+<li><strong>The lazy solution.</strong> A model that calls nobody at risk is right in 95% of cases. This is a trouble of the metric, accuracy at the threshold 0.5. A model that outputs <em>probabilities</em> and is trained with log loss is not rewarded for saying 0 to everybody. Its best answer is the true probability.</li>
+<li><strong>Unequal costs.</strong> A missed student costs more than an unnecessary call. This is a trouble of the decision rule, and there is an exact answer to it, which comes below.</li>
+</ul>
+<p>So before changing the data, ask which of the three you have. In most tabular problems of a small company the second and the third disappear when one predicts probabilities and chooses the threshold from costs. The first remains, and no trick removes it.</p>
+<p>A fourth cause, which the book also mentions, is a fault in the sampling: the class is rare in your table and not in the world. If students who withdraw in the first week are deleted from the database, no method in this lesson brings them back.</p>
+
+<h3>Metrics under imbalance</h3>
+<div class="ex"><p><strong>Three rules for 1,000 students, 50 of whom will fail.</strong> A call costs 8. A failure costs the provider 200, and a call prevents one failure in four among those who would have failed.</p>
+<table>
+<thead><tr><th>Rule</th><th>Caught</th><th>False alarms</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>Total cost</th></tr></thead>
+<tbody>
+<tr><td>A: call nobody</td><td>0</td><td>0</td><td>95.0%</td><td>undefined</td><td>0%</td><td>10,000</td></tr>
+<tr><td>B: strict</td><td>20</td><td>15</td><td>95.5%</td><td>57%</td><td>40%</td><td>9,280</td></tr>
+<tr><td>C: generous</td><td>40</td><td>95</td><td>89.5%</td><td>30%</td><td>80%</td><td>9,080</td></tr>
+</tbody></table>
+<p>For C: $135\cdot8=1{,}080$ for calls, and $10+0.75\cdot40=40$ failures at 200. Accuracy ranks C last, below doing nothing. The cost ranks it first.</p></div>
+<p>The table shows how to choose a metric. Ask what the number is for.</p>
+<ul>
+<li><strong>A decision with known costs:</strong> report the expected cost, or its equivalent in money saved per 1,000 students.</li>
+<li><strong>A fixed capacity:</strong> tutors call the top 40. Then precision among the top 40 is the metric, and what happens further down is irrelevant.</li>
+<li><strong>A probability that people read or multiply:</strong> log loss or Brier score, and a check of <a href="#/m/asd-modeling/learn/6">calibration</a>.</li>
+<li><strong>Comparing models before the use is known:</strong> a ranking measure.</li>
+</ul>
+<h4>ROC, precision and recall</h4>
+<p>Two ranking measures compete. The area under the ROC curve (AUC) is the probability that a random positive gets a higher score than a random negative. It is built from the true positive rate and the false positive rate, each computed within one class, so the share of positives does not enter. Precision depends on it strongly. With prevalence $\pi$,</p>
+$$\text{precision}=\frac{\pi\,\text{TPR}}{\pi\,\text{TPR}+(1-\pi)\,\text{FPR}}.$$
+<p>A rule that catches 80% of the positives with 10% false alarms has a precision of 89% at $\pi=0.5$, 30% at $\pi=0.05$, and 4% at $\pi=0.005$. Same model, same ROC curve. For this reason the book, with much of the literature, recommends the precision-recall curve for imbalanced data. Its area for a random ranking is $\pi$ and not 0.5, so a value can only be read next to the prevalence, and never compared between courses with different failure rates.</p>
+<p>The claim that this area is the <em>better</em> measure for imbalanced data does not hold in general. McDermott et al. show that the two areas differ in how they weigh a false alarm: AUC counts all equally, while the area under the precision-recall curve counts a false alarm more the higher the threshold at which it occurs. So it favors improvements at the top of the list. That is right if only the top of the list is used. It is wrong if students in the middle matter, and it can favor improvements in groups where positives are common over groups where they are rare. The choice follows from the use and not from the imbalance.</p>
+<p>With several classes, state whether an average is taken over cases or over classes. The recall averaged over classes treats a class with 12 examples like one with 12,000, and is about as noisy as the recall on the 12.</p>
+
+<h3>What resampling does to a probability</h3>
+<p>Now to the usual remedy. <strong>Undersampling</strong> throws away negatives until the classes are closer to balance. <strong>Oversampling</strong> repeats positives. <strong>Weights</strong> do the same inside the loss. What does the model then estimate?</p>
+<div class="thm"><p><strong>Result 1 (probabilities after resampling).</strong> Let $p(x)=P(Y=1\mid x)$ in the population. Build the training sample by keeping each positive with probability $r_1\gt0$ and each negative with probability $r_0\gt0$, where the choice depends on the class only and not otherwise on $x$. Put $\beta=r_0/r_1$. In the sample the probability of a positive is</p>
+$$p_s(x)=\frac{p(x)}{p(x)+\beta\,(1-p(x))},\qquad\text{so}\qquad p(x)=\frac{\beta\,p_s(x)}{1-p_s(x)+\beta\,p_s(x)}.$$
+<p>Equivalently $\operatorname{logit}p_s(x)=\operatorname{logit}p(x)-\log\beta$. The same holds if instead of dropping rows each class $y$ is given the weight $r_y$ in the loss.</p></div>
+<p><em>Proof.</em> Let $K$ be the event that a row is kept. By Bayes' rule</p>
+$$P(Y=1\mid x,K)=\frac{P(K\mid Y=1,x)\,p(x)}{P(K\mid Y=1,x)\,p(x)+P(K\mid Y=0,x)\,(1-p(x))}=\frac{r_1p}{r_1p+r_0(1-p)}.$$
+<p>Divide by $r_1$. This is where the assumption enters: $P(K\mid Y,x)$ must not depend on $x$. The odds are $\frac{p_s}{1-p_s}=\frac1\beta\cdot\frac p{1-p}$. Taking logarithms gives the third form, and solving for $p$ the second. With weights, the expected log loss at a given $x$ is $-r_1p\log q-r_0(1-p)\log(1-q)$. Its derivative in $q$ vanishes at $q=\frac{r_1p}{r_1p+r_0(1-p)}$, the same number. $\blacksquare$</p>
+<p>Three consequences follow at once.</p>
+<ul>
+<li><strong>The ranking does not change.</strong> The map from $p$ to $p_s$ is increasing. In the population, resampling cannot improve AUC, nor precision among the top 40. Any change that you see comes from the finite sample or from a misspecified model.</li>
+<li><strong>The probabilities are wrong by a known amount.</strong> For a logistic regression, add $\log\beta$ to the intercept. For any other model, apply the second formula to its output.</li>
+<li><strong>Balancing moves the threshold, and this is all it does.</strong> With 5% positives, perfect balance means $\beta=0.05/0.95=1/19$. Then $p_s=0.5$ corresponds to $p=0.05$. A balanced sample with the threshold 0.5 is the original model with the threshold 0.05. The celebrated jump in recall is a cut-off that somebody could have moved in one line.</li>
+</ul>
+<p><strong>The picture.</strong> In the first panel, the curve shows how balancing maps true probabilities: 0.05 becomes 0.5, and 0.16 becomes 0.78. In the second panel, a boosted-tree model was trained on a balanced sample of simulated students. Its raw scores lie far to the right of the diagonal, so among students with a score near 0.7 fewer than one in ten fails. After the correction the points lie close to it.</p>
+<!--fig asd-data-5-prior-->
+<p>The correction is exact for the ideal model. A fitted model is not ideal. Trees that saw each positive nineteen times grow leaves around single students, and the formula does not undo that. Synthetic positives, as in SMOTE below, change the distribution of $x$ within the class, so the assumption of the proof fails. After any correction, check calibration on data with the true class shares.</p>
+<h4>The price in precision</h4>
+<p>Discarded negatives are lost information. How much? Compare the mean of one feature between the classes. With equal variances the variance of the difference is proportional to $1/n_1+1/n_0$. The provider has 500 positives and 9,500 negatives.</p>
+<ul>
+<li>All data: $1/500+1/9500=0.0021$.</li>
+<li>Balanced, 500 and 500: $0.0040$, or 1.9 times as much.</li>
+<li>Four negatives per positive, 500 and 2,000: $0.0025$, or 1.19 times.</li>
+</ul>
+<p>The rare class sets the limit, and beyond a handful of negatives per positive, more of them add little. This is a good argument for undersampling when there are 200 million negatives and training takes a day. It is no argument for perfect balance, and at 10,000 rows it is no argument at all.</p>
+
+<h3>The threshold follows from costs</h3>
+<p>What remains is the third problem, unequal costs. The book describes cost-sensitive learning, in which the costs enter the training loss. In most cases they belong after the model.</p>
+<div class="thm"><p><strong>Result 2 (cost-optimal threshold).</strong> Let $C_{dy}$ be the cost of decision $d\in\{0,1\}$ when the truth is $y$. Suppose that the right decision is cheaper in both cases: $C_{10}\gt C_{00}$ and $C_{01}\gt C_{11}$. For a case with probability $p$ of $y=1$, the expected cost is smallest if we act, $d=1$, exactly when</p>
+$$p\;\ge\;t^*=\frac{C_{10}-C_{00}}{(C_{10}-C_{00})+(C_{01}-C_{11})}.$$</div>
+<p><em>Proof.</em> Acting costs $pC_{11}+(1-p)C_{10}$ in expectation, not acting $pC_{01}+(1-p)C_{00}$. Acting is at least as cheap if $(1-p)(C_{10}-C_{00})\le p\,(C_{01}-C_{11})$. Both brackets are positive. Collect $p$ and divide. $\blacksquare$</p>
+<p>If right decisions cost nothing, this is the familiar $t^*=\dfrac{c_{FP}}{c_{FP}+c_{FN}}$. That form invites a mistake, since a right decision to act is not free and does not always help.</p>
+<div class="ex"><p><strong>The flag.</strong> Costs as in the table: a call 8, a failure 200, and a call prevents the failure in one case out of four.</p>
+<ul>
+<li>No call: $C_{00}=0$, $C_{01}=200$.</li>
+<li>Call: $C_{10}=8$, and $C_{11}=8+0.75\cdot200=158$.</li>
+</ul>
+<p>So $t^*=\dfrac{8}{8+42}=0.16$. The short way: a call is worth making if $p\cdot0.25\cdot200\ge8$. Somebody who sets $c_{FP}=8$ and $c_{FN}=200$ gets $8/208=0.04$ and calls far too many students, because he assumed that every call works.</p></div>
+<p>The effect of the call is thus as important as its cost, and it is the number nobody knows. How to estimate it is discussed under <a href="#/m/asd-deploy-monitor/learn/3">feedback loops</a>. And if tutors can make only 40 calls a week, call the 40 students with the highest $p$, provided that they lie above $t^*$.</p>
+<h4>Weights in the loss are the same threshold</h4>
+<p>Suppose you put the costs into training by giving positives the weight $w=c_{FN}/c_{FP}$ and then use the threshold 0.5. By Result 1 with $r_1=w$ and $r_0=1$, the model outputs $\frac{wp}{wp+1-p}$. This is at least 0.5 exactly if $p\ge\frac1{1+w}=\frac{c_{FP}}{c_{FP}+c_{FN}}$. In the population, weighting and moving the threshold give identical decisions. The threshold has practical advantages: when the price of a call changes, you change a number and not a model; one model serves two teams with different costs; and the probability can still be read as a probability.</p>
+<p>The two can differ when the model is too simple for the truth. A straight line cannot fit everywhere, and weights decide where it fits well. If only the region around the threshold matters and the model is crude, weights may help. A more flexible model is usually the better answer.</p>
+
+<h3>When resampling helps: the evidence</h3>
+<p>First a trial of our own, to see the sizes. We simulated students with six independent standard normal features and 5% failures, trained on 6,000 and tested on a fixed set of 100,000, and repeated this with 20 training sets. The log-odds of failing are $-4.07+0.9x_1+0.7x_2-0.5x_3+0.6x_1x_2+0.5(x_4^2-1)$: an interaction and a curved effect, so the logistic regression on the six features is misspecified, and two features that carry nothing. The trees are scikit-learn's histogram gradient boosting with 100 trees of at most 8 leaves and a learning rate of 0.05. Undersampling drops negatives at random until the classes are equal, oversampling repeats positives until they are, and SMOTE uses five neighbors. The correction is the second formula of Result 1 with $\beta$ equal to the number of positives over the number of negatives in the training set. The costs are those of the example, per 1,000 students. Calling nobody costs 9,880 in this test set, calling everybody 15,410, and a rule that knows the true probabilities 9,100.</p>
+<table>
+<thead><tr><th>Model and training data</th><th>AUC</th><th>Mean score (truth 0.049)</th><th>Cost at 0.5</th><th>Cost at 0.16</th></tr></thead>
+<tbody>
+<tr><td>Logistic, as is</td><td>0.825</td><td>0.050</td><td>9,730</td><td>9,380</td></tr>
+<tr><td>Logistic, undersampled to balance</td><td>0.823</td><td>0.360</td><td>10,280</td><td>13,480</td></tr>
+<tr><td>Boosted trees, as is</td><td>0.867</td><td>0.049</td><td>9,550</td><td>9,200</td></tr>
+<tr><td>Boosted trees, undersampled</td><td>0.858</td><td>0.315</td><td>9,850</td><td>12,370</td></tr>
+<tr><td>Boosted trees, undersampled and corrected</td><td>0.858</td><td>0.054</td><td>9,650</td><td>9,290</td></tr>
+<tr><td>Boosted trees, oversampled</td><td>0.864</td><td>0.273</td><td>9,600</td><td>11,870</td></tr>
+<tr><td>Boosted trees, oversampled and corrected</td><td>0.864</td><td>0.037</td><td>9,870</td><td>9,250</td></tr>
+<tr><td>Boosted trees, SMOTE</td><td>0.860</td><td>0.277</td><td>9,670</td><td>11,810</td></tr>
+</tbody></table>
+<p>The best row is the untouched data with the threshold from the costs. No resampling improved the ranking, and undersampling cost the trees about a point of AUC. A balanced model whose raw score is compared with 0.16 is worse than calling nobody, because it calls 60% of the students. The correction repairs most of the damage. For the oversampled trees it overshoots, with a mean of 0.037 in place of 0.049, which is the imperfection announced above. This is one invented world with few features, so take the direction from it and not the sizes.</p>
+<p>The published studies agree for models of this kind and differ for others.</p>
+<ul>
+<li><strong>Logistic regression.</strong> Van den Goorbergh et al. compared undersampling, oversampling and SMOTE in simulations and on data about ovarian tumors. AUC did not improve. The predicted risks were far too high. Moving the threshold gave similar sensitivity and specificity.</li>
+<li><strong>Flexible models for risk.</strong> Carriero et al. repeated the question with several machine learning methods. Without correction for imbalance, calibration was equal or better in all simulated scenarios, and recalibrating afterwards did not always repair the damage.</li>
+<li><strong>Strong and weak learners on tables.</strong> Elor and Averbuch-Elor found that balancing did not improve strong classifiers, with CatBoost untouched as the best, and that tuning the threshold did about as well as balancing when the metric needs a yes or no, except for the two weakest models. Their balancing methods were all forms of oversampling. Balancing helped weaker ones: support vector machines, small neural networks, single trees, AdaBoost, and in their tests also LightGBM. "Boosted trees never need it" is therefore too strong.</li>
+<li><strong>Deep networks on images.</strong> Buda et al. found that imbalance does hurt convolutional networks and that oversampling up to balance was the best remedy in almost all their settings, with AUC averaged over classes as the measure.</li>
+</ul>
+<p>Why should networks be different? In a mini-batch of 32 at 1% positives, about 72% of the batches contain no positive at all, and the shared layers are shaped by the majority. This is a problem of the path of the training and not of its goal, so Result 1, which speaks only about the goal, says nothing about it. Do not expect class weights to have the same effect there. Byrd and Lipton found that in networks which separate the training data the influence of weights on the solution fades as training goes on.</p>
+<p>Put together, resampling is worth trying in four situations: the data are too large and negatives are cheap to drop; the network rarely sees the rare class; a legacy system insists on the threshold 0.5; or only a weak model is allowed. In all four, correct the probabilities afterwards, and compare with the untouched model with a tuned threshold as the baseline.</p>
+<h4>Resample after the split</h4>
+<p>One mistake turns resampling from useless to harmful. If positives are copied <em>before</em> the split, copies of the same student land in training and test, and the test measures memory. The test set must also keep the true class shares, otherwise precision and cost are those of an invented world. The documentation of <a href="https://imbalanced-learn.org/stable/common_pitfalls.html">imbalanced-learn</a> demonstrates it for undersampling: on a data set with about 1% positives, undersampling everything first gave a cross-validated balanced accuracy of 0.724 against 0.698 on untouched data. With the resampling inside each training fold, the two numbers were 0.732 and 0.727. More such leaks follow in the lesson on <a href="#/m/asd-data/learn/6">leakage</a>.</p>
+
+<h3>The other tools of the chapter</h3>
+<ul>
+<li><strong>SMOTE</strong> creates new positives on the line between a positive and one of its nearest positive neighbors. It assumes that everything between two failing students is a failing student. In two dimensions this can be plausible. With many features, with categories, or with several separate reasons to fail, it creates people who do not exist.</li>
+<li><strong>Tomek links</strong> are pairs of nearest neighbors from opposite classes. Removing the negative of each pair cleans the border. It also removes the evidence that the border is unclear, so the probabilities become too confident.</li>
+<li><strong>Two-phase training</strong> trains a network on balanced data and then continues on the original data. The first phase teaches the shared layers something about the rare class, and the second restores the true shares. For networks this is a sound order.</li>
+<li><strong>Class-balanced loss</strong> weights each class by the inverse of an "effective number" $\frac{1-\gamma^n}{1-\gamma}$ of examples, with $\gamma$ slightly below 1, on the argument that the ten-thousandth example of a class adds little. It is a weight per class, so Result 1 applies to it.</li>
+<li><strong>Focal loss</strong> multiplies the log loss by $(1-p_t)^\gamma$, where $p_t$ is the probability given to the true class, so that easy cases count less. It was made for object detection with an extreme number of easy negatives. Its minimizer is not the true probability. With $\gamma=2$, a case with true probability 0.05 gets the score 0.25 at the optimum, and 0.16 gets 0.35. The scores keep the order and need recalibration.</li>
+</ul>
+
+<h3>Data augmentation: saying what does not matter</h3>
+<p>Augmentation adds changed copies of the training cases. It is often presented as a way to get more data. It is better understood as a statement: "this change does not alter the answer". Flip a photograph of a cat, and it is still a cat. If the statement is true, the model learns to ignore what is irrelevant. If it is false, you have added wrong labels.</p>
+<div class="ex"><p><strong>Why the number of copies misleads.</strong> The provider has 500 messages from confused students and adds four paraphrases of each. It now has 2,500 rows. If the information in rows from one message has correlation 0.9, five rows are worth $\dfrac{5}{1+4\cdot0.9}=1.09$ independent ones. The 2,500 rows count like 543, not like 2,500. The gain in quantity is 9%.</p>
+<p>And if 8% of the paraphrases have lost the confusion on the way, 160 of the 2,500 rows, 6.4%, now carry a wrong label.</p></div>
+<p>So the benefit does not come from the count. It comes from the invariance, when the test cases really vary in this way and the training cases did not. That suggests how to choose: look at the errors of the model first. If it fails on messages with typing errors, add typing errors.</p>
+<p>The book names three families.</p>
+<ul>
+<li><strong>Label-preserving transformations:</strong> cropping, turning and mirroring for images; exchanging words for text. The question to ask is always whether the label survives <em>in this task</em>. Mirroring an "x" is fine, mirroring a chart of a falling share price is not.</li>
+<li><strong>Perturbation:</strong> small noise, at random or chosen to mislead the model. It makes the model less sensitive and smooths its output. The same perturbations return as a test in the lesson on <a href="#/m/asd-modeling/learn/5">behavioral tests</a>. Use different ones for training and testing, or the test only repeats the lesson.</li>
+<li><strong>Synthesis:</strong> templates with slots, and <strong>mixup</strong>, which trains on weighted averages of two cases with the same average of their labels. For a pair with weight 0.7 on a positive and 0.3 on a negative the target is 0.7. Zhang et al. report better generalization on images, speech and tabular data. Mixing pushes the model toward linear behavior between cases, which is a mild prior and not a fact.</li>
+</ul>
+<h4>What language models changed</h4>
+<p>In 2022 the book called neural generation of training data promising and not yet common in practice. For text it is now the default: a prompt yields paraphrases, translations, and new cases from a description. The bottleneck moved from producing to checking. A generated message from a "confused student" is a language model's idea of one, politer, longer and clearer than the real thing. A classifier can then learn to tell generated from written text, since in training nearly all the generated rows are positives. The guard is to generate for <em>both</em> classes with the same procedure. How to generate and verify at scale is in the lesson on <a href="#/m/asd-finetune-data/learn/5">synthesis and distillation</a>.</p>
+<p>Which transformations does the provider have?</p>
+<table>
+<thead><tr><th>Data</th><th>Change</th><th>Does the label survive?</th></tr></thead>
+<tbody>
+<tr><td>Message to the assistant</td><td>Typing errors, missing accents, lower case</td><td>Yes. Also what the live messages look like</td></tr>
+<tr><td>Message to the assistant</td><td>Rewritten by a language model</td><td>Mostly. "I have no idea what is going on" easily becomes "Could you clarify this?"</td></tr>
+<tr><td>Exercise, label "difficulty"</td><td>Other numbers in the text</td><td>Not always. $\sqrt{49}$ and $\sqrt{50}$ differ in difficulty</td></tr>
+<tr><td>Exercise, label "topic"</td><td>Other numbers in the text</td><td>Yes</td></tr>
+<tr><td>Activity of a student, label "fails"</td><td>Shift all events by a week</td><td>No. The distance to the exam carries the signal</td></tr>
+<tr><td>Activity of a student, label "fails"</td><td>Delete 5% of the events at random</td><td>Nearly. It imitates events lost by the app</td></tr>
+</tbody></table>
+<p>The same change is right for one label and wrong for another. For rows of tabular data there is rarely a true invariance, and effort is better spent on more terms of real data.</p>
+<p>Four rules keep augmentation honest. Split first, and keep all versions of one original in the same part. Never augment the test set. Read 100 augmented cases and count the broken labels. Compare with and without augmentation on untouched real cases, and report the difference with its uncertainty.</p>
+
+<h3>For the design document</h3>
+<p>Add a section "Rare class and decision rule". A filled-in example:</p>
+<blockquote><p><strong>At-risk flag.</strong> Share of failures: 5.1% over the last four terms, between 3% and 9% by course. Positives available: 512. Training data: all rows, no resampling, no class weights. Output: probability of failing without a call. Threshold: 0.16, from a call at 8, a failure at 200, and an assumed effect of one in four; with an effect of one in six it would be 0.24, so the effect is the number to measure next. Capacity: 40 calls a week, by risk. Reported: cost per 1,000 students against calling nobody, precision among the 40 called, calibration by tenth and by course, AUC for comparison between versions. Tried and rejected: balancing with correction (no gain in cost on the last two terms). Reviewed when: the price of a call or the failure rate changes by a third.</p>
+<p><strong>Hand-over model for messages.</strong> Augmented with typing errors only, two copies per message, in the training part. Paraphrases were tried: 9 of 100 had lost the confusion.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Imbalance is three problems: few positives, a bad metric, unequal costs. Only the first needs data, and copies are not data.</li>
+<li>Choose the metric by the use: expected cost, precision at capacity, or calibration. The area under the precision-recall curve is not better because classes are rare; it is right if the top of the list is what counts.</li>
+<li>Keeping negatives at the relative rate $\beta$ adds $-\log\beta$ to every logit. The order stays, the probabilities rise, and $p=\beta p_s/(1-p_s+\beta p_s)$ brings them back.</li>
+<li>Balancing plus the threshold 0.5 equals no balancing plus the threshold at the prevalence.</li>
+<li>Act if $p\ge\frac{C_{10}-C_{00}}{(C_{10}-C_{00})+(C_{01}-C_{11})}$. Include the chance that the action works. Class weights are the same threshold in disguise.</li>
+<li>Evidence: no gain from resampling for logistic regression and strong tabular models, and harm to calibration; gains for weak learners and for deep networks on images.</li>
+<li>Resample and augment only inside the training part. Test on the true class shares.</li>
+<li>Augmentation asserts an invariance. Check the assertion on examples, and expect help only where real cases vary in that way.</li>
+</ul>

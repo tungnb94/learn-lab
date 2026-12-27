@@ -1,0 +1,189 @@
+<p>This lesson covers Kästner, <em>Machine Learning in Production</em>, chapter 26 (Fairness). Further sources, opened for this lesson: Chouldechova (2017) and Kleinberg, Mullainathan &amp; Raghavan (2016) on the conflict between fairness criteria; Barocas, Hardt &amp; Narayanan, <em>Fairness and Machine Learning</em>, the chapter on classification; Hardt, Price &amp; Srebro (2016); Corbett-Davies et al. on what error rates measure; and Ofqual's interim report and executive summary (13 August 2020) and statement (17 August 2020) on the exam grades of that summer. The provider and all its numbers are invented.</p>
+
+<h3>What can go wrong, and for whom</h3>
+<p>Fairness is a question about consequences for people, so it starts with the action and not with the model. Two kinds of harm are usually distinguished. A <strong>harm of allocation</strong> withholds something: a call, a place, a good service. A <strong>harm of representation</strong> insults, stereotypes or makes invisible, even if nothing is handed out. The two products of the provider can do both.</p>
+<table>
+<thead><tr><th>Product</th><th>Error</th><th>Who pays</th></tr></thead>
+<tbody>
+<tr><td>At-risk flag</td><td>A failing student is not flagged</td><td>The student, who gets no call</td></tr>
+<tr><td>At-risk flag</td><td>A student who is fine is flagged</td><td>A tutor's half hour; for the student between nothing and a lot, depending on who sees the flag</td></tr>
+<tr><td>Study assistant</td><td>Worse answers for questions in clumsy English</td><td>Students writing in their second language, who often need it more</td></tr>
+<tr><td>Study assistant</td><td>Word problems in which the engineers are all men</td><td>Nobody measurably, and everybody a little</td></tr>
+</tbody>
+</table>
+<p>Which groups to look at is part of the design, not given by the data. The law of the country names some (sex, ethnic origin, disability, age and others), and that list is the minimum. The product adds its own: students who work during the day and study at night, students in another time zone, on a phone, in their first online course. For a course provider these are likely to matter more in practice, because they decide how much data the model sees.</p>
+<p>Even with groups and harms on the table, reasonable people disagree about what is fair. One view asks that the <em>procedure</em> treat everyone by the same relevant facts (equality; in US law, the absence of disparate treatment). Another asks that the <em>results</em> not differ much, and gives more to those who start behind (equity; the absence of disparate impact). A third asks whether the scarce thing has to be scarce. Offering every student a call in week 2 removes the need to choose. When that is affordable it is better than any metric in this lesson.</p>
+
+<h3>A case: the exam grades of 2020</h3>
+<p>In spring 2020 the summer exams in England were canceled, and the regulator, Ofqual, had to produce grades without exams. Schools submitted for every student a <em>centre assessment grade</em>, the grade the teacher thought most likely, and a rank order of the students in each subject. The teachers' grades were optimistic overall: used directly, they would have raised the share of A* at A level from 7.7% to 13.9%. So Ofqual standardized them. In outline:</p>
+<ol>
+<li>For each school and subject, predict the distribution of grades from the school's results in earlier years, adjusted for how this year's students compare with their predecessors in prior attainment.</li>
+<li>Lay the teachers' rank order over that distribution. The first students get the best predicted grades, and so on down.</li>
+<li>For small entries, where history says little, use the teachers' grades instead. The size is an average (a harmonic mean) of this year's and earlier entries. Up to 5, the teachers' grades alone count, from 5 to 15 there is a gradual mix, above 15 the statistical model alone.</li>
+</ol>
+<p>Results came out on 13 August. On 17 August Ofqual's chair apologized and announced that every student would receive the teacher's grade or the calculated one, whichever was higher.</p>
+<p>By the usual standards the work was careful. Several models were compared on earlier years, the one chosen was selected for accuracy and for not affecting protected groups systematically, and a published analysis found no evidence that the process had introduced bias. Accuracy was reported: for 51 of the 55 A levels tested, more than 90% of students were predicted within one grade. So what went wrong? Four design lessons can be read off the documents.</p>
+<ul>
+<li><strong>The individual was predicted from the group.</strong> In a large entry the teacher's grade for a student played no part; only the rank did. The best student of a school that rarely gets top grades could be given one only if the school's adjusted history contained one. The model can be accurate for schools and indefensible for a student.</li>
+<li><strong>The metric hid the complaint.</strong> "Within one grade" counts a B instead of an A as a success. For a student whose university place depends on the A, that is the entire harm.</li>
+<li><strong>A neutral technical rule was not neutral in effect.</strong> Small entries kept optimistic teachers' grades. Which schools have small classes is not random. Ofqual's own table shows the share of grades A and above rising from 43.9% to 48.6% at independent schools and from 19.8% to 21.8% at secondary comprehensives. The report also notes that such changes vary from year to year, so the gap is not a clean estimate of the effect of the rule. It is the question any reader will ask first.</li>
+<li><strong>Appeals were not a repair.</strong> The statement of 17 August itself names the burden on schools of appealing wrong grades. If correcting errors costs more than the people affected can carry, the errors stay.</li>
+</ul>
+<p>Ofqual pursued one fair aim, the same standard across schools and years. The public applied another: a person should be judged by their own work. The conflict was in the requirements. No choice of model could settle it.</p>
+
+<h3>Where differences between groups come from</h3>
+<p>Before computing a metric, walk the data path. For each source of bias there is one question to ask of the at-risk flag.</p>
+<table>
+<thead><tr><th>Source</th><th>Question for the flag</th></tr></thead>
+<tbody>
+<tr><td>History</td><td>Did evening students fail more because the live sessions were at noon? The model will learn the timetable as if it were a property of the students.</td></tr>
+<tr><td>Labels</td><td>Is "failed" recorded the same way for everyone? A student who quietly stops paying may be missing from the table.</td></tr>
+<tr><td>Sample</td><td>Whom did tutors call in earlier years? Those outcomes are outcomes after help, so the group that was helped more looks safer; see <a href="#/m/asd-deploy-monitor/learn/3">why deployed models fail</a>.</td></tr>
+<tr><td>Features</td><td>Does an input mean the same thing in each group? "Days since login" means little for students who download everything on Sunday.</td></tr>
+<tr><td>Sample size</td><td>How many failing students does each group contribute to training? With 20 of them the model learns the majority's pattern.</td></tr>
+<tr><td>Proxies</td><td>Which inputs give the group away?</td></tr>
+<tr><td>Feedback</td><td>Will next year's data contain the effect of this year's calls?</td></tr>
+</tbody>
+</table>
+<p>The cheapest repairs are here: record the label properly, add an input that works for downloaders, collect more data for the small group. They can improve the model for one group without making it worse for another. Adjusting thresholds afterward can only move errors around.</p>
+
+<h3>Leaving the attribute out</h3>
+<p>The first idea of most teams is <strong>anti-classification</strong>, also called fairness through unawareness: the decision must not depend on the protected attribute $A$. As a test it is an invariance, $f(x[A\leftarrow0])=f(x[A\leftarrow1])$ for every input $x$, and it can be satisfied by deleting the column. The weakness is that other columns carry the same information.</p>
+<div class="ex"><p><strong>One proxy.</strong> 20% of the students are in the evening group. A feature "most activity after 9 p.m." is true for 80% of them and for 10% of the others. Given that the feature is true, the probability of the evening group is</p>
+$$\frac{0.2\cdot0.8}{0.2\cdot0.8+0.8\cdot0.1}=\frac{0.16}{0.24}=\frac23,$$
+<p>and given that it is false, $0.04/(0.04+0.72)=0.05$. A single harmless-looking column has turned a 20% guess into 67% or 5%. Several of them together will often do much better.</p></div>
+<p>Deleting proxies as well soon deletes the model, because useful inputs are correlated with almost everything. And deleting the attribute from the <em>data</em>, not only from the model, has a second cost: nobody can measure a difference between groups any more. The usual way out is to keep the attribute away from the model and in a separate table that only the audit job reads; <a href="#/m/asd-infra-people/learn/8">privacy of student data</a> covers how.</p>
+
+<h3>Three criteria, one table of numbers</h3>
+<p>Let $A$ be the group, $Y$ the outcome ($Y=1$: fails without help) and $\hat Y$ the flag. Three families of criteria compare groups.</p>
+<div class="thm"><p><strong>Definitions.</strong></p>
+<ul>
+<li><strong>Independence</strong> (demographic parity, often just "group fairness"): $\hat Y\perp A$. The same share of each group is flagged.</li>
+<li><strong>Separation</strong> (equalized odds): $\hat Y\perp A\mid Y$. The same true positive rate $\mathrm{TPR}=P(\hat Y=1\mid Y=1)$ and the same false positive rate $\mathrm{FPR}=P(\hat Y=1\mid Y=0)$ in each group. Asking only for equal TPR is called equal opportunity.</li>
+<li><strong>Sufficiency</strong>: $Y\perp A\mid\hat Y$. A flag means the same in each group. In particular the precision $\mathrm{PPV}=P(Y=1\mid\hat Y=1)$ is equal, which alone is called predictive parity. For a score $S$ the version is $Y\perp A\mid S$, which up to relabeling the score is calibration within each group.</li>
+</ul></div>
+<p>Independence never looks at the outcome, so it can be computed the day the flags go out. It is also satisfied by a careless rule: flag the right 20% of one group and a random 20% of the other. Separation is the view of the person: among students who would pass, is my chance of being flagged by mistake the same whatever my group? Sufficiency is the view of the tutor: can I read a flag in the same way for everybody?</p>
+<div class="ex"><p><strong>Same error rates, different meaning.</strong> Of 2,000 students, 1,600 are daytime students, of whom 15% fail, and 400 are evening students, of whom 35% fail. In both groups the flag has $\mathrm{TPR}=0.75$ and $\mathrm{FPR}=0.10$.</p>
+<table>
+<thead><tr><th></th><th>Daytime</th><th>Evening</th></tr></thead>
+<tbody>
+<tr><td>Fail / pass</td><td>240 / 1,360</td><td>140 / 260</td></tr>
+<tr><td>Flagged correctly</td><td>180</td><td>105</td></tr>
+<tr><td>Flagged by mistake</td><td>136</td><td>26</td></tr>
+<tr><td>Share flagged</td><td>316/1,600 = 19.8%</td><td>131/400 = 32.8%</td></tr>
+<tr><td>Precision</td><td>180/316 = 0.57</td><td>105/131 = 0.80</td></tr>
+</tbody>
+</table>
+<p>Separation holds. Independence fails, and so does sufficiency: four in five evening flags are right, and little more than half of the daytime ones. Nothing in this model treats the groups differently. The base rates do.</p></div>
+
+<h3>Why you cannot have all of them</h3>
+<div class="thm"><p><strong>Proposition (Chouldechova's identity).</strong> In a group with base rate $p=P(Y=1)$, $0\lt p\lt1$, and a flag with $\mathrm{TPR}\gt0$,</p>
+$$\mathrm{FPR}=\frac{p}{1-p}\cdot\frac{1-\mathrm{PPV}}{\mathrm{PPV}}\cdot\mathrm{TPR}.$$
+<p>Hence, if two groups have different base rates, equal PPV and equal TPR force different FPR, unless $\mathrm{PPV}=1$, the case in which no flag is ever wrong.</p></div>
+<p><em>Proof.</em> As shares of the group, true positives are $p\,\mathrm{TPR}$ and false positives are $(1-p)\,\mathrm{FPR}$. Since $\mathrm{TPR}\gt0$, some students are flagged and $\mathrm{PPV}\gt0$ is defined, and</p>
+$$\frac{1-\mathrm{PPV}}{\mathrm{PPV}}=\frac{\text{false positives}}{\text{true positives}}=\frac{(1-p)\,\mathrm{FPR}}{p\,\mathrm{TPR}}.$$
+<p>Solve for $\mathrm{FPR}$. For the second statement, fix the same $\mathrm{PPV}\lt1$ and $\mathrm{TPR}\gt0$ in both groups. Then $\mathrm{FPR}$ is a positive constant times $p/(1-p)$, which is strictly increasing in $p$. Different base rates give different false positive rates, and the group with the higher base rate has the higher one. $\blacksquare$</p>
+<p>In the example the odds $p/(1-p)$ are $0.176$ and $0.538$. If somebody insists that a flag have precision $0.70$ in both groups, at the same recall of $0.75$, then daytime students need $\mathrm{FPR}=0.176\cdot\tfrac{0.3}{0.7}\cdot0.75=0.057$ and evening students $0.173$. An evening student who is doing fine is three times as likely to be flagged by mistake ($0.538/0.176=3.05$). This was the argument about the COMPAS score used in US courts: ProPublica showed unequal error rates between Black and white defendants, the vendor answered with equal precision, and with unequal rates of recorded reoffending both can be true.</p>
+<h4>The same for scores</h4>
+<p>Kleinberg, Mullainathan and Raghavan proved the corresponding result before any threshold is chosen. The idea fits in a few lines. Let the score be calibrated in each group, and let $u$ be the average score of the students who fail and $v$ that of those who pass. Calibration makes the average score of a group equal to its base rate, so</p>
+$$p\,u+(1-p)\,v=p,\qquad\text{that is}\qquad v=\frac{p}{1-p}\,(1-u).$$
+<p>Now ask that $u$ and $v$ be the same in both groups. With two different base rates, the same $v$ must equal two different multiples of $1-u$, which is possible only if $u=1$ and $v=0$: a perfect score. So calibration within groups and equal average scores for equal outcomes meet only when base rates are equal or prediction is perfect. The paper also shows that satisfying the conditions approximately is possible only near one of these two cases.</p>
+<p>Independence conflicts as well, and more simply: the share flagged is $p\,\mathrm{TPR}+(1-p)\,\mathrm{FPR}$, which under equal error rates depends on $p$ as soon as $\mathrm{TPR}\ne\mathrm{FPR}$.</p>
+<p>These results are about metrics, not about despair. They say that "the model is fair" is an incomplete sentence, and that a gap in one metric is no proof of a fault in the model. They do not say that base rates are nature. Move the live sessions to the evening, and $p$ itself changes.</p>
+
+<h3>One threshold, unequal error rates</h3>
+<p>There is a further trap in reading error rates as a verdict. Suppose the score is perfectly calibrated in both groups, and everybody with a risk of at least $0.30$ is called: the same rule for all, using the best possible information. The error rates still differ, because they average over how risk is distributed in each group.</p>
+<div class="ex"><p><strong>Calibrated scores, one cutoff.</strong> Let the true risks follow a beta distribution, $\mathrm{Beta}(1.5,8.5)$ with mean $0.15$ for daytime students and $\mathrm{Beta}(2.8,5.2)$ with mean $0.35$ for evening students. At the cutoff $0.30$:</p>
+<table>
+<thead><tr><th></th><th>Called</th><th>Failing students found</th><th>TPR</th><th>FPR</th><th>PPV</th></tr></thead>
+<tbody>
+<tr><td>Daytime (1,600)</td><td>161</td><td>61 of 240</td><td>0.25</td><td>0.07</td><td>0.38</td></tr>
+<tr><td>Evening (400)</td><td>235</td><td>107 of 140</td><td>0.76</td><td>0.49</td><td>0.46</td></tr>
+</tbody>
+</table>
+<p>Everything is as it should be, and the false positive rates are $0.07$ and $0.49$. Note that the precisions differ too: calibration of the score does not give equal precision above a cutoff.</p></div>
+<!--fig asd-infra-people-6-risk-->
+<p>Corbett-Davies et al. call this inframarginality: error rates average over students far from the cutoff, while the question of equal treatment is asked at the cutoff. What does it cost to equalize them anyway? Hardt, Price and Srebro showed how, with a separate threshold for each group. Keep the total at 396 calls and choose two cutoffs that give the same recall. They come out at $0.24$ for daytime and $0.46$ for evening students, both with recall $0.40$. Now 154 failing students are found instead of 168, and the calls to the evening group fall from 235 to 101. The metric is equal, fewer students are helped, and the loss falls on the group with the greater need. An equal metric is not the same as a fair result.</p>
+
+<h3>Which criterion for which action</h3>
+<p>The choice follows from what a flag does to the person who gets it.</p>
+<table>
+<thead><tr><th>The flag leads to</th><th>The bad error for the person</th><th>Look at first</th></tr></thead>
+<tbody>
+<tr><td>An offer of help that can be declined</td><td>Being missed</td><td>Calibration in each group, so that need is measured alike, then recall in each group: a low recall with a poor score for that group is a fault to repair</td></tr>
+<tr><td>A restriction or a mark on a record</td><td>Being flagged wrongly</td><td>FPR in each group, and first whether to do it at all</td></tr>
+<tr><td>An allocation that others compete for</td><td>Being passed over</td><td>Selection rates and what explains them; law in many fields</td></tr>
+<tr><td>The quality of a service</td><td>A worse service</td><td>Task success in each group, for the assistant the share of correct answers</td></tr>
+</tbody>
+</table>
+<p>For the provider: one threshold for all, set by the capacity of the tutors, on a score that is calibrated within each group. If the evening group is flagged more often, that is because its students fail more often, and it brings them more help. The moment the same flag is sent to an employer who pays the fees, the first row no longer applies and the design has to be decided again. A policy written for "the flag" is a policy for the flag <em>and its use</em>.</p>
+<p>Different thresholds by group use the attribute in the decision. Depending on the country, the attribute and the purpose this can be required, allowed or illegal. It is a question for a lawyer before it is one for the optimizer.</p>
+
+<h3>Error bars per group</h3>
+<p>Small groups give noisy metrics, and recall is estimated from the failing students only. In the first example a recall of $0.75$ on 240 failing daytime students has a standard error of $\sqrt{0.75\cdot0.25/240}=0.028$, and on 140 evening students $0.037$. The 95% margin for the <em>difference</em> is $1.96\sqrt{0.028^2+0.037^2}=0.09$. A gap of 5 points is not evidence of anything.</p>
+<div class="ex"><p><strong>How many students do you need?</strong> To detect a recall of $0.60$ against $0.75$ with 80% power in a two-sided test at 5%, each group needs about</p>
+$$n=\frac{(1.96+0.84)^2\,\bigl(0.75\cdot0.25+0.60\cdot0.40\bigr)}{0.15^2}\approx149$$
+<p><em>failing</em> students. At a base rate of 15% that is about 1,000 students in each group. For a gap of 10 points it is about 325 failing students.</p></div>
+<!--fig asd-infra-people-6-bars-->
+<p>A provider with a few thousand students therefore cannot establish moderate gaps in small groups, whatever the dashboard says. Four consequences.</p>
+<ul>
+<li>Print the interval next to each number, and the number of failing students behind it. With fewer than about 20, print the count and read the cases one by one.</li>
+<li>"No significant difference" is not "no difference". For 15 found out of 25, the 95% (Wilson) interval runs from $0.41$ to $0.77$.</li>
+<li>Do not test everything and report the worst. Eight groups and two metrics at 5% each give a chance of $1-0.95^{16}=56\%$ of at least one false alarm if the tests are independent. Name the groups that matter in advance, or control the error rate as in <a href="#/m/hds-mult/learn/1">Holm and Benjamini–Hochberg</a>.</li>
+<li>Pool cohorts over the years for the small groups, if the product has not changed in between.</li>
+</ul>
+<p>There is also a problem no sample size repairs. Recall needs to know which unflagged students failed, which you do learn at the end of the course, and which flagged students <em>would have</em> failed, which you do not learn if the call worked. Compare groups on a cohort scored silently before launch, or on a small random holdout, as described in <a href="#/m/asd-deploy-monitor/learn/9">measuring quality in production</a>.</p>
+
+<h3>The model is one factor of several</h3>
+<p>Students do not experience a model, they experience a system. Between the score and the help lie more steps, and each can treat groups differently.</p>
+<div class="ex"><p><strong>Equal model, unequal help.</strong> The flag finds 75% of the failing students in both groups. Tutors call between 9 a.m. and 5 p.m. and reach 90% of the flagged daytime students and 50% of the evening students, who are at work. Failing students actually reached:</p>
+<ul>
+<li>daytime: $0.75\cdot0.90=67.5\%$, 162 of 240;</li>
+<li>evening: $0.75\cdot0.50=37.5\%$, 52 or 53 of 140.</li>
+</ul>
+<p>The fairness report on the model shows a gap of zero. The service has a gap of 30 points, and an evening shift would close much of it.</p></div>
+<p>So measure at the end of the chain, share of failing students reached and share who passed, and go backward to find the step that opens the gap. Four remedies outside the model are often better than one inside it:</p>
+<ul>
+<li><strong>Drop the distinction.</strong> If the difference between two labels is not needed, do not predict it.</li>
+<li><strong>Make errors harmless.</strong> A call that begins "how is it going?" does no damage if the flag was wrong. A letter that begins "you are at risk of failing" does.</li>
+<li><strong>Give up an output</strong> that is both rare and hurtful when wrong.</li>
+<li><strong>Send the uncertain cases to a person</strong>, in particular for groups where the model is known to be weaker. This helps only under the condition worked out in <a href="#/m/asd-infra-people/learn/5">explanations and human oversight</a>, and people bring biases of their own.</li>
+</ul>
+<p>A large company will have a team that owns this work. In a small one it is done if it is on a list that blocks a release, and otherwise not.</p>
+
+<h3>Design exercise: the checks for the at-risk flag</h3>
+<p>The task: write the fairness checks that run before each release and during the year. State the groups, what is measured, what counts as a problem, who acts, and what is deliberately not checked. Work out your own version before reading on.</p>
+<div class="ex"><p><strong>A worked answer.</strong> Use: an offer of a call, seen by tutors only. Groups named in advance: evening / daytime, first online course / not, age over 40 / under, sex. For disability and language background the provider has too few cases; they are handled by reading cases and by interviews.</p>
+<table>
+<thead><tr><th>Check</th><th>When</th><th>A problem is</th><th>Who, and what then</th></tr></thead>
+<tbody>
+<tr><td>Inputs: missing values per group</td><td>Each release</td><td>Missing rate more than twice as high in one group</td><td>Data owner repairs the logging</td></tr>
+<tr><td>Calibration per group on the last silent cohort: failures expected against observed</td><td>Each release</td><td>Observed outside the 95% range around expected, two-sided</td><td>Modeler adds an input or recalibrates; no release until explained</td></tr>
+<tr><td>Recall per group at the capacity of the tutors, with interval</td><td>Each release</td><td>More than 15 points below the rest, and a score that ranks worse inside the group</td><td>Modeler looks for a missing input; the product owner decides whether to ship</td></tr>
+<tr><td>Share flagged per group</td><td>Weekly</td><td>A jump against the same week last year</td><td>On-call person checks data first, model second</td></tr>
+<tr><td>Share of flagged students reached</td><td>Weekly</td><td>More than 15 points between groups</td><td>Head of tutoring changes shifts or channel</td></tr>
+<tr><td>Failing students who were never contacted, by group; 20 cases read</td><td>End of course</td><td>A pattern the reader can name</td><td>All: change the next design</td></tr>
+<tr><td>Use of the flag</td><td>Any new recipient</td><td>Anybody outside tutoring wants to see it</td><td>New review from the first question on</td></tr>
+</tbody>
+</table>
+<p>Why these choices. Calibration comes first because the action is help and because a biased score sends help to the wrong place without looking wrong. Equal share flagged is not required, since base rates differ and that would take calls from the group that fails more. Equal FPR is not required while a wrong flag costs a friendly call; it is reported so that nobody is surprised. The 15-point tolerance is roughly what the counts can detect, and it is a limit of the evidence, not a statement that 14 points are fine.</p></div>
+
+<h3>For the design document</h3>
+<p>Add a section <em>Fairness</em> with four lines and the table of checks. Filled in:</p>
+<div class="ex">
+<p><strong>Decision and harm.</strong> The flag offers a tutor call. The worse error is a failing student who is not called.</p>
+<p><strong>Criterion.</strong> Calibration within each named group, one threshold set by capacity, and the share of failing students <em>reached</em> as the result we answer for. We accept different shares flagged and different false positive rates, because base rates differ (35% against 15% in the last cohort).</p>
+<p><strong>What would change this.</strong> Any use beyond an offer of help.</p>
+<p><strong>Known gaps.</strong> Groups with fewer than 20 failing students are reviewed by reading cases. The attribute table is separate, readable by the audit job only, and deleted with the student's account.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Start with the action and its harms, name the groups in advance, and ask whether the scarce thing has to be scarce.</li>
+<li>In 2020 a carefully tested grading model failed because it judged individuals by their school, reported a metric that hid the individual harm, and treated kinds of schools differently through a rule for small classes.</li>
+<li>Leaving out the attribute does not remove its influence, and it removes the means to measure it.</li>
+<li>Independence, separation and sufficiency answer different questions. With different base rates, equal precision and equal error rates cannot hold together: $\mathrm{FPR}=\frac{p}{1-p}\cdot\frac{1-\mathrm{PPV}}{\mathrm{PPV}}\cdot\mathrm{TPR}$. For calibrated scores the same holds for average scores.</li>
+<li>One threshold on a perfectly calibrated score gives unequal error rates. Equalizing them by group can cost help to those who need it most.</li>
+<li>For an offer of help: calibration, then recall. For a restriction: false positives, and first of all whether to do it.</li>
+<li>Detecting a 15-point gap in recall takes about 150 failing students per group. Print intervals and counts.</li>
+<li>Measure at the end of the chain. The gap is often in the opening hours, not in the model.</li>
+</ul>

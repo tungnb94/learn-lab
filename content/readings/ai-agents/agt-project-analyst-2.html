@@ -1,0 +1,212 @@
+<p>This lesson covers step 2 of the project: the point-in-time store and the tools built on it. It explains the design decisions in the starter code, the alternatives, and the ways each can fail. It states what the two tools you will add (a DCF and a cash-quality check) must satisfy, without showing how to write them. Sources: Anthropic's article <a href="https://www.anthropic.com/engineering/writing-tools-for-agents">Writing effective tools for agents</a> and the Claude documentation on <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools">defining tools</a> and <a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use">strict tool use</a>, read on 27 December 2026. How models learn to call tools, and what a tool protocol is, belongs to <a href="#/m/agt-blocks/learn/1">an earlier lesson</a>. TST is a fictitious company and all its figures are invented.</p>
+
+<h3>Three channels, one reader</h3>
+<p>A tool looks like a function. For the model it is three pieces of text, and each piece does a different job.</p>
+<table>
+<thead><tr><th>Channel</th><th>When it is read</th><th>What it must settle</th></tr></thead>
+<tbody>
+<tr><td>Definition: name, description, schema</td><td>on every request</td><td>whether to call this tool, and with what</td></tr>
+<tr><td>Result</td><td>after a successful call, and on every later request</td><td>what was found, for which period, in which unit</td></tr>
+<tr><td>Error</td><td>after a failed call</td><td>what to change in the next call</td></tr>
+</tbody>
+</table>
+<p>The reader of all three is fast and literal, and it cannot walk over to your desk. It will not ask whether "profit" means before or after tax. It will pick one. So the test for each text is: could a capable new colleague, with only this text, make the wrong choice in good faith? If so, the text has a bug.</p>
+
+<h3>Anatomy of a definition</h3>
+<pre><code class="language-python">{
+  "name": "get_price",
+  "description": "Closing price in VND on the analysis date (or the last trading day before it), "
+                 "with the change, high and low over a look-back window in calendar days.",
+  "strict": True,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "symbol": {"type": "string"},
+      "lookback_days": {"type": "integer", "description": "Window for change/high/low, for example 90 or 365"}},
+    "required": ["symbol", "lookback_days"],
+    "additionalProperties": False}
+}</code></pre>
+<ul>
+<li><strong>The description answers the questions of a careful reader.</strong> The unit is VND. If $T$ is a Saturday, the tool uses the last trading day. The window counts calendar days, so 90 is about three months and not ninety sessions. The documentation calls detailed descriptions by far the most important factor in tool performance and suggests at least three or four sentences. By that standard this one is short. It does not say, for example, whether prices are adjusted for bonus issues, which is a question you should be able to answer.</li>
+<li><strong>There is no date parameter.</strong> This is the main design decision of the project, and the next section is about it.</li>
+<li><strong><code>strict</code></strong> makes the inputs follow the schema: the right types, no missing and no invented fields. The guarantee holds when the stop reason is <code>tool_use</code>.</li>
+<li><strong><code>required</code> lists every field.</strong> The model must decide on the window instead of leaving it out and receiving a default it does not know about.</li>
+</ul>
+<p>Strict mode checks form, not sense. A <code>lookback_days</code> of $-5$ is a valid integer. You may want to add a minimum to the schema, but in strict schemas the numerical limits <code>minimum</code> and <code>maximum</code> are not supported, and the API rejects them. The range must live in the description and in your code. Then you have a choice: refuse a value that is out of range, or silently move it into range. Silent correction saves a turn, and it can also mislead: a model that asked for 40 periods and got 12 may write "over the last ten years". If you correct an input, say so in the result.</p>
+
+<h3>The analysis date is not the model's choice</h3>
+<p>The date $T$ is fixed when the toolbox is created. No tool accepts a date, and the store filters by $T$ before any tool sees a record. The prompt also states the date, but nothing depends on the model obeying it.</p>
+<p>The filter is a single line in the store:</p>
+<pre><code class="language-python">df = df[df["available_from"] &lt;= to_date(as_of).isoformat()]</code></pre>
+<ul>
+<li>It compares strings, not dates. That is correct because ISO dates (year, month, day with leading zeros) sort as text in the same order as in time. A single "2026-8-5" in the file would break the ordering. A source that writes dates must therefore normalize them.</li>
+<li>It runs on every path that reads statements, before periods are selected. If you first took the latest eight periods and filtered afterwards, a February question would return fewer periods than exist.</li>
+<li><code>&lt;=</code> shows a number on its publication day. If filings arrive in the evening and your price is that day's close, the report combines a close with news that came after it. For quarterly work this rarely matters. For anything that trades on the day, it does.</li>
+</ul>
+<p>What does the filter guarantee? More than "no later period appears in the text".</p>
+<div class="thm"><p><strong>Result (no influence from the future).</strong> Let $D$ be the store, and let $S_T(D)$ be its records available on or before $T$. Assume that every tool result is a function of the call's arguments and $S_T(D)$ only, and that the prompt does not depend on the rest of $D$. If two stores $D$ and $D'$ satisfy $S_T(D)=S_T(D')$, then the agent's transcript has the same probability distribution under both.</p>
+<p><em>Proof.</em> By induction on the length of the transcript. The first request is the same under $D$ and $D'$. Suppose the transcript so far has the same distribution under both. The next assistant turn is drawn from a distribution that depends only on the transcript so far, so the extended transcript has the same distribution. The tool results that follow are a function of the calls, which are part of the transcript, and of $S_T$, which is the same for both. So the property survives each step. $\blacksquare$</p></div>
+<p>The proof is short because the assumption does the work. That tells you what to protect: <strong>every</strong> output channel must be a function of $S_T(D)$. Consider an error message such as "Q3 is not available; the latest period in the store is Q3/2026". It has no figures and it still tells the model that a later quarter exists. A count of records, a file date, or a company description written last week are leaks of the same kind.</p>
+<p>The result also suggests a test that is stronger than searching the output for forbidden strings. Take a store, change every record after $T$ to nonsense, run the tool on both versions, and require <strong>identical text</strong>. A string search finds "2026-Q3" and the raw figure. It does not find a ratio computed from a later price, because nobody knows in advance which string to look for. The comparison finds it.</p>
+<p>Be exact about what is <em>not</em> shown. The model's weights are the same in both worlds and may contain knowledge of the future. The result says that your <em>store</em> does not leak. <a href="#/m/agt-project-analyst/learn/0">Step 0</a> explains how to probe the other part.</p>
+
+<h3>Restated numbers: the filter needs versions</h3>
+<p>A period has one end date but can have several values. A company publishes its fourth quarter in January. In March the audited accounts change it. Both numbers were true statements about what was public, on different days.</p>
+<div class="ex"><p><strong>TST's fourth quarter.</strong> Net profit was first published as 110 (VND bn) on 30 January 2026 and restated to 95 on 31 March 2026. A case has $T$ = 15 February 2026. What should a tool return, and what does it return?</p>
+<table>
+<thead><tr><th>How the store saves the second value</th><th>Answer for 15 February</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>One row per period; the new value replaces the old and keeps the period's default date (30 January)</td><td>95</td><td>look-ahead: a number from the end of March, shown in February</td></tr>
+<tr><td>One row per period; the new value replaces the old and carries its real date (31 March)</td><td>no fourth quarter</td><td>no leak, but a number that was public is lost</td></tr>
+<tr><td>One row per period <em>and</em> publication date</td><td>110</td><td>correct</td></tr>
+</tbody>
+</table></div>
+<p>The third design has a name in databases, <strong>bitemporal</strong>: one time axis says what the number describes, the other when it became known. The reading rule is then</p>
+$$v(p,T)=\text{value of the version of }p\text{ with the largest available-from date}\le T .$$
+<p><strong>The picture.</strong> The answer a tool gives for the fourth quarter as the date of the question moves. With versions it steps from 110 to 95 on the day of the restatement. With overwriting, the later number spreads backwards over the two months before it existed.</p>
+<!--fig agt-project-analyst-2-restate-->
+<p>A store that keeps one row per period and lets the latest download win behaves like the first or the second row of the table, depending on the date the new value carries. This is hard to notice. A test on synthetic data passes, because synthetic data is never restated. And the effect arrives with time: you load the data in February, the case works, you refresh the data in April, and the February case has changed. A simple protection, even before you change the design, is to save the store under a version name and record that name with every evaluation score.</p>
+
+<h3>Results: units, layout, size</h3>
+<p>A result is read many times, once per remaining turn, so it should be compact. But first it has to be unambiguous. Compare three layouts for four lines over eight quarters, all with the same numbers.</p>
+<table>
+<thead><tr><th>Layout</th><th>Characters</th><th>Remark</th></tr></thead>
+<tbody>
+<tr><td>Text table: one header with the periods, one row per item, unit stated once above</td><td>474</td><td>the unit line adds about 80 more</td></tr>
+<tr><td>JSON object: item, then period, then value</td><td>633</td><td>period names repeated for each item</td></tr>
+<tr><td>JSON list of records with item, period, value in VND, unit</td><td>3,062</td><td>every number explains itself, at more than six times the size</td></tr>
+</tbody>
+</table>
+<p>Characters are only a rough guide to tokens; the API has a free endpoint that estimates the token count of a request. The table is smallest because it states each fact once. Its weakness is that a value's meaning depends on its position. With eight columns that is safe. With forty it may not be. The record list has the opposite properties. This is a trade you should measure on your questions, not decide by taste.</p>
+<p>Some rules hold for any layout.</p>
+<ul>
+<li><strong>State the unit in the result, not only in the description.</strong> By the time the number is used, the description is far away.</li>
+<li><strong>Divide once, in one place.</strong> The store keeps VND, the tool shows VND bn. If each tool scales in its own way, a factor of a thousand will appear between two of them.</li>
+<li><strong>Distinguish missing from zero.</strong> "n/a" and "0.0" lead to different sentences. A company with no short-term debt and a company whose debt line failed to load are not alike.</li>
+<li><strong>Print the precision you want quoted.</strong> The model copies what it sees. If you print 38.4615384 it may appear in the report.</li>
+</ul>
+
+<h3>Errors that lead to a correct second call</h3>
+<p>An error message for a programmer says what went wrong and where. An error for a model must also say what to do, since it has no debugger and no source code. The documentation asks for the same: what failed and what to try next.</p>
+<table>
+<thead><tr><th>Message</th><th>Likely next move</th></tr></thead>
+<tbody>
+<tr><td><code>KeyError: 'revenue'</code></td><td>guess another name, or give up</td></tr>
+<tr><td><code>item_id not found: revenue. Available item_ids: net_sales, gross_profit, …</code></td><td>call again with <code>net_sales</code></td></tr>
+<tr><td><code>No income data for TST was public on 2020-01-01.</code></td><td>say so in the answer</td></tr>
+</tbody>
+</table>
+<p>The second and third messages lead to different behavior, and they should. One describes a mistake that can be fixed, the other a fact about the world. If a missing quarter is reported like a typing mistake, the model will keep trying other spellings.</p>
+<p>The toolbox promises that running a tool never raises an exception. Look at how such a promise is kept. Suppose the boundary catches its own error type and four named Python types: <code>KeyError</code>, <code>ValueError</code>, <code>TypeError</code> and <code>ZeroDivisionError</code>. An unfinished expression such as <code>12 +</code>, sent to a calculator that parses its input as a Python expression, raises a <code>SyntaxError</code>. That is none of them, so the exception leaves the toolbox and stops the run. The lesson is general: a list of the exceptions you thought of is not a proof that there are no others. A right solution catches everything at this one boundary, gives the model a short message, and writes the full trace to your log. The log matters, because a boundary that swallows everything also hides your own bugs.</p>
+
+<h3>Arithmetic belongs in code, and code can be wrong too</h3>
+<p>The model chooses what to compute; a function computes it. The reason is not only that models make slips. A figure from a function has an origin. In step 3 a program will look up each number of the report in the transcript, and it will find only what a tool returned.</p>
+<p>Moving arithmetic into code moves the responsibility to you. Here are four ways in which a correct-looking function gives a wrong number without an error.</p>
+<h4>Positions instead of labels</h4>
+<p>Year-on-year growth for a quarter compares it with the same quarter a year earlier. A common shortcut is to take the value four positions back in the list. That is the same thing only if no quarter is missing.</p>
+<div class="ex"><p><strong>One missing quarter.</strong> The store has net sales for Q1/2025 (900), Q3/2025 (1,000), Q4/2025 (1,100), Q1/2026 (1,200) and Q2/2026 (1,300). Q2/2025 failed to load. Four positions before Q2/2026 stands Q1/2025, so the shortcut reports $1300/900-1=44.4\%$ as the year-on-year growth of the second quarter. It compared a second quarter with a first quarter. A trailing sum of "the last four values" has the same weakness: with a different gap it adds four quarters that do not make a year.</p></div>
+<p>A right version finds the base period by its label, and returns "n/a" with a reason when the label is absent. The test is the example above: remove one quarter from a made-up company and check what the tool reports.</p>
+<h4>Growth from a bad base</h4>
+<p>If profit goes from $-10$ to $50$, the formula $new/old-1$ gives $-600\%$, although the company improved. One option is to return nothing when the base is zero or negative. The alternative of dividing by the absolute value gives $+600\%$, which has the right sign and no meaning. Returning "n/a, base is negative" lets the model write the true sentence: "from a loss of 10 to a profit of 50".</p>
+<h4>Number formats</h4>
+<p>In Vietnamese usage a point separates thousands and a comma marks decimals, so thirteen thousand seven hundred fifty-four point two is written 13.754,2. Suppose a calculator removes commas before evaluating, so that it accepts 13,754.2. For the expression <code>13.754,2 / 2</code> it computes $13.7542/2=6.8771$ and not $6{,}877.1$. No error is raised, because the changed text is a perfectly good expression. A tool that receives numbers as text has to state one format in its description and refuse what does not fit it.</p>
+<h4>Too few digits</h4>
+<p>Suppose the calculator prints six significant digits. For a ratio that is plenty. For $48{,}712{,}345$ it returns <code>4.87123e+07</code>, and the last digits are gone. Whether this matters depends on what the grader compares later: the model can quote only what it was given.</p>
+
+<h3>Per-share figures when the share count changes</h3>
+<p>Earnings per share for a quarter is that quarter's profit divided by the shares of that quarter. Adding four quarters adds fractions with different denominators.</p>
+<div class="ex"><p><strong>A bonus issue in the middle of the year.</strong> TST earns 100 (VND bn) in each of four quarters. It has 100 million shares in the first two quarters. Then it gives one new share for every four held, so there are 125 million in the last two. No money comes in.</p>
+<ul>
+<li>Quarterly EPS: 1,000, 1,000, 800, 800 VND. The sum is 3,600.</li>
+<li>Trailing profit on today's shares: $400\text{ bn}/125\text{ mn}=3{,}200$ VND.</li>
+<li>At a price of 32,000 VND the P/E is $8.9$ with the first figure and $10.0$ with the second.</li>
+</ul>
+<p>The price is a price for one of <em>today's</em> shares, so the earnings must also be per one of today's shares. The sum overstates EPS by 12.5%, and the stock looks cheap for no reason.</p></div>
+<p>In general, let quarter $q$ have profit $\Pi_q$ and share count $S_q$, and let $S_L$ be the latest count. Then</p>
+$$\frac{\sum_q \Pi_q/S_q}{\sum_q\Pi_q/S_L}=\sum_q\omega_q\,\frac{S_L}{S_q},\qquad \omega_q=\frac{\Pi_q}{\sum_j\Pi_j},$$
+<p>a profit-weighted average of the ratios $S_L/S_q$. It equals 1 when the count never changed. In the example it is $\tfrac12\cdot1.25+\tfrac12\cdot1=1.125$. When all the counts are at most the latest one and all profits are positive, every term is at least 1, so the simple sum always errs on the side of "cheap".</p>
+<p>The starter has no share count in its data, so it infers one from the latest quarter as profit to the parent divided by EPS. That identity holds only if the profit used in the published EPS is the same quantity and if the denominator behind the published EPS is the count you want. The step asks you to defend this decision or replace it. A convincing answer names the conditions under which the inferred count is wrong, checks one of them on real statements, and says what the tool should return when it cannot tell.</p>
+
+<h3>What a DCF tool has to make visible</h3>
+<p>The discounted cash-flow function is given. You decide how a model may use it. For that you need to know where the value comes from. Let $F$ be the latest annual free cash flow, $g_1,\dots,g_n$ the growth rates of the explicit years, $r$ the discount rate and $g$ the terminal growth rate. With $F_t=F\prod_{s\le t}(1+g_s)$,</p>
+$$EV=\sum_{t=1}^{n}\frac{F_t}{(1+r)^t}+\frac{1}{(1+r)^n}\cdot\frac{F_n(1+g)}{r-g}.$$
+<p>The last term is a growing perpetuity. From year $n+1$ on the flows are $F_n(1+g)^j$ for $j\ge1$, and their value at year $n$ is</p>
+$$\sum_{j\ge1}F_n\Big(\frac{1+g}{1+r}\Big)^j=F_n\,\frac{1+g}{r-g},$$
+<p>a geometric series that converges only when $g\lt r$. This is why the function refuses a discount rate at or below the terminal growth rate. The formula would still return a number there, and the number would be negative nonsense.</p>
+<div class="ex"><p><strong>TST by hand.</strong> $F=200$ (VND bn), five years of 10% growth, $r=12\%$, $g=3\%$, net debt 300, 100 million shares.</p>
+<ul>
+<li>Flows: 220.0, 242.0, 266.2, 292.8, 322.1. Discounted: 196.4, 192.9, 189.5, 186.1, 182.8. Sum: 947.7.</li>
+<li>Terminal value at year 5: $322.1\cdot1.03/0.09=3{,}686$. Discounted by $1.12^5=1.762$: $2{,}091.7$.</li>
+<li>$EV=3{,}039.4$. The terminal part is 69% of it.</li>
+<li>Equity: $3{,}039.4-300=2{,}739.4$. Per share: 27,394 VND.</li>
+</ul></div>
+<p>How strongly does the terminal part react? Write $V$ for the discounted terminal value and take the derivative of its logarithm:</p>
+$$\frac{\partial\ln V}{\partial g}=\frac{1}{1+g}+\frac{1}{r-g},\qquad\frac{\partial\ln V}{\partial r}=-\frac{1}{r-g}-\frac{n}{1+r}.$$
+<p>At the base case these are $0.97+11.11=12.1$ and $-11.11-4.46=-15.6$. One more point of terminal growth adds about 12% to the terminal value (exactly 13.6%, since the curve bends). One more point of discount rate removes about 15.6% to first order. The term $1/(r-g)$ is responsible for most of both. The small gap between two uncertain rates carries the valuation.</p>
+<table>
+<thead><tr><th>VND per share</th><th>$g=2\%$</th><th>$g=3\%$</th><th>$g=4\%$</th></tr></thead>
+<tbody>
+<tr><td>$r=11\%$</td><td>28,397</td><td>31,344</td><td>35,133</td></tr>
+<tr><td>$r=12\%$</td><td>25,119</td><td>27,394</td><td>30,237</td></tr>
+<tr><td>$r=13\%$</td><td>22,442</td><td>24,238</td><td>26,433</td></tr>
+</tbody>
+</table>
+<p>Moving both rates by one point covers 22,442 to 35,133, a factor of 1.57, with the same company and the same cash flow.</p>
+<p><strong>The picture.</strong> Value per share and the terminal share of enterprise value, both against terminal growth, for the three discount rates. The curves steepen as $g$ approaches $r$.</p>
+<!--fig agt-project-analyst-2-dcf-->
+<p>From this you can say what a right tool must satisfy, whatever its interface.</p>
+<ul>
+<li><strong>Facts come from the store, opinions from the model.</strong> Cash flow, net debt and share count exist as of $T$. If the model types them in, it can type them wrong and the report's numbers lose their origin. Growth and discount rates are judgments. The model must choose them, and they must be visible in the call.</li>
+<li><strong>The result shows the terminal share and the inputs it used</strong>, with their periods. A single value per share invites a sentence with false precision.</li>
+<li><strong>Bad combinations return an error that teaches</strong>: which rate must exceed which, and by how much the request missed.</li>
+<li><strong>It passes the comparison test for look-ahead</strong>, including the share count and the net debt it looked up by itself.</li>
+</ul>
+
+<h3>What a cash-quality tool has to get right</h3>
+<p>Comparing profit with operating cash flow shows whether earnings turn into money. The subtraction is easy. The difficulty is making both sides describe the same thing.</p>
+<ul>
+<li><strong>The same span.</strong> Income statements often give the single quarter while interim cash-flow statements give the total since January. If operating cash flow reads 120, 210, 390 and 500 for the four quarters of a year, the quarterly flows are 120, 90, 180 and 110. Comparing the raw 390 with third-quarter profit would make any company look wonderful. Find out what your source does before you write the test.</li>
+<li><strong>The same scope.</strong> Consolidated cash flow belongs with consolidated profit, before the share of minority owners is taken out.</li>
+<li><strong>Signs.</strong> A rise in receivables uses cash. Sources disagree on whether they print it as a negative number. State the convention in the result.</li>
+<li><strong>Ratios near zero.</strong> Cash flow divided by profit explodes when profit is small. Give both amounts along with the ratio.</li>
+</ul>
+<p>Banks are the hard case. Their statements have other lines, there is no gross profit, and operating cash flow moves with deposits and loans. A tool that returns an empty table for a bank has failed without saying so. The right behavior is to know which statement layout it is looking at, and to refuse a question that makes no sense for it, with an explanation.</p>
+
+<h3>How many tools?</h3>
+<p>Two forces pull in opposite directions. Many small tools are easy to describe and hard to choose between. Few large ones are easy to choose and complicated to call. The documentation advises consolidating related operations and returning only what the model needs for its next step.</p>
+<p>Cost is often named as the reason to have few tools. Check it with the numbers of <a href="#/m/agt-project-analyst/learn/1">step 1</a> (27 December 2026, Claude Opus 5.5 or 5.6). Suppose the definitions take 900 tokens and a run has 12 requests. Without caching they cost $12\cdot900\cdot4/10^6=$ USD 0.043. With caching they are written once and read eleven times: $(900\cdot5+11\cdot900\cdot0.2)/10^6=$ USD 0.0065. With a working cache the price of one more definition is small. The real cost is <strong>confusion</strong>: a second tool that could also answer the question.</p>
+<p>An unnecessary <em>turn</em> costs more. An extra request with an 8,000-token cached prefix and 150 output tokens costs $(8{,}000\cdot0.2+150\cdot20)/10^6=$ USD 0.0046, and it adds seconds of waiting and another chance to go wrong. So the transcripts give the best evidence. Three patterns are worth counting:</p>
+<ul>
+<li>Two tools that are always called together with the same arguments: merge them.</li>
+<li>One tool whose description needs the word "or": it probably does two jobs, and a reader cannot tell which one a result came from.</li>
+<li>A tool that is never called, or called and then ignored: remove it, and see whether any score moves.</li>
+</ul>
+<p>Then measure. A change of tools is a new version of the agent, and it goes through the same evaluation as a new prompt.</p>
+
+<h3>Tests before tools</h3>
+<p>Data tools are deterministic, so all of the above can be checked without a model, in milliseconds. A useful set for any new tool covers five questions.</p>
+<table>
+<thead><tr><th>Question</th><th>Kind of test</th></tr></thead>
+<tbody>
+<tr><td>Is the number right?</td><td>a made-up company whose answer you can compute by hand</td></tr>
+<tr><td>Can the future get in?</td><td>the same call on two stores that differ only after $T$</td></tr>
+<tr><td>What happens at the edges?</td><td>the day before and the day of publication; a missing quarter; a negative base</td></tr>
+<tr><td>Does the error help?</td><td>the message contains the valid choices</td></tr>
+<tr><td>Does anything escape?</td><td>ugly input returns an error text and never an exception</td></tr>
+</tbody>
+</table>
+<p>Write the expected number by hand <em>before</em> the tool exists. If an AI assistant writes both the tool and its test, the test tends to confirm whatever the tool does. Your hand calculation is the only independent source in the chain. In this project that is your part: you need not type the function, but you must own the number it is checked against.</p>
+<p>One failure lies outside the reach of all these tests. If the data source itself has a wrong figure, every tool repeats it faithfully. Checks that catch this belong at loading time: assets equal liabilities plus equity, four quarters add up to the year, and a value does not jump by a factor of a thousand between periods.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A tool is three texts: a definition, a result and an error. Each must leave a literal reader no wrong choice in good faith.</li>
+<li>Strict schemas guarantee form, not sense. Numerical ranges are not enforced by the API, and a silently corrected input should be mentioned in the result.</li>
+<li>The date is bound outside the model. If every output is a function of the records available at $T$, the future part of the store cannot influence the report. Test this by changing the future and requiring identical text.</li>
+<li>Restated figures need one row per period and publication date. A store that overwrites shows later numbers in earlier cases.</li>
+<li>Look up base periods by label, not by position. Return "n/a" with a reason for negative bases and missing quarters. State one number format.</li>
+<li>Summing quarterly EPS across a rise in the share count overstates trailing EPS by a profit-weighted average of $S_L/S_q$.</li>
+<li>In a DCF the term $1/(r-g)$ dominates. The tool should take facts from the store, assumptions from the model, and show the terminal share.</li>
+<li>Profit and cash flow must cover the same span and scope before you compare them.</li>
+<li>With caching, extra definitions are cheap in money and expensive in confusion. Decide by transcripts and scores.</li>
+</ul>

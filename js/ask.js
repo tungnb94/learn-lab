@@ -73,12 +73,12 @@
     const inline = t => esc(t).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
     const out = []; let list = null, para = [];
     const flushP = () => { if (para.length) { out.push(`<p>${inline(para.join(" "))}</p>`); para = []; } };
-    const flushL = () => { if (list) { out.push(`<${list.tag}>${list.items.map(i => `<li>${inline(i)}</li>`).join("")}</${list.tag}>`); list = null; } };
+    const flushL = () => { if (list) { out.push(`<${list.tag}${list.start > 1 ? ` start="${list.start}"` : ""}>${list.items.map(i => `<li>${inline(i)}</li>`).join("")}</${list.tag}>`); list = null; } };
     s.split("\n").forEach(line => {
       let m;
       if (!line.trim()) { flushP(); flushL(); }
       else if ((m = line.match(/^(#{1,4})\s+(.*)$/))) { flushP(); flushL(); out.push(`<h4>${inline(m[2])}</h4>`); }
-      else if ((m = line.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/))) { flushP(); const tag = m[1] ? "ol" : "ul"; if (!list || list.tag !== tag) { flushL(); list = { tag, items: [] }; } list.items.push(m[2]); }
+      else if ((m = line.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/))) { flushP(); const tag = m[1] ? "ol" : "ul"; if (!list || list.tag !== tag) { flushL(); list = { tag, items: [], start: +m[1] || 1 }; } list.items.push(m[2]); }
       else if (/^\s*\u0000\d+\u0000\s*$/.test(line) && /^<(pre|div)/.test(keep[+line.trim().slice(1, -1)])) { flushP(); flushL(); out.push(line.trim()); }
       else if (list && /^\s{2,}\S/.test(line)) list.items[list.items.length - 1] += " " + line.trim();
       else { flushL(); para.push(line.trim()); }

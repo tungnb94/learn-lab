@@ -1,0 +1,188 @@
+<p>This lesson covers Huyen, <em>Designing Machine Learning Systems</em>, chapter 5, sections "Data Leakage" (Common Causes for Data Leakage, Detecting Data Leakage) and "Engineering Good Features" (Feature Importance, Feature Generalization). Second sources, read on 27 December 2026: Kapoor and Narayanan (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10499856/">2023</a>, with the <a href="https://arxiv.org/abs/2207.07048">2022 preprint</a> and their <a href="https://reproducible.cs.princeton.edu/">running list</a>), Ambroise and McLachlan (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC124442/">2002</a>), Rosenblatt et al. (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10901797/">2024</a>), Barz and Denzler (<a href="https://arxiv.org/abs/1902.00423">2020</a>), Paleka et al. (<a href="https://arxiv.org/abs/2506.00723">2025</a>) and He et al. (<a href="https://arxiv.org/abs/2502.21206">2025</a>) on leakage with language models, and Hooker, Mentch and Zhou (<a href="https://arxiv.org/abs/1905.03151">2021</a>) on feature importance. The simulations are ours. All data about the course provider are invented.</p>
+
+<h3>What leakage is</h3>
+<p>The provider's at-risk model reaches an AUC of 0.93 in testing and 0.71 in its first term of use. Nothing is broken. The test answered a question that the model will never be asked again.</p>
+<p>There is <strong>leakage</strong> when training or evaluation uses information that will not be available, or will not mean the same, when the model makes its real predictions. The definition has two sides. A feature can contain the answer. Or the features are fine, and the <em>test</em> contains cases that the model in some sense already knows. Either way the reported number is too good, and it is too good without any warning, because every step ran as programmed.</p>
+<p>Three questions cover the whole subject, and the rest of the lesson takes them in turn.</p>
+<ol>
+<li>Is the test set really separate from everything that was fitted?</li>
+<li>Would each feature have had this value at the moment of prediction?</li>
+<li>Are the test cases drawn the way the future cases will be?</li>
+</ol>
+<p>Kapoor and Narayanan arrange eight types of leakage under the same three heads. The table joins their list with the six causes that Huyen names.</p>
+<table>
+<thead><tr><th>Question</th><th>Type (Kapoor and Narayanan)</th><th>In Huyen's list</th><th>At the provider</th></tr></thead>
+<tbody>
+<tr><td>1. Separate?</td><td>No test set</td><td></td><td>AUC reported on the training term</td></tr>
+<tr><td>1</td><td>Preprocessing on training and test data</td><td>Scaling before splitting; filling gaps with test statistics</td><td>Missing quiz marks filled with the mean of all terms</td></tr>
+<tr><td>1</td><td>Feature selection on training and test data</td><td></td><td>The 20 best of 3,000 activity counts chosen on all rows</td></tr>
+<tr><td>1</td><td>Duplicates</td><td>Duplicates before splitting</td><td>A student who enrolled twice</td></tr>
+<tr><td>2. Knowable?</td><td>Illegitimate features</td><td>Leakage from the way data are collected</td><td>"Account on hold", set after a withdrawal</td></tr>
+<tr><td>3. Like the future?</td><td>Temporal leakage</td><td>Random split of time-dependent data</td><td>Weeks of the same term on both sides</td></tr>
+<tr><td>3</td><td>Dependence between training and test</td><td>Group leakage</td><td>Weeks of the same student on both sides</td></tr>
+<tr><td>3</td><td>Biased choice of the test set</td><td></td><td>Tested only on students who took the final exam</td></tr>
+</tbody></table>
+
+<h3>Documented cases</h3>
+<p>Leakage is not a beginner's mistake. In their published survey, Kapoor and Narayanan collect reviews from 17 fields of science in which errors of this kind affect 294 papers. (The preprint of 2022, which is often quoted, says 329.) Their list on the web, updated in May 2024, has grown to 648 papers in 30 fields. Three cases show the range.</p>
+<p><strong>Civil war prediction.</strong> The two authors looked at 12 papers with available code and data that predict the outbreak of civil wars. Four of them claimed that complex models clearly beat logistic regression. All four contained leakage, and after correction the advantage was gone or nearly gone; in one the gap in AUC fell from 0.14 to 0.01. In the first, missing values had been filled in for training and test data together. According to the preprint, about 95% of the test data were missing and had been filled in this way, so most of the test set was a product of the training set. Another used variables that were close to other names for "civil war". None of the four errors could be found by reading the paper. One had to run the code.</p>
+<p><strong>Gene expression and cancer.</strong> Ambroise and McLachlan examined studies that pick a few genes out of thousands and report errors near zero. The genes had been picked with all patients, and only then was the rule cross-validated. The authors shuffled the labels, so that nothing could be learned. The procedure still reported an error close to zero with 128 genes. With the selection repeated inside each fold, the error was between 40% and 45%, about what guessing gives.</p>
+<p><strong>Brain scans.</strong> Rosenblatt et al. measured how much each kind of leak matters, by putting them into the same pipeline on purpose. They predicted three traits from brain connections, scored by the correlation $r$ of prediction and truth.</p>
+<table>
+<thead><tr><th>Leak</th><th>Age ($r=0.80$ without leak)</th><th>Matrix reasoning ($0.30$)</th><th>Attention problems ($0.01$)</th></tr></thead>
+<tbody>
+<tr><td>Features selected on all rows</td><td>+0.03</td><td>+0.17</td><td>+0.47</td></tr>
+<tr><td>20% of the subjects duplicated</td><td>+0.04</td><td>+0.14</td><td>+0.28</td></tr>
+<tr><td>Family members on both sides</td><td>0.00</td><td>0.00</td><td>+0.02</td></tr>
+<tr><td>Covariates removed on all rows</td><td>&minus;0.02</td><td>&minus;0.09</td><td>&minus;0.06</td></tr>
+</tbody></table>
+<p>This table corrects three common beliefs. Leaks are not equally bad: one is worth nothing, another turns no signal into a publishable result. The weaker the true signal, the larger the gain from leakage, so the danger is greatest where people look hardest. And a leak can <em>lower</em> the score, which is why a disappointing result is no proof of a clean pipeline.</p>
+
+<h3>Question 1: a leak made before the split</h3>
+<p>How can a harmless step such as choosing features before the split produce an AUC of 0.95 from noise? Work it out by hand once.</p>
+<div class="ex"><p><strong>Selection on pure noise.</strong> There are 120 students, 60 of whom fail, and 5,000 candidate features that are random numbers. Keep the 20 features with the strongest correlation to the label, then run a five-fold cross-validation.</p>
+<ul>
+<li>For a random feature, the sample correlation with the label is roughly normal with mean 0 and standard deviation $1/\sqrt{120}=0.091$.</li>
+<li>The best 20 of 5,000 are the outer 0.4%, that is, beyond $\pm2.88$ standard deviations. So $|r|\ge0.263$, with an average of about $0.29$.</li>
+<li>A correlation of 0.29 with a balanced label means that the class means lie $d=2r/\sqrt{1-r^2}=0.60$ standard deviations apart.</li>
+<li>Twenty such features, independent of each other, combine to a distance of $\sqrt{20}\cdot0.60=2.7$. This corresponds to an AUC of $\Phi(2.7/\sqrt2)=0.97$ and an accuracy of $\Phi(2.7/2)=0.91$.</li>
+</ul>
+<p>The difference exists in these 120 rows and nowhere else. But the test folds are part of the 120 rows. The features were chosen because they separate the classes there <em>as well</em>, so the cross-validation confirms what the selection put in.</p></div>
+<p>A simulation gives an AUC of 0.95 and an accuracy of 88%, a little below the calculation, because the weights must be estimated. With the selection repeated inside each training fold the AUC is 0.49.</p>
+<p><strong>The picture.</strong> The leak grows with the number of candidates from which one chooses. With 20 candidates nothing is selected, and the leaky and the honest procedure are the same.</p>
+<!--fig asd-data-7-select-->
+<p>Notice what does <em>not</em> help. Cross-validation does not help, since the damage was done before it. A look at the chosen features does not help, for each has a respectable correlation. More folds do not help.</p>
+<h4>Which of these steps matter?</h4>
+<p>All advice on the subject says: split first, then scale. That is right as a habit. As a fear it is exaggerated. We ran four steps in the same way, once on all rows and once inside the training part, with five folds and a logistic regression with a ridge penalty (<code>C=0.1</code> in scikit-learn). For the first two lines, the 20 features are independent standard normal, the first has the coefficient 1 in the log-odds and the others carry nothing; the numbers are means of 200 repetitions. The third line is the example above. In the last line, each row gets one of 400 codes at random, a fifth of the labels are 1 at random, and the AUC is that of the mean label of the code, used as the score. The mean is slightly smoothed: one extra row with the overall rate is added to each code.</p>
+<table>
+<thead><tr><th>Step done on all rows</th><th>Setting</th><th>AUC, leaky</th><th>AUC, honest</th></tr></thead>
+<tbody>
+<tr><td>Standardize 20 features</td><td>120 rows, real signal</td><td>0.662</td><td>0.661</td></tr>
+<tr><td>Standardize 20 features</td><td>1,000 rows, real signal</td><td>0.727</td><td>0.727</td></tr>
+<tr><td>Choose 20 of 5,000 features</td><td>120 rows, noise</td><td>0.95</td><td>0.49</td></tr>
+<tr><td>Replace a code with 400 values by its mean label</td><td>2,000 rows, noise</td><td>0.80</td><td>0.50</td></tr>
+</tbody></table>
+<p>The difference has a simple reason. A mean and a standard deviation do not look at the label, and one test row moves them by a tiny amount. Selection and label averages <em>use the label of the test rows</em>. In the last line each code occurs about five times, so the "mean failure rate of this tutor" contains one fifth of the answer for each of its students.</p>
+<p>So rank the steps: anything that touches the label is dangerous, whatever the size of the data. Anything that only touches the features is a small matter if the rows are independent, and becomes a real one if test rows are few, if most values are filled in, as with the civil wars, or if the data have a trend, because then the overall mean tells the past about the future. The remedy is the same for all, so nobody has to rank them in practice. Put every fitted step into one pipeline object, which is fitted on the training part of each fold as a whole. The <a href="https://scikit-learn.org/stable/common_pitfalls.html">scikit-learn documentation</a> shows the pattern.</p>
+<p>One fitted step sits outside every pipeline: you. If you look at the test result, change a feature, and look again, you have selected on the test set. How large this effect is, and how to design against it, is the subject of <a href="#/m/asd-modeling/learn/0">model selection</a>.</p>
+
+<h3>Question 2: would the value have been known?</h3>
+<p>The second kind of leak lies in the meaning of a column, and no pipeline object can see it. Two mechanisms produce most cases.</p>
+<p><strong>Computed too late.</strong> The feature "number of forum posts" was taken from a table that covers the whole term. For a prediction in week 4 it contains the posts of weeks 5 to 14. Students who drop out write no more posts, so the feature is an excellent predictor, and in production it does not exist. The repair is a <strong>point-in-time join</strong>: for a prediction at time $t$, take the last value that was <em>recorded</em> at or before $t$. "Recorded" matters. A quiz of week 3 that was graded in week 6 was not known in week 4. The lesson on <a href="#/m/asd-infra-people/learn/3">versioning and the feature store</a> shows how to build the join, with the two timestamps that it needs.</p>
+<p><strong>Produced by the outcome.</strong> Somebody writes the value because the thing you predict has begun to happen. "Account on hold" is set by the office after a withdrawal. The length of the tutor's notes is large for students about whom the tutor already worries. A missing exam date means that the student has given up. In Huyen's example, a hospital sent suspicious cases to a better scanner, and the model learned to recognize the scanner. Such a leak passes a naive check of timestamps, since the scan really did exist before the diagnosis. It fails in a different way: the feature carries the judgment of a person who already knew. If in production this person still makes the judgment first, the feature is legitimate, and the model tells you what the person knew. If the model is meant to replace or precede the judgment, it is a leak.</p>
+<p>So the test is a sentence with a time in it: "On Monday of week 5, at 6:00, the value of this column is ..., because ... wrote it on ...". If nobody can complete the sentence for a column, the column does not go in. For cases where the feature is legitimate but its relation to the label will not hold elsewhere, see the section on shortcuts in <a href="#/m/asd-deploy-monitor/learn/3">why deployed models fail</a>.</p>
+<p>The book advises normalizing data from different sources to equal means and variances, so that the model cannot recognize the source. Be careful with this. If the sources differ in the share of positives, equal means remove part of the real signal too, and the model can still recognize the source by other marks, such as the pattern of missing values. The stronger test is to leave one source out completely and predict it.</p>
+
+<h3>Question 3: are the test cases like the future ones?</h3>
+<h4>Groups</h4>
+<p>The provider has one row per student and week. A random split of the rows puts weeks 1, 2, 4 and 7 of a student into training and weeks 3 and 5 into the test set. The label, fails or not, is the same in all of them. A flexible model then needs no idea of why students fail. It recognizes the student and remembers the answer.</p>
+<div class="ex"><p><strong>Memory measured.</strong> We simulated 300 students with 12 weekly rows each and eight features that are characteristic of the student (standard normal), plus weekly noise with 0.3 of that spread. The label was drawn at random, one per student, with 30% failing, so nothing can be predicted for a new student. A random forest with 100 trees and at least two rows per leaf, five folds, means of six repetitions:</p>
+<ul>
+<li>random split of rows: AUC 0.96;</li>
+<li>split by student: AUC 0.49.</li>
+</ul>
+<p>Then we gave one feature a real relation to the label: its mean is one standard deviation higher for students who fail. Random split: 0.96 again. Split by student: 0.68. The leaky number did not even notice whether there was something to learn.</p></div>
+<p>The scikit-learn name for the honest version is <code>GroupKFold</code>. The harder part is to know the group. Students belong to courses, courses to teachers, teachers to companies that booked them. The rule: <strong>split by the largest unit that will be new in production.</strong> If the model is used for new students in known courses, split by student. If it will be sold to a new customer, leave out whole customers. The family members of Rosenblatt et al. show that a group can also turn out to be harmless. You learn this by measuring it.</p>
+<h4>Duplicates</h4>
+<p>A duplicate is a group of size two that nobody declared. Suppose a share $d$ of the test cases has a copy in training, and that the model answers these correctly from memory, while its true accuracy on new cases is $a$. Then the measured accuracy is</p>
+$$m=d+(1-d)\,a,\qquad\text{so}\qquad a=\frac{m-d}{1-d}.$$
+<p>With $d=10\%$ and $a=0.70$ the report says $0.73$. Barz and Denzler found that 10% of the test images of CIFAR-100, a widely used benchmark, have a near-copy in the training set, and 3.3% for CIFAR-10. On test sets with the copies replaced, the error rate of the networks rose by 9% to 14% of its former value: on average by 0.4 percentage points on CIFAR-10 and by 2.7 on CIFAR-100.</p>
+<p>Exact copies are found by hashing the rows without their identifiers. The harmful ones are nearly equal: the same exercise with other numbers, the same student under a second account, the same message copied by two people. Search for nearest neighbors across the split and look at the closest 50 pairs by eye. The method for text, MinHash, is in the lesson on <a href="#/m/asd-finetune-data/learn/6">data processing</a>.</p>
+<h4>Time</h4>
+<p>If the model will predict the future, test it on a time after the training data. A random split lets it learn from week 9 how week 8 went: that the platform was down, that an exam was unusually hard. Two details are often missed.</p>
+<ul>
+<li><strong>A gap.</strong> A label with a window of $H$ days looks $H$ days ahead. A training row at time $t$ is usable only if $t+H\le T$, where $T$ is the start of the test period. Otherwise its label was partly written in the test period. The full treatment, with overlapping labels on both sides of a test block, is in <a href="#/m/fml-cross-validation/learn/0">why K-fold leaks</a>.</li>
+<li><strong>Validation and test in different periods.</strong> The book suggests taking four weeks for training and dividing the fifth at random into validation and test. The two halves then share the same days, with the same outage and the same exam. A model that was tuned on one half has been tuned to these days, and the other half will confirm it. It is safer to put validation in week 4 and the test in week 5.</li>
+</ul>
+<p>Which split for which use?</p>
+<table>
+<thead><tr><th>In production the model sees</th><th>Split</th></tr></thead>
+<tbody>
+<tr><td>The same students, later</td><td>By time, with a gap. The same students may be on both sides</td></tr>
+<tr><td>New students, later (the usual case for the flag)</td><td>By time <em>and</em> by student: train on past terms, test on the next one, without students who were in training</td></tr>
+<tr><td>A new course or customer</td><td>Leave out whole courses or customers, one after the other</td></tr>
+<tr><td>Independent cases from a stable process</td><td>At random. This is rarer than people assume</td></tr>
+</tbody></table>
+<p>The first line contains a point that is easily overdone. That a model recognizes a student is no leak if it will meet the same student again. A split that is too strict measures the wrong thing as well, only in the pessimistic direction.</p>
+
+<h3>Language models brought their own leaks</h3>
+<p>Huyen's chapter assumes that you know what the model was trained on. With a hosted model you do not.</p>
+<ul>
+<li><strong>The model has read the answer.</strong> If the provider tests its assistant on questions from a public textbook, the model may have seen them with solutions. Write fresh questions, or change the numbers and compare the scores on original and changed versions. A large drop shows memory.</li>
+<li><strong>The model knows the future.</strong> Asked to judge a news item from 2021, a model trained up to 2025 knows what happened next. No prompt removes this knowledge. Honest tests use events after the training cutoff, or models trained only on older text. He et al. trained such a series with one model per year from 1999. In their application, predicting next-day stock returns from news, it did about as well as a much larger ordinary model, and they conclude that the bias was modest there. They add that it depends on the model and the task, so it is not a general permission.</li>
+<li><strong>The tools know the future.</strong> An agent tested on past events and allowed to search the web finds pages that were changed later. Paleka et al. show that the date filters of search engines are unreliable: pages are updated without a new date, sidebars show current news, and the ranking itself reflects what later became important.</li>
+<li><strong>The feature was written by a model that saw too much.</strong> The provider lets a language model summarize each student's messages and uses the summary as a feature. If the summary was made once, at the end of the term, every early row contains the end of the story in fluent prose. Generate it per snapshot, from the messages before the snapshot only.</li>
+</ul>
+
+<h3>Finding leaks</h3>
+<p>The book recommends looking at features with unusually high correlation, removing features one by one, and being suspicious of sudden improvements. Do this. But it finds only large leaks that sit in one column. A leak that adds two points to the AUC looks like good work. The following tests do not depend on the size of the leak, and most can run automatically whenever the pipeline changes.</p>
+<table>
+<thead><tr><th>Test</th><th>How</th><th>Finds</th><th>Does not find</th></tr></thead>
+<tbody>
+<tr><td>Delete the future</td><td>Recompute the features for time $t$ from a copy of the data in which everything recorded after $t$ is deleted. The values must be identical</td><td>Features computed too late</td><td>Values overwritten in place, whose time of recording is lost</td></tr>
+<tr><td>Shuffle the labels</td><td>Permute $y$ and run the <em>entire</em> procedure, selection included. The AUC must be near 0.5</td><td>Fitted steps that saw the test labels</td><td>Illegitimate features: shuffling destroys their link to the label too</td></tr>
+<tr><td>Shuffle by group</td><td>Permute the labels between students, so that all rows of a student keep one common label</td><td>Group leakage</td><td>The same</td></tr>
+<tr><td>Overlap</td><td>No common student, no equal hash, few near neighbors across the split; $t+H\le T$ for all training rows</td><td>Duplicates, groups, missing gap</td><td>Groups that nobody thought of</td></tr>
+<tr><td>One feature at a time</td><td>AUC of each column alone, and the date of its first value relative to the outcome</td><td>Columns that contain the answer</td><td>Small leaks; two columns that leak only together</td></tr>
+<tr><td>Shadow run</td><td>Store real predictions for some weeks, compare with the test result</td><td>Everything, late</td><td>Which leak it was</td></tr>
+</tbody></table>
+<p>The second and third rows need a warning. In our simulation with the group leak, shuffling the <em>rows</em> gave an AUC of 0.50 for the leaky random split, as if all were well. Shuffling <em>between students</em> gave 0.96 and revealed it. A permutation test shows only leaks that survive the permutation, so shuffle in the unit in which the label is constant.</p>
+<p>The first test is the most valuable of all and takes a few lines:</p>
+<pre>def test_no_future(events, t):
+    full = features(events, at=t)
+    past = features(events[events.recorded_at &lt;= t], at=t)
+    assert_frame_equal(full, past)
+
+for t in random_snapshots(20):
+    test_no_future(events, t)</pre>
+<p>It belongs in the automatic tests of the <a href="#/m/asd-deploy-monitor/learn/8">pipeline</a>. It must be run on real history, since invented test data contain no late corrections.</p>
+<p>What remains is the kind of leak that needs a person: values produced by the outcome. For these, sit down with somebody who works with the students and go through the columns one by one.</p>
+
+<h3>Good features: importance</h3>
+<p>The second half of the chapter asks which features deserve a place. Each one costs something: a pipeline that must be kept alive, a chance of leakage, a privacy question. The book mentions two standards: how much the model uses a feature, and whether it will generalize.</p>
+<p>The common measures of use are the gain counted inside a tree model, <strong>permutation importance</strong> (shuffle one column in the test set and see how much worse the prediction gets), and SHAP values, which divide each single prediction among the features. The lesson on <a href="#/m/fml-feature-importance/learn/0">feature importance</a> defines them and compares them on data with known truth. Here one property is enough, because it decides how you may use them in a leakage review.</p>
+<div class="thm"><p><strong>Result (two copies hide each other).</strong> Let a linear model $\hat y=\beta x+\dots$ be evaluated by squared error, and let $x$ be shuffled into an independent copy $x'$ with the same variance $\sigma^2$. If $y-\hat y$ is uncorrelated with $x$ and with $x'$, the error rises by $2\beta^2\sigma^2$. If the model instead contains two identical columns with coefficients $\beta/2$, shuffling one of them raises the error by $\tfrac12\beta^2\sigma^2$, a quarter.</p></div>
+<p><em>Proof.</em> Shuffling changes the residual $e$ to $e+\beta(x-x')$. The cross term vanishes in expectation, and $\mathbb E(x-x')^2=2\sigma^2$, so the increase is $\beta^2\cdot2\sigma^2$. With coefficient $\beta/2$ it is $\frac{\beta^2}4\cdot2\sigma^2$. $\blacksquare$</p>
+<p>With $k$ copies the importance of each is $1/k^2$ of the original. A leaked column that is present in three versions (status, status code, date of last status change) looks unimportant three times. The importance plot, the usual tool of the review, hides it. So group columns that are strongly correlated or come from the same source table, and shuffle or remove them together. Hooker et al. add a second warning: shuffling one of several dependent columns creates rows that cannot exist, such as a student with no logins and ten submitted quizzes, and the model's answer there is arbitrary. They recommend refitting the model without the column instead. This costs one training run per group and answers the question that you have: what do we lose without it?</p>
+<p>In no version does importance say that the feature <em>causes</em> the outcome, or that the relation is legitimate. A leak has high importance because it works.</p>
+
+<h3>Good features: generalization</h3>
+<p>A feature helps on new data only if the new data have it, and if its values there are values that the model has met. The book gives two checks.</p>
+<p><strong>Coverage</strong> is the share of rows with a value. Low coverage alone is no reason to drop a feature, since "missing" can be informative. A <em>change</em> of coverage is an alarm. If "minutes of video watched" exists for 92% of the training rows and 41% of the test rows, something happened in between: a new app version, a new consent dialog. The model learned a rule for a world in which the value is nearly always there.</p>
+<p><strong>Overlap of values.</strong> The course code is an excellent feature among known courses and useless for a new one, for which no value was ever seen. The calendar week has the same defect: a model trained on weeks 1 to 30 has no idea of week 31. In both cases replace the name by a property that new cases share: number of enrolled students, pass rate in earlier terms, weeks until the exam. "Weeks until the exam" is defined for every course and every year, and it is probably what the calendar week stood for.</p>
+<p>The price of a general feature is lost detail. "Weeks until the exam" does not know that week 52 is Christmas. Keep both if there are data to learn both from.</p>
+<p>One test covers many columns at once. Label the training rows 0 and the newest rows 1, and train a classifier to tell them apart. An AUC near 0.5 means that the two look alike. A high value is not itself a fault, and the features with which the classifier succeeds are the list to discuss: some reveal a shift in the students, others a leak such as an increasing row number. What to do about a shift is the subject of <a href="#/m/asd-deploy-monitor/learn/6">drift</a>.</p>
+
+<h3>A leakage review, worked out</h3>
+<p>The first version of the flag reports an AUC of 0.93. It predicts every Monday, for each active student, whether he or she will fail. The rows are student-weeks of three terms, split at random. Eight columns are under review.</p>
+<table>
+<thead><tr><th>Column</th><th>Verdict</th><th>Reason and repair</th></tr></thead>
+<tbody>
+<tr><td>Mean quiz mark so far</td><td>Repair</td><td>Uses the date of the quiz. Some marks are entered two weeks later. Join on the date of entry</td></tr>
+<tr><td>Forum posts in the course</td><td>Leak</td><td>Counted over the whole term. Count up to Monday</td></tr>
+<tr><td>Account on hold</td><td>Leak</td><td>Set by the office after a withdrawal. Remove</td></tr>
+<tr><td>Length of the tutor's notes</td><td>Leak for this purpose</td><td>Tutors write about students they worry about. The flag is meant to come before the worry. Remove, or build a second model for tutors</td></tr>
+<tr><td>Failure rate of the course</td><td>Repair</td><td>Averaged over all three terms, the row's own student included. Use earlier terms only</td></tr>
+<tr><td>Days since the last login</td><td>Keep</td><td>Known on Monday from the event log. Passes the test with the future deleted</td></tr>
+<tr><td>Risk score of last year's model</td><td>Depends</td><td>For the terms on which the old model was trained, its score has seen the outcome. For later terms it is an honest feature. Use only scores that were made in advance</td></tr>
+<tr><td>Summary of the student's messages</td><td>Leak</td><td>Written by a language model at the end of the term. Generate per snapshot</td></tr>
+</tbody></table>
+<p>Then the split. Production means a new term with mostly new students. So train on terms 1 and 2 without the last weeks whose outcome was open when term 3 began, and test on term 3 without students who appear in the earlier terms. Imputation, scaling and the failure rate of the course are fitted inside the training part. The labels are shuffled between students as a check.</p>
+<p>Repair one thing at a time and write down the AUC after each step. In this invented review it goes 0.93, then 0.86 without the two status columns and the notes, 0.81 with counts up to Monday, 0.74 with the split by term and student, and 0.73 with the repaired course rate. The order matters for the size of each step, since leaks overlap, but the final value does not depend on it. The model with 0.73 is the first about which one can say whether it is worth using. Compare it with "days since the last login" alone, which reaches 0.69. The honest question of the project appears only now: is the rest worth the trouble?</p>
+
+<h3>For the design document</h3>
+<p>Add an availability table with one line per feature, and the evaluation plan. A filled-in example:</p>
+<blockquote><p><strong>Feature <code>quiz_mean</code>.</strong> Source: table <code>marks</code>. Known from: <code>entered_at</code>, not <code>quiz_date</code>. Written by: teacher. Can it be changed later? Yes, appeals; the old value stays in the history. Fitted parameters: mean for imputation, from the training terms. Owner: data team.</p>
+<p><strong>Evaluation.</strong> Production sees new students in a new term. Test: term 3, trained on terms 1 and 2, gap of 21 days, no common students. Everything that is fitted lives in one pipeline object. Automatic checks on each change: future deleted (20 snapshots), labels shuffled between students (AUC between 0.45 and 0.55), no common student or duplicate. The test term is opened once per release; openings are logged. After four weeks of use the stored predictions are compared with the test result.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Leakage is information in training or testing that the real prediction will not have. Ask three things: is the test set separate, was each value known, are the test cases like the future ones?</li>
+<li>It is common in published work, 294 papers in 17 fields in the survey of 2023, and it is worst where the true signal is weak.</li>
+<li>Steps that use the label are the dangerous ones. Choosing 20 of 5,000 random features on all 120 rows gives an AUC of 0.95 from nothing. Scaling on all rows changed almost nothing in our trial.</li>
+<li>Split by the largest unit that will be new in production, and by time with a gap as long as the label's window.</li>
+<li>Outcome-made columns pass checks of time. Only someone who knows how the values arise can find them.</li>
+<li>With language models, the training data, the search tool and generated features can all contain the future.</li>
+<li>Test by deleting the future and by shuffling labels in the unit in which they are constant. High importance finds only large leaks in single columns, and copies hide each other.</li>
+<li>Prefer features that exist, and take familiar values, for the cases still to come.</li>
+</ul>

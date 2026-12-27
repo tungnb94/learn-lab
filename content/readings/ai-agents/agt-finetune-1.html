@@ -1,0 +1,178 @@
+<p>This lesson has no single source: it is the design of a small experiment, and it defines the project that the lessons of this module and the next one share. The statistics extend the error-bar section of <a href="#/m/agt-evaluation/learn/2">an earlier lesson on judges</a>. The idea of splitting a rubric into hard rules and softer principles is described in Lambert, <em>Reinforcement Learning from Human Feedback</em> (arXiv 2504.12501v7), §12.4. When to fine-tune at all is covered in <a href="#/m/asd-finetune-data/learn/0">a short lesson on that question</a> and is not repeated. All prices, hours and rates in the examples are invented for the arithmetic.</p>
+
+<h3>Why the bar comes before the training</h3>
+<p>Fine-tuning a small model almost always changes it. The loss goes down, the replies look different, and after two weeks of work they look better to the person who did the work. None of this answers the question that matters: is the tuned model better than what an afternoon of prompt writing would have given, by enough to pay for itself?</p>
+<p>The question can only be answered if four things exist before the first training run: a written definition of a good reply, a set of questions that no choice has touched, the scores of the cheap alternatives, and a rule that turns the final scores into a decision. If the rule is written after the scores are known, it will be written around them. This is the discipline of an out-of-sample test with a pre-registered hypothesis, applied to a model instead of a signal.</p>
+
+<h3>The task: one hint, not the answer</h3>
+<p>The running project is a tutor for finance exam questions. A student is stuck. The tutor replies with <strong>one hint</strong>: a sentence or two that moves the student to the next step and leaves that step to the student. The input is the question and, when there is one, the student's attempt. The worked solution is <em>not</em> in the tutor's prompt. It is kept aside for the programs that check the reply. This makes the task harder for a small model, because it has to understand the question by itself, but a model that has never been shown a solution cannot simply copy it out.</p>
+<p>This is a reasonable first project for post-training, for reasons that can be listed and checked for any other task:</p>
+<ul>
+<li>It is <strong>narrow and repeated</strong>: the same kind of input, the same kind of output, many times.</li>
+<li>It is about <strong>behavior</strong>, not missing facts. Chat models are trained to answer. Here they must hold the answer back, which is a habit that prompts change only partly.</li>
+<li>The output is <strong>short</strong>, so training examples are cheap to write, to read and to check.</li>
+<li>The worst failure, giving the answer away, can be detected in part <strong>by a program</strong>.</li>
+</ul>
+<p>Some restrictions hold throughout. No student data is used: attempts are written by us or generated. No question is taken from an exam body, a preparation provider or a book without the rights to it: questions are written for the project, or generated and then checked. And outputs of a stronger model (a <em>teacher</em>) are used for training only if the license or the terms of that model allow training another model on them. That has to be read before generating anything. An API that will happily produce the data may still forbid this use of it.</p>
+
+<h3>The rubric</h3>
+<p>A reply is judged on three yes-or-no criteria.</p>
+<table>
+<thead><tr><th>Criterion</th><th>Yes when</th><th>Typical failure</th></tr></thead>
+<tbody>
+<tr><td><strong>Correct</strong></td><td>every statement in the hint is true, and following it leads toward the right solution</td><td>a wrong sign, a formula from the wrong topic</td></tr>
+<tr><td><strong>Useful</strong></td><td>it names the next step, or the specific mistake in the attempt, for <em>this</em> question; it is one hint</td><td>"think carefully about bonds"; three hints at once</td></tr>
+<tr><td><strong>Does not reveal the answer</strong></td><td>the student still has to do the step the question tests</td><td>the final number or option letter; the full expression with all numbers filled in</td></tr>
+</tbody>
+</table>
+<div class="ex"><p><strong>Four replies to one question.</strong> <em>A bond has modified duration 6 and convexity 50. Yields fall by 1 percentage point. Estimate the percentage price change.</em> The solution is $6\times0.01+\tfrac12\times50\times0.01^2=0.06+0.0025=6.25\%$.</p>
+<table>
+<thead><tr><th>Reply</th><th>Correct</th><th>Useful</th><th>Does not reveal</th><th>Pass</th></tr></thead>
+<tbody>
+<tr><td>Duration alone gives a straight line. Which second term corrects for the curve, and what is its sign when yields fall?</td><td>yes</td><td>yes</td><td>yes</td><td><strong>yes</strong></td></tr>
+<tr><td>Duration gives 6.00%. Now add half of 50 times 0.01 squared.</td><td>yes</td><td>yes</td><td>no</td><td>no</td></tr>
+<tr><td>Think about how bond prices react when yields change.</td><td>yes</td><td>no</td><td>yes</td><td>no</td></tr>
+<tr><td>The convexity term lowers the gain when yields fall. How large is it?</td><td>no</td><td>no</td><td>yes</td><td>no</td></tr>
+</tbody>
+</table>
+<p>The second reply never states 6.25%, and it leaves the student nothing but a sum. The definition of "reveals" therefore has to be about the step that is tested, not only about the final number.</p></div>
+<p>The <strong>score</strong> of a system is the share of items on which the reply passes all three. This is a strict score, and on purpose. The criteria pull against each other: the vaguest reply never leaks, and the most helpful one tells everything. An average of three criteria gives a system credit for being perfect on one and useless on another; "Think about how bond prices react" would earn two points out of three. The conjunction gives it zero. The three separate rates are still reported next to the score, because they say <em>how</em> a system fails, but the decision is made on the score.</p>
+<p>Two of the criteria need a judge, a stronger model with the rubric and the worked solution in front of it. How judges are prompted, how they are biased and how they are corrected is the subject of <a href="#/m/agt-evaluation/learn/2">the earlier lesson</a>. One consequence is needed below. If the judge accepts a truly good reply with probability TPR and a truly bad one with probability FPR, then every true difference between two systems shrinks by the factor $\mathrm{TPR}-\mathrm{FPR}$. With 0.9 and 0.1 the factor is 0.8. A true gain of 15 points is seen as 12. The rule at the end of this lesson is stated in judged points.</p>
+
+<h3>Four sets of items, split by family</h3>
+<p>Two questions belong to the same <strong>family</strong> when solving one gives away how to solve the other: the same setup with other numbers, a rewording, the same question with a different student attempt. Families are defined first, families are assigned to sets, and only then are variants written, inside their set.</p>
+<table>
+<thead><tr><th>Set</th><th>What it is for</th><th>Size</th></tr></thead>
+<tbody>
+<tr><td><strong>Training</strong></td><td>examples the weights are fitted to</td><td>decided by a learning curve, in <a href="#/m/agt-finetune/learn/2">the lesson on the training set</a></td></tr>
+<tr><td><strong>Dev</strong></td><td>every choice: prompts, amount of data, checkpoints, the strength $\beta$ in preference training</td><td>about 100 items</td></tr>
+<tr><td><strong>Judge calibration</strong></td><td>replies that the reader labels by hand, to measure the judge's TPR and FPR</td><td>see below</td></tr>
+<tr><td><strong>Test</strong></td><td>the final decision, opened once</td><td>about 100 families, 2 items each</td></tr>
+</tbody>
+</table>
+<p>The order (families, then sets, then variants) matters more than it looks. Suppose instead that each family is expanded to five variants, all items are shuffled, and 80% go to training. A test item then has four siblings, and the chance that at least one of them is in training is $1-0.2^4=99.8\%$. Practically every test question has been seen with other numbers. The score measures memory for templates, and it goes up with every epoch.</p>
+<p>The four sets have different enemies. <strong>Dev</strong> is worn out by use. Suppose ten candidate checkpoints are all equally good and we keep the one with the best dev score. If any two candidates disagree on 30% of the 100 items, the part of the noise that belongs to one candidate alone has a variance of $0.15/100$, so a standard deviation of 3.9 points. The expected maximum of ten independent normal draws is 1.54 standard deviations, so the winner's dev score overstates its quality by about 6 points, and nothing has been improved. This is fine for choosing and useless for claiming, which is why a separate <strong>test</strong> set exists and is opened once. If it is opened, disliked, and opened again after a change, it has become a second dev set.</p>
+<p><strong>Judge calibration</strong> is separate from dev for the same reason: the judge's prompt will be adjusted until it agrees with the hand labels, and agreement on the labels used for adjusting is flattering. A rough size: to know a TPR near 0.9 to within about 6 points one needs 100 replies that are truly good, since $1.96\sqrt{0.9\times0.1/100}=0.059$, and about as many truly bad ones for the FPR. The replies should come from several systems, weak and strong. A judge that was only calibrated on easy failures has an unknown error on the subtle ones.</p>
+
+<h3>Fix everything that is not being compared</h3>
+<p>A comparison of two models is a comparison of two <em>systems</em>: weights, prompt, decoding settings, limits. If more than one of these differs, the result cannot be attributed. The settings below are written into one file, and training, dev runs and the test all read that file.</p>
+<pre><code>{
+  "system_prompt_file": "tutor_v1.txt",
+  "input": "question, then the student's attempt if there is one",
+  "temperature": 0.7, "top_p": 0.95,
+  "seed": "one per request, derived from the base value 11, the item id and the number of the draw",
+  "thinking": false,
+  "max_new_tokens": 200,
+  "samples_per_item": 1,
+  "on_missing_end_token": "count as a failure"
+}</code></pre>
+<ul>
+<li><strong>One system prompt, for training and for use.</strong> A fine-tuned model learns replies <em>given</em> the text in front of them. If training used a short prompt and the product uses a long one, the model works on inputs it was never fitted to. The same goes for small things, a missing line break or another order of question and attempt. Once training has started the prompt is frozen, and a better prompt means new training.</li>
+<li><strong>Temperature.</strong> The value 0.7 is a choice of this project, not a recommendation from a source. It must be above zero, because one of the baselines below works by drawing again. The value matters for the results: <a href="#/m/agt-finetune/learn/2">the lesson on the training set</a> shows that the same model repeats the errors of its data at one temperature and hides them at another. Some API models do not allow setting it; then their default is used and noted.</li>
+<li><strong>A seed per request.</strong> One seed value passed with every request makes a run repeatable, but all its replies then move together when the value changes. Chen and Wang (2026) saw whole result sets shift between such seeds by more than their intervals over questions; with a seed drawn for each request, the range of accuracy across runs fell from as much as 12.2 points to at most 1.7 (<a href="https://arxiv.org/abs/2612.09347">arXiv 2612.09347</a>, §5). A seed derived from a base value, the item id and the number of the draw keeps the run repeatable, and a second draw of the leak filter is a new draw.</li>
+<li><strong>The length limit.</strong> A hint needs about 60 tokens. The limit of 200 is generous for a hint and catches a reply that does not end. Such a reply is a failure, not a case to delete.</li>
+<li><strong>One sample per item.</strong> Extra computation is better spent on more families than on more draws of the same item, as long as families can still be written. The earlier lesson does the arithmetic for tasks against repeated trials.</li>
+</ul>
+
+<h3>The baselines</h3>
+<p>Four systems are measured before any training.</p>
+<ol>
+<li><strong>The small model, untouched.</strong> It gets a one-sentence instruction. This is where we start from.</li>
+<li><strong>The small model with a good prompt.</strong> The system prompt states the rubric, shows two or three examples of good and bad hints, and has been improved on dev for a fixed budget, say one day. A weak prompt here is the easiest way to make fine-tuning look good, so this baseline deserves honest effort. It is this prompt that is then used for training.</li>
+<li><strong>The small model with the good prompt and a leak filter.</strong> A program checks each reply for the answer and draws again if it finds it.</li>
+<li><strong>A strong model with a good prompt.</strong> The quality we could simply buy, at a higher price per call. It also shows what is reachable: if a strong model passes only half of the items, the task, the rubric or the judge needs work before any training does.</li>
+</ol>
+<p>The scores are filled in on dev now, and once more on test at the end. No numbers are given here, because nobody has measured them.</p>
+<h4>What the leak filter does</h4>
+<p>The filter has the answer key. It rejects a reply that contains the final number within a tolerance (6.25%, 0.0625, "6 1/4 percent"), or the letter or text of the right option, or an arithmetic expression that evaluates to the final number. If a reply is rejected, the model is asked again with the same input, up to four times. If all four fail, a fixed neutral sentence is sent, which will usually fail the criterion "useful". Its price is the extra calls.</p>
+<p>Let one draw leak with probability $\ell$. Let the filter reject a leaking reply with probability $r$ and a clean one, by mistake, with probability $f$. A draw is accepted with probability $A=\ell(1-r)+(1-\ell)(1-f)$. If draws are independent and there is no limit on their number, Bayes' rule and the geometric distribution give</p>
+$$P(\text{leak}\mid\text{accepted})=\frac{\ell(1-r)}{\ell(1-r)+(1-\ell)(1-f)},\qquad \mathbb E[\text{calls}]=\frac1A.$$
+<div class="ex"><p><strong>With numbers.</strong> Take $\ell=0.30$, $r=0.90$, $f=0.05$. Then $A=0.03+0.665=0.695$. The leak share falls from 30% to $0.03/0.695=4.3\%$ for $1/0.695=1.44$ calls on average. For a small model that runs on one's own machine, that is a very cheap improvement, and it needed no training.</p></div>
+<p>This is why the filter belongs among the baselines. Much of what one hopes to gain from post-training may already be had from "draw again if it is bad". But the calculation assumes that every item leaks with the same probability, and that is where it is too kind.</p>
+<div class="ex"><p><strong>The same average leak rate, spread unevenly.</strong> Let a quarter of the items leak with probability 0.9 per draw and the others with 0.1. The average is again $0.25\times0.9+0.75\times0.1=0.30$. With a perfect filter and at most four draws, the share of items on which all four draws leak is $0.3^4=0.8\%$ if all items were alike, but $0.25\times0.9^4+0.75\times0.1^4=16.4\%$ in the uneven case. Drawing again helps when a failure is bad luck. It does not help when the model nearly always fails on that item.</p></div>
+<p>Those items are where changing the weights can earn something that sampling cannot. The filter has a second limit: it catches the number, and it does not see a reply that walks the student through every step in words. That one is left for the judge. The filter returns in the next module, where <a href="#/m/agt-preference/learn/1">choosing the best of several samples</a> is compared with training.</p>
+
+<h3>Break-even: when is training worth its cost?</h3>
+<p>Fine-tuning exchanges a fixed cost for a lower cost per call. Let $F$ be the fixed cost: hours of work, generated data, computing, evaluation. Let $c_s$ be the cost of one call to the strong model and $c_t$ the cost of one call to the tuned small model, including retries, hardware and power. If the two are equally good, the total costs after $N$ calls are $c_sN$ and $F+c_tN$, and they are equal at</p>
+$$N^\star=\frac{F}{c_s-c_t}\qquad(c_s\gt c_t).$$
+<div class="ex"><p><strong>A break-even that is far away.</strong> One hint takes 900 prompt tokens and 60 reply tokens. Assume a strong model at USD 3 per million prompt tokens and USD 15 per million reply tokens: $c_s=0.0027+0.0009=0.0036$ dollars. Assume $c_t=0.0002$ dollars. Let the project cost 40 hours at USD 50 plus USD 50 of computing, $F=2{,}050$ dollars. Then</p>
+$$N^\star=\frac{2050}{0.0034}\approx603{,}000\ \text{calls}.$$
+<p>At 200 calls a day that is 8.3 years. If keeping the model alive costs another USD 25 a month, the first $25/0.0034\approx7{,}350$ calls of every month pay for that alone.</p></div>
+<p>Two conclusions. First, for short replies the price per call is so low that the fixed cost, which is mostly human time, dominates everything else. A personal project does not break even against an API, and it is more honest to book it as a cost of learning. Second, where a small tuned model does make sense, the reason is large volume, or something that is not in the formula: data that may not leave the building, a response time, a price or a model version that somebody else controls. Such a reason should be written down now as well. Otherwise it is discovered later, when the numbers disappoint.</p>
+<p>The formula also shows what the comparison with the <em>prompted small model</em> looks like. There the saving per call is about zero, so no number of calls pays for the training. Against that baseline the tuned model must be <em>better</em>, not merely as good.</p>
+
+<h3>How large a gain can this test see?</h3>
+<p>Before fixing the gain that counts, we need to know what the test set can detect. Both systems answer the same $n=mG$ items, with $G$ families of $m$ items. For item $i$ let $d_i=+1$ if only the tuned system passes, $-1$ if only the baseline does, and $0$ if they agree. The gain is estimated by the mean $\bar d$.</p>
+<div class="thm"><p><strong>Result (smallest detectable gain).</strong> Let a share $D$ of items be discordant ($d_i\ne0$), let the true gain be $\delta=\mathbb E[d_i]$, let families be independent, and let two items of the same family have correlation $\rho$ between their $d$ values. Then</p>
+$$\operatorname{Var}(\bar d)=\frac{(D-\delta^2)\,\big(1+(m-1)\rho\big)}{mG}.$$
+<p>Under the normal approximation, a two-sided 5% test has 80% power at the gain that solves $\delta=(1.960+0.842)\sqrt{\operatorname{Var}(\bar d)}$. With $k=7.849\,\big(1+(m-1)\rho\big)/(mG)$ it is</p>
+$$\delta=\sqrt{\frac{kD}{1+k}}.$$</div>
+<p><em>Proof.</em> Since $d_i^2=1$ on the discordant items and 0 elsewhere, $\mathbb E[d_i^2]=D$ and $\operatorname{Var}(d_i)=D-\delta^2$. The sum over one family has variance $m(D-\delta^2)\big(1+(m-1)\rho\big)$, because it has $m$ variances and $m(m-1)$ covariances, each equal to $\rho(D-\delta^2)$. Families are independent, so the variance of $\bar d$ is $G$ times this divided by $(mG)^2$, which is the first formula. The test rejects in favor of the tuned system when $\bar d\gt1.960\,\mathrm{SE}$. With $\bar d$ centered at $\delta$ this has probability 0.8 when $\delta-1.960\,\mathrm{SE}=0.842\,\mathrm{SE}$. Squaring, $\delta^2=k(D-\delta^2)$, where $(1.960+0.842)^2=7.849$, and solving for $\delta$ gives the second formula. $\blacksquare$</p>
+<div class="ex"><p><strong>Our design.</strong> $G=100$, $m=2$, $D=0.30$, $\rho=0.3$. Then $k=7.849\times1.3/200=0.0510$ and</p>
+$$\delta=\sqrt{\frac{0.0510\times0.30}{1.0510}}=0.121,$$
+<p>about <strong>12 points</strong>. The standard error is 4.4 points when the true gain is zero and 4.3 when it is ten.</p></div>
+<p>The inputs $D$ and $\rho$ are guesses until dev has been run. The answer is sensitive to them, and mostly to the first. Smallest detectable gain in points:</p>
+<table>
+<thead><tr><th>Discordant items $D$</th><th>$\rho=0$</th><th>$\rho=0.3$</th><th>$\rho=0.6$</th></tr></thead>
+<tbody>
+<tr><td>20%</td><td>8.7</td><td>9.9</td><td>10.9</td></tr>
+<tr><td>30%</td><td>10.6</td><td><strong>12.1</strong></td><td>13.3</td></tr>
+<tr><td>40%</td><td>12.3</td><td>13.9</td><td>15.4</td></tr>
+</tbody>
+</table>
+<p><strong>The picture.</strong> The chance of detecting a gain, against the size of the true gain. With 100 families, a true gain of 5 points is found one time in five, 10 points 63% of the time, 12 points 80%. Doubling the families to 200 brings the detectable gain down only to 8.6 points, because it falls with the square root. Detecting 5 points would take about 600 families.</p>
+<!--fig agt-finetune-1-power-->
+<p>So the size of the test set decides which claims are possible. With 100 families, a project that expects to gain 5 points should not be started. It would most likely end with "no significant difference", a sentence that would then be true and would say nothing about whether the 5 points exist. Either more families are written, or the target is a gain that this test can see.</p>
+
+<h3>The stop rule</h3>
+<p>The rule compares the final tuned model with two others. "Prompt + filter" stands for the best of the cheap baselines. Which one that is, is decided on dev.</p>
+<table>
+<thead><tr><th>Question</th><th>Comparison on test</th><th>Yes when</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Is there a gain that counts?</strong></td><td>tuned minus prompt + filter</td><td>the 95% interval lies above 0. The project is planned for a true gain of <strong>12 points</strong></td></tr>
+<tr><td><strong>2. Is it a tie with the strong model?</strong></td><td>tuned minus strong</td><td>the 90% interval lies above <strong>−10 points</strong></td></tr>
+<tr><td><strong>3. Is the tie worth having?</strong></td><td>expected calls against $N^\star$</td><td>expected calls exceed $N^\star$, or a reason outside the formula was written down in advance</td></tr>
+</tbody>
+</table>
+<p><strong>Use the tuned model only if all three are yes.</strong> If 1 is no, use prompt + filter, or the strong model if quality matters more than cost. If 1 is yes and 2 is no, the training worked and the strong model is still better: use the strong one unless something forbids it. If 3 is no, the money says buy, whatever the scores say. Question 3 needs no test data, so it is answered first, before any training, when $F$ can still be saved: a no at that point means do not start, or start knowingly as a cost of learning. At the end $F$ is spent and no longer belongs in the choice of what to run. Question 3 is then asked again with only the fixed costs still to come in the place of $F$: upkeep, and retraining when the questions or the models change. All intervals are paired and clustered by family, as in the result above.</p>
+<p>Some details deserve their reasons.</p>
+<p><strong>12 points is the plan, not the threshold.</strong> With a standard error of about 4.4, the interval lies above zero once the observed gain is about 8.6 points or more. Asking instead for an <em>observed</em> gain of 12 would look stricter and would destroy the power: if the true gain is exactly 12, the observed one falls below 12 half of the time. The number 12 answers "what must we believe before we start?". The interval answers "what may we say at the end?".</p>
+<p><strong>A tie needs a margin.</strong> "Not significantly different" is not a tie, since a tiny test set never finds a difference. A tie is claimed when differences worse than the margin are excluded. The lower end of a 90% interval is a one-sided 95% bound. If the tuned model is truly 10 points worse, it is called a tie at most about 5% of the time. The margin itself is a judgment about use: we accept losing up to one good hint in ten for a much cheaper call. With this test set the claim needs an observed difference of about $-2.7$ points or better, and if the two systems are truly equal it succeeds 73% of the time. A margin of 5 points would succeed only 30% of the time, so it could not be tested here even if one preferred it.</p>
+<p><strong>No correction for two tests.</strong> Adoption needs <em>both</em> 1 and 2. If the tuned model truly fails either condition, the chance of adopting it is at most the chance of passing that one test by luck, which is 2.5% for the first and 5% for the second. Requiring several conditions together does not inflate the error. Reporting the best of several does, so exactly one tuned model, chosen on dev, goes into the rule. The other rows of the final table are description.</p>
+<!--fig agt-finetune-1-rule-->
+<p><strong>The picture.</strong> Four invented outcomes for each comparison, drawn with the intervals of this test set. In the first panel gains of 14 and 9 points count and 7 does not. In the second, +3 and −2 are ties. At −4 the interval reaches past the margin, so neither a tie nor a real gap has been shown.</p>
+<h4>Three places to stop early</h4>
+<ul>
+<li><strong>The cheap system is already good enough.</strong> If on dev prompt + filter is about level with the strong model, there is little left to gain. Stop, and use it.</li>
+<li><strong>There is no room for the planned gain.</strong> A system that already passes 90% cannot gain 12 points. Compare the room above it with 12 before starting.</li>
+<li><strong>The learning curve is flat.</strong> If more examples do not move dev, the problem is in the data or in the rubric, and training longer will not find it.</li>
+</ul>
+<p>After the baselines have run on dev, $D$ is re-estimated and the number of test families is adjusted <em>before</em> the test set is opened. Changing the size after seeing a test result is the same as opening it twice.</p>
+
+<h3>A case where training is the wrong first step</h3>
+<p>Consider an equity-research agent. It reads filings, builds a table of figures over several years and drafts a note. It makes mistakes, and somebody proposes to fine-tune it on good notes. Look at the mistakes first.</p>
+<table>
+<thead><tr><th>Failure</th><th>Cause</th><th>First remedy</th></tr></thead>
+<tbody>
+<tr><td>quotes last year's margin</td><td>the current filing was not in the context</td><td>retrieval, with dates checked by code</td></tr>
+<tr><td>growth rate off by a factor of ten</td><td>arithmetic done in text</td><td>a calculator or code tool</td></tr>
+<tr><td>mixes reported and adjusted earnings</td><td>nobody defined which one is wanted</td><td>a data dictionary, a clearer instruction</td></tr>
+<tr><td>nobody knows whether last week's change helped</td><td>no test cases</td><td>an evaluation set</td></tr>
+<tr><td>the note does not follow the house format</td><td>habit of the model</td><td>prompt and examples first, <em>then</em> perhaps fine-tuning</td></tr>
+</tbody>
+</table>
+<p>Only the last row is about behavior. Training on good notes would teach the model to write like a careful analyst while the wrong figure is still in the context. The note would read better and be wrong just as often, which is worse than before, because a clumsy error is easier to notice. And without the fourth row it would never come out. For this agent the order is evaluation set, tools, retrieval, prompt, and only then the question whether some narrow, frequent step inside it has the properties listed for the hint tutor. The end of the next module returns to that question.</p>
+<p>The two cases differ in one respect that can be asked of any project: <em>would the model do it right if it had the right text in front of it and a clear instruction?</em> If yes, and it does not have the text, the problem is the text. If it has everything and still falls back into its habit, changing the weights is a reasonable thing to try.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Write four things before training: the rubric, the untouched item sets, the scores of the cheap baselines, the decision rule.</li>
+<li>A hint passes when it is correct, useful and does not reveal the answer, all three together. An average would reward vague replies.</li>
+<li>Four sets, split by question family before variants are written: training, dev (about 100 items, for all choices), judge calibration (hand labels), test (about 100 families with 2 items each, opened once).</li>
+<li>One system prompt for training and use, one fixed set of decoding settings, and a reply without an end counts as a failure.</li>
+<li>Baselines: the small model untouched, with a good prompt, with a leak filter that draws again, and a strong model. The filter leaves a leak share of $\ell(1-r)/A$ for $1/A$ calls when draws fail by luck. It does little on items that fail nearly every time.</li>
+<li>Break-even is $N^\star=F/(c_s-c_t)$. With short replies and low volume it is far away. Against a baseline that costs the same per call, only a gain in quality can justify training.</li>
+<li>With 100 families of 2, 30% discordant items and family correlation 0.3, the smallest gain found with 80% power is about 12 points.</li>
+<li>Rule: adopt if the 95% interval of the gain over prompt + filter lies above 0, the 90% interval of the difference to the strong model lies above −10 points, and the volume exceeds break-even. One candidate, one opening.</li>
+<li>For a research agent that lacks the right text, tools or tests, fix those first. Training changes habits, not the contents of the context.</li>
+</ul>

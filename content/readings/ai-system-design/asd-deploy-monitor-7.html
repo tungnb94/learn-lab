@@ -1,0 +1,182 @@
+<p>This lesson covers the second half of chapter 19 of Kästner's <a href="https://mlip-cmu.github.io/book/19-testing-and-experimenting-in-production.html"><em>Machine Learning in Production</em></a> (experiments in production and doing them responsibly). It adds Kohavi et al. (2012), <a href="https://exp-platform.com/puzzling-outcomes/"><em>Trustworthy Online Controlled Experiments: Five Puzzling Outcomes Explained</em></a>, Johari, Pekelis &amp; Walsh (2015), <a href="https://arxiv.org/abs/1512.04922"><em>Always Valid Inference</em></a>, Chapelle et al. (2012), <a href="https://www.cs.cornell.edu/people/tj/publications/chapelle_etal_12a.pdf"><em>Large-Scale Validation and Analysis of Interleaved Search Evaluation</em></a>, and the chapter on <a href="https://sre.google/workbook/canarying-releases/">canarying releases</a> in Google's SRE Workbook. The derivations and the examples about the course provider are ours, and its data are invented.</p>
+
+<h3>One question per method</h3>
+<p>Offline tests passed. The new version should now meet real students, and there are at least six ways to arrange the meeting. They are often listed as alternatives. They are answers to different questions.</p>
+<table>
+<thead><tr><th>Method</th><th>What happens</th><th>Question it answers</th><th>What it cannot answer</th></tr></thead>
+<tbody>
+<tr><td>Shadow release</td><td>The new version also runs on live input; its output is stored, not shown</td><td>Does it run, how fast, at what cost, how often does it differ?</td><td>How anybody reacts</td></tr>
+<tr><td>Blue/green</td><td>Both versions are deployed; a switch moves everybody at once</td><td>None by itself: it makes the change, and the return, immediate</td><td>Whether the change is good</td></tr>
+<tr><td>Canary release</td><td>A few users get the new version, then more; automatic return if health measures fall</td><td>Is something badly broken?</td><td>Small effects</td></tr>
+<tr><td>A/B experiment</td><td>Users are assigned at random and compared over a planned time</td><td>What is the causal effect on the outcome?</td><td>Effects smaller than its size allows</td></tr>
+<tr><td>Interleaving</td><td>One user sees a mix of two rankings</td><td>Which ranking do users prefer?</td><td>Whether they learn more</td></tr>
+<tr><td>Chaos experiment</td><td>A fault is injected on purpose</td><td>Do the safeguards work, and would we notice?</td><td>Anything about quality</td></tr>
+</tbody>
+</table>
+<p>The sequence for a risky change follows from the table: offline gate, shadow, canary, A/B if the effect matters and can be detected, then everybody. A small change to a small system can skip steps. It should skip them knowingly.</p>
+
+<h3>The switch: feature flags and stable assignment</h3>
+<p>All of these methods rest on separating <strong>deployment</strong> (the code is on the server) from <strong>release</strong> (a user meets it). The usual tool is a <strong>feature flag</strong>: a condition in the code, evaluated per user, that selects the version. The word clashes with the provider's at-risk flag, so this lesson calls it a <em>switch</em> from here on.</p>
+<pre><code>def variant(student_id, experiment, share_new):
+    h = sha256(f"{experiment}:{student_id}".encode()).hexdigest()
+    return "new" if int(h, 16) % 10_000 &lt; share_new * 10_000 else "old"
+
+v = variant(s.id, "assistant-2026-12-a", 0.10)
+log(request_id, s.id, experiment="assistant-2026-12-a", variant=v, release=RELEASES[v])
+</code></pre>
+<p>Four properties of these lines matter.</p>
+<ul>
+<li><strong>Stable.</strong> The same student always gets the same version. Nothing is stored, the hash repeats the answer.</li>
+<li><strong>Monotone.</strong> Raising the share from 10% to 50% keeps the first 10% in the new group. Nobody goes back and forth.</li>
+<li><strong>Different for each experiment.</strong> The experiment's name is part of the hashed text. Without it, the same students would be the first 10% in every experiment. Kohavi et al. describe effects of an experiment that remained in its users for weeks after it ended, in one case after a serious bug for more than three months. If the same groups are used again, the next experiment starts with unequal groups. A fresh hash per experiment mixes the leftovers evenly.</li>
+<li><strong>Logged.</strong> The variant is stored with each request. Joining it later from memory of who was where is a common source of wrong results.</li>
+</ul>
+<p>Switches are also debt. Each one doubles the number of configurations that can occur. Give each an owner and a removal date.</p>
+<p>Before you read any effect, check the assignment itself. If 2,000 students were to be split evenly and the log shows 1,080 and 920, then $z=(1080-1000)/\sqrt{2000/4}=3.58$, which chance produces about 3 times in 10,000. Something loses students from one group: a crash, a redirect, a filter in the analysis. The comparison is invalid until the cause is found, however pleasing the effect.</p>
+
+<h3>Shadow and canary: looking for damage</h3>
+<p>A shadow run costs a second computation per request. For the assistant this doubles the token bill while it runs, so run it on a sample. It has one blind spot that is specific to conversations: the student's second question reacts to the <em>old</em> version's first answer, so only first turns are compared fairly. For the at-risk flag a shadow run is cheap and very informative. It shows which names would be added and removed.</p>
+<p>A canary limits exposure while you look for serious failures. The SRE Workbook gives three rules that are worth keeping. Compare the canary with a control group <em>at the same time</em>, not with last week, because time is one of the biggest causes of change. Report the measures separately for canary and control, because a 20% error rate on 5% of the traffic is only 1% in the total and looks like noise. Begin with few users and unmistakable measures, such as failed requests, and go on to subtler measures with more users.</p>
+<div class="ex"><p><strong>How large must the canary be?</strong> Normally 1% of requests to the assistant fail. You want to catch a rise to 5%. After 200 canary requests, return to the old version if 7 or more have failed. Then (binomial distribution)</p>
+<ul>
+<li>false alarm at 1%: $\Pr(X\ge7)=0.4\%$,</li>
+<li>detection at 5%: $\Pr(X\ge7)=88\%$.</li>
+</ul>
+<p>With 2,000 requests a day and a 10% canary, 200 requests are one day. A rise from 1% to 1.5% cannot be seen this way. A canary is a smoke detector and not a measuring instrument.</p></div>
+<p>Blue/green is preferable when two versions must not exist side by side, for example when a new release writes a different format to the database. Everybody is then exposed at once, and what protects them is a return switch that has been tried.</p>
+
+<h3>A/B experiments: choose the outcome first</h3>
+<p>In an A/B experiment random assignment makes the groups alike in everything except the version, so a difference beyond chance is caused by the version. The hard part is to say in advance which difference counts.</p>
+<p>Kohavi et al. open with a warning from Bing. A bug made the search results much worse. In the experiment, distinct queries per user rose by over 10% and revenue per user by over 30%. Users searched more because they did not find things, and clicked on ads because the results were bad. An automatic rule "ship if queries and revenue rise" would have shipped the bug.</p>
+<p>The provider's assistant has the same trap. "Questions per student" rises when answers are good and also when they are incomplete. The number of thumbs-up rises when the assistant agrees with students. So define one <strong>primary outcome</strong> that is close to the purpose, for instance the share of students who solve a new exercise on the same topic one week later without help. Add a few <strong>guardrails</strong> that must not get worse, such as audited error rate, latency, cost, and use of the assistant shortly before a deadline. Decide on the primary. The guardrails can only veto.</p>
+
+<h3>How many students</h3>
+<div class="thm"><p><strong>Theorem (sample size for two proportions).</strong> Let the two groups have $n$ independent students each, with success probabilities $p_1$ and $p_2=p_1+\delta$, $\delta\gt0$. The two-sided test that compares the difference of the observed shares, divided by its standard error, with $z_{1-\alpha/2}$ has power about $1-\beta$ when</p>
+$$n=\frac{(z_{1-\alpha/2}+z_{1-\beta})^2\,\big[p_1(1-p_1)+p_2(1-p_2)\big]}{\delta^2}.$$
+</div>
+<p><em>Proof.</em> The difference $D$ of the shares has mean $\delta$ and variance $s^2=[p_1(1-p_1)+p_2(1-p_2)]/n$, and for large $n$ it is close to normal. The estimated standard error is close to $s$. The test rejects in favor of the new version if $D/s\gt z_{1-\alpha/2}$. Since $D/s$ is approximately normal with mean $\delta/s$ and variance 1, this has probability $1-\Phi(z_{1-\alpha/2}-\delta/s)$. (The chance of rejecting in the wrong direction is negligible at useful sizes.) It equals $1-\beta$ when $\delta/s=z_{1-\alpha/2}+z_{1-\beta}$. Solve for $n$. $\blacksquare$</p>
+<p>With $\alpha=5\%$ and power 80% the first factor is $(1.960+0.842)^2=7.85$. Halving the effect you want to see multiplies the number of students by four.</p>
+<div class="ex"><p><strong>What the provider can and cannot see.</strong> Currently 60% solve the later exercise.</p>
+<ul>
+<li>A lift to 63% needs $7.85\cdot(0.24+0.2331)/0.0009\approx4{,}126$ students per group. The provider does not have them.</li>
+<li>A lift to 70% needs $7.85\cdot(0.24+0.21)/0.01\approx353$ per group.</li>
+<li>With 1,000 per group the smallest lift with 80% power is 6.0 points.</li>
+</ul></div>
+<p>This is the main difference between a small provider and the companies in the literature. Kästner reports that companies with millions of users detect tiny effects and run hundreds of experiments in parallel. With a few thousand students, only large effects are visible. What follows from that is not "test anyway and see". An experiment with 20% power misses four real improvements out of five, and the ones it does find look larger than they are, because only an exaggerated estimate crosses the line. Better options:</p>
+<ul>
+<li><strong>Test bigger changes.</strong> A new teaching strategy, not a new wording.</li>
+<li><strong>Use an outcome closer to the change.</strong> The audited error rate reacts more than the exam does.</li>
+<li><strong>Use what you know about each student.</strong> Let $X$ be a measure from before the experiment, such as last month's exercise score, and compare $Y-bX$ instead of $Y$. Assignment is random, so $X$ has the same mean in both groups and the effect is unchanged. The variance $\operatorname{Var}(Y)-2b\operatorname{Cov}(X,Y)+b^2\operatorname{Var}(X)$ is smallest at $b=\operatorname{Cov}(X,Y)/\operatorname{Var}(X)$, where it equals $(1-r^2)\operatorname{Var}(Y)$ with $r$ the correlation. With $r=0.7$ half of the students are enough. This is hedging out a known factor.</li>
+<li><strong>Do not run an A/B test.</strong> Ship on the offline comparison and a canary, and say that the effect on learning is unknown.</li>
+</ul>
+
+<h3>Students come in classes</h3>
+<p>The theorem assumed independent students. Suppose instead that whole classes are assigned, because classmates talk or because one tutor serves a class. Students of one class share a teacher and a timetable, so their outcomes are alike.</p>
+<div class="thm"><p><strong>Theorem (design effect).</strong> Let a group consist of $k$ independent classes of $m$ students, $n=km$. Let every outcome have variance $\sigma^2$, and let two students of the same class have correlation $\rho$. Then the variance of the group mean is</p>
+$$\operatorname{Var}(\bar Y)=\frac{\sigma^2}{n}\,\big[1+(m-1)\rho\big].$$
+</div>
+<p><em>Proof.</em> The sum over one class has variance $m\sigma^2+m(m-1)\rho\sigma^2=m\sigma^2[1+(m-1)\rho]$: $m$ variances and $m(m-1)$ ordered pairs with covariance $\rho\sigma^2$. The $k$ class sums are independent, so the total has variance $km\sigma^2[1+(m-1)\rho]$. Divide by $n^2=(km)^2$. $\blacksquare$</p>
+<p>The factor $1+(m-1)\rho$ is the <strong>design effect</strong>. You need that many times more students for the same precision.</p>
+<div class="ex"><p><strong>Classes of 25 with $\rho=0.1$.</strong> The design effect is $1+24\cdot0.1=3.4$.</p>
+<ul>
+<li>The lift from 60% to 70% needs $353\cdot3.4\approx1{,}201$ students, about 48 classes per group instead of 353 students.</li>
+<li>The lift to 63% needs about 14,030 students, 561 classes per group.</li>
+<li>With 1,000 students (40 classes) per group the smallest detectable lift is not 6.0 but 10.9 points.</li>
+<li>Assigning classes and then analyzing as if students were independent uses a standard error that is $\sqrt{3.4}=1.84$ times too small. A nominal 5% test then rejects a true null hypothesis in 29% of cases.</li>
+</ul></div>
+<p>Three remarks. More students per class help little: with $\rho$ fixed the variance never falls below $\rho\sigma^2/k$, so the number of classes is what counts. With unequal classes replace $m$ by $\sum_jm_j^2/\sum_jm_j$, which is larger than the average size: classes of 10, 20, 30 and 40 count as size 30, not 25. And the simplest correct analysis is to compute one number per class and compare the class numbers with a t-test.</p>
+<p>The same formula covers a frequent mistake with the assistant. If students are assigned but <em>answers</em> are counted, a student with 30 answers is a "class" of 30. The unit of analysis has to be the unit of assignment, or the design effect has to be included.</p>
+<!--fig asd-deploy-monitor-7-lift-->
+
+<h3>When the groups touch each other</h3>
+<p>The A/B logic contains a silent assumption: what happens to one student does not depend on the version another student gets. When it fails, the experiment has <strong>interference</strong>, and it can give a precise answer to the wrong question.</p>
+<div class="ex"><p><strong>One tutor, twenty students.</strong> A tutor has 20 hours a week for 20 students. The pass probability grows with help, by 8 points per weekly hour in this range. A new alert shows the tutor which students need attention. It is switched on for a random half.</p>
+<ul>
+<li>The tutor follows the alerts. The 10 students with alerts now get 1.5 hours each. The hours come from somewhere: the other 10 get 0.5.</li>
+<li>The experiment measures $8\cdot(1.5-0.5)=8$ points in favor of the alert, and with enough tutors the result is significant.</li>
+<li>Then the alert is released to all. The tutor still has 20 hours, and everybody is back at 1 hour on average. The gain from additional hours is zero.</li>
+</ul>
+<p>The measured 8 points were a transfer from one half of the class to the other. (If the alerts direct hours to the students for whom they do most good, a real gain remains. The experiment does not isolate it.)</p></div>
+<!--fig asd-deploy-monitor-7-shared-->
+<p>Interference can also hide an effect. If students with the better assistant send its answers to friends in the control group, both groups improve and the difference shrinks.</p>
+<p>The remedy is to assign the unit inside which the contact takes place: whole tutors with all their students, or whole classes. Each tutor then works under one regime, as after a full release. The price is the design effect, and with ten tutors the price is that no moderate effect can be shown. It is better to know this beforehand. Shared resources other than tutors behave the same way: a rate limit of the hosted model that both versions use, or a common retrieval cache.</p>
+
+<h3>Looking early, and stopping</h3>
+<p>The provider's dashboard shows the current difference every morning. Suppose somebody checks after each of ten equal portions of data and stops at the first $|z|\gt1.96$. With no real effect at all, this declares a winner in about 19% of experiments (our simulation), not 5%. Each look is another chance for a random walk to cross the line.</p>
+<p>Johari, Pekelis and Walsh treat this as a fact about users and not as a fault: people will look, so the inference should allow it. An <strong>always valid</strong> p-value is a sequence $p_n$ for which $\Pr(p_T\le s)\le s$ under the null hypothesis for <em>every</em> stopping time $T$. You may look daily and stop when you like. The price is a wider interval than a fixed-size test would give at the same moment. The construction, by betting against the null hypothesis, is the subject of <a href="#/m/hds-mult/learn/3">E-values and optional continuation</a>.</p>
+<p>For a small team a simple policy is enough. Fix the size and the end date. Before that date, look only at the guardrails and stop only for harm, by a rule written down in advance. Analyze the primary outcome once.</p>
+<p>Run for whole weeks. Students behave differently on Sundays, and Kohavi et al. take a week as the minimum. They also warn about reading the first days: the cumulative effect is very noisy at the start and then settles, which looks like a trend. Feature owners explained such "trends" with users getting used to the change, when mostly there was nothing to explain. Real novelty effects exist, so for the assistant compare the later weeks separately if the experiment is long enough.</p>
+
+<h3>Interleaving and bandits</h3>
+<p>For the question recommender there is a more sensitive design. In <strong>team-draft interleaving</strong> two rankings A and B choose items in turns, like captains choosing teams. In each round a coin decides who picks first, and each picks its best item that is not yet taken. The user sees one list, and each click is credited to the ranking that picked the item.</p>
+<div class="ex"><p><strong>One list.</strong> A ranks exercises $a,b,c,d$ and B ranks $b,e,a,f$. Round 1, B first: B takes $b$, A takes $a$. Round 2, A first: A takes $c$ ($a$ and $b$ are gone), B takes $e$. The student sees $b,a,c,e$ and opens $e$: one point for B. If over many sessions 90 have a winner and B wins 60 of them, the sign test gives $p=0.002$.</p></div>
+<p>The gain comes from the comparison inside one person: differences between students cancel. Chapelle et al. find on two commercial search engines and a scientific archive that interleaving needs far less data than absolute click measures, and that its verdicts generally agree with expert judgments of relevance. On the Yahoo! data, five of six comparisons needed between about 18 and 380 times fewer queries than the best absolute measure (clicks on the first result), and the sixth needed somewhat more. Many of the absolute click measures did not agree with either. Two limits remain. It works only for rankings, and it measures which exercise a student <em>opens</em>. Students may well open the easier one. For learning you still need an A/B experiment on a later outcome.</p>
+<p>A <strong>bandit</strong> changes the shares during the test in favor of the version that seems better, to lose less while learning. <a href="#/m/rlt-bandit/learn/0">Regret and the UCB algorithm</a> gives the theory. It suits the recommender, with feedback in seconds and little at stake per decision. It does not suit the at-risk flag: the outcome comes after a term, when all decisions have been made. It also makes the later estimate of the effect harder, because the shares depended on earlier results.</p>
+
+<h3>Breaking things on purpose</h3>
+<p><strong>Chaos engineering</strong> began with servers switched off deliberately to see whether the service survives. Chapter 19 extends the idea to models: would we notice if a stale model had been released? For the provider, three drills are worth an hour each term, in a quiet week and announced to the staff:</p>
+<ul>
+<li>The hosted model returns errors for ten minutes, for internal users only. Does the fallback appear, does the alert reach a person?</li>
+<li>The weekly flag job delivers last week's file again. Does the freshness check stop it before tutors see it?</li>
+<li>The switch is set back to the previous release. How long until the last student is on it?</li>
+</ul>
+<p>State the expected result before the drill. A drill without an expectation cannot fail and teaches little. The rule for all of them is to keep the <strong>blast radius</strong> small: few users, short, and with a way to stop at once.</p>
+
+<h3>Experimenting on students</h3>
+<p>These are experiments on people, many of them under pressure, some perhaps minors. The book notes that companies seldom ask for consent and that no oversight comparable to research ethics in academia exists. It suggests using the principles of research ethics anyway: respect for persons, beneficence (do good, avoid harm) and justice. For the provider this becomes a list of questions with answers.</p>
+<ul>
+<li><strong>Is the benefit really uncertain?</strong> If you are already convinced that tutor calls help, withholding them to measure the size is hard to defend. Compare with ordinary support, never with nothing.</li>
+<li><strong>Is help scarce anyway?</strong> If tutors can call 200 of 260 flagged students, somebody goes without. For students with similar risk a lottery is at least as fair as an arbitrary choice, and it yields the untreated holdout that <a href="#/m/asd-deploy-monitor/learn/9">Measuring quality in production</a> needs.</li>
+<li><strong>Can everyone get it in the end?</strong> In a stepped rollout, classes start at randomly chosen dates. All of them are treated by the end, and the later ones serve as controls until then.</li>
+<li><strong>What do students know?</strong> Say in plain words that the provider compares versions of its tools, what is recorded, and how to opt out. If students are minors or belong to a school, ask the school and check the law first.</li>
+<li><strong>Who can stop it?</strong> Name a person outside the project, and the harm that triggers a stop.</li>
+<li><strong>Does the measure exploit weakness?</strong> A test that rewards minutes of use will select whatever keeps students in the app at midnight. Include an outcome that students themselves would choose.</li>
+</ul>
+<p>Two kinds of experiments should not take place: anything that starts in the last days before an exam, and anything in which one group receives knowingly wrong content.</p>
+
+<h3>A rollout plan</h3>
+<p>The design exercise. The provider wants to release a new version of the assistant that asks a guiding question before it gives a solution. 2,000 active students in 80 classes of 25; 2,000 requests a day. Exam in ten weeks. Which steps, and with what stop rules?</p>
+<table>
+<thead><tr><th>Step</th><th>Who</th><th>Pass if</th><th>Go back if</th></tr></thead>
+<tbody>
+<tr><td>Offline gate, week 1</td><td>Nobody</td><td>Regression set passed; a tutor reads 50 dialogues</td><td>—</td></tr>
+<tr><td>Shadow, 3 days</td><td>20% of first questions</td><td>Latency and cost within the service level; no format errors</td><td>—</td></tr>
+<tr><td>Staff, 2 days</td><td>Tutors and team</td><td>No blocking problem</td><td>Any wrong solution presented as correct</td></tr>
+<tr><td>Canary, 3 days</td><td>10% of classes (8)</td><td>Fewer than 7 failures in each 200 requests; reports not doubled against control</td><td>7 failures in 200, or a serious audited error: automatic</td></tr>
+<tr><td>A/B, weeks 3–6</td><td>40 classes against 40, assigned by class</td><td>Primary: later exercise solved without help. Guardrails: audited errors, students who stop using the assistant</td><td>Only for harm, by a rule fixed in advance</td></tr>
+<tr><td>Decision, week 7</td><td></td><td>See below</td><td></td></tr>
+<tr><td>All students, week 7; freeze from week 9</td><td>Everyone</td><td>Drill of the return switch done</td><td>Return in one step</td></tr>
+</tbody>
+</table>
+<p><strong>Why by class.</strong> Classmates compare answers, and a version that withholds the solution is easily avoided by asking a friend who has the other one. Assigning students would hide the effect.</p>
+<p><strong>What the experiment can show.</strong> With 40 classes per group and $\rho=0.1$, only a lift of about 11 points. That is a lot to hope for. The team has three honest choices: adjust for last month's scores (if the correlation of class averages is 0.7, the detectable lift falls to about $10.9\cdot\sqrt{0.51}\approx7.8$ points); take an outcome that reacts more strongly; or accept the experiment as a check for serious harm and say so. The plan writes down the choice before week 3.</p>
+<p><strong>Decision rule.</strong> Release if the interval for the primary outcome lies above zero and no guardrail is violated. If the interval contains zero, the result is "not shown". Then decide on cost and on the tutors' judgment, and record that the learning effect is unknown. If the interval excludes everything above $+3$ points, the added complexity is not worth it: return to the old version. An interval that contains zero is not evidence that the versions are equal.</p>
+
+<h3>For the design document</h3>
+<p>Add the rollout policy: which changes need which steps, who may start and stop, and one filled experiment card. The provider's card for the guiding question:</p>
+<pre><code>Question        Does a guiding question before the solution improve learning?
+Unit            class (80 classes of about 25); hash of experiment name + class id
+Primary         share solving a new exercise on the topic after 7 days, no help
+Guardrails      audited error rate; share of students leaving the assistant; latency; cost
+Size            40 vs 40 classes, 4 full weeks; detectable lift about 8 points after
+                adjustment (assumed rho 0.1, r 0.7: replace by last term's values)
+Looks           guardrails daily; primary once, on the fixed end date
+Stop for harm   8 or more points worse at the mid-point check, or a serious error
+Ethics          both versions are full support; students informed; opt-out goes to old version;
+                stop authority: head tutor
+Decision        ship / not shown / not worth it, by the rule above, whatever the result
+Cleanup         switch removed two weeks after the decision
+</code></pre>
+<p>And the policy line: "Prompt wording: offline gate and canary. Teaching behavior or model change: the full sequence. Who gets tutor help: the full sequence plus review by someone outside the project. No start in the ten days before an exam."</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Shadow tells whether it runs, canary whether it is broken, A/B what it causes, interleaving which ranking is preferred, chaos drills whether the safeguards work. Blue/green is only a switch.</li>
+<li>Assign by a hash of experiment name and unit, log the variant, and check the group sizes before reading effects.</li>
+<li>Fix one primary outcome close to the purpose. Engagement can rise because the product got worse.</li>
+<li>Per group you need $(z_{1-\alpha/2}+z_{1-\beta})^2[p_1(1-p_1)+p_2(1-p_2)]/\delta^2$ independent students. From 60% to 63% that is 4,126.</li>
+<li>Assigning classes of size $m$ multiplies this by $1+(m-1)\rho$. Count classes, not students.</li>
+<li>If the groups share a tutor, the measured gain may be a transfer. Assign the unit that shares the resource.</li>
+<li>Ten looks turn a 5% test into a 19% one. Fix the end, or use an always valid method.</li>
+<li>Compare with ordinary support, prefer lotteries where help is scarce, tell students, and name who can stop the experiment.</li>
+</ul>

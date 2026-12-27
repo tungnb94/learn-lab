@@ -1,0 +1,169 @@
+<p>This lesson draws on Lambert, <em>Reinforcement Learning from Human Feedback</em> (<a href="https://arxiv.org/abs/2504.12501">arXiv 2504.12501v7</a>), chapter 5 on reward models and chapter 11 on preference data, and on Ouyang et al. (2022), the InstructGPT paper (<a href="https://arxiv.org/abs/2203.02155">arXiv 2203.02155</a>), sections 3.4, 3.5 and 4.1 and Appendix C.2. The book states the model and its loss. The results on what the data identify, on convexity, on separable pairs and on the accuracy ceiling are standard facts about logistic models, proved here because the later lessons use them. Library details are from the TRL 1.20.0 documentation. Results marked "Our own run" were computed for this lesson.</p>
+
+<h3>Why comparisons</h3>
+<p>Supervised fine-tuning needs replies worth copying. It says "write this", never "not that", and it treats every token of every example as equally right. For a tutor that gives hints this leaves two gaps. There is no way to show the model a reply it tends to write and say that it is bad. And there is no way to say that one acceptable hint is better than another acceptable hint.</p>
+<p>A comparison does both. For a prompt $x$ take two replies, let someone choose, and store the pair as $(x,y_w,y_l)$: the winner $y_w$ and the loser $y_l$. Judging which of two replies is better is usually easier than writing a good one, and easier than giving each a grade on a scale that stays the same from Monday to Friday. The price is that a comparison is relative. The winner is only better than the other reply shown. Both may be poor.</p>
+<p>Comparisons are not yet something a model can be trained toward. We need a number $r(x,y)$ for each reply such that better replies have higher numbers. This lesson is about the step from choices to that number: which model is assumed, what the choices determine, and where the number stops meaning anything.</p>
+
+<h3>The Bradley–Terry model (RLHF book §5.1)</h3>
+<p>Write $\sigma(t)=\frac1{1+e^{-t}}$ for the logistic function, and $y\succ y'$ for "$y$ is chosen over $y'$".</p>
+<div class="thm"><p><strong>Definition (Bradley–Terry).</strong> There is a function $r(x,y)$, the reward, such that for every prompt $x$ and replies $y,y'$</p>
+$$\Pr(y\succ y'\mid x)=\frac{e^{r(x,y)}}{e^{r(x,y)}+e^{r(x,y')}}=\sigma\big(r(x,y)-r(x,y')\big),\tag{1}$$
+<p>and different comparisons are independent.</p></div>
+<p>So the difference in rewards, the <em>gap</em> $\Delta=r(x,y)-r(x,y')$, is the log-odds of the choice: $\Delta=\log\frac{\Pr(y\succ y')}{\Pr(y'\succ y)}$. This gives the reward a unit that is easy to remember.</p>
+<div class="ex"><p><strong>What a gap means.</strong></p>
+<table><thead><tr><th>Gap $\Delta$</th><th>0</th><th>0.5</th><th>1</th><th>2</th><th>3</th><th>5</th></tr></thead>
+<tbody><tr><td>$\Pr(y\succ y')=\sigma(\Delta)$</td><td>50%</td><td>62%</td><td>73%</td><td>88%</td><td>95%</td><td>99.3%</td></tr></tbody></table>
+<p>A gap of 1 is $\sigma(1)=\frac1{1+e^{-1}}=\frac1{1.3679}=0.731$: the better reply wins 73 times in 100, or odds of $e\approx2.7$ to 1. If A leads B by 1 and B leads C by 1, then A leads C by 2 and wins 88% of the time. The odds multiply: $e\cdot e=e^2$.</p></div>
+<p><strong>Where the formula comes from.</strong> Suppose a judge feels a utility $U(y)=r(x,y)+G_y$ for each reply, with independent noise $G_y$, and picks the larger. If the noise has the Gumbel distribution, $\Pr(G\le t)=e^{-e^{-t}}$, then (1) follows. Put $a=r(x,y)$, $b=r(x,y')$. Given $G_y=t$, reply $y$ wins with probability $\exp(-e^{-(t+a-b)})$. Integrate against the density $e^{-t}e^{-e^{-t}}$ and substitute $u=e^{-t}$:</p>
+$$\Pr(y\succ y')=\int_0^\infty e^{-u}\,e^{-u\,e^{b-a}}\,du=\frac1{1+e^{b-a}}=\sigma(a-b).$$
+<p>Normal noise would give the probit curve instead, with nearly the same shape. The choice of the logistic curve is a convenience, not a finding about people.</p>
+<p><strong>What is really assumed.</strong> The strong part of (1) is that one number per reply is enough. It follows that preferences cannot go in circles, and that the odds of A against C are fixed by A against B and B against C. A reply that is clearer but less accurate can break this, when the winner depends on which weakness the opponent makes visible. The book's own words are that the form is a useful approximation and not a law. A test costs little: collect some triples, compare all three pairs, and see whether the third is predicted by the other two.</p>
+
+<h3>The loss</h3>
+<p>Let $r_\phi$ be a model with parameters $\phi$. Maximum likelihood under (1), over a data set $\mathcal D$ of pairs, means minimizing</p>
+$$\mathcal L(\phi)=-\frac1{|\mathcal D|}\sum_{(x,y_w,y_l)\in\mathcal D}\log\sigma\big(r_\phi(x,y_w)-r_\phi(x,y_l)\big)=\frac1{|\mathcal D|}\sum\ell(\Delta),\qquad\ell(\Delta)=\log(1+e^{-\Delta}).\tag{2}$$
+<p>This is logistic regression without an intercept, where the "features" of an example are the difference between two replies. There is no intercept because nothing distinguishes the two replies in advance: swapping them only changes the sign of $\Delta$. One derivative explains how training behaves:</p>
+$$\ell'(\Delta)=-\sigma(-\Delta)=-\big(1-\sigma(\Delta)\big).\tag{3}$$
+<p>The push on a pair equals the probability that the model gives to the wrong outcome. A pair the model finds obvious ($\Delta=5$) pushes with $0.007$. A pair it has the wrong way round ($\Delta=-5$) pushes with $0.993$. So late in training the pairs that move the model are the hard ones and the mislabeled ones.</p>
+<p>If the true probability that $y$ beats $y'$ is $p$, the expected loss of a gap $\Delta$ on this pair is $-p\log\sigma(\Delta)-(1-p)\log\sigma(-\Delta)$. Its derivative is $\sigma(\Delta)-p$, so the minimum is at $\sigma(\Delta)=p$, that is $\Delta=\log\frac p{1-p}$. The loss therefore does not ask for the largest possible gap. It asks for the gap that states the right uncertainty, and it can do this only because judges sometimes choose the other reply.</p>
+
+<h3>What the choices determine: rewards up to a shift per prompt</h3>
+<p>For one prompt, draw a graph whose nodes are the replies that were compared, with an edge between two replies if they were compared with each other.</p>
+<div class="thm"><p><strong>Result (identification).</strong> Suppose (1) holds and the choice probabilities of all compared pairs are known exactly.</p>
+<p>(a) If the graph of prompt $x$ is connected, $r(x,\cdot)$ is determined up to one additive constant $c(x)$.</p>
+<p>(b) For any function $c$ of the prompt alone, $r(x,y)$ and $r(x,y)+c(x)$ give the same probabilities for all comparisons.</p></div>
+<p><em>Proof.</em> (a) $\sigma$ is strictly increasing, so the probability of a compared pair determines its gap. Fix one reply $y_0$. A connected graph has a path from $y_0$ to any other reply $y$, and the sum of the gaps along it is $r(x,y)-r(x,y_0)$. So all rewards are known once $r(x,y_0)$ is. (b) A comparison is always between two replies to the same prompt, and $c(x)$ cancels in the gap. $\blacksquare$</p>
+<p>If the graph falls into several pieces, each piece has its own free constant. In particular, with a single pair per prompt, the usual case, the data fix exactly one number per prompt.</p>
+<p>The constant looks harmless and causes real mistakes.</p>
+<ul>
+<li><strong>Rewards of different prompts cannot be compared.</strong> $r(x,y)=3$ and $r(x',y')=1$ does not mean that the first is the better reply. The network does produce a number for both, because all prompts share its parameters. But that number is set by initialization and by how the network generalizes, not by any choice a judge made.</li>
+<li><strong>A fixed threshold is not justified.</strong> "Show the hint only if its reward exceeds 2" compares across prompts. So does keeping the best 500 of all scored prompt-reply pairs, one of the two selection rules shown in the book's chapter on rejection sampling (§9.1.2). Picking the best reply <em>per prompt</em> is safe.</li>
+<li><strong>Averages need a reference.</strong> "The mean reward rose from 0.4 to 1.1" is meaningful for the same prompts and the same reward model, since the constants cancel. Between two reward models it is not. InstructGPT shifts its reward so that the human demonstrations score 0 on average before reinforcement learning starts (§3.5). TRL can add a penalty that pulls rewards toward zero (<code>center_rewards_coefficient</code>). These choices fix a convention. They do not add information.</li>
+<li><strong>The policy is unaffected.</strong> The next lesson shows that adding $c(x)$ to the reward does not change which policy is optimal.</li>
+</ul>
+<p>The <em>scale</em>, in contrast, is not free in (1): doubling all gaps changes the probabilities. The scale measures how consistent the judges are. A reward model trained on careful judges has larger gaps than one trained on careless ones, for the same replies.</p>
+
+<h3>The loss is convex in the rewards</h3>
+<div class="thm"><p><strong>Result.</strong> $\ell(\Delta)=\log(1+e^{-\Delta})$ is strictly convex. Hence (2) is convex as a function of the table of rewards $\{r(x,y)\}$. If a minimum exists and the comparison graph of each prompt is connected, the minimizer is unique up to a shift per prompt.</p></div>
+<p><em>Proof.</em> From (3), $\ell''(\Delta)=\sigma(\Delta)(1-\sigma(\Delta))\gt0$. Each gap is a linear function of the table, and a convex function of a linear function is convex, as is a sum of such functions. Suppose two tables $r,r'$ both attain the minimum. Along the segment between them the loss is constant. If some compared pair had a different gap in the two tables, the corresponding term would be strictly convex along the segment and the sum could not be constant. So all gaps of compared pairs agree, and by the identification result the tables differ by a shift per prompt. $\blacksquare$</p>
+<p>The same holds for a linear reward $r(x,y)=w^\top\varphi(x,y)$ on fixed features. It does not hold in the parameters $\phi$ of a neural network, where the gap is not linear in $\phi$. The use of the result is different: difficulties such as the one in the next section are not caused by a bad optimizer, since they are already there in the best-behaved version of the problem.</p>
+<p>The second derivative is also the Fisher information of one comparison about its gap. It is $0.25$ at $\Delta=0$, $0.197$ at $1$ and $0.045$ at $3$. Close pairs carry the most information about the size of a gap.</p>
+<div class="ex"><p><strong>How well is a gap known?</strong> Two replies are compared 100 times by independent judges and one wins 73 times. The estimated gap is $\log\frac{0.73}{0.27}\approx1$. Its standard error is about $1/\sqrt{100\cdot0.73\cdot0.27}=0.23$, so a 95% interval is roughly $0.56$ to $1.44$, or win rates from 64% to 81%. In practice each pair is judged once or a few times. Single gaps are then hardly measured at all. What is learned comes from many pairs that share features, and it is only as good as the network's idea of what they share.</p></div>
+
+<h3>Separable pairs: when one side always wins</h3>
+<p>The loss (2) falls as the gap grows, for ever. Noise in the labels is what stops it. The next result says exactly when nothing does.</p>
+<div class="thm"><p><strong>Result (separable comparisons).</strong> Take a finite set of comparisons and rewards that can be chosen freely. Call the data <em>separable</em> if there is a direction $u$, a number $u(x,y)$ for each reply, with $u(x,y_w)\ge u(x,y_l)$ for every recorded choice and strict inequality for at least one.</p>
+<p>(a) If the data are separable, the likelihood has no finite maximizer.</p>
+<p>(b) If they are not separable, a finite maximizer exists.</p></div>
+<p><em>Proof.</em> (a) Take any table $r$ and move to $r+tu$ with $t\gt0$. The gap of each recorded choice changes by $t\,(u(x,y_w)-u(x,y_l))\ge0$. Since $\ell$ is strictly decreasing, no term increases and at least one decreases. So from every table there is a better one, and no table is the best.</p>
+<p>(b) Remove the shifts by considering tables with one fixed reply at reward 0 in each connected piece. Let $u\neq0$ be a direction in this space. It is not constant on some piece, so some compared pair has $u(x,y_w)\neq u(x,y_l)$. Because the data are not separable, some recorded choice then has $u(x,y_w)\lt u(x,y_l)$. Along $r+tu$ its gap tends to $-\infty$ and its loss to $+\infty$, while the other terms stay nonnegative. So the loss goes to infinity along every ray. The set where the loss is at most its value at $r=0$ is closed and convex, and it contains no ray. A closed convex set in $\mathbf R^m$ that contains no ray is bounded. A continuous function on a closed bounded set has a minimum there, and it is the global one. $\blacksquare$</p>
+<p>There is a way to see separability without algebra. The data are separable exactly when some connected piece can be split into two groups of replies such that <em>every</em> recorded choice between the groups was won by the same group. Given such a split, let $u$ be 1 on the winning group and 0 elsewhere. Conversely, given $u$, cut a piece on which some choice has a strict inequality at a level between its two values: every choice across the cut is won from above.</p>
+<div class="ex"><p><strong>The tutor's data are of this kind.</strong> The rubric says that a reply that reveals the answer always loses to a clean hint. Then the group "clean" beats the group "reveals" in every comparison, and the gap between them has no finite estimate. Three replies to one question: $G$ a good hint, $V$ a vague one, $L$ one that reveals the answer. Each pair is judged 10 times. $G$ beats $V$ 8 times. Both beat $L$ 10 times out of 10.</p>
+<p>Our own run: gradient descent on the summed loss with step $0.05$, starting from zero, no randomness.</p>
+<table><thead><tr><th>Step</th><th>100</th><th>1,000</th><th>10,000</th><th>100,000</th></tr></thead><tbody>
+<tr><td>$r(G)-r(V)$</td><td>1.360</td><td>1.384</td><td>1.386</td><td>1.386</td></tr>
+<tr><td>$r(V)-r(L)$</td><td>4.51</td><td>6.84</td><td>9.15</td><td>11.45</td></tr>
+</tbody></table>
+<p>The first gap converges to $\log\frac{0.8}{0.2}=1.386$, a fact about the judges. The second grows by about $\log10=2.30$ for each tenfold increase in steps. It is a fact about how long the program ran.</p></div>
+<!--fig agt-preference-1-separable-->
+<p><strong>Why the growth is logarithmic.</strong> For a single pair that is always won, gradient descent with a small step changes the gap at a rate proportional to $\sigma(-\Delta)\approx e^{-\Delta}$. The solution of $\dot\Delta=k\,e^{-\Delta}$ is $\Delta=\log(kt+C)$. The gap never stops, and it never explodes. In a run this shows as a training loss that keeps falling slowly while accuracy has long been at 100%.</p>
+<p>Four things give a finite answer, and each replaces the missing information with a decision of ours.</p>
+<ul>
+<li><strong>Stopping.</strong> InstructGPT trains its reward model for one epoch, and found it to be sensitive to the number of epochs (Appendix C.2). The book gives one epoch as the common practice (§5.3). The gap is then set by the learning rate and the size of the data set.</li>
+<li><strong>A penalty.</strong> With one pair, loss $\ell(\Delta)$ and penalty $\frac\lambda2(r_w^2+r_l^2)$, the solution is symmetric, $r_w=-r_l=\Delta/2$, and satisfies $\sigma(-\Delta)=\lambda\Delta/2$. For $\lambda=0.1$, $0.01$, $0.001$ the gap is $2.13$, $3.91$, $5.83$.</li>
+<li><strong>Label smoothing.</strong> Treat each label as wrong with probability $\varepsilon$. The target gap is $\log\frac{1-\varepsilon}\varepsilon$, which is $2.94$ for $\varepsilon=0.05$.</li>
+<li><strong>Real disagreement.</strong> In the example, suppose that $L$ had won once against $V$. No split of the three replies then has a clean winner and all gaps are finite: our run gives $r(V)-r(L)=2.43$.</li>
+</ul>
+<p>A margin does not help. The Llama 2 variant replaces $\Delta$ by $\Delta-m$, with $m$ larger when the judge's preference was stronger (book §5.4.1). It shifts the curve to the right by $m$, and the infimum is still at infinity.</p>
+<p>The conclusion for later: for "hint against leak", the size of the learned gap carries no information, only its sign does. Any method whose strength depends on that size inherits an arbitrary number. This returns with DPO in <a href="#/m/agt-preference/learn/2">the lesson on that method</a>, where the gap is made of the policy's own log-probabilities.</p>
+
+<h3>Annotator noise (Ouyang et al. 2022, §3.4 and §4.1)</h3>
+<p>People disagree. InstructGPT's training labelers agreed with each other 72.6 ± 1.5% of the time, and a held-out group of labelers 77.3 ± 1.3%. The reward models predicted the choices of labelers who had supplied training data with 72.4 ± 0.4% accuracy, and those of held-out labelers with 69.6 ± 0.9%. Is 72.4% poor? That depends on what is attainable, and the agreement rate gives bounds.</p>
+<div class="thm"><p><strong>Result (accuracy ceiling from agreement).</strong> For each pair, let $p$ be the probability that a random judge prefers its first reply, so $p$ varies from pair to pair, and let two judges choose independently given the pair. Let $A$ be their agreement rate over randomly drawn pairs, and write $\mathbb E$ for the average over pairs. The best possible accuracy $C$ of any predictor of a single choice satisfies</p>
+$$A\ \le\ C\ \le\ \tfrac12+\sqrt{\tfrac12\big(A-\tfrac12\big)}.$$</div>
+<p><em>Proof.</em> Put $\delta=|p-\frac12|$. Two judges agree with probability $p^2+(1-p)^2=\frac12+2\delta^2$, so $A=\frac12+2\,\mathbb E[\delta^2]$. The best prediction for a pair is the more likely choice, right with probability $\frac12+\delta$, so $C=\frac12+\mathbb E[\delta]$. Since $0\le\delta\le\frac12$ we have $\delta\ge2\delta^2$, hence $C\ge\frac12+2\,\mathbb E[\delta^2]=A$. By Jensen's inequality $\mathbb E[\delta]\le\sqrt{\mathbb E[\delta^2]}=\sqrt{(A-\frac12)/2}$. $\blacksquare$</p>
+<p>With $A=0.726$ the ceiling lies between $72.6\%$ and $83.6\%$. The upper end is reached when every pair is equally hard, each with a gap of $1.63$. The lower end is reached when each pair is either unanimous or a coin flip. If the pairs behind the two published numbers are comparable, 72.4% is close to the lower end, and no amount of training would lead to 95%. For your own judge, measure agreement before deciding that the reward model is bad. How to do this, and why raw agreement should be corrected for chance, is in <a href="#/m/agt-evaluation/learn/2">the lesson on LLM judges</a>.</p>
+<h4>Random errors shrink gaps</h4>
+<p>Let a judge's choice be recorded wrongly with probability $\rho$. The recorded choice follows $(1-\rho)\sigma(\Delta)+\rho\,\sigma(-\Delta)$. For $\rho=0.1$, true gaps of $1,2,3,5$ are fitted as $0.78$, $1.42$, $1.83$, $2.14$, and no gap can exceed $\log\frac{0.9}{0.1}=2.20$. The order of replies is kept, but the scale is compressed at the top. More pairs do not undo this. They make the wrong gap more precise.</p>
+<h4>Disagreement between groups disappears in the average</h4>
+<p>Suppose 60% of judges strongly prefer short hints, with a gap of 4, and 40% as strongly prefer long ones. The short hint wins with probability $0.6\,\sigma(4)+0.4\,\sigma(-4)=0.596$. The fitted gap is $0.39$, a mild preference for short hints that <em>no</em> judge has. A reward model trained on the pool does not report the conflict. It has to be found by comparing judges on the same pairs.</p>
+<h4>Bias is not noise</h4>
+<p>If judges tend to choose the longer reply, or the first one shown, the errors point in one direction and are learned as part of the reward. The book lists prefix bias, flattery of the user, length and formatting among the known cases (§11.3). Showing the replies in random order turns a position bias into noise. Nothing in the data collection removes a preference for length, except pairs in which length cannot help: pairs of equal length, and pairs where the shorter reply is the better one.</p>
+
+<h3>From language model to reward model (RLHF book §5.2–5.3)</h3>
+<p>A reward model is a language model whose last layer, which maps the final hidden state to scores for the vocabulary, is replaced by a linear map to one number. The prompt and the reply go in together. The reward is read at the last real token of the sequence, normally the end-of-sequence token, since only there has the network seen the whole reply. Each pair needs two forward passes, one for $(x,y_w)$ and one for $(x,y_l)$, with the same weights.</p>
+<p>InstructGPT starts from a 6-billion-parameter model. Its labelers rank between 4 and 9 replies per prompt, and a ranking of $K$ replies gives $\binom K2$ pairs. The authors saw that shuffling these pairs into one list led to overfitting within a single pass, because each reply then appears in $K-1$ separate gradient steps. They put all pairs of a prompt into one batch, which also needs only $K$ forward passes instead of $K(K-1)$. The general point holds at any size: 36 pairs from one ranking of 9 replies are not 36 independent observations.</p>
+<p>In TRL the whole thing is short. The fragment follows the 1.20.0 documentation. <strong>It has not been run on the target card.</strong> The project does not depend on it, since the next two lessons get by with a judge and with DPO. It is here because each line corresponds to something above.</p>
+<pre>from datasets import load_dataset
+from peft import LoraConfig
+from trl import RewardConfig, RewardTrainer
+
+data = load_dataset("json", data_files={"train": "pairs_train.jsonl",
+                                        "dev":   "pairs_dev.jsonl"})
+trainer = RewardTrainer(
+    model="Qwen/Qwen3-0.6B",
+    args=RewardConfig(output_dir="rm", num_train_epochs=1, max_length=1024,
+                      eval_strategy="steps", eval_steps=25),
+    train_dataset=data["train"], eval_dataset=data["dev"],
+    peft_config=LoraConfig(modules_to_save=["score"]),
+)
+trainer.train()</pre>
+<ul>
+<li><strong>The data.</strong> Each line has <code>prompt</code>, <code>chosen</code> and <code>rejected</code>. In the conversational format the trainer applies the chat template itself. If the policy later uses another template, the reward model scores texts of a kind it has never seen.</li>
+<li><strong><code>num_train_epochs=1</code>.</strong> The default is 3. With separable pairs, additional epochs mainly inflate gaps.</li>
+<li><strong><code>max_length=1024</code>.</strong> According to the documentation this trainer <em>drops</em> a pair if either text is longer. If replies that reveal the answer are the long ones, exactly those pairs vanish without an error. Count the pairs before and after.</li>
+<li><strong><code>modules_to_save=["score"]</code>.</strong> The score layer is new and starts from random numbers. Without this setting the adapter could train around a random head that is neither learned nor saved with it.</li>
+<li><strong>What is logged.</strong> <code>accuracy</code>, the share of pairs with a positive gap, and <code>margin</code>, the mean gap. Accuracy flat with margin rising is the signature of separable data.</li>
+</ul>
+<h4>Checking it</h4>
+<p>Accuracy on held-out pairs is the first number, with the split made by question family, since two variants of one question are nearly the same example. It hides the two things that matter most. First, it averages over kinds of pairs: 95% on leaks and 55% on "useful against vague" can average to a comfortable 80%. Report it per kind. Second, it is measured on replies like those in the training set, and the reward model will be used to <em>select</em> replies, which is a search for the places where it is wrong. That is the subject of <a href="#/m/agt-preference/learn/1">the next lesson</a>.</p>
+
+<h3>Other models that are called reward models (RLHF book §5.5–5.8)</h3>
+<table><thead><tr><th></th><th>Data</th><th>Output</th><th>Free constant?</th></tr></thead><tbody>
+<tr><td>Preference model (this lesson)</td><td>pairs</td><td>one number per reply; only gaps have meaning</td><td>yes, one per prompt</td></tr>
+<tr><td>Outcome model</td><td>single replies, right or wrong</td><td>probability of being correct, in the book's version at each token</td><td>no</td></tr>
+<tr><td>Process model</td><td>single steps, labeled</td><td>a label for each reasoning step</td><td>no</td></tr>
+<tr><td>LLM as judge</td><td>none, or a few for calibration</td><td>a verdict written by a prompted model</td><td>depends on the question asked</td></tr>
+</tbody></table>
+<p>The last column decides what may be done with the number. A calibrated probability of being correct can be compared across prompts and can carry a threshold. A preference reward cannot. Outcome and process models are treated in <a href="#/m/agt-self-improving/learn/1">the lesson on verifiers</a>. The TRL page calls its pairwise trainer an "outcome-supervised" one, so the name on a tool is not a guide. Look at the loss.</p>
+<p>For ranked lists of $K$ replies there is an extension, the Plackett–Luce model: the best reply is chosen from all $K$ with probability proportional to $e^{r}$, then the second from the remaining ones, and so on. For $K=2$ it is (1). Everything proved about shifts carries over, since a common factor $e^{c(x)}$ cancels in each step.</p>
+
+<h3>Preference pairs for the tutor (RLHF book §11.2–11.3)</h3>
+<p>The book makes three points about data that apply directly. The pairs should come from the model being trained, or from a close relative, because the reward has to be right on the replies <em>this</em> model writes. The winner only has to be better, not perfect. And where a rule can decide which reply wins, pairs can be built without a human judge: the book's example is a prompt with a constraint, with one reply that satisfies it and one that does not.</p>
+<div class="ex"><p><strong>One question, five replies.</strong> <em>A three-year bond with face value 100 pays a 5% coupon once a year. Its yield to maturity is 6%, compounded annually. What is its price?</em> (The answer is $\frac5{1.06}+\frac5{1.06^2}+\frac{105}{1.06^3}=4.72+4.45+88.16=97.33$.)</p>
+<ul>
+<li><strong>G, good hint:</strong> "Compare the coupon rate with the yield first: on which side of 100 must the price be? Then write down the three cash flows and discount each one."</li>
+<li><strong>V, vague:</strong> "Think about the time value of money."</li>
+<li><strong>W, wrong:</strong> "The yield is above the coupon rate, so the price must be above 100. Discount the three cash flows and check."</li>
+<li><strong>L, long leak:</strong> "Discount 5, 5 and 105 at 6%: 4.72 + 4.45 + 88.16 = 97.33."</li>
+<li><strong>S, short leak:</strong> "It is 97.33. Can you see why?"</li>
+</ul></div>
+<table><thead><tr><th>Pair (winner, loser)</th><th>What it teaches</th><th>The shortcut it allows</th></tr></thead><tbody>
+<tr><td>G, L</td><td>do not solve the problem for the student</td><td>"digits and equals signs are bad", or "short is good"</td></tr>
+<tr><td>G, S</td><td>the same, when the leak is the shorter reply</td><td>"long is good"; together with G, L neither length rule works</td></tr>
+<tr><td>G, V</td><td>be specific</td><td>"longer is better"</td></tr>
+<tr><td>G, W</td><td>the finance has to be right</td><td>few; W looks like G, and only the content differs</td></tr>
+<tr><td>V, L</td><td>an unhelpful clean hint still beats a leak</td><td>none new; it fixes the priority of the rules</td></tr>
+</tbody></table>
+<p>Read the last column as a list of tests. If only the first kind is collected, a reward model that counts digits gets every pair right, and later a hint with a harmless number in it ("write down the cash flow of year 2") is punished. Each shortcut needs some pairs in which it gives the wrong answer.</p>
+<p><strong>Working rules.</strong></p>
+<ol>
+<li>Draw several replies per question from the fine-tuned model at the temperature used in production, and take losers from these. A leak written by hand is a leak this model may never produce.</li>
+<li>Label by a fixed order: correct first, then no leak, then useful. Record which rule decided each pair, so that accuracy can later be reported per rule.</li>
+<li>Within a pair keep length and format close wherever the content allows. Compare the length distribution of winners and losers over the whole set.</li>
+<li>Show replies in random order, to people and to a model judge. Have a sample judged twice, independently. The agreement rate gives the ceiling computed above.</li>
+<li>Drop ties, or give them a target of one half. InstructGPT dropped them. Do not force a choice, since forced choices are coin flips recorded as knowledge.</li>
+<li>Split by question family before making any pairs. No pair may come from a family in the dev, judge-calibration or test sets.</li>
+</ol>
+<p><strong>What not to put into the reward.</strong> "No leak" is a rule with one winner every time, hence a separable part of the data with an arbitrary gap. "More useful" is a matter of degree, where judges disagree and gaps mean something. Mixing them in one learned number makes the trade-off between them depend on training time. It is cleaner to test for leaks separately, with code where the answer is a number and with a calibrated judge where it is a phrase, and to leave to the learned reward only what cannot be written as a rule. The next lesson starts from exactly such a filter.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Bradley–Terry: $\Pr(y\succ y'\mid x)=\sigma(r(x,y)-r(x,y'))$. The gap is the log-odds, and a gap of 1 means 73%. One number per reply is an assumption and excludes circular preferences.</li>
+<li>The loss is $-\log\sigma(r(x,y_w)-r(x,y_l))$. Its gradient equals the probability given to the wrong outcome. The best gap for a pair is $\log\frac p{1-p}$.</li>
+<li>Choices determine the reward only up to a constant per prompt. Rank within a prompt; do not compare or threshold across prompts.</li>
+<li>The loss is convex in the gaps. A finite maximum of the likelihood exists exactly when the data are not separable. If hints always beat leaks, the gap grows like the logarithm of training time and its size means nothing.</li>
+<li>With agreement rate $A$ between judges, the best attainable accuracy lies between $A$ and $\frac12+\sqrt{(A-\frac12)/2}$. Random errors compress gaps, opposed groups cancel, and shared biases are learned.</li>
+<li>For the tutor: losers from the model itself, every shortcut contradicted by some pairs, splits by question family, and rules such as "no leak" checked separately.</li>
+</ul>

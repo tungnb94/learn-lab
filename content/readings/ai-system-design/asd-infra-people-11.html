@@ -1,0 +1,160 @@
+<p>This lesson covers the data-privacy half of chapter 28 (Security and Privacy) of Kästner, <em>Machine Learning in Production</em>, and the telemetry-privacy part of chapter 19. Further sources, opened for this lesson: Sweeney (2000), <em>Simple Demographics Often Identify People Uniquely</em>, and its re-examination by Golle (2006); Narayanan &amp; Shmatikov (2006) on the Netflix Prize data; Shokri et al. (2017) on membership inference (abstract); GDPR Articles 5, 8, 12, 17, 25, 28 and Recital 26; and the data-retention pages of OpenAI and Anthropic, read on 27 December 2026. The provider and all its numbers are invented. Nothing here is legal advice.</p>
+
+<h3>What privacy asks, beyond security</h3>
+<p>Security asks whether someone can get at data they are not allowed to see. <strong>Privacy</strong> asks whether the people the data are about have a say in what is collected and what it is used for. A system can be perfectly secure and break every privacy promise it made, simply by using data for something nobody agreed to. If the provider lends its login history to a company that sells tutoring, no attacker was needed.</p>
+<p>Three features of a learning product make this more than a formality.</p>
+<ul>
+<li><strong>Purposes drift.</strong> Quiz answers are given to learn. Used to flag students they serve a neighboring purpose. Used to advise an employer who pays the fees, they serve a different one, on the same table with no new collection.</li>
+<li><strong>Models infer.</strong> Gaps in activity, times of day and the wording of questions can hint at illness, religious holidays, a night job, a pregnancy. Nobody entered those facts, and a predicted fact about a person is still a fact about that person.</li>
+<li><strong>Some students are children.</strong> Under GDPR Article 8, where processing rests on consent, an online service offered directly to a child needs a parent's authorization below age 16; member states may lower the limit to 13. The provider has to know which case it is in before the first login.</li>
+</ul>
+<p>The GDPR's principles (Article 5) are a good design checklist anywhere, because each names an engineering decision: a stated purpose for each piece of data, no more data than the purpose needs, accuracy, deletion when the purpose ends, protection, and the ability to show all this. Article 25 adds that it must be so by design and by default. The rest of the lesson turns them into tables.</p>
+
+<h3>Removing the names is not enough</h3>
+<p>A colleague wants to share last year's data with a university: "No names, it is anonymous." The export has birth date, gender, district and grades. A <strong>quasi-identifier</strong> is a combination of columns that is harmless one by one and that somebody else can also know. If a combination occurs once in the table, whoever knows it about a person has found that person's row, grades included.</p>
+<p>Two results made this concrete. Sweeney (2000) estimated from the 1990 US census that 87% of the population was likely to be unique by five-digit ZIP code, gender and full date of birth. Golle (2006) could not reproduce the figure and found 61% for 1990 and 63% for 2000, still most people. Both agree on something more useful: precision is what identifies. With only the <em>year</em> of birth instead of the full date, Golle's share falls from 63.3% to 0.2%, and with year and month it is 4.2%.</p>
+<h4>How likely is a row to be unique?</h4>
+<div class="thm"><p><strong>Proposition.</strong> Let $N$ people fall independently into $k$ cells, each cell with probability $1/k$. The probability that a given person is alone in his or her cell is</p>
+$$P(\text{unique})=\Bigl(1-\frac1k\Bigr)^{N-1}\approx e^{-N/k},$$
+<p>and the expected number of unique people is $N$ times that.</p></div>
+<p><em>Proof.</em> Fix the person and the cell. Each of the $N-1$ others misses that cell with probability $1-1/k$, independently of the rest, which gives the product. For the approximation, $\ln(1-1/k)=-1/k-1/(2k^2)-\dots$, so the exponent is $-(N-1)/k$ up to a term of order $N/k^2$, negligible for large $k$. The expected number follows by adding the probabilities over the $N$ people; linearity of expectation needs no independence. $\blacksquare$</p>
+<p>What matters is $N/k$, the average number of people per cell.</p>
+<div class="ex"><p><strong>2,000 students, four exports.</strong> Gender (2 values) and district (20 values), with age in different precision.</p>
+<table>
+<thead><tr><th>Age given as</th><th>Cells $k$</th><th>$N/k$</th><th>$P(\text{unique})$</th><th>Expected unique students</th></tr></thead>
+<tbody>
+<tr><td>Date of birth (40 years)</td><td>584,000</td><td>0.0034</td><td>0.997</td><td>1,993</td></tr>
+<tr><td>Year and month</td><td>19,200</td><td>0.104</td><td>0.901</td><td>1,802</td></tr>
+<tr><td>Year</td><td>1,600</td><td>1.25</td><td>0.287</td><td>573</td></tr>
+<tr><td>Five age bands</td><td>200</td><td>10</td><td>0.00004</td><td>0.09</td></tr>
+</tbody>
+</table>
+<p>Cutting the precision of one column takes the expected number of exposed students from nearly all to nearly none. No other column was touched.</p></div>
+<p><strong>The picture.</strong> As a function of the number of cells per student, the curve is almost a switch. Below about a fifth of a cell per student hardly anyone is unique, and above ten cells per student hardly anyone is not.</p>
+<!--fig asd-infra-people-11-unique-->
+<h4>The average hides the people at risk</h4>
+<p>Equal cells are the assumption that fails. If the cells have probabilities $p_1,\dots,p_k$, the same argument gives the expected number of unique people $\sum_j N\,p_j\,(1-p_j)^{N-1}$, and rare cells dominate it.</p>
+<div class="ex"><p><strong>The over-60s.</strong> Keep the five age bands, so 200 cells and ten students per cell on average. Suppose that only 1% of the students, 20 people, are over 60. They are spread over the 40 cells of gender and district in their band, $p_j=0.01/40=0.00025$, and each of them is unique with probability $(1-0.00025)^{1999}=0.61$. So about 12 of the 20 are exposed, while the uniform formula promised $0.09$ for the whole table. The older student in the small district is the one who is found.</p></div>
+<p>So do not publish on the strength of an average; compute the size of the <em>smallest</em> cell in the real table. A table in which every combination of quasi-identifiers occurs at least $m$ times is called $m$-anonymous (the literature writes $k$-anonymous; $k$ already means the number of cells here). That is a minimum, not a guarantee. If all twelve students in a cell failed, knowing someone's cell reveals the result without finding the row.</p>
+<h4>Behavior identifies better than demographics</h4>
+<p>Click logs have thousands of possible columns per person, and nobody shares a history. Narayanan and Shmatikov studied movie ratings of about 500,000 Netflix subscribers that had been released without names. Knowing eight ratings of a subscriber, two of which may be wrong, with dates off by up to two weeks, was enough to single out 99% of the records. Knowing two ratings with dates to within three days was enough for 68%. The knowledge needed is what a colleague picks up in conversation.</p>
+<p>The same holds for "submitted quiz 3 on Tuesday about 11 p.m.". If a classmate knows three such times to the hour and each falls into one of 60 plausible hours independently, there are $60^3=216{,}000$ cells for 2,000 students, and $P(\text{unique})\approx e^{-2000/216000}=0.99$. An event log without names is personal data. GDPR Recital 26 draws the line in the same place: data that can be tied to a person with additional information, by means reasonably likely to be used, is about an identifiable person. Replacing names by codes is <strong>pseudonymization</strong>. It is a good safeguard and it is not anonymity.</p>
+<h4>Statistics can leak as well</h4>
+<p>A dashboard shows an average score of 64 for a class of 12. One student leaves, and next week it shows 62 for 11. The score of the student who left is $12\cdot64-11\cdot62=86$. The countermeasures are simple rules of the dashboard: show nothing for fewer than, say, 10 students; do not allow filters whose results differ by a handful of people; and round. For public releases there is a theory, <strong>differential privacy</strong>: add random noise such that the result would look almost the same with or without any one person. For a count, Laplace noise of scale $1/\varepsilon$ does it. At $\varepsilon=1$ the noise has a standard deviation of $1.4$ students, invisible on 400 and ruinous on 5, and every further question about the same data uses up more of the guarantee. A provider with a few thousand students rarely needs the machinery, because it can decide not to publish. The way of thinking is worth keeping: a release is safe if it hardly depends on any single person.</p>
+
+<h3>Minimize: collect for a decision</h3>
+<p>Data that were never collected cannot leak, need no retention rule, and do not have to be deleted anywhere. The usual objection is that they might be useful one day. Answer it with a test for each field: which decision changes with this value, who reads it, and when does it stop mattering? A field without three answers is not collected.</p>
+<ul>
+<li><strong>Coarsen at the source.</strong> The flag needs "days since last login" and not the times of all logins. Give the model the date. The hour of the night never has to reach it.</li>
+<li><strong>Aggregate, then discard.</strong> A weekly job turns events into counts per student and week. The model lives on the counts, and the raw events can go after a few weeks.</li>
+<li><strong>Measure what a sensitive input is worth.</strong> Retrain without it. If the number of failing students found at the capacity of the tutors stays within its error bar, the input has no justification. The method is ordinary <a href="#/m/fml-feature-importance/learn/0">feature importance</a>, used as a reason to remove.</li>
+<li><strong>Separate the keys.</strong> The analysis tables carry a random identifier, and the table that links it to a name is stored elsewhere with fewer readers. A plain hash of the student number does not do the same job: with a million possible numbers, anybody can hash all of them and compare. Use a random code, or a keyed hash whose key is kept apart.</li>
+<li><strong>Telemetry has content.</strong> "Edited the answer" is an event. The old and new text of the answer is a copy of the student's work in a log file, with other readers and another lifetime. Log the event, its length and its outcome; log the text only for a small, declared sample.</li>
+</ul>
+<p>Minimization collides with one other goal. <a href="#/m/asd-infra-people/learn/6">Fairness checks</a> need the group attributes that minimization would drop. The usual compromise is purpose separation: ask voluntarily, say why, store the answers in a table of their own that only the audit job can read, and publish group totals above the minimum size.</p>
+
+<h3>Retention: how long is a purpose?</h3>
+<p>Every table gets an end date when it is created. The reason is partly arithmetic. If records arrive at a constant rate and are kept for a time $W$, then in the steady state rate times $W$ of them are held; this is Little's law from <a href="#/m/asd-infra-people/learn/1">capacity</a>, applied to storage. With 2,000 active students and 40 events a day each, one year of raw events is $29.2$ million rows and 30 days are $2.4$ million. If something goes wrong, the second loses a twelfth as much, and nothing about students who left last year.</p>
+<p>Different parts of the same data have different ends. Raw events serve debugging, and a few weeks are enough. Weekly counts serve next year's training, so they live for as many cohorts as the model uses. The final grade serves the certificate, and law or contract may demand years. "We keep data for three years" for everything is too long for the first and possibly too short for the last.</p>
+<p>A retention rule that depends on somebody remembering it is a wish. Put the expiry into the storage (table partitions by date that are dropped, expiry settings on buckets and topics), and have one monitored number, the age of the oldest row in each table.</p>
+
+<h3>Deletion has to reach every copy</h3>
+<p>A student leaves and asks to be deleted. Under GDPR Article 17 there is a right to erasure in several situations, for example when the data are no longer needed or consent is withdrawn, with exceptions such as a legal duty to keep records. Article 12 asks that the student be told what was done without undue delay and within one month in any case, with an extension for complicated requests. The legal question may be short. The engineering question is where the data are.</p>
+<table>
+<thead><tr><th>Copy</th><th>How it gets forgotten</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>Main database</td><td>Rows in other tables without a foreign key</td><td>One deletion job that knows all tables</td></tr>
+<tr><td>Event store, feature store</td><td>Different identifier</td><td>Keep the mapping until the job has finished</td></tr>
+<tr><td>Application and prompt logs</td><td>Text inside log lines</td><td>Short expiry instead of a search</td></tr>
+<tr><td>Search index and embeddings</td><td>An embedding of a student's text is derived from that text</td><td>Delete by source document id</td></tr>
+<tr><td>Training snapshots</td><td>Frozen on purpose, for reproducibility</td><td>Store ids and a query, or rebuild without the student</td></tr>
+<tr><td>Trained model</td><td>See below</td><td>Retrain on schedule without the student</td></tr>
+<tr><td>Evaluation sets and saved traces</td><td>Copied into a repository by hand</td><td>Consent or invented cases; record the origin</td></tr>
+<tr><td>Vendors</td><td>Files, stored conversations, feedback</td><td>Delete through their interface, or do not store there</td></tr>
+<tr><td>Backups</td><td>Cannot be edited row by row</td><td>Fixed expiry, and replay the deletion list after a restore</td></tr>
+</tbody>
+</table>
+<p>The list is a product of provenance. If every derived table records what it was made from, the deletion job can walk forward from the student; <a href="#/m/asd-infra-people/learn/3">versioning and provenance</a> builds that record for another reason.</p>
+<div class="ex"><p><strong>Why "we handle deletions" is usually false.</strong> There are nine places, each handled correctly in 98% of requests. If the failures are independent, everything is deleted in $0.98^9=83\%$ of requests: one in six leaves something behind. Without independence, the union bound still limits the failures to $9\cdot0.02=18\%$. Improving one place hardly helps. Having fewer places does, and so does a test: once a month, create an artificial student, let the nightly jobs copy it everywhere, delete it, and search every store for its identifier.</p></div>
+<div class="ex"><p><strong>When is it over?</strong> Request on day 0. The job deletes live tables by day 3. Logs expire after 30 days, the vendor's after 30, backups after 35. The last backup that contains the student was made on day 3, so it is gone on day 38, and that is the date after which nothing is left in the provider's own stores or in the vendor's ordinary logs (content the vendor flagged for abuse can stay longer, as described below). It is $3+35$ and not $\max(3,30,35)$, because backups copy the live data for as long as they contain the student. Tell the student both dates.</p></div>
+<p>The deletion list itself must not become a new file on people. The random identifier and the date are enough, kept as long as the oldest backup.</p>
+<h4>Is a trained model a copy?</h4>
+<p>It can be. Shokri et al. (2017) showed for commercial training services that access to a model's predictions could suffice to tell whether a given record had been in the training data, because models tend to behave differently on examples they have seen. Overfitting makes it worse, and a language model fine-tuned on student messages can reproduce passages of them. How much this matters depends on the model.</p>
+<ul>
+<li>A logistic flag with six coefficients, fitted on 2,000 students, holds almost nothing about any one of them. Retraining at the normal date without the deleted students is a defensible policy; write it down and let counsel confirm it.</li>
+<li>A model fine-tuned on raw messages is different. Do not count on removing one person from its weights after the fact. The decision has to be made before training: use messages with consent, cleaned, or invented ones.</li>
+</ul>
+<p>At a much larger scale people discuss federated learning, where raw data stay on the devices, and training with formal privacy guarantees. For the provider both would cost more than the problem they solve. Not training on raw messages is free.</p>
+
+<h3>What goes to the model vendor</h3>
+<p>The study assistant sends text to a hosted model, so each request is a disclosure to another company. Three questions settle most of the design: what is in the request, what the vendor keeps, and what the contract says.</p>
+<h4>What is in the request</h4>
+<p>The model needs the question, the relevant course passage, and perhaps the level of the course. It does not need to know who asks.</p>
+<table>
+<thead><tr><th>Field</th><th>Send?</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>The question and the last few turns</td><td>Yes, after cleaning</td><td>It is the task</td></tr>
+<tr><td>Course passages</td><td>Yes</td><td>Own material</td></tr>
+<tr><td>Name, email, student number</td><td>No</td><td>The greeting is added by our page</td></tr>
+<tr><td>A random code per session</td><td>If abuse handling needs one</td><td>Can be traced only by us</td></tr>
+<tr><td>Past scores</td><td>As a level, "beginner"</td><td>Coarse is enough</td></tr>
+<tr><td>At-risk flag</td><td>Never</td><td>Another purpose, and it could surface in an answer</td></tr>
+</tbody>
+</table>
+<p>Students type personal things into a chat box whatever the policy says: "I am Ana from the Tuesday group and I missed the test because of my surgery." A cleaning step that replaces names, emails and numbers before sending is worthwhile and incomplete.</p>
+<div class="ex"><p><strong>What a good filter leaves.</strong> Suppose 12,000 messages a week, 3% with a personal detail, and a filter that finds 90% of those. Of 360 such messages, 36 get through every week, about 1,400 in a 40-week year. A sentence like "my surgery" contains nothing a pattern would match. The filter reduces the amount. The promise to students has to rest on the contract and on what is stored, and the page should say "please do not enter personal information" next to the box.</p></div>
+<h4>What the vendor keeps</h4>
+<p>Read the vendor's current documentation instead of a blog post, and note the date. On 27 December 2026 the pages of two vendors said the following for their business interfaces.</p>
+<ul>
+<li><strong>OpenAI API.</strong> Data sent through the API is not used for training unless the customer opts in. Logs for abuse monitoring, which may contain prompts and responses, are kept for up to 30 days by default, longer where the law or protection from harm requires it. Separately, some features store <em>application state</em>: the Responses API for 30 days by default unless storing is switched off in the request, and files, vector stores and threads until the customer deletes them. "Zero data retention" exists, needs approval, and does not cover every feature.</li>
+<li><strong>Anthropic API.</strong> Inputs and outputs of commercial products are not used for training by default. They are deleted within 30 days, with exceptions: services whose storage the customer controls, separate agreements, legal duties, a limited retention required for certain models, and content flagged as violating the usage policy, which may be kept for up to 2 years and its safety scores for up to 7. Conversations sent in as feedback are kept for 5 years.</li>
+</ul>
+<p>Three design rules follow, and they will outlive these numbers. The convenient features are the ones that store, so a conversation kept in your own database and sent in full each time is easier to delete than a stored thread. The default is a setting, so set it explicitly in code and test it. And a thumbs-up button must not forward the conversation to the vendor's feedback channel without the student knowing. Tools that the model calls, such as search services, are further vendors with rules of their own.</p>
+<h4>What the contract says</h4>
+<p>Under GDPR Article 28 a company that processes personal data on your behalf needs a contract that covers, among other things, use only on documented instructions, confidentiality, help with requests from the people concerned, deletion or return at the end, and permission for further subcontractors. Large vendors have a standard document for this. The provider's work is to sign it, to list the vendor in the privacy notice, and to check where the data are processed. In the US, education records of institutions covered by FERPA have rules of their own on disclosure; if the provider works for schools or universities, their contracts will bring those rules along.</p>
+<p>Hosting an open model oneself removes the vendor from the list and adds everything else: the logs, the access control and the updates become the provider's own problem. It is a cost comparison (<a href="#/m/asd-infra-people/learn/2">cloud, containers and cost</a>) with a privacy argument on one side, not a privacy solution.</p>
+
+<h3>Reading conversations to improve the product</h3>
+<p>Good evaluation requires reading real conversations, as in <a href="#/m/asd-deploy-monitor/learn/9">measuring quality in production</a>. That is a use of personal data like any other, and it can be done decently: say it in the notice, offer an opt-out, sample at random instead of browsing, clean the text before a reviewer sees it, show no identity, log who opened what, and delete the sample when the review is done. What is kept is the label ("wrong sign in step 2"), not the conversation. For cases worth keeping as tests, write an invented version with the same difficulty.</p>
+
+<h3>Design exercise: data inventory and retention table</h3>
+<p>The task: list every place where student data of the flag and the assistant live, with purpose, content, readers, lifetime and what a deletion request does there. Try it for the running example first. Most people forget at least two rows.</p>
+<div class="ex"><p><strong>A worked answer.</strong> The periods are choices of the invented provider, not legal minimums.</p>
+<table>
+<thead><tr><th>Store</th><th>Content and purpose</th><th>Readers</th><th>Kept</th><th>On deletion</th></tr></thead>
+<tbody>
+<tr><td>Accounts</td><td>Name, email, birth year; run the course</td><td>Support</td><td>Course + 12 months</td><td>Deleted by day 3</td></tr>
+<tr><td>Results</td><td>Grades, certificate; proof</td><td>Support, the student</td><td>As contract and law require (counsel)</td><td>Kept with this reason, and the student is told</td></tr>
+<tr><td>Raw events</td><td>Page and quiz events to the hour, random id; debugging</td><td>2 engineers</td><td>30 days</td><td>Deleted by day 3</td></tr>
+<tr><td>Weekly features</td><td>Counts per student and week; the flag</td><td>Model job</td><td>3 cohorts</td><td>Deleted by day 3</td></tr>
+<tr><td>Scores and tutor notes</td><td>Flag, inputs shown, reason for an override; help and appeals</td><td>Tutors of the group</td><td>End of course + 6 months</td><td>Deleted by day 3</td></tr>
+<tr><td>Group attributes</td><td>Voluntary; fairness audit</td><td>Audit job only</td><td>With the account</td><td>Deleted by day 3</td></tr>
+<tr><td>Model file</td><td>6 coefficients</td><td>Model job</td><td>Until replaced</td><td>Next retraining without the student</td></tr>
+<tr><td>Conversations</td><td>Questions and answers; the student's own history</td><td>The student</td><td>Course + 1 month</td><td>Deleted by day 3</td></tr>
+<tr><td>Vendor</td><td>Cleaned prompt; produce the answer</td><td>Vendor under contract</td><td>Up to 30 days, more if flagged for abuse; storing switched off</td><td>Expires; nothing stored on request</td></tr>
+<tr><td>Review sample</td><td>200 cleaned conversations a month; quality</td><td>2 reviewers</td><td>60 days, then labels only</td><td>Removed by session code</td></tr>
+<tr><td>Tutor spreadsheets</td><td>Exports</td><td>Whoever has the file</td><td>Not allowed; the dashboard has no export</td><td>Nothing to delete</td></tr>
+<tr><td>Backups</td><td>All of the above</td><td>1 administrator</td><td>35 days</td><td>Gone by day 38; deletion list replayed after a restore</td></tr>
+</tbody>
+</table>
+<p>What to look at in your own version. The rows most often missing are the vendor, the spreadsheets and the review sample. Birth <em>year</em> instead of date came out of the uniqueness table. Tutor notes are the most sensitive store of all, since they are free text about people's lives, so they get the shortest list of readers and an input field that asks for a reason from a list. And two numbers are monitored: the age of the oldest row in each store, and the result of the monthly test with the artificial student.</p></div>
+
+<h3>For the design document</h3>
+<p>Add the inventory table, and above it five sentences:</p>
+<div class="ex">
+<p><strong>Purposes.</strong> Teaching, offering help, answering questions, checking quality. Reports to employers are not among them.</p>
+<p><strong>Not collected.</strong> Date of birth, time of login to the minute, location, device identifiers.</p>
+<p><strong>Vendor.</strong> Cleaned question and course text only; no identity, no flag; storing switched off in code and covered by a test; retention terms read on a stated date and read again every quarter.</p>
+<p><strong>Releases.</strong> No table leaves the company if a combination of age band, gender, district and course has fewer than 10 students; dashboards show nothing below 10.</p>
+<p><strong>Deletion.</strong> Live stores within 3 days, everything within 38 except what the vendor retains after an abuse flag, tested monthly with an artificial student. Owner: the head of engineering.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Security keeps others out. Privacy limits what you yourself do with the data: each field has a purpose, a reader and an end.</li>
+<li>Rows without names are often unique. With equal cells, $P(\text{unique})=(1-1/k)^{N-1}\approx e^{-N/k}$, so the precision of the columns decides. With unequal cells the rare people are exposed first: look at the smallest cell, not the average.</li>
+<li>Behavior logs identify better than demographics, and averages of small or slightly different groups leak too.</li>
+<li>The cheapest protection is not to collect, then to coarsen, then to discard on a schedule the storage enforces.</li>
+<li>Deletion fails at the forgotten copy. Nine places at 98% give 83%. Reduce the places, track provenance, test with an artificial student, and add the backup period to the deletion time.</li>
+<li>Small models hold little about one person. Models fine-tuned on raw messages may repeat them, so decide before training.</li>
+<li>Send the vendor the task and not the student. Read the retention terms yourself, set storage explicitly, and expect any filter to miss some.</li>
+</ul>

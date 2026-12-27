@@ -1,0 +1,153 @@
+<p>This lesson covers Kästner, <em>Machine Learning in Production</em>: the section "Mistakes Will Happen" of <a href="https://mlip-cmu.github.io/book/07-planning-for-mistakes.html">chapter 7</a>, the opening of <a href="https://mlip-cmu.github.io/book/17-pipeline-quality.html">chapter 17</a> on silent mistakes, and what chapters <a href="https://mlip-cmu.github.io/book/02-from-models-to-systems.html">2</a>, <a href="https://mlip-cmu.github.io/book/06-gathering-requirements.html">6</a> and <a href="https://mlip-cmu.github.io/book/26-fairness.html">26</a> say about feedback loops. Second sources, read on 27 December 2026: Perdomo et al. (2020) on performative prediction, Chaney, Stewart and Engelhardt (2018) on recommender loops, Shankar et al. (2022) on how engineers run models, Caruana et al. (2015) and Zech et al. (2018) for two documented cases, and Sculley et al. (2015). The analysis of the loop in the at-risk flag is ours, and all data about the course provider are invented.</p>
+
+<h3>Start with ordinary failures (chapter 17)</h3>
+<p>When the output of a model gets worse, the first suspects are not statistical. A password expired, a table was renamed, a disk is full. Such faults hit every program. What is special about systems with models is that the faults stay silent.</p>
+<p>A program that expects a price and receives text stops. A model that expects seven features and receives six zeros and a number returns a score. Training code goes on as well: learning algorithms are built to cope with noisy data, so they also cope with broken data and produce a slightly worse model. Pipelines add to this, since a step that finds no new file often continues with yesterday's. Kästner's opening examples share this pattern: the job that reports success each morning while it trains on the same old data, the outside data source that stopped answering and was replaced by default values.</p>
+<div class="ex"><p><strong>Four silent failures at the provider.</strong></p>
+<ul>
+<li>The nightly export of quiz results fails. The at-risk job finds last week's file and scores everybody on it. The list looks normal.</li>
+<li>The app starts to send practice time in seconds instead of minutes. Every student who uses the app appears diligent, and app users vanish from the list.</li>
+<li>The search index of the assistant is rebuilt from an empty folder. The assistant answers from general knowledge, fluently and without sources.</li>
+<li>The training job runs out of memory, and the old model stays in service. Nobody notices until someone asks for its date.</li>
+</ul></div>
+<p>Each of these is caught by a dull check: age of the newest row, distribution by source, number of passages found, date of the model. The checks are the subject of <a href="#/m/asd-deploy-monitor/learn/5">data quality</a>. In the interviews of Shankar et al. (2022) with 18 engineers who run models in production, one describes bugs that no test catches and that show only as slightly lower performance. The engineers' answers are practical: rules around the model, an older or simpler model to fall back on, someone on call. The order of diagnosis follows from this. Check that the pipeline ran on the right data first, then whether the data changed, and only then think about the model.</p>
+
+<h3>Learning the wrong thing: shortcuts and confounding (chapter 7)</h3>
+<p>Suppose that everything ran correctly. The model can still be wrong in a way that its test score hides.</p>
+<p>Learning finds whatever predicts the label in the training data. A <strong>shortcut</strong> is a feature that predicts the label there for a reason that will not hold where the model is used. Zech et al. (2018) documented one. They trained networks to detect pneumonia on chest X-rays from several hospitals. In one hospital system 34% of the images showed pneumonia, in another 1.2%. Knowing only which of the two an image came from gives an AUC of 0.86, without looking at a lung. The networks could tell the hospitals apart almost perfectly. Trained on both, a network reached an AUC of 0.93 on new images from the same two and 0.82 on images from a third. The test set was honest in the usual sense, separate and never used for training. It contained the same shortcut.</p>
+<p><strong>Confounding</strong> is the frequent cause. A third variable influences both the feature and the label, so they move together although neither causes the other. If you measure the third variable, the model can account for it. Often you do not know that it exists.</p>
+<div class="ex"><p><strong>Late-night study.</strong> In the provider's data, students who study between 23:00 and 04:00 fail twice as often, and the model gives this feature a large weight. The hidden variable is a full-time job: working students study late and have less time. Now the provider starts to sell a course to an Asian company, and its log records times in European time. A whole class that studies in the morning, before work, is recorded as studying at midnight, and the model puts it on the call list.</p></div>
+<p>Does it matter if a prediction rests on a confounded feature? That depends on its use. To <em>predict</em> among students like last year's, a stable correlation is enough. It fails in two situations: when the population changes, as here, and when somebody <em>acts</em> on the feature. "Close the platform at 23:00" would not help one working student. A risk model says who is likely to fail. It does not say what would help.</p>
+<p>What you can do: read the most important features with someone who knows the students, and ask of each why it should predict; test on groups that were left out completely, a different course, a different year, a different customer; and prefer a slightly less accurate model whose features have a reason.</p>
+
+<h3>Missing counterfactuals: the data contain what people already did (chapter 7)</h3>
+<p>Training data record what happened, given what was done. They do not record what would have happened otherwise. For a system whose predictions trigger actions this is the deepest problem, and the rest of the lesson follows from it.</p>
+<p>The best-known case is reported by Caruana et al. (2015). In a project of the 1990s, models were trained to predict which pneumonia patients would die, to help decide who could be treated at home. One of them learned a rule: patients with a history of asthma have a lower risk. The rule was true in the data. Asthma patients with pneumonia were usually sent straight to intensive care, and the care worked so well that fewer of them died than of the other patients. Used to send patients home, the rule would have withheld the treatment that made it true.</p>
+<p>In symbols: let $Y(0)$ be the outcome without the extra help and $Y(1)$ the outcome with it. For each person we see one of the two. The model learned $P(Y=1\mid x)$ under the old practice, a mixture that depends on who was helped. The decision needs $P(Y(0)=1\mid x)$, the risk if we do nothing. The two agree only if nobody with these features was helped.</p>
+<p>This also corrects a common reading of accuracy. When a flagged student passes, the flag was perhaps wrong, or it was right and the call worked. The outcome alone cannot tell which.</p>
+
+<h3>Mistakes are not random (chapter 7)</h3>
+<p>"The model is 96% accurate" invites the picture of a coin that shows the wrong side in 4% of cases. For steel axles such thinking works: they break for many small, independent reasons. A trained model is a fixed function. The same input gives the same mistake each time, and similar inputs give similar mistakes.</p>
+<div class="ex"><p><strong>Two consequences in numbers.</strong></p>
+<ul>
+<li><strong>Mistakes gather in groups.</strong> Let 5% of the students be on a part-time plan, with activity patterns that the model hardly saw in training. If it is wrong on 48% of them and on 1.7% of the others, the overall error is $0.05\cdot0.48+0.95\cdot0.017=0.040$. The average looks excellent, and the model is useless for one student in twenty.</li>
+<li><strong>Repetition does not help.</strong> The flag misses 30% of the students in trouble in any given week. Four weeks in a row would seem to miss $0.3^4=0.8\%$. But a student who was missed because of an unusual pattern has the same pattern next week. If the misses are the same students each time, four weeks still miss 30%. The truth lies between, and only data on repeated scores can say where.</li>
+</ul></div>
+<p>The design conclusion in chapter 7 is to treat the model as a component that may be wrong on any input, at a rate you know only roughly, and to build the rest of the system so that it survives this. That is the subject of <a href="#/m/asd-deploy-monitor/learn/4">designing for mistakes</a>.</p>
+
+<h3>Feedback loops: when the output comes back as input (chapters 2, 6 and 26)</h3>
+<p>A system acts on the world, and it observes the world. If its actions change what it later observes, there is a feedback loop. Chapter 6 separates the world from the machine, and that view gives a way to find loops on paper (the procedure is ours). List what the software senses and what it changes, and ask whether the second influences the first through anything outside the software. The assumption "our training data describe students" is then written down, and it is visibly false once the data describe students whom we called.</p>
+<p>Two distinctions help.</p>
+<p><strong>Self-confirming or self-defeating.</strong> In a self-confirming loop the prediction helps to make itself true. Perdomo et al. (2020) use the example of a bank: a customer judged risky gets a higher interest rate, and the higher rate makes default more likely. Chapters 2 and 26 discuss the police version: more patrols where past data show crime find more crime there, and the new data confirm the plan. In a self-defeating loop the prediction triggers an action that prevents it. A traffic forecast empties the road; a flag brings help, and the student passes. The second kind sounds harmless, and it is what success looks like. The next section shows what it does to training.</p>
+<p><strong>Direct or hidden.</strong> Sculley et al. (2015) call a loop direct if a model influences its own future training data. It is hidden if two systems influence each other through the world, as when the recommender changes what the at-risk model sees. Direct loops can be handled with statistics, once you know about them. Hidden ones have to be found first, and that requires someone who sees both systems.</p>
+
+<h3>The loop in the at-risk flag, worked out</h3>
+<p>Here is the simplest honest model of the provider's flag. A cohort is one term's students, and the model is refitted after each cohort.</p>
+<ul>
+<li>Students come in types $x$. Without help, a student of type $x$ fails with probability $p(x)$.</li>
+<li>Help multiplies the risk by $1-\tau$, with $0\lt\tau\lt1$. All flagged students are helped, and nobody else.</li>
+<li>After each cohort the model is refitted on that cohort's outcomes. It does not know who was helped. Cohorts are large and the model is flexible, so its prediction for a type equals the failure rate just observed for that type.</li>
+<li>A type is flagged in the next cohort if its predicted risk is at least the threshold $c$.</li>
+</ul>
+<div class="thm"><p><strong>Result 1 (the flag that switches itself off).</strong> Under these assumptions, whatever the first cohort's flags were, from the second cohort on:</p>
+<ul>
+<li>types with $p(x)\lt c$ are never flagged;</li>
+<li>types with $p(x)\ge \dfrac{c}{1-\tau}$ are always flagged;</li>
+<li>types with $c\le p(x)\lt\dfrac{c}{1-\tau}$ alternate: flagged in one cohort, not flagged in the next, for ever.</li>
+</ul></div>
+<p><em>Proof.</em> Fix a type and write $p$ for its risk. If it was not flagged in cohort $t$, its observed failure rate is $p$, so it is flagged in cohort $t+1$ exactly if $p\ge c$. If it was flagged, the observed rate is $(1-\tau)p$, and it is flagged next exactly if $(1-\tau)p\ge c$, that is, $p\ge c/(1-\tau)$. Note that $c\lt c/(1-\tau)$.</p>
+<p><em>Case $p\lt c$.</em> Then also $(1-\tau)p\lt c$. In both states the next state is "not flagged".</p>
+<p><em>Case $p\ge c/(1-\tau)$.</em> Then also $p\ge c$. In both states the next state is "flagged".</p>
+<p><em>Case $c\le p\lt c/(1-\tau)$.</em> If not flagged, then flagged next, since $p\ge c$. If flagged, then not flagged next, since $(1-\tau)p\lt c$. The state changes at each step. $\blacksquare$</p>
+<div class="ex"><p><strong>Numbers.</strong> Let $c=0.30$, and let a call with a study plan cut the risk by $\tau=0.4$. The unstable band is $0.30\le p\lt0.30/0.6=0.50$. Take a type with $p=0.40$ and 200 students per cohort.</p>
+<ul>
+<li>Cohort 1, no flags yet: 80 fail. The model learns 0.40 and flags the type.</li>
+<li>Cohort 2, all helped: the risk is $0.6\cdot0.40=0.24$ and 48 fail. The model learns 0.24, which is below 0.30, and drops the type.</li>
+<li>Cohort 3, no help: 80 fail. And so on.</li>
+</ul>
+<p>Every second cohort, 32 students fail who would have passed with a call. The students just above the threshold are affected, and they are the ones on whom the help worked.</p></div>
+<p><strong>The picture.</strong> In the first panel the horizontal axis is the risk without help, the vertical axis the failure rate that the next training set shows. An unhelped type lies on the upper line, a helped type on the lower one. The dashed level is the threshold. In the shaded band the upper line is above the threshold and the lower one below, so neither state can last. The second panel follows the type with $p=0.40$ through eight cohorts.</p>
+<!--fig asd-deploy-monitor-3-loop-->
+<h4>Why no metric shows it</h4>
+<p>The model of cohort 3 was trained on cohort 2, in which the type failed at a rate of 24%. It predicts 24%. Tested on held-out students of cohort 2, it is perfectly calibrated. The error is not one of estimation. The model answers the question "how many failed, given what we did?", and the decision needs "how many will fail if we do nothing?".</p>
+<p>This is what Perdomo et al. call performative prediction: the deployed model changes the distribution on which it will be judged. They call a model performatively stable if it is optimal for the data that its own use produces, so that retraining does not change it. They prove that repeated retraining converges to such a point if the loss is smooth and strongly convex and the data react only moderately to a change of the model, and they show that it can fail to converge otherwise. In our case the reaction is a jump. A small change in predicted risk across the threshold changes the outcome rate of a whole type from $p$ to $(1-\tau)p$. In the band there is no stable prediction, because the prediction $p$ causes $(1-\tau)p$, and the prediction $(1-\tau)p$ causes $p$.</p>
+<h4>Training on all past cohorts slows the loop and does not stop it</h4>
+<p>Suppose the model is fitted on the pooled data of all cohorts instead, equally sized. If a type was helped in a share $s$ of them, its pooled rate is $s(1-\tau)p+(1-s)p=(1-s\tau)p$. It is flagged when $(1-s\tau)p\ge c$, that is, when $s\le s^*$ with</p>
+$$s^*=\frac{1-c/p}{\tau}.$$
+<p>If the share is below $s^*$ the type is flagged and the share rises; if it is above, the type is dropped and the share falls. As the number of cohorts grows, one more cohort moves the share less and less, so for a type in the band it settles at $s^*$. For $p=0.40$ this gives $s^*=0.25/0.4=0.625$: help in five cohorts out of eight, for students who need it every time. In practice cohorts are noisy, the features drift, and the pattern is not a clean alternation. It appears as "the model is unstable for some students", and the usual reaction, retraining more often, turns the wheel faster.</p>
+
+<h3>Repair 1: tell the model who was helped</h3>
+<p>The data must contain the action. Record for each student the treatment $T$: whether a call took place, when, and by whom. "On the list" is not enough, because not all listed students are reached. Then fit the risk as a function of features and treatment, $r(x,t)=P(Y=1\mid x,T=t)$, and make the decision on $r(x,0)$, the risk without help. In the example the model sees 24% among helped and 40% among unhelped students, and flags the type each time.</p>
+<p>For $r(x,0)$ to be the risk without help, two conditions are needed. First, among students with the same recorded features, who was helped must not depend on anything else that predicts failure. If tutors call those who sounded desperate in the forum, and the forum is not a feature, the helped look worse than they were and the help looks useless. Second, there must be unhelped students with these features. And here the repaired system defeats itself. Once it works, <em>every</em> student with $p(x)\ge c$ is helped. The data then contain no unhelped student of these types, and $r(x,0)$ is an extrapolation from old cohorts or from low-risk students. This is a gap in the data. No model closes it.</p>
+
+<h3>Repair 2: a small random holdout</h3>
+<p>The gap closes only if some students who would be flagged are, at random, not helped. Let each flagged student be left out with probability $\varepsilon$, independently of everything else.</p>
+<div class="thm"><p><strong>Result 2 (the holdout identifies the untreated risk).</strong> Among flagged students of type $x$, let $H=1$ with probability $\varepsilon\in(0,1)$, drawn independently of $(Y(0),Y(1))$. If $H=1$ the student gets no help and we observe $Y=Y(0)$. Then the failure rate in the holdout has expectation $p(x)$, whatever the effect of the help and whatever has happened in earlier cohorts. For the $n$ flagged students together, $\dfrac1n\sum_i\dfrac{H_iY_i}{\varepsilon}$ is an unbiased estimate of their mean untreated risk.</p></div>
+<p><em>Proof.</em> $\mathbb E[Y\mid x,H=1]=\mathbb E[Y(0)\mid x,H=1]=\mathbb E[Y(0)\mid x]=p(x)$. The first step is the definition of the holdout, the second the independence of $H$. For the second claim, $H_iY_i=H_iY_i(0)$, so $\mathbb E[H_iY_i/\varepsilon]=\mathbb E[H_i]\,\mathbb E[Y_i(0)]/\varepsilon=\mathbb E[Y_i(0)]$. Average over $i$. $\blacksquare$</p>
+<p>The same comparison gives the effect of the help, which nobody knew before: the failure rate in the holdout minus the rate among the helped.</p>
+<div class="ex"><p><strong>What it costs and what it tells.</strong> 400 students are flagged per cohort, with a mean untreated risk of 0.50, and help brings it to 0.30. With $\varepsilon=0.10$, 40 students are in the holdout.</p>
+<ul>
+<li>Cost: about $40\cdot0.20=8$ more failures per cohort than with help for all.</li>
+<li>Precision: the holdout rate has a standard error of $\sqrt{0.5\cdot0.5/40}=0.079$, the helped rate $\sqrt{0.3\cdot0.7/360}=0.024$, the difference $0.083$. After one cohort the effect is $0.20\pm0.17$.</li>
+<li>After four cohorts the standard error is half of that, $0.041$, and the cost is 32 failures.</li>
+</ul>
+<p>So a holdout is not a free piece of engineering. For eight people a term it is a harm, done on purpose, to learn something that benefits the others.</p></div>
+<p>Before paying this price, look for cheaper randomness.</p>
+<ul>
+<li><strong>Use scarcity.</strong> If tutors can call 120 of the 180 students above the threshold, somebody goes without anyway. Call the most urgent, and among the middle group draw lots. A lottery is a defensible way to share a scarce good, and its losers are the holdout.</li>
+<li><strong>Randomize near the threshold,</strong> where the loop does its damage and where it is least clear that help is needed.</li>
+<li><strong>Randomize the kind or the time of help.</strong> A call this week or next week, a call or a message. Everybody is helped, and you learn the difference between two forms of help. You do not learn the risk without help.</li>
+</ul>
+<p>Whether withholding is acceptable is decided by the people responsible for the students and not by the data team. What to put before them is the arithmetic above, together with the arithmetic of doing nothing: in the example of the alternating type, 32 avoidable failures in every second cohort. How to design such an experiment is the topic of <a href="#/m/asd-deploy-monitor/learn/11">experiments in production</a>.</p>
+<p>One more consequence. Once effects can be estimated, the highest risk is no longer automatically the first to call. With one free slot, the student whose risk falls from 0.45 to 0.20 gains more than the one whose risk falls from 0.90 to 0.85.</p>
+
+<h3>The loop in the question recommender</h3>
+<p>The second loop is of the self-confirming kind. The recommender shows the questions it believes in, students answer what they are shown, and the answers are the next training set. A question that got a bad estimate early, by chance, is no longer shown, so no data ever correct the estimate. Estimates that are too high correct themselves, because those questions are shown and fail. Estimates that are too low stay.</p>
+<p>Chaney, Stewart and Engelhardt (2018) study the loop in simulations, where the true preferences are known. When the recommenders are retrained repeatedly on data they influenced, the behavior of users becomes more similar than their preferences justify, and this grows with the number of rounds without a matching gain in what users get out of it. The losses are uneven: users with lower utility tend to be those who were pushed further toward the behavior of others. The authors also point at evaluation. Data collected under one recommender favor recommenders that resemble it. So the offline score can rise while the product narrows.</p>
+<h4>What to log on the first day</h4>
+<p>To judge a new policy with old data one needs to know how likely the old policy was to show what it showed. Let the logging policy show question $a$ in situation $x$ with probability $\pi_0(a\mid x)$, called the <strong>propensity</strong>, and let $r$ be the observed result. For a new policy $\pi$,</p>
+$$\hat V(\pi)=\frac1n\sum_{i=1}^n\frac{\pi(a_i\mid x_i)}{\pi_0(a_i\mid x_i)}\,r_i$$
+<p>is an unbiased estimate of the average result under $\pi$, provided that $\pi_0(a\mid x)\gt0$ whenever $\pi(a\mid x)\gt0$. The reason is one line: averaging over the logged choice, $\sum_a\pi_0(a\mid x)\frac{\pi(a\mid x)}{\pi_0(a\mid x)}\,\mathbb E[r\mid x,a]=\sum_a\pi(a\mid x)\,\mathbb E[r\mid x,a]$. Where $\pi_0=0$ the division is undefined and the data say nothing. A propensity that was not logged can rarely be reconstructed, because the model that produced it has been replaced.</p>
+<p>The weight $\pi/\pi_0$ also shows how <em>not</em> to randomize.</p>
+<div class="ex"><p><strong>Spreading 5% of exploration.</strong> The new policy always shows one particular question.</p>
+<ul>
+<li>With 5% of the traffic spread evenly over 400 questions, each has a propensity of $0.05/400=0.000125$ from exploration, and a weight of 8,000. In 100,000 logged choices it appears about 12 times.</li>
+<li>With 5% spread over the ten best candidates, the propensity is $0.005$ and the weight $200$. In 100,000 choices it appears about 500 times.</li>
+</ul>
+<p>The second design answers fewer questions and gives usable answers to them. It is also kinder to the students, who see a slightly worse question instead of an absurd one.</p></div>
+<p>So log for every choice: the situation, the candidates, the choice, its probability, the version of the policy, and the result. How to explore with less waste than a fixed 5% is the subject of <a href="#/m/rlt-bandit/learn/0">regret and the UCB algorithm</a>. How the signals of an assistant's users mislead in similar ways is in <a href="#/m/asd-inference-arch/learn/7">user feedback</a>.</p>
+
+<h3>Finding a loop before it is built</h3>
+<p>Five questions, asked for each model in the design:</p>
+<ol>
+<li>What does the output change in the world, and who reacts to it, including people who only see its effects?</li>
+<li>Which of our features and labels are touched by that change?</li>
+<li>Does the change make the prediction more true or less true?</li>
+<li>Can we see in the data who was acted upon?</li>
+<li>Is there any situation in which the system leaves the choice to chance?</li>
+</ol>
+<table>
+<thead><tr><th>Model</th><th>Path of the loop</th><th>Direction</th><th>First sign</th><th>Repair</th></tr></thead>
+<tbody>
+<tr><td>At-risk flag</td><td>Flag, call, better outcome, training label</td><td>Self-defeating</td><td>Groups enter and leave the list from term to term</td><td>Treatment in the data; lottery for scarce slots</td></tr>
+<tr><td>Recommender</td><td>Shown, answered, training row</td><td>Self-confirming</td><td>Share of the bank shown per month falls</td><td>Propensities; exploration among good candidates</td></tr>
+<tr><td>Assistant</td><td>Answers copied into the forum; forum indexed as course material</td><td>Self-confirming</td><td>Cited passages that the assistant wrote</td><td>Mark generated text; keep it out of the index</td></tr>
+<tr><td>Recommender and flag</td><td>Easier questions, more correct answers, lower risk score</td><td>Hidden</td><td>Risk falls, exam results do not improve</td><td>Adjust the feature for difficulty</td></tr>
+</tbody>
+</table>
+<p>Not every loop must be broken. Sometimes the right decision is to leave a signal out of training, or to use the prediction only to inform. At a few thousand users, writing down the loops and logging treatment and propensities costs a day. It cannot be done later for the data already collected.</p>
+
+<h3>For the design document</h3>
+<p>Add a section "How this fails, and what it does to its own data": the ordinary failures with their checks, the features that worry you, and the table of loops. A filled-in example for the flag:</p>
+<blockquote><p><strong>At-risk flag, failure notes.</strong> Decision target: risk of failing <em>without a call from today on</em>. Known loop: calls reduce the risk, so outcomes of called students are outcomes under treatment. Table <code>calls</code> stores student, date, reached or not, tutor, reason. The model gets "reached" as a treatment and is scored with it set to zero. Holdout: when more than 120 students are above 0.30, the first 80 by risk are called and the remaining 40 slots are drawn by lot; the draw and its probability are stored. Approved by the head of teaching on 12 January, to be reviewed after two terms. Watched each term: students who enter or leave the list between model versions, failure rate of lottery losers against winners, share of part-time students among those missed.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Suspect the plumbing first. Models and pipelines keep running on wrong data, so ordinary faults show up as slightly worse predictions.</li>
+<li>A test set drawn from the same source contains the same shortcuts as the training set. Test on groups left out completely, and ask why each feature should predict.</li>
+<li>Outcome data describe what happened under past actions. A decision needs the risk if nothing is done.</li>
+<li>Mistakes gather in groups and repeat themselves; averages and powers of an error rate mislead.</li>
+<li>If help cuts the risk to $(1-\tau)p$ and the model does not know who was helped, students with $c\le p\lt c/(1-\tau)$ are flagged in every second cohort. Pooling past data gives them help in a share $(1-c/p)/\tau$ of cohorts, still not always.</li>
+<li>Repair: record the treatment, and keep some randomness so that untreated outcomes exist. Scarce capacity often provides it without extra harm.</li>
+<li>A recommender's logs are its own selection. Store the propensity from the first day, and explore among plausible candidates.</li>
+</ul>

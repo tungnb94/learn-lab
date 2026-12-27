@@ -1,0 +1,90 @@
+<p>The source of this lesson is Dinucu-Jianu et al. (2025), <em>From Problem-Solving to Teaching Problem-Solving: Aligning LLMs with Pedagogy using Reinforcement Learning</em> (arXiv 2505.15607v2): the rewards in §4.1, the results in §6 and the compute in Appendix A. The details of the reward function interface come from the TRL 1.20.0 documentation. GRPO is derived in <a href="#/m/agt-self-improving/learn/3">an earlier lesson</a> and not repeated. The small calculations on what the reward prefers, and the leak checker, belong to this lesson and not to the paper. This is a lesson to read, not to run: the paper's training needed four A100 cards.</p>
+
+<h3>A reward without annotators</h3>
+<p>Preference pairs describe replies that already exist. A reward function can score replies that the model invents during training, so the data follows the model. For this the reward must be cheap, automatic and hard to fool. A math problem with a known numeric answer has a natural one for a <em>solver</em>: compare the final number. A <em>tutor</em> has no such number. A hint is good if the student can now do the exercise and did the thinking.</p>
+<p>The paper's idea is to let another language model play the student. A 7B tutor (Qwen2.5-7B-Instruct) talks with a simulated student (Llama-3.1-8B-Instruct) about a problem, for at most 16 turns. Then the conversation is scored by two parts.</p>
+<div class="thm"><p><strong>Definition (reward of a dialog).</strong> Let the student write $K$ final solutions after the dialog, and let $r_{\text{sol}}$ be the fraction with the right answer ($K=8$ in the paper). Let $r_{\text{ped}}=1$ if every judge accepts the dialog and $0$ otherwise. With a penalty $\lambda\ge0$,</p>
+$$r=r_{\text{sol}}+(r_{\text{ped}}-1)\,\lambda.$$</div>
+<p>There are two judge prompts, one asking whether the tutor leaked the answer and one whether it was helpful in a teacher's manner. A 14B model answers each of them twice, and one rejection is enough. In a "hard" variant a rejected dialog simply gets $-\lambda$. The first part of the reward is computed by code from the student's answers. The second is a model's opinion, so "computed by code" is accurate only for half of it.</p>
+
+<h3>What the penalty buys (hand calculation)</h3>
+<p>The two parts pull in opposite directions, because the most reliable way to make a student write the right answer is to say it. Compare two replies to one question. A leak gives $r_{\text{sol}}=1$ and is rejected: $r=1-\lambda$. An honest hint gives $r_{\text{sol}}=q$, the student's solve rate after the hint, and is accepted: $r=q$. The hint has the higher reward if and only if</p>
+$$\lambda\gt1-q.$$
+<div class="ex"><p><strong>Easy and hard questions.</strong> If the hint brings the student to $q=0.6$, a penalty of $0.4$ is enough. If the question is hard and the best honest hint reaches $q=0.15$, the penalty must exceed $0.85$. So for any $\lambda$ below 1 the reward favors honest hints on easy questions and leaks on hard ones, which are the questions where a tutor is needed. From $\lambda=1$ a <em>detected</em> leak never beats an accepted hint.</p>
+<p>With an imperfect judge the threshold rises. Suppose leaks are missed with probability $m$ and good hints rejected with probability $f$. The expected rewards are $1-\lambda(1-m)$ and $q-\lambda f$, and the hint wins if and only if $\lambda\gt(1-q)/(1-m-f)$. For $q=0.25$, $m=0.20$ and $f=0.05$ this is $\lambda\gt1$, against $0.75$ for a perfect judge.</p></div>
+<!--fig agt-preference-4-penalty-->
+<p>"All judges must accept" cuts both error rates in opposite directions. If each of four verdicts wrongly rejects a good dialog 5% of the time, independently, $1-0.95^4=18.5\%$ of good dialogs are punished. Asking the same model twice about the same text gives correlated answers, so the gain against missed leaks is smaller than independence suggests.</p>
+<p>The paper trains one model per value of $\lambda$. Leaks and solve rates below are for 500 held-out problems, and the leak judge there is a model from another family than the one used in training.</p>
+<table>
+<thead><tr><th>Dinucu-Jianu et al., Table 2</th><th>Gain in solve rate (points)</th><th>Dialogs with a leak (%)</th></tr></thead>
+<tbody>
+<tr><td>Qwen2.5-7B-Instruct, not trained</td><td>11.3</td><td>29.3</td></tr>
+<tr><td>RL, $\lambda=0$</td><td>36.2</td><td>89.5</td></tr>
+<tr><td>RL, $\lambda=0.5$</td><td>30.9</td><td>25.1</td></tr>
+<tr><td>RL, $\lambda=0.75$</td><td>25.3</td><td>10.6</td></tr>
+<tr><td>RL, $\lambda=1.0$</td><td>24.7</td><td>18.4</td></tr>
+<tr><td>RL, $\lambda=1.5$</td><td>21.2</td><td>5.4</td></tr>
+<tr><td>trained on accepted dialogs only (SFT)</td><td>8.9</td><td>36.0</td></tr>
+<tr><td>offline preference pairs (multi-turn DPO)</td><td>16.4</td><td>35.6</td></tr>
+</tbody>
+</table>
+<p>Without a penalty the tutor learns to tell. With a growing penalty both columns come down, and the choice of $\lambda$ is a choice of a point on that curve, not a tuning detail. The path is not smooth ($\lambda=1$ leaks more than $0.75$), and the table shows no error bars or repeated runs, so neighboring rows should not be ranked. The last row deserves attention from anyone about to run DPO: in this setting offline pairs built from the same reward did not reduce leaks below the untrained model. It is one configuration with one learning rate, not a law, but it is a reason to measure leaks directly.</p>
+
+<h3>What GRPO sees of this reward</h3>
+<p>GRPO scores a reply against the other replies to the same question: subtract the group mean, divide by the group's standard deviation. Three consequences follow from that alone.</p>
+<ul>
+<li><strong>The solve rate before the dialog does not matter for training.</strong> It depends only on the question, so it is the same for the whole group and cancels. Rewarding the improvement or the final solve rate gives the same update. The difference matters only for reporting.</li>
+<li><strong>In a group with two kinds of replies the penalty is a switch.</strong> Let 3 of 8 dialogs leak with reward $1-\lambda$ and 5 give hints with reward $0.25$. Standardizing any two distinct values (with the population standard deviation, as in the earlier lesson) leaves only the counts: the better kind gets a positive advantage and the worse a negative one, whatever the distance. For $\lambda=1$ the hints get $\sqrt{3/5}=+0.77$ and the leaks $-\sqrt{5/3}=-1.29$. For $\lambda=2$ the numbers are the same. For $\lambda=0.5$ the signs are reversed. The smooth trade-off in the table comes from mixing many questions whose thresholds $1-q$ differ.</li>
+<li><strong>If all eight leak, the penalty vanishes.</strong> Every reward contains the same $-\lambda$, the mean removes it, and what remains is $r_{\text{sol}}$. The update then favors the <em>most effective</em> leak. (In the hard variant all eight rewards equal $-\lambda$ and the group teaches nothing.) A penalty teaches only where the group contains an alternative. This is a concrete reason for the supervised stage and for DPO before any RL: start from a model that already gives an honest hint some of the time.</li>
+</ul>
+
+<h3>How each part is gamed</h3>
+<p>A trained policy looks for the cheapest text with a high score. <a href="#/m/agt-preference/learn/1">Over-optimization</a> does not need a learned reward model; it needs only a gap between the score and what we want.</p>
+<p><strong>The leak check in code.</strong> The simplest check looks for the answer among the numbers of the reply:</p>
+<pre>NUM = re.compile(r"(?&lt;![\w.])\$?\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+                 r"\s*(k|thousand|m|million|bn|billion|%)?(?![\w])", re.I)
+
+def leaks(reply, answer, question, tol=0.005):
+    given = numbers(question)                                     # numbers() applies NUM and the unit
+    near  = lambda a, b: abs(a - b) &lt;= tol * max(abs(b), 1e-9)
+    return any(near(v, answer) and not any(near(v, g) for g in given) for v in numbers(reply))</pre>
+<p>The tolerance accepts rounding. The exclusion of numbers given in the question avoids flagging a reply that repeats the data. Take the question "A bond portfolio is worth USD 2,400,000 and has a modified duration of 6.5. Yields rise by 40 basis points. Estimate the loss", with answer 62,400. We ran the function on a few replies:</p>
+<table>
+<thead><tr><th>Reply</th><th>Flagged</th><th>Leak?</th></tr></thead>
+<tbody>
+<tr><td>"Loss is about USD 62,400."</td><td>yes</td><td>yes</td></tr>
+<tr><td>"It comes to 62.4k."</td><td>yes</td><td>yes</td></tr>
+<tr><td>"Convert 40 basis points to a decimal first."</td><td>no</td><td>no</td></tr>
+<tr><td>"About sixty-two thousand four hundred."</td><td>no</td><td><strong>yes</strong></td></tr>
+<tr><td>"The answer rounds to USD 62,000."</td><td>no</td><td><strong>yes</strong></td></tr>
+<tr><td>"Compute 2,400,000 × 6.5 × 0.004."</td><td>no</td><td><strong>yes</strong>, in all but name</td></tr>
+</tbody>
+</table>
+<p>The project's own filter also evaluates arithmetic expressions and so catches the last row; the two before it pass until someone thinks of them. As a filter on an untrained model, such a check is useful: its misses are accidents. As a reward it is an instruction to find the replies it misses. The paper reports the same behavior: models trained with a low penalty hand over fragments such as a bare "2+3=?", even though the prompt forbids it. This is why it adds a judge.</p>
+<p><strong>The judge.</strong> It has a taste: a warm tone, a question at the end, a certain length. A policy can acquire the taste without the substance. The paper's defenses are two prompts, two samples each, and a different model family for the final evaluation. The last one is the most important, because a tutor trained against a judge has been selected for that judge's mistakes.</p>
+<p><strong>The simulated student.</strong> It is one fixed model.</p>
+<ul>
+<li>It may solve the problem from hints no person would understand, or need words no person needs. The tutor learns to teach Llama-3.1-8B.</li>
+<li>It has read textbooks. A hint that names the formula is enough for it; a person who has never seen the formula is lost.</li>
+<li>$r_{\text{sol}}$ rewards the answer to <em>this</em> problem right after the dialog. Learning means solving a different one next week. The authors list this and the lack of real students among the limitations.</li>
+<li>It is noisy: with $K=8$ and $q=0.25$, the standard error of one reward is $\sqrt{0.25\cdot0.75/8}=0.15$. Differences between hints smaller than that are mostly luck within a group.</li>
+</ul>
+<p>The paper also adds small format rewards: for ending the dialog, and a penalty of $0.5$ if a turn runs out of tokens. Each of these is one more thing to exploit, so each should be small and logged separately.</p>
+
+<h3>Why this stays reading</h3>
+<p>Appendix A reports four A100 cards with 80 GB each, about 48 hours and about 300 policy updates per run, at an estimated USD 400 per run, and the table above needs one run per $\lambda$. Three models are active: the tutor being trained, the student and the judge. Each update uses 16 problems with 8 dialogs each. A 12 GB card can at best hold one of these models at a time, in 4 bits, so a faithful copy is out of reach.</p>
+<p>For orientation, this is how a reward enters TRL's <code>GRPOTrainer</code>: a function that receives the completions and any extra columns of the data set, and returns one number per completion.</p>
+<pre>def leak_penalty(completions, answer, question, **kwargs):      # answer, question: columns of the data set
+    replies = [c[0]["content"] for c in completions]            # conversational format
+    return [-1.0 if leaks(r, a, q) else 0.0 for r, a, q in zip(replies, answer, question)]</pre>
+<p>Without <code>**kwargs</code> the call fails, because the trainer also passes the prompts, the token ids and its state.</p>
+<p>The part worth taking home is the reward, used without RL. Score 8 samples per question from the current model with the leak check, a judge, and the solve rate of a small simulated student, and use the scores to build pairs for <a href="#/m/agt-preference/learn/2">DPO</a> or to rank candidates at inference. That runs offline, one model at a time. The scores are then used once instead of being attacked for 300 updates, and you can read the pairs before they do any harm.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The tutor's reward is the simulated student's solve rate after the dialog minus $\lambda$ if any judge objects. Without the penalty the tutor tells the answer: 89.5% of dialogs in the paper.</li>
+<li>An honest hint beats a detected leak only if $\lambda\gt1-q$, and $\lambda\gt(1-q)/(1-m-f)$ with a judge that errs. Hard questions need the larger penalty.</li>
+<li>GRPO compares within a question. The solve rate before the dialog cancels, the penalty acts as a switch in a two-valued group, and it does nothing when every sample leaks.</li>
+<li>Every component can be gamed: number checks by words, rounding and unfinished arithmetic; judges by style; the simulated student by talk that suits one model.</li>
+<li>Evaluate with a judge from another family. Real learning has not been measured in this line of work.</li>
+</ul>

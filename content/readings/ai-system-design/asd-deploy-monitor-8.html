@@ -1,0 +1,171 @@
+<p>This lesson covers Kästner, <a href="https://mlip-cmu.github.io/book/10-deploying-a-model.html"><em>Machine Learning in Production</em>, chapter 10</a>, sections "Model Inference in a System" and "Documenting Model-Inference Interfaces", with the parts of <a href="https://mlip-cmu.github.io/book/08-thinking-like-a-software-architect.html">chapter 8</a> on dividing a system and <a href="https://mlip-cmu.github.io/book/18-system-quality.html">chapter 18</a> on the limits of modular reasoning. Second sources, read on 27 December 2026: Chen, Zaharia and Zou (2023) on FrugalGPT, Ong et al. (2025) on RouteLLM, Nushi et al. (2017) on failures in pipelines of models, and Sculley et al. (2015). The proofs, the exercise and all data about the course provider are ours, and the data are invented.</p>
+
+<h3>Where the model ends and the product begins (chapter 10)</h3>
+<p>A model returns a number or a text. A product does something. Between the two lies code that nobody trained: rules, limits, exceptions, a screen. The first design decision is to draw that line explicitly. For the provider's at-risk flag there are three separate things:</p>
+<ul>
+<li>the <strong>score</strong>, the model's estimate that a student will fail the course, for example 0.34;</li>
+<li>the <strong>decision</strong>, whether this student goes on today's list, which depends on the score but also on how many calls the tutors can make, whether the student was called last week, and whether the student opted out;</li>
+<li>the <strong>action</strong>, what then happens: a call, a message, a line on a dashboard.</li>
+</ul>
+<p>Only the score belongs to the model. The decision is ordinary code that a colleague can read, test and change:</p>
+<pre><code>def on_call_list(student, score, today, cfg):
+    if student.opted_out:                         return False, "opted out"
+    if today - student.last_call &lt; cfg.quiet:     return False, "called recently"
+    if student.enrolled_days &lt; cfg.min_history:   return False, "too new to score"
+    if student.days_silent &gt;= cfg.silent_limit:   return True,  "no activity"
+    return score &gt;= cfg.threshold, "score"
+</code></pre>
+<p>Four things follow from keeping the two apart.</p>
+<ul>
+<li><strong>They change for different reasons.</strong> The threshold moves when a tutor falls ill. The model changes when new exam results arrive. If the threshold is hidden in the model's code, a staffing change needs a model release.</li>
+<li><strong>Rules can cover what the model cannot.</strong> A student who has not logged in for ten days needs a call whatever the model says. A rule for this is easier to trust than the hope that the model learned it, and it still works on the day the model is unavailable.</li>
+<li><strong>The rules can be tested exactly.</strong> For a given score the decision is right or wrong. A test with a stand-in model that returns 0.99 for everybody shows whether an opted-out student is still left alone.</li>
+<li><strong>Failures can be located.</strong> Store the score, the decision, the reason and the versions of both parts for each student and day. "Why was she not called?" then has an answer: the score was 0.41, and the quiet period blocked the call.</li>
+</ul>
+<p>The same separation holds on the way in. Training code, collection of training data and the product around them can be changed independently if each reaches the others through a narrow, written interface. At a small team's size this does not require separate services. A module with one public function is enough.</p>
+<p>For the study assistant the line is easier to miss, because a prompt can contain anything, including business rules. "Do not give the solution of a graded assignment" written into the prompt is a request to the model. A lookup that sees that question 512 belongs to an open assignment, and then removes the solution from the passages handed to the model, is a rule. Use the prompt for style and judgment. Use code for whatever must hold every time.</p>
+
+<h3>Four ways to combine models (chapter 10)</h3>
+<p>Many products use several models. Four shapes cover most cases, and they differ in one point: what decides which models run.</p>
+<table>
+<thead><tr><th>Shape</th><th>What happens</th><th>Example at the provider</th><th>What you pay</th><th>Typical reason</th></tr></thead>
+<tbody>
+<tr><td>Ensemble</td><td>All models answer the same input; a rule or another model combines the answers</td><td>Two at-risk models, one on activity, one on test results, averaged</td><td>All models, every time</td><td>Accuracy</td></tr>
+<tr><td>Chain</td><td>Each model does a different part and hands its output on</td><td>Rewrite the question, find passages, draft the answer</td><td>All steps, one after the other</td><td>A hard task split into manageable ones</td></tr>
+<tr><td>Cascade</td><td>A cheap model answers first; if a check of that answer fails, a stronger model answers</td><td>Small language model first, large one if needed</td><td>Cheap model always, strong one sometimes</td><td>Cost</td></tr>
+<tr><td>Router</td><td>Something looks at the input only and picks one model</td><td>Questions with an uploaded photo go to the large model</td><td>The router and one model</td><td>Cost and delay</td></tr>
+</tbody>
+</table>
+<p><strong>Ensembles.</strong> The combination can be an average, a vote, the most cautious answer, or a trained model on top, called a metamodel. Why averaging helps, and how much of the gain disappears when the members make the same mistakes, is explained in <a href="#/m/asd-modeling/learn/1">why combining models helps</a>. One warning belongs here. Sculley et al. note that an ensemble ties its members together: improving one member can make the ensemble worse, if its remaining errors now coincide more with those of the others.</p>
+<p>The other three shapes have simple arithmetic that is often done wrongly. The next three sections do it.</p>
+
+<h3>Chains: how errors accumulate</h3>
+<p>A chain of $k$ steps processes a question. Let $E_i$ be the event that step $i$ produces a wrong output on this question, and $e_i=P(E_i)$ its rate over the questions that the running chain sees.</p>
+<div class="thm"><p><strong>Result 1 (error of a chain).</strong> With no assumption about how the steps depend on each other,</p>
+$$\max_i e_i\;\le\;P(\text{some step is wrong})\;\le\;\sum_{i=1}^k e_i .$$
+<p>If the events $E_i$ are independent, $P(\text{some step is wrong})=1-\prod_{i=1}^k(1-e_i)$.</p></div>
+<p><em>Proof.</em> The event "some step is wrong" is the union $U=E_1\cup\dots\cup E_k$. It contains each $E_i$, so $P(U)\ge e_i$ for every $i$, hence for the largest. For the upper bound, split the union into disjoint pieces: $B_1=E_1$ and, for $i\gt1$, $B_i=E_i$ without $E_1\cup\dots\cup E_{i-1}$. The $B_i$ are disjoint, their union is $U$, and $B_i\subseteq E_i$, so $P(U)=\sum_iP(B_i)\le\sum_ie_i$. Under independence the complements are independent too, so the probability that no step is wrong is $\prod_i(1-e_i)$. $\blacksquare$</p>
+<div class="ex"><p><strong>The assistant's chain.</strong> Rewriting the question fails on 5% of questions, finding passages on 8%, drafting on 4%.</p>
+<ul>
+<li>Lower bound: 8%, reached if every failure of the other two falls on questions where the search failed as well.</li>
+<li>Upper bound: $5+8+4=17\%$, reached if no question suffers two failures.</li>
+<li>Under independence: $1-0.95\cdot0.92\cdot0.96=1-0.839=16.1\%$.</li>
+</ul>
+<p>With small error rates the independent value is close to the upper bound, since double failures are rare. The lower bound is the case of "hard questions": an unclear question defeats every step.</p></div>
+<p>Three remarks keep this formula honest.</p>
+<p><strong>Which rate is $e_i$?</strong> A team usually tests a step on clean inputs: the search is evaluated with well-written questions. In the running chain it receives the output of the rewriting step. The clean rate is not $e_i$, but it has an exact use. By the definition of conditional probability, applied step by step,</p>
+$$P(\text{no step wrong})=\prod_{i=1}^k\bigl(1-\tilde e_i\bigr),\qquad \tilde e_i=P(E_i\mid \text{steps }1,\dots,i-1\text{ all correct}).$$
+<p>This product needs no independence. It needs rates measured on questions that the earlier steps handled correctly. Rates measured on some other collection of clean questions, perhaps easier ones, do not qualify.</p>
+<p><strong>A wrong step is not a wrong answer.</strong> A later step can repair an earlier error, as when the drafting model ignores an irrelevant passage. If a wrong final answer always comes from at least one wrong step, then $P(\text{final answer wrong})\le\sum_ie_i$ still holds, but the lower bound does not: the final error can be smaller than the largest $e_i$. The final error must be measured at the end of the chain.</p>
+<p><strong>Better steps can give a worse chain.</strong> Nushi et al. (2017) study a system that writes captions for images in three steps: detect words, propose sentences, rank them. They have people correct the output of single steps and measure the final caption. Many corrections help. In some cases the caption gets worse, because a later step was tuned to live with the error that has been removed. In their example, removing a falsely detected word leads the language model, which finds the remaining combination unlikely, to invent a person. So an improvement of one step is accepted or rejected on the final output.</p>
+<p>The design consequences: keep chains short, put a check after a step whose errors can be recognized cheaply, log each step's output with the same question identifier, and keep one test set for the whole chain besides those for its steps.</p>
+
+<h3>Cascades: when cheap first is really cheaper, and no worse</h3>
+<p>A cascade sends every question to a small model with cost $c_1$ per question. A check looks at the small model's answer and either keeps it or forwards the question to a large model with cost $c_2$. Let $q$ be the share of questions that is forwarded, and let $c_1$ include the cost of the check.</p>
+<div class="thm"><p><strong>Result 2 (cost of a cascade).</strong> The expected cost per question is $c_1+q\,c_2$. It is lower than the cost $c_2$ of always using the large model if and only if</p>
+$$q\lt 1-\frac{c_1}{c_2}.$$</div>
+<p><em>Proof.</em> The small model and the check run on every question, the large model on a share $q$. By linearity of expectation the cost is $c_1+qc_2$, whether or not hard questions are forwarded more often. And $c_1+qc_2\lt c_2$ is the same as $c_1\lt(1-q)c_2$; divide by $c_2\gt0$. $\blacksquare$</p>
+<p>The formula assumes that $c_1$ and $c_2$ are averages over the questions on which the models are actually run. If the forwarded questions are longer than average, use the large model's average cost on those.</p>
+<div class="thm"><p><strong>Result 3 (accuracy of a cascade).</strong> Let $K$ be the event that the small model's answer is kept, with $P(K)\gt0$. Let $e_S(K)$ and $e_L(K)$ be the error rates of the small and of the large model <em>on the kept questions</em>. Assume that the large model answers a forwarded question as it would have answered it alone. Then the cascade is at least as accurate as the large model alone if and only if</p>
+$$e_S(K)\le e_L(K).$$</div>
+<p><em>Proof.</em> Write $S$ and $L$ for the events that the small and the large model are wrong. The cascade is wrong if the question is kept and the small model is wrong, or if it is forwarded and the large model is wrong:</p>
+$$P(\text{cascade wrong})=P(K\cap S)+P(K^c\cap L).$$
+<p>The large model alone is wrong with probability $P(K\cap L)+P(K^c\cap L)$. The second terms are equal by the assumption. The difference is therefore</p>
+$$P(\text{cascade wrong})-P(L)=P(K\cap S)-P(K\cap L)=P(K)\bigl(e_S(K)-e_L(K)\bigr),$$
+<p>which is zero or negative exactly when $e_S(K)\le e_L(K)$. $\blacksquare$</p>
+<p>The result says two things that are easy to miss. The forwarded questions do not enter the comparison at all, since both designs give the same answer there. And the small model is not compared with the large model's <em>average</em> error. A useful check keeps the easy questions, and on those the large model is usually better than its average too.</p>
+<div class="ex"><p><strong>The comparison that misleads.</strong> The check keeps 65% of the questions. On these the small model is wrong in 6% of cases. The large model, tested on all questions, is wrong in 8.5%. "Six is less than eight and a half, so the cascade is better." Now run the large model on the kept questions as well: it is wrong in 5% of them, and in 15% of the forwarded ones, which agrees with its overall rate, $0.65\cdot0.05+0.35\cdot0.15=0.085$. The cascade's error is</p>
+$$0.65\cdot0.06+0.35\cdot0.15=0.0915,$$
+<p>higher than $0.085$ by $0.65\cdot(0.06-0.05)=0.0065$. Whether a loss of 0.65 percentage points is acceptable for the money saved is a fair question. But it is a loss.</p></div>
+<p><strong>The picture.</strong> The first panel shows cost against the forwarded share $q$, for a small model that costs a fifth of the large one. The cascade's line starts at $c_1$ and rises; it crosses the level $c_2$ at $q=0.8$. The second panel shows the example: the width of a block is a share of questions, its height an error rate, so its area is the share of all questions that is answered wrongly. The cascade replaces the large model's block over the kept questions by the slightly higher one of the small model.</p>
+<!--fig asd-deploy-monitor-8-cascade-->
+<h4>What it saves here</h4>
+<p>On 27 December 2026 one provider's <a href="https://platform.claude.com/docs/en/about-claude/pricing">price list</a> gave 0.10 and 0.50 USD per million input and output tokens for its smallest current model, and 4 and 20 USD for a large one. Take a question with 5,000 input tokens (instructions, course passages, conversation) and 400 output tokens.</p>
+<ul>
+<li>Small: $5{,}000\cdot0.10/10^6+400\cdot0.50/10^6=0.0007$ USD. Large: $0.020+0.008=0.028$ USD.</li>
+<li>Break-even share: $1-0.0007/0.028=0.975$. On cost alone, a cascade with these two pays even if almost everything is forwarded.</li>
+<li>For 40,000 questions a month the large model costs 1,120 USD. The cascade with $q=0.35$ costs $40{,}000\cdot(0.0007+0.35\cdot0.028)=420$ USD.</li>
+</ul>
+<p>The saving is 700 USD a month, before the cost of the check. Against it stand a second prompt to maintain, a check to calibrate, two models to test at each change, and a slightly worse answer for some students. For a product with a few thousand users, one good model with a short prompt is often the better design, and the cascade is worth writing down as an option. At a hundred times the volume the same sum decides the other way.</p>
+<h4>Delay</h4>
+<p>If the small model takes $t_1$ and the large one $t_2$, a kept question takes $t_1$ and a forwarded one $t_1+t_2$. The average $t_1+qt_2$ can be better than $t_2$ while the slowest answers get worse, and the slow ones are the hard questions, asked by students who are already stuck. Look at the high percentiles of the measured total, as in <a href="#/m/asd-deploy-monitor/learn/1">the latency budget</a>.</p>
+
+<h3>Where the check comes from</h3>
+<p>The check is the difficult part of a cascade, since it has to recognize a wrong answer without knowing the right one. Chen, Zaharia and Zou (2023) build a cascade of this kind, FrugalGPT. A small model is trained to score a pair of question and answer for reliability, and the answer is kept if the score exceeds a threshold; the list of models and the thresholds are chosen on training data under a budget. On three data sets they report 59% to 98% lower cost at the accuracy of the best single model, with the models and prices of early 2023. The largest number belongs to classifying the headlines of gold news into four classes, a narrow task with a short answer. They also find questions that a cheap model gets right and the best model gets wrong: about 6% of the headlines. That is what makes $e_S(K)\lt e_L(K)$ possible: a check that keeps the small model's answer on such questions gives a cascade that is cheaper and more accurate than the large model.</p>
+<p>Other checks in use: a rule (the answer cites no passage, so forward it), a stated confidence, agreement between two samples of the small model, or a second model as judge. None can be trusted without a measurement.</p>
+<h4>How to choose the threshold</h4>
+<p>Suppose the check gives a score $s$, and a wrong answer costs $\ell$ in the same currency as $c_2$. Write $e_S(s)$ and $e_L(s)$ for the two error rates among questions with score $s$. Keeping such a question costs $\ell e_S(s)$ from here on; forwarding it costs $c_2+\ell e_L(s)$. So keep it exactly when</p>
+$$e_S(s)-e_L(s)\le \frac{c_2}{\ell}.$$
+<p>If the difference on the left falls as the score rises, this is a threshold on $s$. With $c_2=0.028$ USD and a wrong answer valued at 2 USD, the allowed excess error is 1.4 percentage points. Valuing a wrong answer is uncomfortable, but a threshold chosen without doing so contains a value anyway, unstated.</p>
+<h4>How to measure Result 3</h4>
+<p>Take a sample of kept questions, let the large model answer them too, and have people judge both answers without knowing which is which. The judgments are paired, so only the questions on which the two differ carry information. With $n$ questions, $b$ where only the small model is wrong and $c$ where only the large one is wrong, the estimated difference and its standard error are</p>
+$$\hat d=\frac{b-c}{n},\qquad \operatorname{se}(\hat d)=\frac{\sqrt{\,b+c-(b-c)^2/n\,}}{n}.$$
+<div class="ex"><p><strong>400 kept questions.</strong> Only the small model is wrong on 14, only the large one on 10. Then $\hat d=4/400=0.010$ and $\operatorname{se}=\sqrt{24-16/400}/400=0.012$. An interval of two standard errors runs from $-1.4$ to $+3.4$ percentage points. The data are compatible with "no worse" and with "clearly worse". So decide beforehand which loss would be acceptable, say 2 points, and ask whether the interval excludes it. Here it does not, and the honest conclusion is that 400 questions are too few.</p></div>
+
+<h3>Routers: decide before anything runs</h3>
+<p>A router reads the question and picks a model. With router cost $c_r$ and the same share $q$ sent to the large model, the cost per question is $c_r+(1-q)c_1+qc_2$, compared with $c_1+qc_2$ for the cascade. The router is cheaper when $c_r\lt q\,c_1$: it saves the small model's wasted attempts. More important, a hard question goes directly to the large model, without waiting for a failed first try. The disadvantage is information. The router sees the question only; the cascade also sees an attempted answer. A question can look simple and be hard.</p>
+<p>Ong et al. (RouteLLM, 2025) train routers on data about which of two models' answers people preferred, and report more than a factor of two in cost on public benchmarks without a substantial loss of quality. The accuracy condition is the same as in Result 3, with $K$ now the set of questions sent to the small model. The proof used nothing about how $K$ was chosen.</p>
+<p>A rule is also a router, and often the best first one. At the provider: a question from the page of a worked example goes to the small model together with the stored solution, because then the task is to rephrase and not to solve. A question with a photo goes to the large model. Such rules can be explained to a colleague and tested in a minute. Train a router when the rules have stopped being enough and there are thousands of judged answers to train on.</p>
+
+<h3>Why testing the parts is not enough (chapters 8 and 18)</h3>
+<p>Software engineering controls complexity with modules: describe what a part does, test it alone, combine the parts by their descriptions. Models weaken this method in three ways.</p>
+<p><strong>There is no complete description.</strong> A sorting function has a specification. A model has an accuracy on a data set. It may violate every expectation on a given input without anybody being able to say that it is "broken".</p>
+<p><strong>Everything is connected through data.</strong> Sculley et al. call this CACE, changing anything changes everything. A model mixes its inputs, so a change in one feature shifts the use of all the others, and a change in one model shifts the inputs of the next. Two patterns deserve a name. A <em>correction cascade</em> puts a small model on top of an existing one to fix it for a slightly different purpose; after two or three layers, no layer can be improved without damage to the ones above it. An <em>undeclared consumer</em> reads your scores without your knowledge and is broken by your next improvement.</p>
+<p><strong>Features interact in the world.</strong> The classic case, used in chapter 18, is a building with a sprinkler system and a flood protection system. Each works. In a fire the sprinklers start, the flood protection sees water on the floor and shuts the supply. No data passes between the two; they meet in the building. The provider has its own version:</p>
+<div class="ex"><p><strong>Two features that work.</strong> The question recommender gives easier questions to students who struggle, to keep them practicing. The at-risk model uses "share of correct answers in the last two weeks", which was its strongest feature. After the recommender improves, struggling students answer more questions correctly, because the questions are easier. Their risk score falls, and they leave the call list. Every component test passes: the recommender raises practice time, the at-risk model has the same accuracy on last year's data. The student is no better prepared and no longer called. The repair is in the interface: the feature becomes "share correct, adjusted for question difficulty", and the recommender's document names the at-risk model as something it influences.</p></div>
+<p>Such interactions show up only when the parts run together. So test the combination: a few complete paths, with special attention to the places where one component is supposed to overrule another. How to write these tests is the subject of <a href="#/m/asd-deploy-monitor/learn/8">testing code, pipeline and system</a>.</p>
+
+<h3>Documenting the interface of a model (chapter 10)</h3>
+<p>Somebody will use the model who did not train it, including you in a year. Technical descriptions usually contain the call and the data types. For an ordinary function that is nearly enough; for a model the dangerous misunderstandings lie elsewhere. Kästner's list, reordered as questions a caller would ask:</p>
+<ul>
+<li><strong>What is it for, and what is it not for?</strong> Intended use, and uses that were considered and rejected.</li>
+<li><strong>For which inputs does it hold?</strong> The population it was trained and tested on. This plays the part of a precondition.</li>
+<li><strong>How good is it, on which data, and for which groups?</strong> Not one number, but how it was measured.</li>
+<li><strong>What does the output mean?</strong> A probability of what, over which period, calibrated or only a ranking.</li>
+<li><strong>How fast, how available, and what comes back on failure?</strong></li>
+<li><strong>What can go wrong for people?</strong> Fairness, privacy, misuse.</li>
+</ul>
+<p>Two published templates are model cards (Mitchell et al., 2019) and FactSheets (Arnold et al., 2019). The book notes that such documents are much discussed and seldom written, and often thin when written. The provider keeps half a page next to the code and lets the release script refuse a model whose page has not been touched:</p>
+<pre><code>at-risk score, version 7                               owner: data team
+MEANS      probability of failing or dropping this course by the exam,
+           if the student gets no extra help from today on
+FOR        ordering students for tutor calls
+NOT FOR    grades, admission, reports to employers, comparing teachers
+VALID FOR  courses of 10-16 weeks, students with at least 14 days of history
+TESTED ON  spring term, 2,900 students, scored in week 5
+QUALITY    of the 120 highest scores, 70 failed; calibration plot attached;
+           part-time students: 11 of 24 failures found, others 59 of 176
+OUTPUT     number in [0, 1], or "no score" with a reason; never a default value
+CHANGES    any change of meaning or calibration gets a new version;
+           consumers are told 14 days before
+CONSUMERS  tutor list; weekly teaching report
+</code></pre>
+<p>The line CHANGES matters more than it seems. The list uses a threshold of 0.30. Suppose version 8 orders students better but gives systematically higher numbers. The same threshold then selects many more students, and the tutors' day collapses because of an improvement. Two ways out: treat calibration as part of the interface and test it before release, or let the caller ask for "the 120 highest", which depends only on the order.</p>
+
+<h3>Design exercise: the assistant's answer path</h3>
+<p><strong>Task.</strong> Design the path from question to answer for the study assistant. Known: 40,000 questions a month; the budget for models is 800 USD a month; the first sentence must appear within 3 seconds for 95% of questions; solutions of open assignments must never be shown; about 30% of the questions are asked from the page of a question in the bank. In a test of 500 questions the large model was wrong on 8% and the small one on 19%. Decide the shape, place the rules, and say what you would measure before launch. Try it before reading on.</p>
+<div class="ex"><p><strong>A worked answer.</strong></p>
+<ol>
+<li><strong>Rules first, in code.</strong> Before any model: is the question on a page that belongs to an open assignment? If so, remove the solution from everything the model will see, and set the mode "hints only". After the model: do the cited passages exist, and does the text contain the stored solution of an open assignment? Neither rule is left to the prompt.</li>
+<li><strong>A router by rule, no cascade.</strong> The 30% from question pages go to the small model together with the stored solution or, in hint mode, the approved hints. The task there is to rephrase. The rest goes to the large model.</li>
+<li><strong>Cost.</strong> $40{,}000\cdot(0.30\cdot0.0007+0.70\cdot0.028)=8+784=792$ USD a month: within the budget, with nothing to spare. The first lever is the length of the large model's prompt. Its 5,000 input tokens make up 0.020 of the 0.028 USD. Cutting them to 4,000 lowers the bill to 680 USD.</li>
+<li><strong>Why not a cascade.</strong> It would cost less, about 420 USD at $q=0.35$. But the check that decides what to keep does not exist yet, forwarded questions wait twice, and the small model's 19% error in the test means that the check has a lot to catch. Collect judged answers for a term, then reconsider using Result 3.</li>
+<li><strong>Chain length.</strong> Two steps, search and answer. A step that rewrites the question is left out until the logs show that the search fails because of wording.</li>
+<li><strong>Measure before launch.</strong> The error of the whole path on 500 questions, separately for the two routes. For the small-model route, both models on the same 200 questions, compared in pairs. The rule about solutions, with a stand-in model that always outputs the solution: every such answer must be stopped.</li>
+<li><strong>What would change the design.</strong> Five times the volume, or a small model whose error on open questions comes close to the large one's.</li>
+</ol></div>
+<p>The seventh point is the one most often missing from design documents. A decision whose conditions are written down can be revised without an argument about whether it was a mistake.</p>
+
+<h3>For the design document</h3>
+<p>Add a page "Models in the system": a drawing of the path with every model, rule and store; for each model its interface page; for each combination of models the reason, the cost formula and the measurement that supports it. A filled-in example:</p>
+<blockquote><p><strong>Answer path, version 1.</strong> Rules, then route by page type, then one model, then rules. Small model for questions from the bank with a stored solution; large model otherwise. Cost: 792 USD a month at 40,000 questions; alarm at 900. Evidence: 200 paired questions on the small route, small model alone wrong on 5, large alone on 4, difference 0.5 points with standard error 1.5; accepted loss was 4 points. Rule "no solutions of open assignments": in code, tested with a stand-in model. Influences: hints raise the share of correct answers, a feature of the at-risk score; the feature leaves out questions answered after a hint. Reconsider a cascade at 200,000 questions a month.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Keep score, decision and action apart. The model gives the score; rules in readable code make the decision; all three are logged.</li>
+<li>Four shapes: an ensemble runs all models, a chain passes work on, a cascade tries the cheap model first and checks its answer, a router chooses from the question alone.</li>
+<li>Chain: the probability that some step fails lies between the largest single rate and the sum of the rates. The product formula needs independence, or rates measured given that the earlier steps were right.</li>
+<li>Cascade: the cost is $c_1+qc_2$, cheaper than the large model exactly when $q\lt1-c_1/c_2$. It is no less accurate exactly when the small model's error on the kept questions is at most the large model's error on the same questions. Never compare with the large model's average.</li>
+<li>Good parts do not guarantee a good whole. Parts interact through data and through the world, so judge changes at the end of the path.</li>
+<li>A model's interface includes its meaning, its valid inputs, its measured quality and its consumers. A change of calibration is a change of interface.</li>
+</ul>

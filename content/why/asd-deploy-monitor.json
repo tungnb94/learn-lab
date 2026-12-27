@@ -1,51 +1,86 @@
 {
- "asd-deploy-monitor-1": {
-  "problem": "Research computes a seven-day average in SQL and the live system in Python. They treat a holiday differently, the live scores drift from the tested ones, and nobody sees an error. You find it only when you compare the two on the same date.",
-  "use": "For most end-of-day research and for weekly student lists, scheduled batch scoring is enough, and choosing it on purpose saves a streaming system you would have to maintain. The part to apply everywhere is one feature definition for history and for today, plus a daily job that recomputes yesterday's live values from the research path and compares them.",
-  "leads": "<a href=\"#/m/asd-infra-people/learn/3\">The ML platform</a> turns the single definition into a feature store. <a href=\"#/m/asd-inference-arch/learn/0\">Inference overview</a> revisits batch versus online for language models, where the words mean something slightly different.",
-  "level": "idea",
-  "know": "Choose batch, online or a mix for a given decision and defend it with staleness and cost. Be able to list three ways that two implementations of one feature disagree."
- },
- "asd-deploy-monitor-2": {
-  "problem": "You want to run an open language model over a large archive of filings on one card, and the full-precision weights do not fit. For a daily factor model this problem does not exist: inference takes a moment and compression would add only risk.",
-  "use": "Reducing the bits per weight is the piece you may use, when running local embedding or language models for research, or when a feature must run on a student's phone. Distillation is the option when one narrow task is called very often. Always re-measure on your own task; an average benchmark can hide the slice that got worse.",
-  "leads": "<a href=\"#/m/asd-finetune-data/learn/1\">Memory bottlenecks</a> goes deeper into number formats and quantisation. <a href=\"#/m/asd-inference-arch/learn/2\">Compression and the autoregressive bottleneck</a> shows what compression does to generation speed.",
-  "level": "skim",
-  "know": "Explain the scale in symmetric int8 quantisation and why one outlier hurts the whole block. For pruning, compilers and browser execution it is enough to know that they exist."
- },
- "asd-deploy-monitor-3": {
-  "problem": "A practice recommender shows items it already believes in, learns from the clicks on those items, and looks better each month. The items it dropped early are never seen again, so no metric computed on its own logs can show the loss.",
-  "use": "Log what was available, what was shown and with what probability, from the first version on; a propensity you did not record can rarely be recovered later. Keep a small randomised share where a mistake is cheap. Check plain software faults first; an expired credential needs no theory of drift.",
-  "leads": "<a href=\"#/m/asd-deploy-monitor/projects\">Feedback loops and online testing for a simulated recommender</a> lets you create and break the loop. <a href=\"#/m/asd-inference-arch/learn/7\">User feedback</a> finds it again in assistants. <a href=\"#/m/rlt-bandit/learn/0\">Regret and the UCB algorithm</a> gives the theory of exploring on purpose.",
-  "level": "thorough",
-  "know": "Draw the loop for one system you know, explain why zero propensity cannot be fixed by reweighting, and name a cheap place to randomise."
- },
- "asd-deploy-monitor-4": {
-  "problem": "A live signal has been weak for four months. Either the universe has changed composition, or the base rate has moved, or the relation itself has gone. Each calls for a different action, and a drift alarm that only says the inputs differ does not separate them.",
-  "use": "Factor the joint distribution first, then act: reweight for a covariate shift, correct the prior for a label shift, get new labels or reduce the bet for a changed relation. Two-sample tests catch broken inputs well. They are weak evidence about alpha decay, because $P(y\\mid x)$ cannot be tested without outcomes and return outcomes are noisy.",
-  "leads": "<a href=\"#/m/hds-conf/learn/3\">Conformal prediction when the distribution moves</a> uses the weights to keep coverage under known shifts. <a href=\"#/m/asd-deploy-monitor/projects\">A drift-detection testbed</a> measures how fast detectors react. <a href=\"#/m/hds-mult/learn/1\">FWER and FDR</a> handles hundreds of feature tests at once.",
-  "level": "thorough",
-  "know": "Give an example of each shift, derive the label-shift inversion $\\mu_t=C\\pi_t$ and its assumption, and say what can be corrected without labels."
- },
- "asd-deploy-monitor-5": {
-  "problem": "Forty feature charts exist and nobody opens them. An upstream field changed units weeks ago, the scores shifted a little, and the first person to notice was a user. One validation rule with an owner would have caught it.",
-  "use": "Build the layers in the order labels arrive: file and schema checks today, input and score distributions today, proxies in weeks, outcomes last. A small team can run this as a script that writes one short morning report and stops the job on hard failures. PSI ranks which features moved; its usual cut-offs are conventions, not significance levels.",
-  "leads": "<a href=\"#/m/asd-inference-arch/learn/6\">Monitoring, observability and orchestration</a> repeats the design for language-model systems, where a trace replaces the feature chart. <a href=\"#/m/hds-mult/learn/3\">E-values and optional continuation</a> gives tests you may look at every day. <a href=\"#/m/asd-infra-people/projects\">A laptop-size ML platform</a> is a place to install it.",
-  "level": "thorough",
-  "know": "Write a monitoring plan with metric, lag, threshold and action for one pipeline, and compute a PSI by hand."
- },
- "asd-deploy-monitor-6": {
-  "problem": "Someone suggests refitting the return model daily instead of quarterly because the market changes. It sounds prudent. It also adds turnover, hides instability, and may only track noise, and there is no measurement on the table for either view.",
-  "use": "Run the staleness experiment: train on windows ending at increasing lags, test on the same period, and see what each lag costs. A flat curve means you can refit rarely and spend the effort elsewhere. The infrastructure for updates every hour is for products with fast natural labels, such as the next answer in an exercise session; with quarterly outcomes you cannot use it.",
-  "leads": "<a href=\"#/m/asd-cases/learn/3\">The learner-model case</a> contrasts nightly retraining with per-answer updates. <a href=\"#/m/agt-optimization-data/projects\">A data flywheel with a validated judge</a> applies the update gate to agents.",
-  "level": "idea",
-  "know": "Design the lag experiment, contrast retraining from scratch with warm starts and give a risk of each, and list what must pass before a refit goes live."
- },
- "asd-deploy-monitor-7": {
-  "problem": "A new tutor prompt looks two points better after three days, and the team wants to stop the test and ship. The sample was planned for four weeks, and the dashboard has been checked every morning. You need to say what those three days are worth.",
-  "use": "Match the method to the question: shadow for plumbing, canary for safety, a randomised test for effect. The sample-size formula often gives the useful answer that a small product cannot detect the lift it hopes for, so test larger changes or a more sensitive outcome.",
-  "leads": "<a href=\"#/m/asd-cases/learn/2\">The experiments case</a> practises the ship rule on a real programme. <a href=\"#/m/hds-mult/learn/3\">E-values and optional continuation</a> makes early stopping valid. <a href=\"#/m/rlt-bandit/learn/0\">Regret and the UCB algorithm</a> proves the bandit rate.",
-  "level": "thorough",
-  "know": "Compute the sample per arm for a given lift, explain why peeking inflates error, and choose the unit of randomisation."
- }
+  "asd-deploy-monitor-1": {
+    "problem": "Research computes a weekly total in SQL over complete days; the live job counts the current day as well. Nobody sees an error, and the wrong students or stocks end up on the list.",
+    "use": "Choosing the shape of any scoring job: a nightly batch is enough for end-of-day research and daily lists, and saves a service you would have to keep alive. The part to apply everywhere is one feature function for history and for today, with a daily job that recomputes yesterday's live values and explains the differences.",
+    "leads": "<a href=\"#/m/asd-deploy-monitor/learn/8\">Testing code, pipeline and system</a> turns the replay into a test. <a href=\"#/m/asd-infra-people/learn/3\">Versioning, provenance, feature store</a> says when a shared store of features pays. <a href=\"#/m/asd-inference-arch/learn/0\">Inference overview</a> returns to batch and online serving for language models.",
+    "level": "idea",
+    "know": "Pick one of the four shapes for a given decision and defend it with two facts: whether the inputs can be listed, and how old an answer may be."
+  },
+  "asd-deploy-monitor-2": {
+    "problem": "Every step of a service meets its own 95% target, and users still complain that it is slow. The team had added up percentiles as if they were averages, and on the busiest evening all steps were slow together.",
+    "use": "Deciding whether a language model for documents or notes should be called at a vendor, run on your own card, or avoided. Data rights and reproducibility usually decide before speed does. The budget table is used for any chain of calls, an agent with five tools for example, to find the one step worth improving.",
+    "leads": "<a href=\"#/m/asd-deploy-monitor/learn/7\">Service levels, observability, incidents</a> turns the budget into a target with an error allowance. <a href=\"#/m/asd-deploy-monitor/learn/10\">Updating models</a> deals with vendors who retire a version. <a href=\"#/m/asd-infra-people/learn/2\">Cloud, containers and cost</a> compares renting hardware with paying per call.",
+    "level": "idea",
+    "know": "Say from memory what each place fixes for cost, data and updates, and why the sum of p95 values proves only a weak bound. Prices and speeds can be looked up."
+  },
+  "asd-deploy-monitor-8": {
+    "problem": "A small model answers the easy requests, a large one the rest, and the report says that quality went up, because 6% errors on the easy ones is less than the large model's 8.5% average. On the same easy requests the large model makes 5%. Quality went down.",
+    "use": "Any pipeline of model calls: extracting facts from filings, an agent with several steps, a cheap screen before an expensive model. Result 3 tells you which comparison to run, and the paired standard error how many cases it takes. How to build a good check remains the hard part.",
+    "leads": "<a href=\"#/m/asd-deploy-monitor/learn/4\">Designing for mistakes</a> adds checkers and fallbacks around the model. <a href=\"#/m/asd-deploy-monitor/learn/8\">Testing code, pipeline and system</a> tests the combination. <a href=\"#/m/asd-cases/learn/6\">The case of an assistant built by several teams</a> shows such interfaces at a much larger company.",
+    "level": "thorough",
+    "know": "Prove both cascade results and the bounds for a chain without notes. Published cost savings and prices go out of date; look them up."
+  },
+  "asd-deploy-monitor-3": {
+    "problem": "A warning model works: the people it flags get help and do well. Next term it is retrained on these good outcomes, concludes that they were never at risk, and stops flagging them. Every metric on held-out data is fine.",
+    "use": "Any model whose output triggers an action that changes the label: tutoring flags, churn offers, risk limits, orders that move prices. The band $c\\le p\\lt c/(1-\\tau)$ tells you who is affected; the treatment record and the lottery are the repair. For recommenders, use the logged propensity.",
+    "leads": "<a href=\"#/m/asd-deploy-monitor/learn/9\">Measuring quality in production</a> faces treated outcomes again when it counts errors. <a href=\"#/m/asd-deploy-monitor/learn/11\">Experiments in production</a> designs the randomization. <a href=\"#/m/asd-deploy-monitor/projects\">The projects of this module</a> let you build and break a loop.",
+    "level": "thorough",
+    "know": "Derive the alternating flag, say why a treatment feature alone is not enough, and prove that the holdout is unbiased. Draw the loop for one system of your own."
+  },
+  "asd-deploy-monitor-9": {
+    "problem": "A second model reviews the first. Both were trained on similar data and miss the same cases. The slide says one failure in 400; the logs, much later, say one in 40.",
+    "use": "The page of a design where you list what happens when a prediction is wrong: for a student flag, for an agent that can write to a database, for a live signal with position limits. The correlation formula and the cut sets show which defense is worth building. The threshold rule settles arguments about false alarms once the costs are stated.",
+    "leads": "<a href=\"#/m/asd-deploy-monitor/learn/8\">Testing code, pipeline and system</a> tests the safeguards you list here. <a href=\"#/m/asd-infra-people/learn/5\">Explanations and human oversight</a> asks when a person in the loop makes things better. <a href=\"#/m/asd-infra-people/learn/7\">Safety and security</a> extends the analysis to attackers.",
+    "level": "thorough",
+    "know": "Derive the threshold, the $k$-slot rule and the joint failure of two checks. Build a small fault tree with its minimal cut sets. FMEA tables and HAZOP guide words can be looked up."
+  },
+  "asd-deploy-monitor-10": {
+    "problem": "A backend call fails and writes −1 into a column that allows −1. Nothing stops. The model gets slightly worse for one group, the bad rows become training data, and the monitoring that should have caught it sends sixteen false alarms a month, so nobody reads it.",
+    "use": "Every feed you depend on: prices, fundamentals, activity logs, texts an agent has collected. Write the hard rules as a schema, choose a few plausibility checks by the way they protect a decision, and set their limits from a replay of past days with a stated budget of false alarms. No check proves that a value is true.",
+    "leads": "<a href=\"#/m/asd-deploy-monitor/learn/6\">Drift</a> takes over where the data are correct and the world has changed. <a href=\"#/m/hds-mult/learn/1\">FWER and FDR</a> treats many tests properly. <a href=\"#/m/asd-infra-people/learn/3\">Versioning, provenance, feature store</a> answers where a value came from.",
+    "level": "idea",
+    "know": "Separate schema, plausibility and linting, and compute the expected false alarms of $k$ checks. Rule libraries and their syntax can be looked up."
+  },
+  "asd-deploy-monitor-4": {
+    "problem": "A new partner sends students, and half of your feature monitors turn red. Someone proposes to retrain the flag tonight. There are no exam results for the new group yet, so the retrained model would learn from the same old labels.",
+    "use": "Any model that is used after the data it was fitted on: checking a vendor feed after a format change, judging whether an old backtest sample still resembles today's universe, estimating a new base rate from a classifier's output. The schema-first rule does the work in the first, the effective sample size in the second, the confusion-matrix equation in the last.",
+    "leads": "<a href=\"#/m/asd-deploy-monitor/learn/9\">Measuring quality in production</a> supplies the labels that concept drift needs. <a href=\"#/m/asd-deploy-monitor/learn/10\">Updating models</a> uses the diagnosis to decide whether a retrain is worth its cost.",
+    "level": "thorough",
+    "know": "Derive the weighting identity with its support condition, $n\\,e^{-\\mu^2}$, and $\\mu_t=C\\pi_t$, and give the example with two answers. Look up the formulas of the tests."
+  },
+  "asd-deploy-monitor-5": {
+    "problem": "In exam week the study assistant refuses every request, although each server is healthy: the account has reached its monthly spending cap. The dashboard showed 63% of the cap used on day 20, and nobody found that alarming.",
+    "use": "Running anything others depend on: a nightly data load, a signal service, an agent on a hosted model. Error budgets settle how reliable it has to be, burn rates turn that into alert rules, and the precision formula tells you which checks belong in a report.",
+    "leads": "<a href=\"#/m/asd-deploy-monitor/learn/8\">Testing code, pipeline and system</a> tests the fallback steps and the alarms defined here. <a href=\"#/m/asd-deploy-monitor/learn/11\">Experiments in production</a> uses the error budget to decide when a gradual release must stop.",
+    "level": "thorough",
+    "know": "Compute a budget, a burn-rate threshold and the time until it fires, and the precision of an alert from its base rate. Look up the recommended windows and the vendor's current limits."
+  },
+  "asd-deploy-monitor-11": {
+    "problem": "A coding agent rewrote your feature pipeline overnight, together with 80 tests, and all of them pass. You have to decide this morning whether tomorrow's list may come from the new code, and you have not read it.",
+    "use": "Accepting code you did not write, changing the prompt or model behind an agent, moving a research notebook into a daily job. Hand-computed cases and the future-data property protect the features; forced failures protect the safeguards; the gate arithmetic tells you whether a red run means anything.",
+    "leads": "<a href=\"#/m/asd-deploy-monitor/learn/11\">Experiments in production</a> starts where offline tests end, with a few real users. <a href=\"#/m/asd-deploy-monitor/learn/10\">Updating models</a> runs the regression set at every forced change of a hosted model.",
+    "level": "thorough",
+    "know": "Write the future-data test for any feature, name the forced failure for each safeguard you own, and compute how often a harmless change fails your gate. Look up test frameworks and the 28 checks."
+  },
+  "asd-deploy-monitor-12": {
+    "problem": "The dashboard shows fewer complaints about the assistant and a falling precision of the at-risk flag. One is read as progress and the other as decay. Both readings may be wrong, and nothing on the screen can settle it.",
+    "use": "Any deployed classifier or language-model product. The weighted audit gives an error rate with an interval from a few hours of reading a week. The treated-outcome argument applies whenever somebody acts on the prediction, from tutoring lists to signals that are traded.",
+    "leads": "<a href=\"#/m/asd-deploy-monitor/learn/11\">Experiments in production</a> needs these outcomes to compare versions. <a href=\"#/m/asd-inference-arch/learn/7\">User feedback</a> goes deeper into signals inside a conversation. <a href=\"#/m/agt-optimization-data/projects\">A data flywheel with a validated judge</a> builds the loop.",
+    "level": "thorough",
+    "know": "Prove the bounds and the unbiasedness of the weighted audit, size a sample, and explain why helping flagged students lowers measured precision. Variance formulas can be looked up."
+  },
+  "asd-deploy-monitor-6": {
+    "problem": "Someone proposes daily retraining because the world changes. In the same week a vendor announces that the model behind your assistant disappears in 60 days, two weeks after the exam. The first update is optional and the second is not.",
+    "use": "Setting the refit schedule of any model from a measured staleness cost instead of a feeling, and writing a migration plan for anything built on a hosted model: research agents, extraction pipelines, assistants. The gate and the pinned configuration are the parts to copy first.",
+    "leads": "<a href=\"#/m/asd-deploy-monitor/learn/11\">Experiments in production</a> takes over after the gate. <a href=\"#/m/asd-infra-people/learn/3\">Versioning, provenance, feature store</a> stores what the gate compared. <a href=\"#/m/asd-cases/learn/3\">The learner-model case</a> shows two update speeds in one product.",
+    "level": "thorough",
+    "know": "Derive the best interval and say why a delay drops out, design the freshness experiment, and list what to pin. Look up each vendor's notice period when you need it: it changes."
+  },
+  "asd-deploy-monitor-7": {
+    "problem": "A new tutor prompt looks two points better after three days, half of each class has it, and classmates share answers. The team wants to ship. You have to say what those three days are worth, and whether four weeks would be worth more.",
+    "use": "Releasing any change to a model, prompt or tool that people use. The sample-size and design-effect formulas often give the useful answer that the hoped-for lift cannot be detected, so you test a larger change or settle for a check against harm.",
+    "leads": "<a href=\"#/m/asd-cases/learn/2\">The experiments case</a> practices the ship rule on a real program. <a href=\"#/m/hds-mult/learn/3\">E-values and optional continuation</a> makes early stopping valid. <a href=\"#/m/rlt-bandit/learn/0\">Regret and the UCB algorithm</a> proves the bandit rate.",
+    "level": "thorough",
+    "know": "Derive the sample size and the design effect, compute the detectable lift for your own numbers, and name the unit of assignment that removes interference. Interleaving can stay at the level of the idea."
+  }
 }

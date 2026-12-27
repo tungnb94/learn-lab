@@ -1,0 +1,165 @@
+<p>This lesson covers updating a deployed model. It draws on Kästner, <em>Machine Learning in Production</em>, <a href="https://mlip-cmu.github.io/book/04-when-to-use-machine-learning.html">chapter 4</a> (problems that change with time) and the update section of <a href="https://mlip-cmu.github.io/book/10-deploying-a-model.html">chapter 10</a>; on Huyen (2022), <a href="https://huyenchip.com/2022/01/02/real-time-machine-learning-challenges-and-solutions.html"><em>Real-time machine learning: challenges and solutions</em></a>, for the four stages; and on Ash &amp; Adams (2020), <a href="https://arxiv.org/abs/1910.08475"><em>On Warm-Starting Neural Network Training</em></a>. The part on hosted models uses the deprecation pages of <a href="https://platform.claude.com/docs/en/about-claude/model-deprecations">Anthropic</a>, <a href="https://developers.openai.com/api/docs/deprecations">OpenAI</a> and <a href="https://ai.google.dev/gemini-api/docs/deprecations">Google</a> as read on 27 December 2026. The cost model is the classical order-quantity argument applied to retraining. The course provider and its numbers are invented.</p>
+
+<h3>What is being updated, and why</h3>
+<p>Chapter 4 names time-changing problems as one of the cases where learning from data pays, and adds the condition: only if fresh data keep coming. That condition matters more than the technology. A model can follow the world no faster than its labels do.</p>
+<p>At the provider, "a new version" can mean six different things, and they fail in different ways.</p>
+<table>
+<thead><tr><th>What changes</th><th>Example</th><th>Who decides when</th></tr></thead>
+<tbody>
+<tr><td>Data only (<em>data iteration</em>)</td><td>The flag is refitted with last term's results</td><td>You, limited by labels</td></tr>
+<tr><td>Features or model type (<em>model iteration</em>)</td><td>Forum activity becomes a feature</td><td>You</td></tr>
+<tr><td>Decision rule</td><td>The threshold moves because a tutor left</td><td>You; no retraining needed</td></tr>
+<tr><td>Prompt or tools</td><td>The assistant must now cite a page</td><td>You, often weekly</td></tr>
+<tr><td>Knowledge</td><td>New course material enters the retrieval index</td><td>The course authors</td></tr>
+<tr><td>The hosted model itself</td><td>The vendor retires the version you use</td><td>The vendor</td></tr>
+</tbody>
+</table>
+<p>Each of them is a release and needs a version number, a test before and a way back after. Teams tend to respect this for the first two and forget it for the last three, which change behavior just as much.</p>
+<p>Where the model runs determines how easy an update is. Chapter 10 contrasts the two ends. A model behind a server interface is replaced for everybody at once, and clients notice nothing as long as inputs and outputs keep their form. A model inside a phone app reaches users when they update, some of them never, and combinations of old app and new model appear that nobody tested. Both provider systems run on the server, which is the main reason they can be updated at all with a small team.</p>
+
+<h3>Four stages</h3>
+<p>Huyen describes how updating matures. Two terms first. <strong>Stateless</strong> retraining starts from random or empty parameters each time and fits on a window of data. <strong>Stateful</strong> training continues from the current model's parameters on the new data.</p>
+<ol>
+<li><strong>Manual, stateless.</strong> Someone refits when performance has become embarrassing and there is time. Queries, cleaning and export are done by hand, and a change made during refitting may never reach the production code.</li>
+<li><strong>Automated retraining.</strong> A script on a schedule runs the same steps every time. It needs a scheduler, accessible data and a model store that keeps the artifacts required to reproduce a version. Huyen observes that the interval is mostly chosen by gut feeling. The next sections replace the gut feeling by a calculation.</li>
+<li><strong>Automated, stateful.</strong> The model is updated on recent data only. It needs lineage: which model was continued from which. She cites Grubhub's report of a 45-fold lower training cost after moving from stateless to stateful daily retraining.</li>
+<li><strong>Continual learning.</strong> Updates are triggered by time, by a fall in performance or by drift, and are evaluated automatically. She calls the step from stage 3 steep, and the hard part is evaluation: with a changing environment a fixed test set is not enough.</li>
+</ol>
+<p>One practice belongs to stage 2 and costs little: <strong>log and wait</strong>. Store the feature values computed when the prediction was made, and join the label to them when it arrives. The training set then contains exactly what the model saw, which removes one source of differences between training and serving.</p>
+<p>The stages are not a ranking of virtue. The at-risk flag gets final labels once per term, so stage 2 with one refit per term is its natural end. The question recommender, which learns within seconds whether the next answer was right, could use stage 3. The assistant has no trained parameters of the provider's own: its "retraining" is a change of prompt, index or vendor model.</p>
+
+<h3>Continuing from the old model</h3>
+<p>Stateful training sounds like the obvious choice. For a convex problem, such as logistic regression with a ridge penalty, nothing speaks against starting from the old parameters <em>if all the data are used</em>. The penalized loss has one minimum, so training to convergence ends there from any start, and a good start only saves time.</p>
+<p>For neural networks the starting point leaves a trace. Ash and Adams train a network on half of the data, then continue on all of it, and compare with a network trained on all of it from a fresh start. Both reach similar training loss. The continued one is worse on new data. For an 18-layer ResNet trained with Adam, their Table 1 gives a validation accuracy of 74.4% for the warm start and 78.0% from scratch on CIFAR-10, and 93.5% against 93.6% on SVHN. For logistic regression the CIFAR-10 difference is about one point or less. The size of the damage depends on data and model, so it has to be measured, not assumed.</p>
+<p>They also give a remedy, <em>shrink and perturb</em>: before each round, multiply the old weights by a factor $\lambda$ between 0 and 1 and add a little noise. In their online experiment $\lambda=0.6$ matched training from scratch in accuracy and trained much faster.</p>
+<p>Note what this experiment is and what it is not. In it the second round uses <em>all</em> data, old and new. Production systems that continue on the <em>new data only</em> face a second and separate problem: nothing in the loss reminds the model of older patterns, so they can fade (<strong>catastrophic forgetting</strong>). For a course with a spring and an autumn intake, a model continued on spring data only can forget autumn. And if the raw data were deleted because "the model has already learned them", a fresh start is no longer possible. The usual compromise is frequent small continuations and a complete refit from time to time, with the data for it kept as long as the privacy rules allow.</p>
+<p>For the provider all of this is easily settled. The flag is a small model on a few thousand rows. It trains in seconds, so refit it from scratch and skip the whole question. Stateful training pays when training is a large part of the cost.</p>
+
+<h3>Measure what freshness is worth</h3>
+<p>Does an old model really lose quality? That can be measured before building anything. Choose one test period. Train the same model on windows of the same length that end 0, 1, 2, … periods before it. Score all of them on the same test period.</p>
+<div class="ex"><p><strong>The freshness experiment for the flag (invented numbers).</strong> Test period: autumn 2026. Windows of four terms each. The loss is the number of failing students missed among the 200 that tutors can call.</p>
+<table>
+<thead><tr><th>Window ends</th><th>1 term before</th><th>2 terms</th><th>3 terms</th><th>4 terms</th></tr></thead>
+<tbody>
+<tr><td>Missed failures</td><td>31</td><td>33</td><td>35</td><td>37</td></tr>
+</tbody>
+</table>
+<p>Each term of age costs about two more missed failures in this test period. Before believing the slope, repeat it for two or three other test periods: with counts this small, a difference of two is well inside the noise of a single term.</p></div>
+<p>Three details decide whether the experiment means anything. Keep the window length fixed, otherwise you compare the amount of data together with its age. Respect the label lag: "ends 1 term before" must use only labels that existed then. Keep the test period the same for all rows, because terms differ in difficulty by more than models do.</p>
+<p>A flat curve is a useful result. It says that time spent on faster updates is wasted, and that better features or a better label would be the place to work.</p>
+
+<h3>How often to update</h3>
+<p>Now combine the cost of being stale with the cost of updating. Let the <strong>age</strong> of a model be the time since the end of the data it learned from. Assumptions:</p>
+<ul>
+<li>Each update costs $C$, whatever its size: running, checking, releasing, and the risk of a bad release.</li>
+<li>A model of age $a$ costs $\beta a$ per unit of time more than a perfectly fresh one, with $\beta\gt0$ constant.</li>
+<li>Labels arrive continuously with a delay $d\ge0$, so a model that goes live today has age $d$ already.</li>
+<li>Updates happen at equal intervals $T$, and every update passes.</li>
+</ul>
+<div class="thm"><p><strong>Theorem (update interval).</strong> Under these assumptions the average cost per unit of time is</p>
+$$A(T)=\frac CT+\frac{\beta T}2+\beta d,$$
+<p>which has its unique minimum at $T^*=\sqrt{2C/\beta}$, with $A(T^*)=\sqrt{2C\beta}+\beta d$. The label delay raises the cost and does not change the best interval.</p></div>
+<p><em>Proof.</em> All cycles are alike, so the long-run average is the cost of one cycle divided by $T$. At time $t$ after an update the age is $d+t$. The cycle costs $C+\int_0^T\beta(d+t)\,dt=C+\beta dT+\beta T^2/2$. Dividing by $T$ gives $A(T)$. Its derivative $-C/T^2+\beta/2$ is negative below $T^*=\sqrt{2C/\beta}$, zero there and positive above, so $T^*$ is the unique minimum. Insert it: $C/T^*=\sqrt{C\beta/2}=\beta T^*/2$, so the two terms sum to $\sqrt{2C\beta}$. The term $\beta d$ does not contain $T$. $\blacksquare$</p>
+<p><strong>The picture.</strong> The age of the live model is a sawtooth: it starts at $d$, climbs with slope 1 and drops back to $d$ at each update. The interval controls the teeth. The delay lifts the whole curve, and no amount of retraining gets below it.</p>
+<!--fig asd-deploy-monitor-6-age-->
+<div class="ex"><p><strong>Numbers for the recommender (invented).</strong> An update takes a day of checking, $C=600$ USD. The freshness experiment is translated into money and gives $\beta=12$ USD per week for each week of age. With $d=0$:</p>
+<ul>
+<li>$T^*=\sqrt{2\cdot600/12}=\sqrt{100}=10$ weeks, at $60+60=120$ USD per week.</li>
+<li>Every 4 weeks costs $150+24=174$. Every 20 weeks costs $30+120=150$.</li>
+<li>Automating the checks so that $C=150$ gives $T^*=5$ weeks and $60$ USD per week. A cost four times lower halves both the interval and the total.</li>
+</ul></div>
+<p>Three lessons follow from the formula.</p>
+<p><strong>The optimum is flat.</strong> Updating at $T=kT^*$ multiplies the part of the cost that depends on $T$ by $\frac12\left(k+\frac1k\right)$. Being wrong by a factor of two in either direction costs 25%. A rough $\beta$ is therefore good enough, and a round interval that fits the calendar beats a precise one that does not.</p>
+<p><strong>Reduce $C$ before you raise the frequency.</strong> A team that updates more often without cheaper checks either pays more or, more likely, checks less.</p>
+<p><strong>Look at the delay.</strong> If labels take a 14-week term, the constant part is $\beta d=12\cdot14=168$ USD per week, more than everything that a schedule can influence. The way to reduce it is a faster label, such as the 30-day proxy from <a href="#/m/asd-deploy-monitor/learn/9">Measuring quality in production</a>, provided it tracks the outcome.</p>
+<h4>When the assumptions fail</h4>
+<p>Let the staleness cost be any increasing continuous function $g$ of age. The same argument gives $A(T)=\frac1T\left[C+\int_0^Tg(d+t)\,dt\right]$, and setting the derivative to zero gives $g(d+T)=A(T)$: update at the moment when the current model costs as much per week as the average over a cycle. For linear $g$ the delay cancels from this condition. For other shapes it does not. If the damage accelerates with age, a delay makes the best interval shorter. If it levels off, a delay makes it longer. "The delay does not matter for the schedule" is a statement about the straight line.</p>
+<p>The assumption that fails for the flag is continuous labels. Its labels arrive in one batch after the exam. A refit in the middle of a term sees no new final label, its age does not drop, and it costs $C$ for nothing. The rule is then simple: update when a batch arrives, if the freshness experiment says that one term matters, and otherwise every second batch. Sudden changes, such as a new syllabus, are not described by a slope at all. They need the detection methods of <a href="#/m/asd-deploy-monitor/learn/6">Drift</a> and an unscheduled update.</p>
+
+<h3>The gate: when may the new version replace the old one?</h3>
+<p>An automatic update without an automatic gate is a way to ship mistakes on schedule. For a refit of the flag, the gate compares the new version with the live one on the most recent labeled term, which neither has been trained on:</p>
+<ul>
+<li><strong>Quality.</strong> Failures found among the 200 students tutors can call. The new version may not be worse by more than a margin fixed in advance.</li>
+<li><strong>Calibration and groups.</strong> Predicted against observed risk, overall and by intake and program. Outcomes of helped students are treated outcomes and are handled separately.</li>
+<li><strong>Churn.</strong> The share of flagged students that changes between versions. If two versions agree in quality but 70 of 200 names differ, tutors will ask why, and the difference shows how arbitrary the borderline is.</li>
+<li><strong>Threshold.</strong> A refit moves the scale of the scores. Set the threshold again for the new version, and store it with the model as one unit.</li>
+<li><strong>The way back.</strong> The previous version stays deployable, with its features. Rollback is practiced, not only planned.</li>
+</ul>
+<p>For the assistant the gate is the regression evaluation set from <a href="#/m/asd-deploy-monitor/learn/8">Testing code, pipeline and system</a>. What passes the gate then goes through the online steps of <a href="#/m/asd-deploy-monitor/learn/11">Experiments in production</a>.</p>
+
+<h3>When the vendor updates for you</h3>
+<p>A hosted model has an owner who is not you, and it ends on a date you do not choose. The three deprecation pages, read on 27 December 2026, show how different the rules are.</p>
+<table>
+<thead><tr><th></th><th>Announced notice</th><th>What happens at the end</th></tr></thead>
+<tbody>
+<tr><td>Anthropic</td><td>At least 60 days for publicly released models, by email to customers with active use and on the page</td><td>Requests fail; the Messages API returns a 404 error. Partner clouds set their own dates</td></tr>
+<tr><td>OpenAI</td><td>At least 6 months for generally available models, 3 months for specialized variants, as little as 2 weeks for previews; faster if safety or compliance requires it</td><td>The standard API no longer accepts requests for the model</td></tr>
+<tr><td>Google (Gemini API)</td><td>The table shows the earliest possible shutdown date; the exact one is announced later</td><td>The endpoint is shut down, or, for several listed models, requests are routed automatically to a replacement at the replacement's price</td></tr>
+</tbody>
+</table>
+<p>So there are two ways to be surprised. The <strong>loud</strong> one is an error on every request. It is an outage, and your alerts will find it within minutes. The <strong>quiet</strong> one is a different model that answers under the old name. On the day we read the page, for example, calls to <code>gemini-2.5-flash</code> were being answered by <code>gemini-3.5-flash-lite</code>, with effect from 1 December 2026. Nothing fails. The style, the length, the errors and the bill change. Only a quality measurement finds it, which is one more reason for a weekly audit and a scheduled run of the regression set even in weeks when you changed nothing.</p>
+<p>The model is not the only thing that expires. Request parameters do too: Anthropic's page lists <code>temperature</code>, <code>top_p</code> and <code>top_k</code> as removed in API version <code>2026-10-21</code>, where sending them returns an error. Tuned models depend on their base: OpenAI closed its self-serve fine-tuning on 15 December 2026, and existing fine-tuned models work until their base model is shut down.</p>
+<h4>Pinning</h4>
+<p>To <strong>pin</strong> is to name an exact version instead of an alias that the vendor may point elsewhere. Applied-llms.org recommends it, together with a shadow pipeline that runs the newest version in parallel. Pinning keeps behavior stable between migrations. It does not prevent the migration. It turns a surprise into an appointment.</p>
+<p>What needs pinning is the whole configuration, because the prompt was tuned to the model:</p>
+<pre><code>assistant_release: 2026-12-a
+  model:            exact version id, never an alias
+  api_version:      the date-stamped version, if the vendor has one
+  parameters:       every parameter sent, and none that is not needed
+  system_prompt:    prompt v31 (hash)
+  tools:            tool schemas v7
+  retrieval_index:  index 2026-12-05, embedding model id
+  judge:            judge model id + rubric v4
+  known_end_dates:  model, embedding model, judge
+</code></pre>
+<p>Two entries are often forgotten. The <strong>embedding model</strong> of the search index can be retired as well. Vectors from two embedding models cannot be compared, so replacing it means computing the whole index again. The <strong>judge</strong> is a hosted model too. If it changes together with the assistant, a change in the score has two possible causes. Replace one at a time, and grade a saved set of old answers with both judges to connect the two scales.</p>
+<p>How bad can a swap be? The applied-llms authors report that Voiceflow saw a 10% drop on an intent classification task when it moved between two versions of the same model family, and that others gained from an upgrade. The sign is not known in advance. Expect to adapt the prompt, not only the name.</p>
+
+<h3>A migration plan</h3>
+<p>The provider receives this message on 1 March (invented): the assistant's model will be retired on 30 April, 60 days later. The big exam is on 14 April, and the provider freezes all changes from 4 April until the exam. What is the plan?</p>
+<p><strong>Find the real deadline.</strong> Migrating after the exam leaves 16 days, in which a failed release could hardly be repaired. There is a stronger reason to go early. After 30 April the old model no longer exists, so there is nothing to roll back to. A release is reversible only while both versions are alive. The new version must therefore be live before the freeze, by 3 April. The 60 days are 33.</p>
+<table>
+<thead><tr><th>Dates</th><th>Step</th><th>Done when</th></tr></thead>
+<tbody>
+<tr><td>1–3 March</td><td>Inventory. Search code, configuration and usage export for the model id: assistant, judge, nightly summaries, somebody's notebook</td><td>Every use has an owner</td></tr>
+<tr><td>4–10 March</td><td>Save a baseline while the old model still answers: outputs, latency, tokens and cost on the regression set and on 400 recent questions without personal data</td><td>Stored with the release configuration</td></tr>
+<tr><td>11–20 March</td><td>Run the unchanged prompt on two candidate models. Read the failures. Adapt prompt, parameters and output parsing for the better one. Keep the 400 questions unread until the decision</td><td>Regression set passed, hard cases read by a tutor</td></tr>
+<tr><td>21 March</td><td>Decide on the 400 questions by the rule below</td><td>Decision and numbers written down</td></tr>
+<tr><td>22–24 March</td><td>Shadow run on live questions: errors, latency, cost at peak, rate limits of the new model</td><td>Within the service levels</td></tr>
+<tr><td>25 March – 1 April</td><td>Canary at 10%, then 50% of students</td><td>No stop rule triggered</td></tr>
+<tr><td>2–3 April</td><td>All students; the old version stays one switch away</td><td>Rollback tried once</td></tr>
+<tr><td>4–14 April</td><td>Freeze and exam. Only a rollback is allowed</td><td></td></tr>
+<tr><td>By 30 April</td><td>Remove the old id. Note the new model's earliest end date in the calendar</td><td>A search for the old id finds nothing</td></tr>
+</tbody>
+</table>
+<p><strong>The decision rule.</strong> The goal is not to show that the new model is better. It has to be <em>not worse by more than a margin</em>, here 5 points of correct answers. Both models answer the same questions, so the comparison is paired. If they disagree on 15% of the questions and are truly equal, the difference per question has variance $0.15$, and a one-sided 5% test has 80% power with</p>
+$$n=\frac{(1.645+0.842)^2\cdot0.15}{0.05^2}\approx371$$
+<p>questions, so 400 will do. Ship if the lower end of the one-sided 95% interval for (new − old) lies above $-5$ points and the cost per <em>solved</em> question is acceptable. Compare cost per solved question and not the price per token, because models differ in how many tokens they use for the same text and in how often a student must ask again.</p>
+<p><strong>If the rule fails.</strong> The options, in order: use the second candidate; restrict the assistant to the question types that pass; send the failing types to tutors. Switching the feature off for one course is also a plan if it is written down in March.</p>
+<p>The inventory, the regression set and the release switch are the parts that take long. A provider that already has them can migrate in two weeks. That is the maturity that matters for a hosted model: not how often you update, but how fast you can when told to.</p>
+
+<h3>For the design document</h3>
+<p>Write the update policy for each model: trigger, data, gate, way back, and for hosted parts the end date. The provider's version:</p>
+<table>
+<thead><tr><th></th><th>At-risk flag</th><th>Study assistant</th></tr></thead>
+<tbody>
+<tr><td>Trigger</td><td>Exam results of a term are complete; or a syllabus change</td><td>A prompt change; a vendor notice; new course material (index only)</td></tr>
+<tr><td>Method</td><td>Stateless refit on the last four terms, features as logged at prediction time</td><td>New release configuration, exact versions</td></tr>
+<tr><td>Why this often</td><td>Labels come once per term; the freshness experiment is repeated every year</td><td>Changes are bundled into at most one release per week, so that each can be judged</td></tr>
+<tr><td>Gate</td><td>Not worse on the last labeled term; calibration by program; churn reported; threshold reset</td><td>Regression set passed; not worse by more than 5 points on 400 paired questions for a model change</td></tr>
+<tr><td>Way back</td><td>Previous model and threshold kept for two terms</td><td>Previous configuration one switch away; not available after a retirement</td></tr>
+<tr><td>End dates</td><td>None</td><td>Assistant, embedding and judge model in a calendar, checked monthly on the vendor's page</td></tr>
+<tr><td>Freeze</td><td colspan="2">10 days before each big exam: rollbacks only</td></tr>
+</tbody>
+</table>
+
+<h3>Summary</h3>
+<ul>
+<li>Data, model type, threshold, prompt, index and hosted model are all updates. Each needs a version, a gate and a way back.</li>
+<li>The four stages are manual, automated, stateful and continual. Labels and evaluation decide which stage makes sense.</li>
+<li>Continuing a neural network from old weights can generalize worse than a fresh start, even with all the data. Continuing on new data only adds the risk of forgetting.</li>
+<li>Measure the value of freshness with windows of equal length ending at different lags and one common test period.</li>
+<li>With linear staleness cost the best interval is $T^*=\sqrt{2C/\beta}$. It is flat around the optimum, a label delay adds $\beta d$ without changing it, and labels that come in batches override it.</li>
+<li>Hosted models end loudly (an error) or quietly (another model answers). Pin the full configuration, including embedding and judge models, and keep a calendar of end dates.</li>
+<li>Migrate while the old version still answers: save its outputs, test for "not worse by more than a margin", and be live before the exam freeze.</li>
+</ul>

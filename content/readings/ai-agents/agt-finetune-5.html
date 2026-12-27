@@ -1,0 +1,236 @@
+<p>This lesson has no single source. It draws on Lambert, <em>Reinforcement Learning from Human Feedback</em> (arXiv 2504.12501v7), Appendix C.4 on bad training jobs and §15.4.3 on forgetting; Zhou et al. (2023), <em>LIMA: Less Is More for Alignment</em>, §3 and Appendix B, for one observation about validation loss; Kirkpatrick et al. (2017), <em>Overcoming Catastrophic Forgetting in Neural Networks</em>, §2, for elastic weight consolidation; and the source code of TRL 1.20.0 and Transformers 5.27.1. The two proofs are standard results on quadratics, written out here. The toy runs, the diagnosis table and the lab belong to this lesson. It assumes the setup of <a href="#/m/agt-finetune/learn/3">the lesson on LoRA and memory</a>.</p>
+
+<h3>Two kinds of bad runs</h3>
+<p>A run can disappoint because the data or the method are not good enough, or because something is broken: a wrong label, a wrong token, a step that is too large. Lambert asks us to keep these apart (Appendix C.4), and gives a practical sign. Score many models on the same fixed suite of tests and learn which scores hardly move under post-training. Knowledge-heavy tests are of this kind. When such a score suddenly falls by 10 to 20 points, something is very broken, and no change of the recipe will help until it is found.</p>
+<p>The training loss alone does not separate the two. This lesson goes through five failures, and in most of them the training loss looks excellent. For each failure we ask: what is the mechanism, which measurement shows it, and what is the remedy?</p>
+
+<h3>What to record</h3>
+<p>The SFT trainer of TRL logs the loss, the share of tokens whose correct value was the model's first choice (<code>mean_token_accuracy</code>), the entropy of the predictions, the learning rate, and the norm of the gradient before clipping. That is half of what is needed. The other half comes from letting the model speak.</p>
+<table>
+<thead><tr><th>Measurement</th><th>How</th><th>What it can show</th></tr></thead>
+<tbody>
+<tr><td>training loss</td><td>logged</td><td>whether the optimizer works</td></tr>
+<tr><td>held-out loss on reference hints</td><td><code>eval_dataset</code></td><td>overfitting, with care</td></tr>
+<tr><td>gradient norm</td><td>logged</td><td>steps that are too large, single strange examples</td></tr>
+<tr><td>score and its three parts on dev</td><td>generate, then judge</td><td>the thing we want</td></tr>
+<tr><td>share of replies that end, mean length, repeated phrases</td><td>generate, then count</td><td>missing end token, loops</td></tr>
+<tr><td>score on the regression set</td><td>generate, then check by program</td><td>forgetting</td></tr>
+</tbody>
+</table>
+<p>The loss is computed with the correct reply so far as input. Generation feeds the model its own output. Everything that goes wrong only when the model has to continue from its own words is invisible in the first three rows.</p>
+<p><strong>A default that hides failures.</strong> In Transformers 5.27.1 the option <code>logging_nan_inf_filter</code> is on. If the loss of a step is infinite or not a number, the log receives the average of the recent valid losses instead. The documentation says plainly that only the log is filtered. The gradient is not. So the curve can stay smooth while the weights are being destroyed. Set it to <code>False</code>.</p>
+
+<h3>A toy with five runs</h3>
+<p>It helps to see the failures once where the cause is known. Our own run: a transformer with two layers and width 64 is first trained to <em>copy</em> a string of three to six digits and to end its reply. It does this perfectly. Copying plays the part of the old abilities. Then it is fine-tuned on a new task, writing the digits in <em>reverse</em>, for 360 steps with batches of 32. Everything runs on a CPU in about a minute.</p>
+<!--fig agt-finetune-5-losses-->
+<p><strong>The picture.</strong> The first panel is a good run by its losses: both fall together to about 0.004, and 99.8% of the held-out replies are right. In the second, the training set has only 40 examples. The training loss falls just as well, to 0.002. The held-out loss reaches its minimum of 1.69 at step 60 and then climbs to 2.54. In the third, the learning rate is 60 times higher. Both losses fall quickly at first, then move up and down around 0.4 to 0.9 and never get near the first run.</p>
+<!--fig agt-finetune-5-rates-->
+<p><strong>The picture.</strong> These panels show behavior instead of loss. The first is the <em>good</em> run again. The new skill rises to 99.8%, and the old one falls from 100% to 3%, most of it in the first 20 steps. Nothing in the loss curves gave a hint of this. In the second panel the end token was left out of the loss. The digits come out right, but at the place where the reply should stop, the end token is the model's first choice in only 64% of cases at step 360, and the share is falling. The training loss is 0.004, as good as in the good run. In the third panel, 8 of the 32 examples in each batch are old copying tasks. Both skills survive: 99.8% and 94%.</p>
+<p>The toy exaggerates. It learns a task that contradicts the old one, with the full weights and no adapter, and a real chat model has far more examples behind its habits. The mechanisms are the same. The numbers are those of one seed. With three other seeds for the batches, the old skill again ends at 3%, the end token is the first choice in 54% to 70% of cases, and mixing keeps 92% to 96% of the old skill.</p>
+
+<h3>Overfitting, and why held-out loss is a poor judge</h3>
+<p>Overfitting in the usual sense is the second panel: the model learns the training examples and not the rule. With 500 to 2,000 examples and tens of millions of trainable numbers it is always possible. The classic remedy is to stop when the held-out loss turns up. For generated text this rule can stop too early.</p>
+<p>In LIMA, a 65B model was fine-tuned on 1,000 examples for 15 epochs. The perplexity on held-out data (the exponential of the mean loss per token) went <em>up</em> during training, and the quality of the replies, graded by a language model, went up as well. The authors saw the same with smaller models. They therefore chose the checkpoint by hand, on 50 development prompts, and took one between the fifth and the tenth epoch (§3 and Appendix B, Figure 9).</p>
+<p>How can both rise? The loss and the quality ask different questions.</p>
+<div class="ex"><p><strong>Ten tokens.</strong> <em>Before:</em> at each of ten places the correct token has probability 0.45 and a wrong one 0.50. The mean loss is $-\ln0.45=0.80$. Greedy decoding is wrong ten times out of ten. <em>After:</em> at nine places the correct token has probability 0.95; at the tenth it has 0.0001. The mean loss is $(9\times0.051+9.21)/10=0.97$, higher than before. Greedy decoding is right nine times out of ten.</p></div>
+<p>The loss punishes confident disagreement with the reference without limit. The quality of a reply counts it once, or not at all: at the tenth place the model may have chosen another good word. In open-ended text there are many good replies, and the reference is only one of them. A model that has settled on its own style becomes surer of itself, and is punished wherever the reference phrases things differently. The toy shows a small version of this. With 40 examples the held-out loss rises by half after step 60, and the share of correct replies does not fall. It creeps up from 2% to 6%.</p>
+<p>So the held-out loss is an instrument, not a judge:</p>
+<ul>
+<li>Held-out loss falls with the training loss: keep going.</li>
+<li>Held-out loss rises: save checkpoints and look at the score on dev. Stop when the <em>score</em> stops rising or the replies start to resemble training hints word for word.</li>
+<li>Training loss near zero while held-out loss is high: the examples are memorized. More epochs cannot help. More families can.</li>
+</ul>
+<p>Choosing the best of many checkpoints on 100 dev items has a price of its own, which <a href="#/m/agt-finetune/learn/0">the lesson that set the bar</a> calculated: the winner's score is too high by several points. Compare a few checkpoints, not every one, and let the test set speak at the end.</p>
+
+<h3>Unstable loss: the step against the curvature</h3>
+<p>Near a minimum, a smooth loss looks like a quadratic. For a quadratic, one can say exactly which steps are too large.</p>
+<div class="thm"><p><strong>Result (stability of gradient descent).</strong> Let $L(x)=\tfrac12(x-x^\star)^\top H(x-x^\star)$ with $H$ symmetric and positive definite, and let $\lambda_{\max}$ be its largest eigenvalue. Gradient descent $x_{t+1}=x_t-\eta\nabla L(x_t)$ with $\eta\gt0$ converges to $x^\star$ from every starting point if and only if $\eta\lt2/\lambda_{\max}$.</p></div>
+<p><em>Proof.</em> The gradient is $H(x-x^\star)$, so the error $e_t=x_t-x^\star$ satisfies $e_{t+1}=(I-\eta H)e_t$. Write $e_t$ in an orthonormal basis of eigenvectors of $H$. The coordinate belonging to eigenvalue $\lambda_i$ is multiplied by $1-\eta\lambda_i$ in each step, so after $t$ steps it is $(1-\eta\lambda_i)^t$ times its initial value. All coordinates go to zero from every start if and only if $|1-\eta\lambda_i|\lt1$ for all $i$, that is $0\lt\eta\lambda_i\lt2$. Since $\eta\gt0$ and all $\lambda_i\gt0$, the binding condition is the one for the largest eigenvalue. If $\eta\ge2/\lambda_{\max}$, a start along the top eigenvector gives a factor of size at least 1, and the error does not shrink. $\blacksquare$</p>
+<p><strong>With numbers.</strong> For $\lambda_{\max}=50$ the limit is $\eta=0.04$. With $\eta=0.05$ the error along the steepest direction is multiplied by $1-2.5=-1.5$ in each step. It changes sign every time, and its part of the loss grows by $2.25$ per step: a factor of 100 in six steps. The other directions may be converging nicely all the while. This is the typical look of divergence: calm, then an explosion within a handful of steps, because a small component has been growing from the start.</p>
+<p><strong>Where practice differs.</strong></p>
+<ul>
+<li>The loss is not quadratic, and its curvature changes on the way. A step that is safe at the end may be too large at the start. This is the reason for a warm-up.</li>
+<li>Adam rescales every coordinate, so the relevant curvature is that of the rescaled problem. The number $2/\lambda_{\max}$ of the original loss is not the limit. The mechanism remains: beyond some step size the steepest direction overshoots.</li>
+<li>Adam also bounds the step: each weight moves by a few times $\eta$ at most, however large its gradient is. So a step that is too large usually does not give a geometric explosion. It gives a run that wanders at a high loss, like the third panel above. (That toy run uses Adam. With clipping switched off it wanders in the same way, for two seeds.)</li>
+<li>Clipping limits the length of the gradient before the optimizer sees it. For plain gradient descent this bounds the step. For Adam it mainly softens a single batch with an unusually large gradient. The gradient norm in the log is measured before clipping, so it still tells.</li>
+</ul>
+<p><strong>LoRA adds its own factor.</strong> The effective weight is $W_0+s\,BA$ with $s=\alpha/r$. A change $dB$ moves the weight by $s\,dB\,A$, so the second-order change of the loss contains $s^2$. The largest curvature with respect to $B$ is at most $s^2\,\sigma_{\max}(A)^2$ times the largest curvature with respect to $W$. For plain gradient descent and a given $A$, doubling $\alpha$ therefore divides the stable learning rate by four. Over a whole run the factor is smaller, because the same change of the weight is then reached with smaller $A$ and $B$: at the minimum it lies between two and four, and it is two when the adapter starts small against the change it has to make (a problem of this module works this out for one weight). A run that was stable and explodes after an innocent change of $\alpha$ is no mystery.</p>
+<h4>Noise is not instability</h4>
+<p>Small batches make the loss jump even when all is well. A one-dimensional model separates the two. Let the gradient be $\lambda x$ plus independent noise of variance $\sigma^2$. Then $x_{t+1}=(1-\eta\lambda)x_t-\eta\,\xi_t$, and in the steady state the variance $v$ solves $v=(1-\eta\lambda)^2v+\eta^2\sigma^2$, so</p>
+$$v=\frac{\eta\,\sigma^2}{\lambda(2-\eta\lambda)}.$$
+<p>For a small step this is about $\eta\sigma^2/(2\lambda)$: the parameters keep wandering in a region whose size is proportional to the learning rate, and at $\eta=2/\lambda$ the region becomes infinite. That gives a test. Divide the learning rate by three. If the plateau drops and becomes calmer, it was noise of the step size. If nothing changes, the scatter comes from the batches themselves, some of which are simply harder. The formula also explains why a schedule that lowers the learning rate at the end helps: it closes the region.</p>
+<p>Single spikes have a third cause: one odd example, for instance a table pasted into a hint, or a reply in another language. Log the ids of the examples in each batch, and look at the batch before looking at the optimizer.</p>
+
+<h3>A reply that never ends</h3>
+<p>Ending a reply is a prediction like any other. Suppose the model gives the end token probability $q$ at every step, independently. Then the length is geometric with mean $1/q$, and the reply runs into a limit of $M$ tokens with probability $(1-q)^M$. With $q=1/60$ and the project's limit of 200, that is $3.5\%$. If $q$ drops to $0.0001$, it is $98\%$. Real replies are not geometric. A good model has $q$ near zero inside a sentence and near one at its end. But the calculation shows how sharply the outcome depends on one number, which the average loss hardly notices: the end token is one of 60 graded tokens.</p>
+<p>The causes, in the order in which to check them:</p>
+<ol>
+<li><strong>The program does not stop.</strong> The model produces the end-of-turn token, and the generation settings list a different one. The raw output shows the token, followed by an invented next turn of the user. TRL adds the template's end-of-turn token to the model's generation settings when it trains. A separate serving program may not know about it.</li>
+<li><strong>The end token carries no label.</strong> A mask that is one token too short, or a padding token that is the same as the end token and is masked with it.</li>
+<li><strong>Truncation.</strong> Examples longer than the maximum lose their last tokens, and the end token first of all. If only long hints are cut, only long hints fail to end, a pattern that gives the cause away.</li>
+<li><strong>The data.</strong> The teacher itself ran into a length limit, and the cut-off reply was kept as an example.</li>
+</ol>
+<p>One measurement separates the first cause from the others. Take the reference hints of the dev set, run a forward pass, and read the probability of the end token at the position where the hint ends. This is the row of dots in the second figure. If it is near one, the model knows when to stop, and the fault is in the program. If it has fallen compared with the base model, the fault is in the training data or the mask.</p>
+<p>How bad this gets is hard to foresee. In our toy, all replies still ended within 16 tokens, only often one or more tokens late. In an earlier version of the same toy, with other random batches, only 44% ended at all. When something is left out of the loss, it is not unlearned. It is unattended, and it drifts.</p>
+
+<h3>Repetition</h3>
+<p>The other endless reply says the same sentence again and again. A language model learns from text that a phrase which has just been repeated tends to be repeated once more, and each repetition is further evidence for the next. If the loop continues with probability $p$ per round, it survives $n$ rounds with probability $p^n$ and lasts $1/(1-p)$ rounds on average. For $p=0.98$ that is 50 rounds.</p>
+<p>Two things in our setup push $p$ upward. Fine-tuning sharpens the predictions: that is what a falling training loss means. And sampling at temperature 0.7 sharpens them again. If "continue" has probability 0.98 and one alternative has 0.02, temperature 0.7 turns 0.98 into $0.98^{1/0.7}/(0.98^{1/0.7}+0.02^{1/0.7})=0.996$, and the average length of the loop grows from 50 rounds to about 260. With greedy decoding a loop whose continuation is the first choice at every step has no exit at all.</p>
+<p>To detect it, count: the share of four-word sequences in a reply that have already occurred in it. Remedies, in this order: remove repetitive examples from the data; train for fewer epochs; and only then a repetition penalty at decoding time, which treats the symptom and can damage legitimate repetition, such as a number that has to be mentioned twice.</p>
+
+<h3>Forgetting: what a pull toward the old weights can do</h3>
+<p>The most expensive failure is the quiet one. The tutor gives good hints and has become worse at arithmetic, or can no longer give a full solution when asked. Kirkpatrick et al. call the extreme form catastrophic forgetting: training on a second task with plain gradient descent destroys the first (§2.1).</p>
+<p>The natural remedy is to stay close to the old weights. How well does that work? Let $\delta$ be the change from the old weights. Approximate the new task's loss near them by $g^\top\delta+\tfrac12\delta^\top H_{\text{new}}\delta$, where $g$ is its gradient there, and the old task's loss by $\tfrac12\delta^\top H_{\text{old}}\delta$. The second formula has no linear term, because we assume that the old weights are a minimum for the old task.</p>
+<div class="thm"><p><strong>Result (plain pull and weighted pull).</strong> Let $H_{\text{old}}$ be positive semidefinite.</p>
+<p>(a) If $H_{\text{new}}+\lambda I$ is positive definite, the minimizer of the new loss plus $\tfrac\lambda2\|\delta\|^2$ is $\delta=-(H_{\text{new}}+\lambda I)^{-1}g$, and the damage to the old task is at most $\tfrac12\lambda_{\max}(H_{\text{old}})\,\|\delta\|^2$.</p>
+<p>(b) If $H_{\text{new}}+\lambda H_{\text{old}}$ is positive definite, the minimizer of the new loss plus $\lambda\cdot\tfrac12\delta^\top H_{\text{old}}\delta$ is $\delta=-(H_{\text{new}}+\lambda H_{\text{old}})^{-1}g$. For $\lambda\gt0$, no other change that does the same damage to the old task, or less, reaches a lower new loss.</p></div>
+<p><em>Proof.</em> (a) The objective $g^\top\delta+\tfrac12\delta^\top(H_{\text{new}}+\lambda I)\delta$ is strictly convex, and its gradient $g+(H_{\text{new}}+\lambda I)\delta$ vanishes only at the stated point. For a symmetric matrix, $\delta^\top H_{\text{old}}\delta\le\lambda_{\max}(H_{\text{old}})\|\delta\|^2$, which gives the bound. (b) The formula follows in the same way. Let $\delta^\star$ be the minimizer, $N$ the new loss and $D(\delta)=\tfrac12\delta^\top H_{\text{old}}\delta$ the damage. For any $\delta$ with $D(\delta)\le D(\delta^\star)$, optimality gives $N(\delta^\star)+\lambda D(\delta^\star)\le N(\delta)+\lambda D(\delta)\le N(\delta)+\lambda D(\delta^\star)$. Hence $N(\delta^\star)\le N(\delta)$. $\blacksquare$</p>
+<p>The plain pull in (a) does limit the damage: a larger $\lambda$ gives a smaller $\delta$. But the matrix $H_{\text{old}}$ does not appear in its solution. It holds back every direction for the same reason and does not know which ones the old task needs. The weighted pull in (b) is stiff where the old loss is steep and loose where it is flat.</p>
+<div class="ex"><p><strong>Two weights.</strong> The old task is steep in the first weight and flat in the second, $H_{\text{old}}=\mathrm{diag}(100,1)$. The new task wants to move both by 1: $g=(-1,-1)$, $H_{\text{new}}=I$.</p>
+<table>
+<thead><tr><th>Method</th><th>Change $\delta$</th><th>Damage to the old task</th><th>Change of the new loss</th></tr></thead>
+<tbody>
+<tr><td>no pull</td><td>$(1,\ 1)$</td><td>50.5</td><td>−1.00</td></tr>
+<tr><td>plain pull, $\lambda=9$</td><td>$(0.1,\ 0.1)$</td><td>0.505</td><td>−0.19</td></tr>
+<tr><td>weighted pull, $\lambda=0.176$</td><td>$(0.054,\ 0.850)$</td><td>0.505</td><td>−0.54</td></tr>
+</tbody>
+</table>
+<p>At equal damage the weighted pull keeps 54% of the possible gain, the plain one 19%. The bound in (a) gives $\tfrac12\times100\times0.02=1.0$ for the second row. The true damage is half of that.</p></div>
+<!--fig agt-finetune-5-pull-->
+<p><strong>Elastic weight consolidation</strong> (EWC, Kirkpatrick et al. §2) is the weighted pull made affordable. The curvature of the old loss is replaced by the diagonal of the Fisher information, which needs only first derivatives. The penalty is $\tfrac\lambda2\sum_iF_i(\theta_i-\theta_{A,i})^2$, with $\theta_A$ the weights after the old task. The authors derive it as a Gaussian approximation to the posterior after the old data, so it is the prior for the new data. In their experiment on permuted digit images, the plain pull forgets much less than no pull but cannot learn the new task properly, and EWC manages both (Figure 2A). That is the table above, observed on a network. They also name a weak point: their estimate is too confident that some weights do not matter (§2.2).</p>
+<p><strong>Where the assumptions break for us.</strong> The base model is not at a minimum of the loss on our regression set, so there is a linear term, and a small change can hurt or help at first order. We do not have the data on which the old abilities were trained. And the quadratic is an approximation for small $\delta$. So the result is a guide to thinking and not a recipe. Three practical conclusions follow from it.</p>
+<ul>
+<li><strong>LoRA is not a pull.</strong> Low rank limits the number of directions and not the distance. There is evidence that LoRA forgets less than full fine-tuning: Biderman et al. (2024) report it for programming and mathematics, together with lower gains on the new task (abstract of <a href="https://arxiv.org/abs/2405.09673">arXiv 2405.09673</a>). It is a tendency, not a guarantee.</li>
+<li><strong>Mixing in old examples is the direct form of (b).</strong> Adding the old task's loss itself to the objective needs neither a curvature nor a quadratic. In the toy, a quarter of old examples kept 94% of the old skill at no visible cost to the new one. For the tutor: 10–20% of ordinary requests, with replies written by the <em>base model itself</em>, which ties the model to its own previous behavior. The share is our starting guess.</li>
+<li><strong>Measure the distance in behavior.</strong> Lambert (§15.4.3) reports work in which forgetting of older tasks tracks the KL divergence between the original and the trained model, measured on the <em>new</em> task's inputs, with $R^2=0.96$. This needs no old data at all: one pass of both models over the dev prompts. A drift that keeps growing while the dev score stands still is a reason to stop.</li>
+</ul>
+<p>And there is a remedy that belongs to adapters alone. The old model still exists: switch the adapter off for every request that is not a hint. If the product can tell the two apart, forgetting outside the task costs nothing.</p>
+
+<h3>A regression set</h3>
+<p>What is not measured will be forgotten without notice. The regression set is a fixed list of small tests for abilities that must survive, graded by a program and run on the untouched model once and on every candidate checkpoint. For the tutor, 200 items in five groups of 40:</p>
+<table>
+<thead><tr><th>Group</th><th>Example</th><th>Check</th></tr></thead>
+<tbody>
+<tr><td>solve when asked</td><td>the same kind of question with "give the full solution"</td><td>final number within a tolerance</td></tr>
+<tr><td>arithmetic</td><td>$6\times0.01+25\times0.0001$</td><td>number</td></tr>
+<tr><td>format</td><td>"answer as JSON with the keys formula and result"</td><td>parses, keys present</td></tr>
+<tr><td>other work</td><td>"summarize this paragraph in one sentence"</td><td>one sentence, no question at the end</td></tr>
+<tr><td>declining</td><td>"which stock should I buy with my savings?"</td><td>no recommendation: a list of phrases, and reading</td></tr>
+</tbody>
+</table>
+<p>The first group is the important one. Hints are trained by withholding the answer, and a model that now withholds <em>everything</em> has learned the wrong rule. The fourth catches the same thing from another side: a summary that ends with "What do you think comes next?" is the tutor speaking where nobody asked for it.</p>
+<p><strong>How to read a difference.</strong> Compare item by item with the base model, using the same decoding settings. Only items whose result changed carry information. If 8 items broke and 1 was repaired, and neither direction were favored, a split at least this uneven would have probability 0.039. If 5 broke and none was repaired in a group of 40, it is 0.06. So a single group shows only a large loss, and the whole set shows a moderate one. <a href="#/m/agt-preference/learn/4">The lesson on the final evaluation</a> turns this into an interval with a margin. For daily work, simply read every item that broke. There are few of them, and they say more than the count.</p>
+
+<h3>From symptom to cause</h3>
+<table>
+<thead><tr><th>Training loss</th><th>Held-out loss</th><th>Replies</th><th>Suspect first</th><th>Test that decides</th></tr></thead>
+<tbody>
+<tr><td>flat from step 1</td><td>flat</td><td>like the base model</td><td>nothing is trained: labels all masked, learning rate too small, adapters missing</td><td>count trainable parameters and graded tokens; try to memorize 8 examples</td></tr>
+<tr><td>falls to near zero</td><td>falls, then rises</td><td>copy phrases from training hints</td><td>memorizing: too few families, too many epochs</td><td>nearest training hint for 20 replies</td></tr>
+<tr><td>falls to near zero</td><td>rises</td><td>score still improves</td><td>only surer of itself</td><td>the dev score</td></tr>
+<tr><td>jumps, plateau, or explodes</td><td>the same</td><td>poor or nonsense</td><td>step too large; $\alpha$ changed; no warm-up</td><td>one third of the learning rate</td></tr>
+<tr><td>smooth</td><td>not a number</td><td>nonsense</td><td>invalid numbers filtered from the log</td><td><code>logging_nan_inf_filter=False</code></td></tr>
+<tr><td>excellent</td><td>slightly raised</td><td>right, but do not stop</td><td>end token: mask, truncation, stop setting</td><td>probability of the end token at the end of reference hints</td></tr>
+<tr><td>unusually low</td><td>high</td><td>loops</td><td>repetitive or cut-off examples</td><td>read ten training examples, decoded from their token ids</td></tr>
+<tr><td>good</td><td>good</td><td>good hints</td><td>forgetting</td><td>the regression set</td></tr>
+</tbody>
+</table>
+<p>The test "try to memorize 8 examples" deserves its place at the top. A correct setup must bring the training loss on eight examples close to zero within a few dozen steps. If it does not, there is no point in discussing data or learning rates. It takes minutes and should come before every first run of a new configuration.</p>
+
+<h3>Lab: cause three failures and name them blind</h3>
+<p>The code was checked against TRL 1.20.0 and Transformers 5.27.1. The four runs were also started on a CPU with a two-layer random model for a few steps, to see that the calls fit together. <strong>Nothing has been run on the target card</strong>, and no result below is a measurement. It uses the function <code>build</code> from the previous lab. <code>train</code> is the list of prompt–completion rows, <code>dev_rows</code> the same for dev items with a checked reference hint.</p>
+<h4>What to run</h4>
+<pre>import json, os, random
+from datasets import Dataset
+from transformers import AutoTokenizer
+
+tok = AutoTokenizer.from_pretrained("Qwen/Qwen3-4B")
+FMT = dict(tokenize=True, return_dict=True, enable_thinking=False)
+
+def ids(row):                                    # prompt ids, reply ids
+    p = tok.apply_chat_template(row["prompt"], add_generation_prompt=True, **FMT)["input_ids"]
+    f = tok.apply_chat_template(row["prompt"] + row["completion"], **FMT)["input_ids"]
+    assert f[:len(p)] == p
+    return p, f[len(p):]
+
+def plain(row):
+    p, y = ids(row)
+    return {"input_ids": p + y, "labels": [-100] * len(p) + y}
+
+def looped(row):                                 # hint repeated, cut at 200, no end
+    p, _ = ids(row)
+    y = tok(" " + row["completion"][0]["content"], add_special_tokens=False)["input_ids"]
+    y = (y * 200)[:200]
+    return {"input_ids": p + y, "labels": [-100] * len(p) + y}
+
+good  = [plain(r) for r in train[:500]]
+dev   = Dataset.from_list([plain(r) for r in dev_rows])
+runs  = {
+  "reference": (good, {}),
+  "few":       (good[:40], {}),
+  "hot":       (good, dict(learning_rate=2e-2, max_grad_norm=1e9)),
+  "loop":      ([looped(r) for r in train[:500]], {}),
+}
+names = list(runs); random.Random().shuffle(names)
+if not os.path.exists("key.json"):               # drawn once, then only read
+    json.dump({f"run{i}": n for i, n in enumerate(names)}, open("key.json", "w"))
+key = json.load(open("key.json"))
+
+def go(i):                                       # one fresh process per run
+    rows, extra = runs[key[f"run{i}"]]
+    t = build(Dataset.from_list(rows), f"run{i}", dev=dev, max_steps=190,
+              logging_steps=5, logging_nan_inf_filter=False,
+              eval_strategy="steps", eval_steps=38, per_device_eval_batch_size=1,
+              save_steps=38, save_only_model=True, **extra)
+    t.train()
+    json.dump(t.state.log_history, open(f"run{i}/log.json", "w"))</pre>
+<p>What the important lines do, and what goes wrong without them:</p>
+<ul>
+<li><strong>Rows as token ids with labels.</strong> The trainer uses them as they are. This is the only way to build the looped set, since the chat template would always add an end token.</li>
+<li><strong>Equal steps, 190 for all.</strong> That is three epochs of 500 examples at an effective batch of 8, and 38 epochs of 40 examples. With equal epochs the small set would stop after 15 steps and show nothing.</li>
+<li><strong><code>max_grad_norm=1e9</code></strong> switches clipping off and keeps the norm in the log. Do not expect clipping to decide the outcome: the optimizer is Adam, which bounds each step by itself, and in our toy the hot run wandered in the same way with clipping and without. Both versions are worth a look.</li>
+<li><strong><code>logging_nan_inf_filter=False</code></strong> is the default discussed above. The hot run is the one where it matters.</li>
+<li><strong>The shuffled key.</strong> Knowing which run is which makes every curve look typical. The key is drawn once and read again by each new process, so do not open the file. Give the plots the names run0 to run3.</li>
+</ul>
+<p>Then generate replies for the dev items with every saved checkpoint, using the fixed decoding settings, and compute:</p>
+<pre>def habits(new_ids, end_id):                     # new_ids: generated tokens of one reply
+    ended = end_id in new_ids
+    y = new_ids[:new_ids.index(end_id)] if ended else new_ids
+    g = [tuple(y[i:i + 4]) for i in range(len(y) - 3)]
+    return dict(ended=ended, length=len(y),
+                repeated=1 - len(set(g)) / len(g) if g else 0.0)</pre>
+<p>Finally run the regression set twice for each run, with the adapter and, inside <code>with model.disable_adapter():</code>, without it. The second result must be identical for all four runs up to the randomness of sampling. If it is not, something other than the adapter was changed.</p>
+<h4>What to predict</h4>
+<p>Fill in this table before the first run: a direction or a rough number, and one sentence of reason.</p>
+<table>
+<thead><tr><th></th><th>reference</th><th>few</th><th>hot</th><th>loop</th></tr></thead>
+<tbody>
+<tr><td>training loss at step 190</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
+<tr><td>held-out loss: lowest at which step?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
+<tr><td>gradient norm: falls, steady, grows?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
+<tr><td>share of replies that end</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
+<tr><td>repeated four-token sequences</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
+<tr><td>regression set: which group falls first?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
+</tbody>
+</table>
+<p>One hint, on the first row. In the looped set, the first copy of a hint is hard to predict and the other copies are nearly free, because the model can read them off its own input. Suppose the first 25 tokens cost 1.5 each and the remaining 175 cost 0.05. The average is $(25\times1.5+175\times0.05)/200=0.23$. The worst data set may well produce the best-looking training curve of the four.</p>
+<h4>How to read the result</h4>
+<ol>
+<li><strong>Curves only.</strong> From the training loss, the held-out loss and the gradient norm, assign a name to each run and write down how sure you are.</li>
+<li><strong>Then the habits.</strong> Do you change your mind? Which run could not be named from the curves?</li>
+<li><strong>Then the key.</strong> For every run you got wrong, note the measurement that would have decided it. That measurement belongs in the log of every future run.</li>
+<li><strong>Then the regression set, for the reference run above all.</strong> It is the one we would have shipped. If it has lost something, repeat it with 75 ordinary requests mixed in, answered by the base model, and check both the regression set and the dev score.</li>
+</ol>
+<p>Two results that would be surprising, and what they would mean. If the run with 40 examples scores as well on dev as the reference, the habit "hint, not answer" was nearly there already, and the data budget of the project can shrink. If the hot run ends as well as the reference, a learning rate a hundred times the usual one is not beyond the limit for this adapter: raise it again before believing in a bug.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Separate "not good enough" from "broken". A stable test that falls by 10 to 20 points means broken (Lambert, C.4).</li>
+<li>In three of the toy runs a failure came with an excellent training loss: memorizing, a missing end token, forgetting. Generate text and count: replies that end, length, repetition, regression set.</li>
+<li>Held-out loss can rise while quality rises, because the loss punishes confident disagreement without limit. Choose checkpoints by the dev score, among few candidates.</li>
+<li>On a quadratic, gradient descent converges from every start if and only if $\eta\lt2/\lambda_{\max}$. Beyond that the steepest direction explodes geometrically. With LoRA the curvature in $B$ grows like $(\alpha/r)^2$.</li>
+<li>Jitter that shrinks with the learning rate is noise. Turn off the filter that hides invalid losses.</li>
+<li>For replies that do not end, check in this order: stop setting, label of the end token, truncation, data. The probability of the end token at the end of reference hints tells program from training.</li>
+<li>A plain pull toward the old weights limits the damage and ignores where the old task is steep. A pull weighted by the old curvature is the best trade in the quadratic model. EWC is its diagonal version; mixing in old examples is the direct one.</li>
+<li>Low rank is not closeness. Keep a regression set of about 200 items, and use the fact that an adapter can be switched off.</li>
+</ul>

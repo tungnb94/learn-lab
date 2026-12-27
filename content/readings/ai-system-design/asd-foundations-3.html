@@ -1,0 +1,151 @@
+<p>This lesson covers the topic of "Business and ML Objectives" in chapter 2 of Huyen, <em>Designing Machine Learning Systems</em>. The early release on which this subject is based does not contain that section, so the order of ideas is ours. The layers of goals follow Kästner, <em>Machine Learning in Production</em>, chapter 5, <a href="https://mlip-cmu.github.io/book/05-setting-and-measuring-goals.html">"Setting and Measuring Goals"</a>. Other sources, read on 27 December 2026: Bernardi et al. (2019) on 150 models at Booking.com, Perdomo et al. (2023) on Wisconsin's dropout warnings, Bastani et al. (2025) on an LLM tutor in schools, Manheim and Garrabrant (2019) on Goodhart's law, Athey et al. on surrogate outcomes, and Google's <em>Rules of Machine Learning</em>. The proofs and the worked examples are ours, and all data about the course provider are invented.</p>
+
+<h3>Four kinds of goals</h3>
+<p>Ask four people at the provider what the at-risk flag is for, and you get four answers. Kästner sorts such answers into layers.</p>
+<table>
+<thead><tr><th>Layer</th><th>Question</th><th>For the flag</th><th>Known after</th></tr></thead>
+<tbody>
+<tr><td>Organization</td><td>Why does the provider pay for this?</td><td>Renewals, fewer refunds, reputation</td><td>A year</td></tr>
+<tr><td>Product</td><td>What should the feature bring about?</td><td>More students pass who would otherwise fail</td><td>The exam session</td></tr>
+<tr><td>User</td><td>What do the people involved want?</td><td>Tutors: calls that are worth making. Students: help without being labeled</td><td>Days</td></tr>
+<tr><td>Model</td><td>What is optimized?</td><td>A loss on past students</td><td>Seconds</td></tr>
+</tbody>
+</table>
+<p>The order of the last column explains most of the trouble. The model goal can be measured at once, so it attracts the work. The goals that justify the work arrive late, are noisy, and have many other causes. The task of this lesson is to connect the bottom row to the top one with something better than hope.</p>
+<p>The rows can also conflict. A tutor's list is most pleasant when it holds students who will answer the phone, and those are not the students most in danger. An assistant that solves every exercise makes users happy this evening. Such conflicts should be found on paper, where they cost an hour.</p>
+
+<h3>From money to metric: walk back from the action</h3>
+<p>A score changes nothing by itself. Between the score and the money stands a chain:</p>
+<p>score → list → call → what the student does → exam result → money.</p>
+<p>The metric is found by walking this chain backwards. Use the numbers of <a href="#/m/asd-foundations/learn/0">when to use ML</a>. A prevented failure is worth $B=200$ euros. A call prevents a failure with probability $\tau=0.4$, provided the student would have failed without it. A call costs $a=8$. Let $Y_i=1$ if student $i$ would fail without a call.</p>
+<div class="thm"><p><strong>Result 1 (the metric that follows from the decision).</strong> Suppose the effect $\tau$ of a call is the same for all students who would fail, and zero for the others. If $k$ students are called and a share $q$ of them would have failed, the expected value of the list is</p>
+$$V=k\,(\tau B\,q-a).$$
+<p>So for fixed $k$ the list with the higher precision $q$ is the better one, a point of precision is worth $0.01\,k\,\tau B$, and the list is worth making only if $q\gt a/(\tau B)$.</p></div>
+<p><em>Proof.</em> Each call costs $a$, together $ka$. Calling a student with $Y_i=1$ prevents a failure with probability $\tau$ and so gains $\tau B$ on average. Calling a student with $Y_i=0$ gains nothing. There are $kq$ of the first kind. The three claims are read off the formula. $\blacksquare$</p>
+<p>With $k=120$ calls per round, a point of precision is worth €96, and break-even is at $q=0.10$. A technical number now has a price. The precision among the first $k$, written precision@$k$, is not a matter of taste: it follows from "at most 120 calls, equal effect".</p>
+<p>The same walk leads to other metrics when the action differs.</p>
+<table>
+<thead><tr><th>Who acts on the output, and how</th><th>What the value depends on</th><th>Metric</th></tr></thead>
+<tbody>
+<tr><td>Tutors call a fixed number</td><td>Who is among the first $k$</td><td>Precision@$k$</td></tr>
+<tr><td>An automatic message to everybody above a risk</td><td>Whether 0.10 means 0.10</td><td>Expected cost at the threshold; calibration near it</td></tr>
+<tr><td>Head of teaching plans tutor hours for next month</td><td>The number of students above the threshold</td><td>Error of the predicted total</td></tr>
+<tr><td>Students see their own predicted result</td><td>How far off it is, and what it does to them</td><td>Absolute error in points; then an experiment</td></tr>
+<tr><td>Assistant answers a question</td><td>Correct, helpful for learning, on time</td><td>Several, see the design exercise</td></tr>
+</tbody>
+</table>
+<p>The threshold in the second row and the case of a threshold together with a capacity are proved in <a href="#/m/asd-deploy-monitor/learn/4">designing for mistakes</a>, and how to test calibration is shown in <a href="#/m/asd-modeling/learn/6">calibration and slices</a>. Here we need only the consequence. One model can serve two actions, and may be good for one and bad for the other.</p>
+<h4>Risk is not the same as benefit</h4>
+<p>Result 1 assumed an equal effect. In reality a call may do nothing for a student who has already given up, and much for one who is lost in chapter 3. If the effect is $\tau(x)$ for students with features $x$ and risk $p(x)$, a call is worth $\tau(x)\,B\,p(x)-a$, and the right order is that of $\tau(x)p(x)$, not that of $p(x)$. The product cannot be learned from outcomes alone, because nobody sees the same student with and without a call. It needs records of who was helped and some randomness in the choice (<a href="#/m/asd-deploy-monitor/learn/3">feedback loops</a>). Until those exist, "equal effect" is an assumption that belongs in the document, in writing.</p>
+
+<h3>When a better metric cannot raise the value</h3>
+<p>Suppose a colleague raises the AUC of the flag from 0.66 to 0.84. The AUC is the probability that a random failing student is ranked above a random passing one. How much more is the flag worth? Possibly nothing, possibly less than nothing. The reason is one sentence long: the decision uses the score only to choose a set.</p>
+<div class="thm"><p><strong>Result 2 (only the chosen set counts).</strong> Let the decision be: call the $k$ students with the highest scores, or all with scores of at least $t^*$ if these are fewer.</p>
+<ol>
+<li>Two models that choose the same set have the same value, whatever their other metrics.</li>
+<li>If the capacity binds, replacing the score by a strictly increasing function of it changes nothing, provided that at least $k$ students remain above $t^*$. So better calibration alone has no value then.</li>
+<li>Let $n_1$ students fail and $n_0$ pass, and let the list hold $h$ failing and $k-h$ passing students. Among all rankings with this list, the AUC takes values from
+$$\frac{h\,(n_0-k+h)}{n_1n_0}\quad\text{to}\quad 1-\frac{(n_1-h)(k-h)}{n_1n_0}.$$</li>
+</ol></div>
+<p><em>Proof.</em> (1) The value is a sum over the students who are called, and it is the same sum. (2) A strictly increasing function keeps the order, so the first $k$ are the same students. Since at least $k$ students remain above $t^*$, the rule still calls exactly these $k$.</p>
+<p>(3) The AUC is the share of the $n_1n_0$ pairs (one failing, one passing student) in which the failing student is ranked higher. Sort the pairs by where the two students stand. If the failing one is on the list and the passing one is not, the pair is right in every such ranking: $h\,(n_0-(k-h))$ pairs. If the passing one is on the list and the failing one is not, it is always wrong: $(n_1-h)(k-h)$ pairs. All other pairs lie within the list or within the rest, and their order is free. If all free pairs are wrong we get the lower value, if all are right the upper one, and both can be arranged by sorting within the two parts. $\blacksquare$</p>
+<div class="ex"><p><strong>How wide the range is.</strong> 3,000 students, 450 of whom fail, 120 calls, 60 hits.</p>
+<ul>
+<li>Lowest AUC with this list: $60\cdot2{,}490/(450\cdot2{,}550)=0.13$.</li>
+<li>Highest: $1-390\cdot60/(450\cdot2{,}550)=0.98$.</li>
+</ul>
+<p>All these rankings earn the same €3,840 per round. Now take a model with 72 hits which orders the students within the list and within the rest at random. Its AUC is about 0.57, and it earns $120\,(80\cdot0.6-8)=$ €4,800. It is worth more than every one of the others, including the one with 0.98.</p></div>
+<p>The example is extreme on purpose. Real rankings are not random below the cut. The next picture uses smooth ones.</p>
+<p><strong>The picture.</strong> For each cut in the ranking, a ROC curve shows the share of failing students found (vertical) against the share of passing students called in vain (horizontal). In the first panel model B lies above model A nearly everywhere and has the larger area. The second panel enlarges the lower left corner. The dashed line holds all lists of 120 students: along it $0.15\cdot\text{TPR}+0.85\cdot\text{FPR}=0.04$, where TPR is the vertical and FPR the horizontal share. The curve of A meets this line at 72 hits, that of B at 60. A finds a small group of students in obvious trouble very well and knows little about the rest. With 120 calls, that is the better model.</p>
+<!--fig asd-foundations-3-roc-->
+<h4>When is the better metric a safe guide?</h4>
+<div class="thm"><p><strong>Result 3 (dominance).</strong> Let the ROC curve of B lie on or above that of A at every point, both continuous (ties are broken by lot). Then for every capacity and all $a$ and $\tau B\ge a$, the best list from B is worth at least as much as the best list from A.</p></div>
+<p><em>Proof.</em> Let $\pi$ be the share of failing students. Per student in the course, a list with rates (FPR, TPR) is worth $\pi\,\text{TPR}\,(\tau B-a)-(1-\pi)\,\text{FPR}\,a$. This never falls if TPR rises and FPR falls. Let A's best list have the rates $(f,g)$. It calls the share $s=\pi g+(1-\pi)f$ of the students. Move along B's curve from $(0,0)$. The share called grows continuously, and at horizontal position $f$ it is at least $s$, because B's curve is at least as high there. So B calls exactly the share $s$ at some $f'\le f$. There, $\pi g'=s-(1-\pi)f'\ge s-(1-\pi)f=\pi g$. B's list has the same length, no larger FPR and no smaller TPR, so it is worth at least as much. $\blacksquare$</p>
+<p>If the curves cross, the AUC cannot decide, and the answer depends on the capacity. In the picture they cross close to 4% of passing students called. With three times the tutors, B would win. So report the metric at the capacities you may really have: this year's, and the one you hope for.</p>
+
+<h3>Which link is worth improving?</h3>
+<p>Once the chain is written with numbers, "a better model" becomes one candidate among several. Start from $q=0.50$, €3,840 per round, and improve one link at a time by a tenth.</p>
+<table>
+<thead><tr><th>Change</th><th>Calculation</th><th>Gain per round</th></tr></thead>
+<tbody>
+<tr><td>Precision 0.50 to 0.55 (model)</td><td>$120\cdot80\cdot0.05$</td><td>€480</td></tr>
+<tr><td>Effect 0.40 to 0.44 (training for tutors, better calls)</td><td>$120\cdot200\cdot0.04\cdot0.5$</td><td>€480</td></tr>
+<tr><td>12 more calls, next students at risk 0.34</td><td>$12\,(80\cdot0.34-8)$</td><td>€230</td></tr>
+<tr><td>Calls that reach the student: 100% to 90%</td><td>$-0.1\cdot120\cdot80\cdot0.5$, call time still spent</td><td>−€480</td></tr>
+</tbody>
+</table>
+<p>The value contains the product of precision and effect, so equal relative gains are worth the same. They do not cost the same. A script for tutors may take two days; five points of precision may take a term, or be impossible because the information is not in the data. The last row is a loss that no offline metric shows. In many projects the cheapest gain is there: numbers out of date, calls at a time when students work.</p>
+
+<h3>What has been observed</h3>
+<p><strong>Booking.com.</strong> Bernardi et al. (2019) compared models that were already in use with their intended successors, 23 comparisons in all, each with the offline gain (in AUC or mean reciprocal rank) and the gain in a business metric measured by experiment. The correlation was −0.1, with a 90% interval from −0.45 to 0.27. The authors warn against generalizing: one company, one business metric, and new models that improve on already successful ones. They treat the offline metric as a health check. Among their explanations are two that we have just met. The value of a better model can saturate. And two good models agree on most users, so few people see any difference, which also makes the gain hard to measure. A third explanation is the subject of the next section: optimizing clicks led to recommending very similar hotels, which were clicked and not booked.</p>
+<p><strong>Wisconsin.</strong> Perdomo et al. (2023) studied nearly a decade of a statewide dropout warning system. The scores ranked students well. The effect on graduation was estimated as a single-digit percentage increase, and the data cannot exclude that there was none. They also asked how much the individual scores add. Among the 11% of test students ranked lowest by all features, 61% graduated. Among the 11% ranked lowest by features of school and district alone, it was 68%. The authors conclude that both lists would direct help to students who need it, so the individual prediction is of little additional value there. In the terms of this lesson: the model link was already good, and the weak links lay behind it.</p>
+<p>Neither study says that models are useless. They say that the slope from metric to value has to be measured, and can be flat.</p>
+
+<h3>Proxies: steering by something that arrives in time</h3>
+<p>Exam results come twice a year. Prompts change every week. So the team steers by something quicker: completed exercises, answers rated helpful, questions solved without a tutor. Such a <strong>proxy</strong> is unavoidable. When does it tell the truth?</p>
+<div class="thm"><p><strong>Result 4 (when a proxy can replace the outcome).</strong> In a randomized experiment let $W$ be the version a student gets, $S$ the proxy and $Y$ the later outcome. Let $\mu(s)=\mathbb E[Y\mid S=s]$ be known from past students. Suppose that (i) given $S$, the version tells nothing more about $Y$, and (ii) the relation $\mu$ is the same now as in the past. Then the effect of the version on $\mu(S)$ equals its effect on $Y$.</p></div>
+<p><em>Proof.</em> For each version $w$, $\mathbb E[Y\mid W=w]=\mathbb E\big[\,\mathbb E[Y\mid S,W=w]\,\big|\,W=w\big]$. By (i) and (ii) the inner term is $\mu(S)$. So $\mathbb E[Y\mid W=w]=\mathbb E[\mu(S)\mid W=w]$ for both versions. Subtract. $\blacksquare$</p>
+<p>Condition (i) was formulated by Prentice for medical trials. It says that the whole effect passes through the proxy. Athey, Chetty, Imbens and Kang build on it with many proxies at once, combined into the prediction $\mu(S)$, and give bounds for the error if it fails. Note what is <em>not</em> enough: a high correlation between $S$ and $Y$ in past data. The next case shows it in our own field.</p>
+<div class="ex"><p><strong>A proxy that pointed the wrong way.</strong> Bastani et al. (2025) gave nearly a thousand high-school students in mathematics either a plain chat interface to GPT-4, or a tutor version with safeguards (the prompt contained the solution and told the model to give hints), or only their books. During practice, scores rose by 48% with the plain version and by 127% with the tutor version, compared with the control group. In the exam that followed, without any help, the group with the plain version scored 17% <em>lower</em> than the control group. The tutor version did about as well as the control group.</p>
+<p>One would expect practice results to predict exam results, and in the control group they may well do so. Here two versions raised practice results, and neither raised exam results. Condition (i) fails: at the same practice score, a student who copied knows less than one who worked. The version changes what the score means.</p></div>
+
+<h3>Goodhart's law, taken apart</h3>
+<p>"When a measure becomes a target, it ceases to be a good measure" is the popular version. Manheim and Garrabrant (2019) separate four mechanisms. The distinction is useful because the remedies differ.</p>
+<table>
+<thead><tr><th>Kind</th><th>What happens</th><th>At the provider</th><th>Remedy</th></tr></thead>
+<tbody>
+<tr><td>Regressional</td><td>Selecting the highest proxy also selects the luckiest noise</td><td>The best of 20 prompts looks better than it is</td><td>Measure the winner again on new data</td></tr>
+<tr><td>Extremal</td><td>Far from the usual range the old relation no longer holds</td><td>30 minutes of practice a day help; a feature that produces five hours does not</td><td>Limit the range; look at extremes</td></tr>
+<tr><td>Causal</td><td>We change the proxy by a path that does not lead to the goal</td><td>Showing solutions raises "solved exercises"</td><td>Experiment with the goal itself</td></tr>
+<tr><td>Adversarial</td><td>Somebody with other goals reacts to the measure</td><td>Tutors paid per call make short calls</td><td>Do not pay by the proxy; audit at random</td></tr>
+</tbody>
+</table>
+<h4>The harmless kind, in numbers</h4>
+<div class="thm"><p><strong>Result 5 (selection by a noisy proxy).</strong> Let variants have true gains $G_i\sim N(0,\sigma_G^2)$ and measured gains $M_i=G_i+\varepsilon_i$ with $\varepsilon_i\sim N(0,\sigma_\varepsilon^2)$, all independent. If the variant with the largest measured gain is chosen, its expected true gain is $\beta$ times its expected measured gain, with $\beta=\sigma_G^2/(\sigma_G^2+\sigma_\varepsilon^2)$.</p></div>
+<p><em>Proof.</em> $G_i$ and $M_i$ are jointly normal with mean zero, so $\mathbb E[G_i\mid M_i]=\beta M_i$. The choice depends only on $M_1,\dots,M_m$, and given $M_i$ the other measurements say nothing about $G_i$. So for the chosen index $I$, $\mathbb E[G_I\mid M_1,\dots,M_m]=\beta M_I$. Take expectations. $\blacksquare$</p>
+<div class="ex"><p><strong>Twenty prompts.</strong> True gains have a standard deviation of 1 point, measurement noise 1.5. Then $\beta=1/3.25=0.31$. The largest of 20 standard normal values is 1.87 on average, and measured gains have standard deviation $\sqrt{3.25}=1.80$. So the winner shows a gain of $1.87\cdot1.80=3.4$ points and truly has $0.31\cdot3.4=1.0$. With a perfect measurement, choosing the best would have given 1.9.</p>
+<p>The selection is still useful. Only the announcement is wrong, by a factor of three. Twice as many variants raise both figures by about 16%. A larger test set raises the true one and lowers the announced one, until they meet.</p></div>
+<h4>The harmful kind, in numbers</h4>
+<p>Now a proxy that is fine as long as nobody pushes it. A release contains $e_1$ days of work on explanations and $e_2$ days on ready solutions. The proxy "exercises solved" and the goal "exam points" respond as</p>
+$$M=e_1+3e_2,\qquad G=e_1-e_2.$$
+<p>In past releases $e_1$ varied a lot (standard deviation 3), $e_2$ hardly (0.5), independently. Then $\operatorname{Cov}(M,G)=9-3\cdot0.25=8.25$, the variances are $9+9\cdot0.25=11.25$ and $9.25$, and the correlation is $8.25/\sqrt{11.25\cdot9.25}=0.81$. An analyst concludes, correctly, that releases with higher $M$ had higher $G$. So the team gets ten days and the order to maximize $M$. A day on solutions brings 3, a day on explanations 1. All ten days go into solutions: $M=30$, the best value ever, and $G=-10$.</p>
+<p><strong>The picture.</strong> Each dot is a past release: proxy and goal rise together. The red line shows every way to spend ten days. Along it the two move in opposite directions, and the end with the highest proxy has the lowest goal.</p>
+<!--fig asd-foundations-3-proxy-->
+<p>The correlation of 0.81 described how the team <em>used to</em> vary its releases. It did not describe what happens when the proxy is pushed by the cheapest path. That is the general form of the error, and more data of the old kind do not reveal it. Google's <em>Rules of Machine Learning</em> tell the everyday version (rule 39): a feature improves the loss, the experiment shows more installs, daily active users fall, and the launch is stopped.</p>
+<h4>What language models change</h4>
+<p>Pressure on the proxy used to be limited by effort. A new model took weeks. Now a prompt can be varied fifty times in an afternoon, with another model as the judge, and an automatic optimizer can do it overnight. The selection effect of Result 5 grows with the number of variants. In addition, a judge that likes long and confident answers offers a cheap path to a high score. So keep a test set that the optimization never sees, have people read a random sample of the winner's answers, and check the judge against people (<a href="#/m/agt-evaluation/learn/2">LLM as judge</a>).</p>
+
+<h3>Living with a proxy</h3>
+<ol>
+<li><strong>Write down the path</strong> from proxy to goal, and the cheapest way to raise the proxy without the goal. If you find one in five minutes, the optimizer will find it too.</li>
+<li><strong>Pair it with a counterweight</strong> that the cheap path would damage. "Exercises solved" goes with "similar exercise solved a week later without help".</li>
+<li><strong>Let the goal have a veto.</strong> The proxy ranks weekly changes. Large changes need an experiment on the goal itself.</li>
+<li><strong>Check the relation at every session.</strong> Did the versions with the better proxy have the better exam results? With few versions this is weak evidence, and still the only evidence you have.</li>
+<li><strong>Expect to change the proxy,</strong> and note the date and the reason, so that old and new figures are not compared.</li>
+</ol>
+
+<h3>Design exercise: "an AI that raises pass rates"</h3>
+<p>The head of teaching asks for a study assistant "that raises the pass rate". Write the objective on one page. The worked answer:</p>
+<p><strong>1. Goal and its size.</strong> Exam points of all enrolled students, not only of users: users choose themselves, and diligent students use everything. Can an effect be seen? Give the assistant at random to half of 3,000 students. With a standard deviation of 15 points, the difference has a standard error of $15\sqrt{2/1{,}500}=0.55$, so an effect of about $2.8\cdot0.55=1.5$ points is found with 80% probability (<a href="#/m/asd-deploy-monitor/learn/11">experiments in production</a>). Smaller effects stay invisible in one session. That has to be said before the start, not after.</p>
+<p><strong>2. Chain.</strong> The student asks; the answer is correct and at the right level; the student does the next step alone; the skill remains a week later; the exam goes better. The weakest link, by the evidence above, is the third.</p>
+<p><strong>3. Weekly metric.</strong> The share of students who solve a similar exercise without help seven days after a dialogue. It costs one additional question per week and student. It comes after the critical link, whereas "helpful" ratings come before it.</p>
+<p><strong>4. Conditions that must hold.</strong> At most 2% of answers with a factual error in a random audit; first sentence within 3 s for 95% of questions; at most €1 per student and month. These are limits. Being far better than a limit earns nothing, so they do not enter a weighted sum.</p>
+<p><strong>5. Observed and never optimized.</strong> Number of questions, minutes of use, ratings. A rise may mean help or dependence.</p>
+<p><strong>6. Known cheap path.</strong> Complete solutions raise ratings and use. Counterweight: the weekly metric, and the share of dialogues in which the student wrote a step of their own.</p>
+<p><strong>7. Stop rule.</strong> If after one session the lower end of the interval for the effect on exam points is below −2, the assistant is limited to hints until the cause is found. (With no true effect this happens in about 5% of cases: the estimate has to fall below −0.9.) If the interval includes zero, it goes on for one more session and is then judged on cost.</p>
+<p>What was left out matters as well. The page does not say "accuracy of the model as high as possible". Above the limit of point 4, better answers count only if they show up in point 3.</p>
+
+<h3>For the design document</h3>
+<p>The page of the flag looks different, because the action is different:</p>
+<blockquote><p><strong>At-risk flag, objective.</strong> Goal: failures prevented per session. Action: at most 120 calls per round, six rounds a year. Value of a list: $120\,(80q-8)$ euros, assuming that a call prevents 40% of the failures, for all students alike; to be tested with the lottery for the last 40 places. Metric: precision among the first 120, on the latest complete session, with the login rule beside it. Also reported at 60 and 240 calls. Calibration only for planning tutor hours. Not used for decisions: AUC. Weekly proxy: share of called students who are active again within seven days; cheap path: calling students who would have returned anyway; counterweight: the same share among those who lost the lottery. Owner: head of teaching. Reviewed after each session.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Goals live in layers. The model goal is known in seconds, and the goal that pays for it after months.</li>
+<li>Walk back from the action. With $k$ calls and an equal effect the value is $k(\tau Bq-a)$, so precision@$k$ is the metric and has a price per point.</li>
+<li>Only the chosen set counts. The same list is compatible with an AUC between 0.13 and 0.98. AUC is a safe guide only if one ROC curve dominates; otherwise evaluate at the capacity.</li>
+<li>Compare the links. Better calls can be worth as much as a better model, and cost less.</li>
+<li>A proxy can replace the outcome if the whole effect passes through it and the old relation still holds. Correlation in past data is not enough: practice scores rose by 48% while exam scores fell by 17%.</li>
+<li>Goodhart has four mechanisms. Selection by noise shrinks the announced gain by $\beta$. Pushing the proxy by a path of its own can reverse the goal.</li>
+<li>One page holds goal, chain, weekly metric, limits, observed numbers, cheap path and stop rule.</li>
+</ul>

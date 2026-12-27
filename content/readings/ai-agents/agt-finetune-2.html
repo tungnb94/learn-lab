@@ -1,0 +1,167 @@
+<p>This lesson draws on Lambert, <em>Reinforcement Learning from Human Feedback</em> (arXiv 2504.12501v7), chapter 4; the documentation and source code of the SFT trainer in the TRL library, version 1.20.0; and the first half of lecture 15 of Stanford CS336 (spring 2026, slides 1–30). The two proofs are standard and are written out here because the sources use the results without them. The loss for a single token and the rule "train on the agent's turns only" were introduced in <a href="#/m/agt-optimization-data/learn/0">an earlier lesson</a>; here we look at what this loss makes the model become.</p>
+
+<h3>One long string: the chat template (book §4.1)</h3>
+<p>A language model does not know about conversations. It reads a sequence of token numbers and gives a probability to every possible next token. "System", "user" and "assistant" exist only because post-training taught the model a file format for them. The program that writes a list of messages in this format is the <strong>chat template</strong>, a small piece of code stored together with the tokenizer. In the widespread ChatML style, a training example for the hint tutor becomes:</p>
+<pre><code>&lt;|im_start|&gt;system
+You are a tutor. Give one hint. Do not reveal the answer.&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+A bond has modified duration 6 and convexity 50. Yields fall by
+1 percentage point. Estimate the percentage price change.&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+Duration alone gives a straight line. Which second term corrects
+for the curve, and what is its sign when yields fall?&lt;|im_end|&gt;</code></pre>
+<p>The markers <code>&lt;|im_start|&gt;</code> and <code>&lt;|im_end|&gt;</code> are <em>special tokens</em>: each is one entry of the vocabulary, not a string of characters. At inference the template writes everything up to and including the line <code>&lt;|im_start|&gt;assistant</code>. This last piece is called the <strong>generation prompt</strong>. The model then continues the text, and the program stops when the model produces <code>&lt;|im_end|&gt;</code>.</p>
+<p>Two things follow. The format is part of the input, so a model that was fine-tuned with one template and is used with another sees inputs it does not know, and nothing raises an error. And the end of a reply is a <em>token that the model has to predict</em>. Stopping is learned behavior like any other.</p>
+
+<h3>A real example, token by token</h3>
+<p>We passed the example above through the public tokenizer and template of Qwen3-4B, with the question and the hint each on one line (the line breaks inside them above are for the page only). This is our own run of the tokenizer only. No model was loaded, and the choice says nothing about which model the project will use. The result has 88 tokens. The last column is the <strong>label</strong>, the token that the loss asks for. The value −100 is the convention for "ignore this one".</p>
+<table>
+<thead><tr><th>Position</th><th>Token</th><th>Role in the format</th><th>Label</th></tr></thead>
+<tbody>
+<tr><td>0–2</td><td><code>&lt;|im_start|&gt;</code> <code>system</code> <code>\n</code></td><td>opens the system turn</td><td>−100</td></tr>
+<tr><td>3–17</td><td><code>You</code> <code> are</code> … <code> answer</code> <code>.</code></td><td>system text</td><td>−100</td></tr>
+<tr><td>18–19</td><td><code>&lt;|im_end|&gt;</code> <code>\n</code></td><td>closes the system turn</td><td>−100</td></tr>
+<tr><td>20–53</td><td><code>&lt;|im_start|&gt;</code> <code>user</code> <code>\n</code> <code>A</code> <code> bond</code> … <code>\n</code></td><td>the question; "50" is two tokens, <code>5</code> and <code>0</code></td><td>−100</td></tr>
+<tr><td>54–56</td><td><code>&lt;|im_start|&gt;</code> <code>assistant</code> <code>\n</code></td><td>generation prompt</td><td>−100</td></tr>
+<tr><td>57–60</td><td><code>&lt;think&gt;</code> <code>\n\n</code> <code>&lt;/think&gt;</code> <code>\n\n</code></td><td>an empty reasoning block, written by this model's template</td><td>−100</td></tr>
+<tr><td>61–85</td><td><code>Duration</code> <code> alone</code> … <code> fall</code> <code>?</code></td><td>the hint</td><td>the token itself</td></tr>
+<tr><td>86</td><td><code>&lt;|im_end|&gt;</code></td><td>end of turn</td><td>the token itself</td></tr>
+<tr><td>87</td><td><code>\n</code></td><td>line break after the turn</td><td>the token itself</td></tr>
+</tbody>
+</table>
+<p>Three details would have been hard to guess.</p>
+<ul>
+<li><strong>The empty reasoning block.</strong> This model can "think" before it answers, and its template writes the block even for a reply that has no thoughts. If the generation prompt is built with <code>enable_thinking=False</code>, the block belongs to the prompt, as in the table, and 27 tokens are trained. Without that flag, the generation prompt ends at position 56, the block becomes part of the reply, and 31 tokens are trained, four of them on a constant string. Either is workable. A mixture of the two between training and use is not.</li>
+<li><strong>Position 87.</strong> The line break after the end token carries a label too. It does no harm, and it is never generated, because generation has already stopped.</li>
+<li><strong>Numbers.</strong> This tokenizer splits "50" into digits. "The answer is 6.25" is a chain of several predictions, not one.</li>
+</ul>
+
+<h3>The shift, and the mask</h3>
+<p>The model's output at position $t$ is its prediction for position $t+1$. So labels and outputs have to be moved against each other by one place. In the common libraries the labels are given as a plain copy of the inputs, and the loss function does the moving. Shifting them oneself as well is a classic error: the model is then trained to predict the token after the next one.</p>
+<p><strong>The picture.</strong> The upper row is what the model reads, the lower row what it must predict from there. The mask belongs to the <em>target</em>. The last prompt token has a masked label, since nobody asks the model to predict it, but the output <em>at</em> that position is used: it predicts the first word of the reply. The first trained prediction is therefore made while the model is reading the end of the prompt.</p>
+<!--fig agt-finetune-2-shift-->
+<p>Why mask at all? In pretraining every token is predicted. In instruction tuning the prompt tokens are usually left out of the loss (book §4.3), because we want a model that answers questions, not one that writes them. The masked tokens are still read. They shape every hidden state and therefore every prediction of the reply. They are just not graded.</p>
+<div class="ex"><p><strong>How much of the loss is the prompt?</strong> Take 900 prompt tokens and 60 reply tokens, end token included. Without a mask, $900/960=93.75\%$ of the terms, about <strong>94%</strong>, are on the prompt. (The very first token is never predicted, so exactly it is $899/959=93.7\%$.) The reply gets 6% of the weight in the average.</p></div>
+<p>What that 94% does is less simple than "it ruins the training". A large part of the 900 tokens is the system prompt, which is identical in every example. The model soon predicts it with probability near one, and then it contributes neither loss nor gradient, as the section on the gradient shows. The questions are different each time. They keep producing a gradient that teaches the model to write exam questions, and that competes for the same small set of trainable parameters. The reported loss also stops being informative, since it is mostly the loss of the questions.</p>
+<p>For conversations with several assistant turns there are two common masks (book §4.3): grade only the last assistant turn, or grade all of them and mask the other roles. The hint tutor has one turn, so the two agree.</p>
+<h4>What the library does by default</h4>
+<p>In TRL 1.20.0 the mask depends on the <em>shape of the data</em>, which is an easy way to train on the wrong thing:</p>
+<ul>
+<li>rows with the columns <code>prompt</code> and <code>completion</code>: the loss is on the completion only;</li>
+<li>rows with one column <code>messages</code>: the loss is on <strong>everything</strong>, unless <code>assistant_only_loss=True</code> is set, which needs a template with markers around the assistant's text. For several known model families the library swaps in such a template.</li>
+</ul>
+<p>For prompt–completion rows the library finds the border by tokenizing the prompt alone and the prompt with the reply, and taking their common beginning. If the prompt is rendered differently in the two cases, the border moves and a warning is printed once. That warning should be read, not scrolled past.</p>
+
+<h3>Padding, packing, truncation</h3>
+<p>Sequences in a batch must have the same length. There are two ways to get there. <strong>Padding</strong> fills the short ones up with a dummy token whose label is −100. Two sequences of 960 and 700 tokens are stored as $2\times960$ positions, and $260/1920=13.5\%$ of the computation is spent on filler. <strong>Packing</strong> puts several examples one after another in one row.</p>
+<div class="ex"><p><strong>When packing helps.</strong> With rows of 4,096 tokens, four examples of 960 fit, $3840/4096=93.75\%$ of the row. With rows of 1,024, one example fits and packing gains nothing. It pays when examples are much shorter than the row.</p></div>
+<p>Packing has a danger. Unless something prevents it, the second example in the row can attend to the first, and the model learns to answer one student while looking at the question of another. A correct implementation restarts the position numbers at each example, keeps attention inside each example, and does not grade the first token of an example, which would be a prediction across the border. TRL passes the boundaries on through the position numbers and offers packing for setups with FlashAttention, a particular attention implementation. For a few hundred examples on one card, padding is simpler, and the project uses it. Packing also changes the number of examples per step, so a learning rate chosen without it does not carry over.</p>
+<p><strong>Truncation</strong> is the quiet one. The default maximum length in TRL 1.20.0 is 1,024 tokens, and longer sequences lose their <em>end</em>. A prompt of 980 tokens with a reply of 60 makes 1,040. The last 16 tokens are cut off: the final words of the hint and the end token. The example stays in the training set, since some of its reply is left, and teaches the model to break off in the middle of a sentence without ending the turn. Only examples with no graded token left are dropped. So count the lengths before training and set the maximum above the longest one.</p>
+
+<h3>What the loss makes of the model</h3>
+<p>Now the central question. Suppose training works perfectly. What have we got? Let $x$ be a prompt, $y$ a whole reply including its end token, $p_{\text{data}}(y\mid x)$ the distribution from which the replies in the training set were written, and $p_\theta(y\mid x)=\prod_t p_\theta(y_t\mid x,y_{\lt t})$ the model. For discrete distributions the entropy is $H(p)=-\sum_y p(y)\log p(y)$ and the Kullback–Leibler divergence is $\mathrm{KL}(p\,\|\,q)=\sum_y p(y)\log\frac{p(y)}{q(y)}$.</p>
+<div class="thm"><p><strong>Result (SFT is a KL projection onto the data).</strong> Let $\mathcal L(\theta)=\mathbb E_{x}\,\mathbb E_{y\sim p_{\text{data}}(\cdot\mid x)}\big[-\log p_\theta(y\mid x)\big]$, and let the entropies below be finite. Then</p>
+$$\mathcal L(\theta)=\mathbb E_x\Big[\mathrm{KL}\big(p_{\text{data}}(\cdot\mid x)\,\big\|\,p_\theta(\cdot\mid x)\big)\Big]+\mathbb E_x\Big[H\big(p_{\text{data}}(\cdot\mid x)\big)\Big].$$
+<p>The second term does not depend on $\theta$. If the model class can represent $p_{\text{data}}$, the minimizers are exactly the models with $p_\theta(\cdot\mid x)=p_{\text{data}}(\cdot\mid x)$ for almost every prompt.</p></div>
+<p><em>Proof.</em> Fix $x$. For every $y$ with $p_{\text{data}}(y\mid x)\gt0$, write</p>
+$$-\log p_\theta(y\mid x)=\log\frac{p_{\text{data}}(y\mid x)}{p_\theta(y\mid x)}-\log p_{\text{data}}(y\mid x).$$
+<p>Taking the expectation over $y\sim p_{\text{data}}(\cdot\mid x)$, the first term becomes the divergence and the second the entropy. (If the model gives probability zero to a reply that the data can produce, both sides are infinite.) Then average over $x$. For the second claim we need that the divergence is at least zero, and zero only for equal distributions. The function $-\log$ is strictly convex, so by Jensen's inequality</p>
+$$\mathrm{KL}(p\,\|\,q)=\sum_{y:\,p(y)\gt0}p(y)\Big(-\log\frac{q(y)}{p(y)}\Big)\ \ge\ -\log\sum_{y:\,p(y)\gt0}q(y)\ \ge\ 0 .$$
+<p>Equality in both places requires $q/p$ to be constant where $p\gt0$ and $q$ to have all its mass there, hence $q=p$. $\blacksquare$</p>
+<div class="ex"><p><strong>With numbers.</strong> For some question the data contain three hints with probabilities $(0.7,0.2,0.1)$, and the model gives them $(0.5,0.3,0.2)$. The cross-entropy is 0.887, the entropy of the data 0.802, the divergence $0.887-0.802=0.085$. No model gets below 0.802 on fresh data from this source.</p></div>
+<p>The same statement holds one token at a time. This is how the training code sees it.</p>
+<div class="thm"><p><strong>Result (token by token).</strong> Under the same assumptions, for each prompt $x$,</p>
+$$\mathrm{KL}\big(p_{\text{data}}(\cdot\mid x)\,\big\|\,p_\theta(\cdot\mid x)\big)=\sum_{t\ge1}\ \mathbb E_{y_{\lt t}\sim p_{\text{data}}}\Big[\mathrm{KL}\big(p_{\text{data}}(\cdot\mid x,y_{\lt t})\,\big\|\,p_\theta(\cdot\mid x,y_{\lt t})\big)\Big],$$
+<p>where a reply that has already ended contributes zero.</p></div>
+<p><em>Proof.</em> Both distributions factor by the chain rule, so $\log\frac{p_{\text{data}}(y\mid x)}{p_\theta(y\mid x)}=\sum_t\log\frac{p_{\text{data}}(y_t\mid x,y_{\lt t})}{p_\theta(y_t\mid x,y_{\lt t})}$. Take the expectation under $p_{\text{data}}$. For the $t$-th term, condition first on the prefix $y_{\lt t}$: the inner expectation over $y_t$ is the divergence between the two next-token distributions. $\blacksquare$</p>
+<h4>What the two results say</h4>
+<ul>
+<li><strong>SFT copies.</strong> The target is the data distribution, not the best reply, nor the average of good ones. If 10% of the hints in the data give the answer away, the perfectly trained model gives the answer away in 10% of its samples. The loss has no idea which replies were good. That is the job of <a href="#/m/agt-finetune/learn/2">whoever builds the training set</a>.</li>
+<li><strong>Zero is not the target.</strong> The floor is the entropy of the data: there are many good hints for one question, and the model cannot know which one was written. A training loss that sinks far below the loss on held-out examples means that individual replies are being memorized. With one reply per question in the data, a flexible enough model can reproduce that very reply with probability one.</li>
+<li><strong>The order of the arguments matters.</strong> The divergence is weighted by the <em>data</em>. A reply that occurs in the data and that the model finds impossible is punished without limit. A bad reply that the model likes and the data never show is punished only indirectly, because probabilities sum to one. SFT shows what to do and never shows what not to do. Preference training, in the next module, adds that signal.</li>
+<li><strong>The prefixes come from the data.</strong> In the second result the expectation is over the beginnings that the <em>data</em> contain. Nothing is asked of the model after a beginning of its own that no author would have written. For a two-sentence hint this matters little. For a long chain of actions it matters a lot, as the earlier lesson on imitation computed.</li>
+<li><strong>Real models are restricted.</strong> A small adapter on a fixed model cannot represent every distribution. It then finds the closest member of its family, in this divergence, averaged over prompts. What it learns on one question spills over to others. That is what we want, and it is also why errors spread.</li>
+</ul>
+
+<h3>The gradient is prediction minus target</h3>
+<p>At one position the model produces a vector of real numbers $z\in\mathbb R^V$, the <strong>logits</strong>, one per vocabulary entry, and the probabilities $p_j=e^{z_j}/\sum_k e^{z_k}$. Let the target token be $c$ and let $y$ be the vector with a 1 in place $c$ and 0 elsewhere. The loss is $\ell(z)=-\log p_c$.</p>
+<div class="thm"><p><strong>Result.</strong> $\nabla_z\ell=p-y$. The second derivative is $\operatorname{diag}(p)-pp^{\mathsf T}$, which is positive semidefinite, so $\ell$ is convex in the logits.</p></div>
+<p><em>Proof.</em> Write $\ell(z)=-z_c+\log\sum_ke^{z_k}$. The derivative of the first term with respect to $z_j$ is $-1$ if $j=c$ and 0 otherwise, which is $-y_j$. The derivative of the second is $e^{z_j}/\sum_ke^{z_k}=p_j$. Together, $p_j-y_j$. Differentiating $p_j$ once more, $\partial p_j/\partial z_k=p_j\mathbf 1_{j=k}-p_jp_k$. For any vector $v$, $v^{\mathsf T}(\operatorname{diag}(p)-pp^{\mathsf T})v=\sum_jp_jv_j^2-\big(\sum_jp_jv_j\big)^2$, the variance of $v$ under $p$, which is never negative. $\blacksquare$</p>
+<div class="ex"><p><strong>One step by hand.</strong> Three tokens, logits $(2,1,0)$, probabilities $(0.665,0.245,0.090)$, and the target is the second. The loss is $-\ln0.245=1.41$ and the gradient is $(0.665,\,-0.755,\,0.090)$. A step of size 0.5 against it gives the logits $(1.667,\,1.378,\,-0.045)$ and the probabilities $(0.518,0.388,0.094)$. The target went up and the wrong favorite went down. The third token's logit was lowered, yet its probability went <em>up</em> a little, from 0.090 to 0.094, because the favorite lost more. Only relative logits count.</p></div>
+<p>The formula explains much of what one sees in training.</p>
+<ul>
+<li><strong>Averaged over the data</strong>, the gradient at a given prefix is $p_\theta(\cdot)-p_{\text{data}}(\cdot)$. It vanishes exactly when the model matches the data at that prefix, which is the first result again, seen from the slope.</li>
+<li><strong>A token that is already predicted costs nothing and teaches nothing.</strong> When $p_c\approx1$ the gradient is about zero. This is what becomes of the constant system prompt, and of the empty reasoning block.</li>
+<li><strong>The gradient of a single logit is bounded</strong>: every entry of $p-y$ lies between −1 and 1. Training still explodes sometimes. The gradient with respect to the weights is this vector multiplied by the derivatives of the network, and those have no such bound. The convexity also ends here: $\ell$ is convex in $z$, not in the weights.</li>
+<li><strong>One mislabeled token pulls as hard as a correct one.</strong> A surprising token has a residual close to 1 whether it is surprising because it is informative or because it is wrong.</li>
+</ul>
+<h4>Averages over tokens</h4>
+<p>The loss of a batch is the mean over all graded tokens. A hint of 120 tokens thus has twice the weight of a hint of 60. If long hints in the data are the ones that give too much away, they get the louder vote. For a model without restrictions this would not matter, since the optimum at each prefix is the same for any positive weights. For a small adapter it does. The simplest defense is to keep the hints in the training set at similar length.</p>
+
+<h3>A toy run: what the mask and the end token do</h3>
+<p>The effects can be watched in half a minute on a CPU. <strong>Our own run:</strong> a transformer with two layers and width 32, trained with Adam (learning rate 0.003, batches of 32, 400 steps, seeds 0, 1 and 2). A prompt is 30 tokens drawn at random from 20 symbols, followed by a separator. The reply is three tokens that depend only on the first prompt token, followed by an end token. So the prompts are pure noise except for one position, and the reply can be learned perfectly.</p>
+<!--fig agt-finetune-2-mask-->
+<p><strong>With and without the mask.</strong> With the mask, the loss on held-out reply tokens (measured every 20 steps) falls below 0.1 after 100 to 120 steps. Without it, after 260 to 340 steps, about three times as many. Both arrive in the end: without the mask, training is slower, not impossible. The total loss of the unmasked model, however, ends at 2.56 and looks like a failure. It is not one. Of the 34 graded predictions, 29 are random symbols with entropy $\ln20=3.00$, so the floor is $29\times2.996/34=2.555$. The loss cannot fall further, and it says nothing about the replies. On a real task the prompt is not noise and the model is pretrained, so the factor of three does not carry over. The two directions do.</p>
+<p><strong>Without the end token.</strong> In a third variant the prompt is masked, and the end token is masked too. All 200 test replies begin with the three correct tokens. The loss on the graded tokens is practically zero, as good as before. But in two of the three seeds not one reply stops within 20 tokens, and in the third seed 2.5% do. The model has never been told what comes after the third token, and whatever its weights happen to produce there, it produces. <strong>The training loss cannot show this fault, because the fault is exactly the thing that was taken out of the loss.</strong> It shows only when the model generates.</p>
+
+<h3>Lab: look at one example, then break it</h3>
+<p>The first part runs on a CPU in seconds. The second needs the setup of <a href="#/m/agt-finetune/learn/3">the lesson on LoRA and memory</a>. The code was checked against the documentation and source of TRL 1.20.0 and has <strong>not been run</strong> on the target card.</p>
+<h4>Part 1: print the tokens, the labels, and the reason for each</h4>
+<pre><code>from transformers import AutoTokenizer
+
+tok = AutoTokenizer.from_pretrained("Qwen/Qwen3-4B")   # any chat model
+row = {
+  "prompt": [{"role": "system", "content": SYSTEM},
+             {"role": "user", "content": QUESTION}],
+  "completion": [{"role": "assistant", "content": HINT}],
+  "chat_template_kwargs": {"enable_thinking": False},
+}
+kw = dict(tokenize=True, return_dict=True, **row["chat_template_kwargs"])
+p = tok.apply_chat_template(row["prompt"], add_generation_prompt=True, **kw)["input_ids"]
+f = tok.apply_chat_template(row["prompt"] + row["completion"], **kw)["input_ids"]
+
+n = 0                                   # length of the common beginning
+while n &lt; min(len(p), len(f)) and p[n] == f[n]:
+    n += 1
+assert n == len(p), "the prompt is rendered differently in the two calls"
+
+for i, t in enumerate(f):
+    print(i, t, repr(tok.decode([t])), t if i &gt;= n else -100)</code></pre>
+<ul>
+<li><code>add_generation_prompt=True</code> ends the prompt where the model will start to write. Without it the assistant's header would be counted as part of the reply.</li>
+<li>The <code>chat_template_kwargs</code> column is passed to the template by the trainer for this row. The same setting must be used when the finished model is called.</li>
+<li>The <code>assert</code> is the important line. If it fails, the model is trained on a context that it will never see in use.</li>
+</ul>
+<p>Before running, write down: how many tokens the hint has, whether the end token has a label, and what the last token is. Then explain every line of the printout, as in the table above. When the trainer has been built, compare with what it really holds, <code>trainer.train_dataset[0]["input_ids"]</code> and <code>["labels"]</code>. This check takes a minute and catches most errors of this lesson.</p>
+<h4>Part 2: remove something and predict what breaks</h4>
+<p>Three short training runs on the same 250 examples, with the same seed and settings:</p>
+<ol>
+<li><strong>Reference</strong>: prompt–completion rows, default mask.</li>
+<li><strong>No mask</strong>: the same rows with <code>completion_only_loss=False</code> in <code>SFTConfig</code>.</li>
+<li><strong>End token not graded</strong>: a data set that already has <code>input_ids</code> and <code>labels</code>, which the trainer then uses as they are, with the labels of the last two tokens (<code>&lt;|im_end|&gt;</code> and the line break) set to −100.</li>
+</ol>
+<table>
+<thead><tr><th>Measure on dev</th><th>What to predict first</th><th>How to read it</th></tr></thead>
+<tbody>
+<tr><td>loss on reply tokens, with the <em>same</em> masked labels for all three runs</td><td>which run is worst after equal steps?</td><td>run 2 should lag. Do not compare the training losses that the trainer prints: they are averages over different tokens</td></tr>
+<tr><td>share of replies that end within 200 tokens</td><td>does run 3 still stop?</td><td>see below</td></tr>
+<tr><td>score by the rubric</td><td>is run 2 worse, and by how much?</td><td>with 100 items, only a gap well above 10 points means something</td></tr>
+</tbody>
+</table>
+<p>The second row is the interesting one. In the toy, the model without a graded end token never stopped, but it had been trained from nothing. A chat model has already learned to end its turns. Leaving the end token out of the loss does not teach it the opposite; it merely leaves that habit unattended while the weights around it move. So a reasonable prediction is a small effect for a chat model, and replies that run into the limit for a <em>base</em> model, which has never seen the chat format. If your chat model stops ending its replies in the reference run, the reason is probably elsewhere: check the truncation, and check that the generation settings list the template's end token as a stopping token.</p>
+
+<h3>What imitation is good for</h3>
+<p>The CS336 lecture sums up the experience with instruction data on its slide 27: this kind of training works best when it brings out behavior that pretraining has already put there, small amounts of the right examples can go a long way for style, safety and following instructions, and adding facts, even correct ones, can hurt. The last point is discussed on slides 20 and 21 under the name of a folklore result: training a model on facts it does not know teaches it, along with the facts, that it is normal to state things it does not know.</p>
+<p>In the terms of this lesson, the loss rewards matching the author's words given the prompt. If the author's words rest on knowledge the model lacks, the only way to match them is to guess in a confident tone. For the hint tutor this is a selection rule. A hint that uses a fact outside the question and outside the model's knowledge should be put aside. We are teaching a habit, one step and no answer, and trusting the model to know finance as well as it did before.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A chat is one sequence of tokens written by a template. Training and use must render it identically, down to line breaks and empty blocks.</li>
+<li>The output at position $t$ predicts token $t+1$. The mask applies to the target: the first graded prediction is made at the last prompt token.</li>
+<li>With 900 prompt and 60 reply tokens, 94% of the loss terms are on the prompt unless they are masked. In TRL 1.20.0 the default depends on the data format: completion only for prompt–completion rows, everything for a <code>messages</code> column.</li>
+<li>The end token must be in the sequence, graded, and not cut off by the maximum length (default 1,024). The training loss does not reveal it when this goes wrong.</li>
+<li>Cross-entropy equals $\mathbb E_x\,\mathrm{KL}(p_{\text{data}}\|p_\theta)$ plus the entropy of the data. SFT copies the data, faults included, and its floor is not zero.</li>
+<li>Token by token, the prefixes come from the data, so the model is never trained on its own deviations.</li>
+<li>The gradient in the logits is $p-y$: zero for tokens already predicted, large for surprising ones, whether these are informative or wrong.</li>
+<li>Before any training run, print one example with its labels and explain every token.</li>
+</ul>

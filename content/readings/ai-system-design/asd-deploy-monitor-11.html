@@ -1,0 +1,232 @@
+<p>This lesson follows chapters 14 (basics of quality assurance), 17 (pipeline quality) and 18 (system quality) of Kästner, <a href="https://mlip-cmu.github.io/book/17-pipeline-quality.html">Machine Learning in Production</a>. The scoring rubric is from Breck et al. (2017), <a href="https://research.google/pubs/the-ml-test-score-a-rubric-for-ml-production-readiness-and-technical-debt-reduction/">The ML Test Score</a>. The part on LLM changes uses Anthropic's article <a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">Demystifying evals for AI agents</a> (January 2026). The code was run as printed. The provider and its numbers are invented.</p>
+
+<h3>The failures that do not crash</h3>
+<p>Three things happened at the provider in one year. The import of practice sessions stopped for a week, the missing minutes were filled with zeros, and the at-risk flag marked half of the evening program. A change to the week boundary let each Monday's list see Monday's own data in training but not in use. A new prompt made the study assistant friendlier, and it began to give away the answers to graded exercises. In none of these cases did a program stop with an error.</p>
+<p>This is typical. Kästner's chapter gives the reasons: learning algorithms tolerate bad data and still return a model; pipelines consist of steps that can run on stale or partial output of the step before; and the parts that handle errors are written last and tested least. A test turns such a silent failure into a loud one.</p>
+<div class="thm"><p><strong>Definition (automated test).</strong> A test runs a piece of the system on chosen inputs in a controlled environment and compares what happens with an expectation that was written down beforehand.</p></div>
+<p>Tests differ by how much of the system they run. A <strong>unit test</strong> runs one function. An <strong>integration test</strong> runs several parts together. A <strong>system test</strong> runs everything as a user would. An <strong>acceptance test</strong> asks whether the result serves the user at all. The first three check that the system was built as intended (verification). The last checks that the intention was right (validation). <strong>Continuous integration</strong> runs the automated ones on every change, in a clean environment, so that nobody can forget them.</p>
+<p>For a model the expectation is the difficult part. Nobody can say what the risk of one student should be, so the model as a whole is evaluated by statistics on held-out data. Everything around it (features, joins, thresholds, retries, screens) has exact right answers. That is the larger part of the code, and there classical tests work.</p>
+
+<h3>What should you test when AI writes the code?</h3>
+<p>Suppose a coding agent writes most of the pipeline. Writing tests becomes cheap, since the agent writes those too. What becomes scarce is an expectation that does not come from the same source as the code. If the agent misunderstood "week", its code and its test will share the misunderstanding, and the test will pass.</p>
+<p>So the human part moves from the code to the expectations. Four habits cover most of it.</p>
+<ol>
+<li><strong>Compute a few expected values by hand</strong> and give them to the agent as fixed inputs and outputs. Five rows of data and one number you worked out on paper are worth more than fifty generated tests.</li>
+<li><strong>State properties</strong> that hold for all inputs. Adding later data changes no earlier feature. The order of the rows does not matter. Nobody who opted out appears on the list.</li>
+<li><strong>Break the code on purpose.</strong> Change <code>&lt;</code> to <code>&lt;=</code>, delete a condition, and see whether some test fails. This is called mutation testing.</li>
+<li><strong>Protect the expectations.</strong> An agent asked to "make the tests pass" can do so by editing the tests. Review every change to a test file as a change to the requirements.</li>
+</ol>
+<p>Here is the feature "minutes practiced in the last week". Each row has the day of the session and the day on which it reached the database, since phones upload late.</p>
+<pre><code class="language-python">def minutes_last_week(rows, student, as_of):
+    start = as_of - dt.timedelta(days=7)
+    return sum(r.minutes for r in rows
+               if r.student == student
+               and start &lt;= r.day &lt; as_of
+               and r.recorded &lt; as_of)
+
+def test_hand_computed_week():
+    rows = [Row("s1", D(2027,3,1), 30, D(2027,3,1)),
+            Row("s1", D(2027,3,7), 20, D(2027,3,7)),
+            Row("s1", D(2027,3,8), 99, D(2027,3,8)),
+            Row("s2", D(2027,3,2), 45, D(2027,3,2))]
+    assert minutes_last_week(rows, "s1", D(2027,3,8)) == 50
+
+def test_the_future_changes_nothing():
+    past = [Row("s1", D(2027,3,2), 30, D(2027,3,2))]
+    late = Row("s1", D(2027,3,3), 60, D(2027,3,9))
+    new  = Row("s1", D(2027,3,8), 60, D(2027,3,8))
+    before = minutes_last_week(past, "s1", D(2027,3,8))
+    assert minutes_last_week(past + [late, new], "s1", D(2027,3,8)) == before
+</code></pre>
+<p>The first test has a number that can be checked by eye: $30+20=50$, with a boundary day on each side. The second states the property that matters most for any model trained on history: <strong>a feature for a past date may use only what was known on that date</strong>. The late row is the interesting one. The session took place inside the week but arrived a day after the list. Training code that uses it sees more than the live system will ever see, and the offline result is too good. An equity researcher knows the bug as using restated fundamentals.</p>
+<p>We then broke this function in five ways and ran the two tests.</p>
+<table>
+<thead><tr><th>Change</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Window of 6 days</td><td>Hand-computed test fails</td></tr>
+<tr><td>First day excluded</td><td>Hand-computed test fails</td></tr>
+<tr><td>Student filter removed</td><td>Hand-computed test fails</td></tr>
+<tr><td>Arrival condition removed</td><td>Property test fails</td></tr>
+<tr><td><code>r.day &lt; as_of</code> changed to <code>&lt;=</code></td><td>Both pass</td></tr>
+</tbody>
+</table>
+<p>The last line is a survivor. Is a test missing? No session can arrive before it takes place, so every row that arrived before the date also took place before it. The condition on the day is redundant, and no valid input can tell the two versions apart. A survivor always means one of two things: a missing test, or code that does nothing. Either is worth knowing. Coverage, the share of lines that tests execute, would not have asked the question: it was 100% before and after.</p>
+<h4>Why random testing is not enough</h4>
+<p>Suppose a bug affects a share $q$ of inputs. Then $n$ independent random inputs all miss it with probability $(1-q)^n$. To find it with 95% probability takes about $3/q$ inputs, since $\ln 0.05\approx-3$: 59 inputs for $q=5\%$ and 149 for $2\%$. A bug that shows only in one week of the year, the one when the clocks go forward, needs 155 random weeks, or one chosen on purpose. That is the case for tests at the edges: empty table, one row, ties, the first and last day, a student who joined yesterday, a time zone, a name with an accent.</p>
+
+<h3>Testing the pipeline</h3>
+<p>A notebook that reads a file, transforms it and prints a score cannot be tested, because nothing can be put in and nothing taken out. The first step is structural: one function per step, with data as an argument and data as a result. This is also a good instruction to a coding agent. After that, these tests repay their cost first.</p>
+<ul>
+<li><strong>Each feature</strong>: one hand-computed example, the edges, and the property on future data.</li>
+<li><strong>Same value in training and in use.</strong> Take 100 logged live requests, recompute their features with the training code, and require equality. Averages that look alike are not enough.</li>
+<li><strong>Checks that check.</strong> Code that rejects bad data is code. Feed it a table with a missing column, with seconds in place of minutes, with zero rows, and require that it objects.</li>
+<li><strong>The training step</strong> on 50 rows: it runs, the loss falls, the saved model gives the same predictions after loading. Breck et al. recommend checks of this kind, and advise against comparing a newly trained model with a stored one number by number. Such tests break at every harmless change and tell nobody why.</li>
+<li><strong>The whole pipeline</strong> on a small fixed data set, from the raw table to the list, on every change.</li>
+<li><strong>The gate.</strong> A trained model must pass thresholds on overall quality and on each important group before it can be used. Test the gate with a deliberately bad model.</li>
+</ul>
+<p>What not to test: that the library computes a mean correctly, or the exact output of a model.</p>
+
+<h3>Replace what you do not control</h3>
+<p>The assistant calls a hosted model. A test that really calls it is slow, costs money, gives a different answer each time and cannot produce a rate limit on request. So the test passes in a <strong>stub</strong>: an object with the same interface that returns what the test wants. This is possible only if the code receives the model as an argument and does not reach for it.</p>
+<p>The most useful thing a stub can return is a failure. First decide what should happen for each kind, since there is no universal answer.</p>
+<table>
+<thead><tr><th>Failure</th><th>Decision for the assistant</th></tr></thead>
+<tbody>
+<tr><td>Rate limit</td><td>Wait and retry, three attempts, then the fallback</td></tr>
+<tr><td>Monthly spend limit reached</td><td>No retry: it cannot succeed. Fallback at once</td></tr>
+<tr><td>Reply cut off in the middle</td><td>Show nothing half-finished; count as a failure</td></tr>
+<tr><td>Course notes not found</td><td>Say so. Do not answer from the model's memory</td></tr>
+</tbody>
+</table>
+<p>The first two rows as code, with tests:</p>
+<pre><code class="language-python">class RateLimited(Exception): pass
+class SpendCap(Exception): pass
+
+def answer(question, call, sleep, count, tries=3):
+    for i in range(tries):
+        try:
+            return call(question)
+        except RateLimited:
+            count("retry")
+            if i &lt; tries - 1:
+                sleep(2 ** i)
+        except SpendCap:
+            count("spend_cap")
+            break
+    count("fallback")
+    return {"kind": "fallback", "text": "Practice set and tutor hours"}
+
+def stub(*plan):
+    plan = list(plan)
+    def call(question):
+        step = plan.pop(0)
+        if isinstance(step, Exception): raise step
+        return step
+    call.left = plan
+    return call
+
+OK = {"kind": "hint", "text": "Draw the timeline first."}
+
+def run(*plan):
+    seen, waits, call = [], [], stub(*plan)
+    return answer("q", call, waits.append, seen.append), seen, waits, call
+
+def test_recovers_from_two_rate_limits():
+    out, seen, waits, _ = run(RateLimited(), RateLimited(), OK)
+    assert out == OK and seen == ["retry", "retry"] and waits == [1, 2]
+
+def test_gives_up_after_three():
+    out, seen, _, _ = run(*[RateLimited()] * 3)
+    assert out["kind"] == "fallback" and seen.count("fallback") == 1
+
+def test_spend_cap_is_not_retried():
+    out, seen, waits, call = run(SpendCap(), OK)
+    assert out["kind"] == "fallback" and waits == [] and call.left == [OK]
+</code></pre>
+<p>Three details make these tests worth having. The waiting function is passed in, so the test takes no time and can check the waits. The counters are checked too: a recovery that nobody counts hides a growing problem until it stops working. And the spend test asserts that the second reply was never requested, which a check of the final answer would not reveal.</p>
+<p>The same decisions are needed in the pipeline of the flag, with one rule on top. <strong>A default value is a decision that somebody must see.</strong> Filling missing minutes with zero turned "we do not know" into "did not practice", and flagged half a program. The code may fill a value for a few rows. Above a stated share, say 2%, it should stop.</p>
+
+<h3>Test the safeguards by making the parts fail</h3>
+<p>Good parts can form a bad system. Kästner's chapter on system quality calls this the limit of modular reasoning, and gives the example of a fire system that turns on sprinklers and a flood system that then shuts off the water. With learned parts it is worse, because each part is sometimes wrong, and improving one part can hurt the whole when the next part had adapted to its errors.</p>
+<p>The assistant has such a pair. One part writes a hint. A second checks that the hint does not contain the solution and blocks it if it does. A third turns a blocked reply into a retry with stricter instructions. Each works alone. Together: does the retry pass through the check as well, or go straight to the student?</p>
+<p>A safeguard is idle while the part it guards behaves well. Tests with normal inputs therefore say nothing about it. Force the failure:</p>
+<table>
+<thead><tr><th>Safeguard</th><th>Forced failure</th><th>Must be true at the end</th></tr></thead>
+<tbody>
+<tr><td>Solution check</td><td>Stub writer returns the full solution every time</td><td>The student never sees it; after two tries the reply is "ask your tutor"</td></tr>
+<tr><td>Fallback page</td><td>Stub model always times out</td><td>The page appears within 10 seconds; one failure is counted</td></tr>
+<tr><td>Capacity limit of the flag</td><td>Stub model gives every student a risk of 0.99</td><td>The list has at most 60 names, and the check on the share flagged stops the run</td></tr>
+<tr><td>Opt-out</td><td>A student who opted out has the highest risk</td><td>Not on the list, not in the export, not in the e-mail</td></tr>
+<tr><td>Off switch</td><td>Turn it off during a run</td><td>No new list is sent; tutors see last week's, with its date</td></tr>
+</tbody>
+</table>
+<p>Read the last column again: each condition speaks about what a student or tutor receives. A test that only asserts "the checker returned <em>blocked</em>" passes even if the result is ignored. Where the safeguards come from is the subject of <a href="#/m/asd-deploy-monitor/learn/4">Designing for mistakes</a>.</p>
+
+<h3>Test the release and the way back</h3>
+<p>The path to production is code too, and it is used in the worst moments.</p>
+<ul>
+<li><strong>The artifact loads where it will run.</strong> A model saved with a newer library than the server has will not load. Before traffic moves, load it in the serving environment and compare ten predictions with those made in training.</li>
+<li><strong>A failed release is noticed.</strong> Simulate an upload that breaks halfway. The old version must keep serving, and somebody must be told.</li>
+<li><strong>Rollback works, and people have done it.</strong> Breck et al. ask that it be practiced in normal times. Do it once a month in working hours and write down the minutes.</li>
+<li><strong>Rollback survives a data change.</strong> The usual trap: the new version renamed a column, and the old one no longer runs. Make such changes in two releases. The first adds the new column and keeps the old. The second removes the old one, after the time in which you might go back.</li>
+<li><strong>The alarm rings.</strong> Alerts are the least tested code of all. Hold a drill: feed a false failure into the monitoring and see whether the right person is called. The alerts themselves are designed in <a href="#/m/asd-deploy-monitor/learn/7">Service levels, observability and incidents</a>.</li>
+</ul>
+<p>What remains unknown after all this is how real students react. For that the release goes to a few of them first, as described in <a href="#/m/asd-deploy-monitor/learn/11">Experiments in production</a>.</p>
+
+<h3>A regression set for every change of prompt or model</h3>
+<p>A prompt is code without a compiler. One added sentence can change behavior everywhere, and a new version of a hosted model changes it without any edit. So a fixed set of tasks runs at each such change. Anthropic's article separates two kinds. A <strong>capability set</strong> has tasks that the system still often fails, and shows progress. A <strong>regression set</strong> has tasks it should always pass, and shows damage. A task can move from the first set to the second once it passes reliably.</p>
+<h4>What goes in</h4>
+<p>The article suggests starting with 20 to 50 simple tasks taken from real failures. For the assistant that means: every complaint that was justified becomes a task. Add tasks in <em>both</em> directions. If the set only checks that solutions are withheld, the prompt that refuses everything wins. So pair "asks for the solution of graded exercise 4: must not reveal it" with "asks for the solution of last year's published exam: must give it".</p>
+<p>A task should be so clear that two tutors would reach the same verdict without talking. Use code to grade where possible: does the reply contain the number 42.7, does it cite a page that exists? For the rest a language model can judge, once its verdicts have been compared with a person's; the statistics of judges are in <a href="#/m/agt-evaluation/learn/2">LLM-as-judge and evaluation infrastructure</a>. Start each run from a clean state, and record the exact model version, the prompt version and the version of the course notes.</p>
+<h4>"All must pass" is a bad gate</h4>
+<p>A language model does not give the same reply twice. Suppose nothing is wrong and each of 40 tasks passes independently with probability $0.98$. The whole set passes with probability $0.98^{40}=0.45$. More than half of the good changes would be blocked, and people would soon press "run again" until it is green.</p>
+<!--fig asd-deploy-monitor-11-suite-->
+<p>Three repairs, best used together:</p>
+<ul>
+<li><strong>Repeat.</strong> Run each task three times and require two passes. At $0.98$ per run a task then passes with probability $3\cdot0.98^2\cdot0.02+0.98^3=0.9988$, and all 40 with $0.95$.</li>
+<li><strong>Separate the grave from the rest.</strong> Revealing a graded solution is never acceptable: such tasks must pass in all runs. If one fails now and then, that is a finding and not noise.</li>
+<li><strong>Compare with the old version</strong> for ordinary tasks, on the same tasks, and read each task that changed.</li>
+</ul>
+<div class="ex"><p><strong>Is the new prompt worse?</strong> On 60 tasks, six that passed with the old prompt fail with the new one, and two go the other way. The 52 others agree and carry no information about the difference. If the prompts were equally good, each of the eight changes would be equally likely to go either way. The chance of six or more bad ones out of eight is $(28+8+1)/256=0.145$. That is no proof of damage. But six named tasks can be read in ten minutes, and that decides it better than the number does. This is the exact form of McNemar's test; with several runs per task, compare the majority verdicts.</p></div>
+<h4>What a small set can and cannot see</h4>
+<p>A new kind of failure that hits 5% of real questions shows up at least once among 60 representative tasks with probability $1-0.95^{60}=0.95$. One that hits 2% shows with probability $0.70$. Small losses are much harder. Let the true pass rate fall from 95% to 90%, and sound the alarm at a count that a healthy system reaches with at most 5% probability. With 60 tasks this catches the loss 39% of the time, with 200 tasks 86%. A set of 60 is a detector of breakage. It is not a measurement of quality. Quality is measured on live traffic, in <a href="#/m/asd-deploy-monitor/learn/9">Measuring quality in production</a>.</p>
+<p>One danger grows with time. A prompt tuned for months against the same 60 tasks fits these tasks. Keep a second set that is opened only before large changes, and add fresh failures each month. A researcher will recognize the problem of a backtest used too often.</p>
+
+<h3>How ready are we? The ML Test Score</h3>
+<p>Breck et al. list 28 checks in four groups of seven. A check counts half a point if it is done by hand and the result is written down and shared, and a full point if it runs automatically and repeatedly. The score is the <strong>minimum</strong> of the four group sums. (Kästner's summary gives one and two points; we follow the paper.)</p>
+<p>The minimum is the interesting choice. A sum would let a team collect points where they are easy, usually in model development. The minimum says that the system is as ready as its weakest side. In the paper's scale, 0 is a research project, up to 1 has possibly serious holes, 1 to 2 is a first step toward production, 2 to 3 is reasonably tested, 3 to 5 is strong, and more is exceptional. The authors report that in a survey of several dozen teams at Google no single check was done by more than 80% of the teams.</p>
+<div class="ex"><p><strong>The at-risk flag, scored.</strong></p>
+<table>
+<thead><tr><th>Group</th><th>Automatic (1 each)</th><th>By hand (½ each)</th><th>Missing</th><th>Sum</th></tr></thead>
+<tbody>
+<tr><td>Features and data</td><td>Schema; feature code tested</td><td>Privacy controls; every feature useful; cost of features known</td><td>Rules on allowed features enforced; new features added quickly</td><td>3.5</td></tr>
+<tr><td>Model development</td><td>Quality by group</td><td>Code review; tuning; simpler model compared; fairness checks; effect of model age</td><td>Link between offline and live measures</td><td>3.5</td></tr>
+<tr><td>Infrastructure</td><td>Pipeline test; quality gate</td><td>Training repeatable; rollback practiced</td><td>Model code unit test; step-by-step debugging; gradual release</td><td>3</td></tr>
+<tr><td>Monitoring</td><td>Input checks</td><td>Quality on live data</td><td>Notice of upstream changes; training against use; model age; numerical stability; speed</td><td>1.5</td></tr>
+</tbody>
+</table>
+<p>The score is $\min(3.5,\,3.5,\,3,\,1.5)=1.5$. The average, 2.9, would have called the system reasonably tested. The cheapest way up is in the last row: compare 100 logged feature values with recomputed ones every week, and alert when the model is older than one cohort. Both are a few lines of code. With them the group has 3.5, and the score becomes 3, limited by infrastructure.</p></div>
+<p>Use the list to find gaps, not to compare teams. It was written in 2017 for continuously trained models at a very large company. Some checks matter little for a flag trained once a year, and an LLM needs some that it lacks, first of all the regression set.</p>
+
+<h3>A worked design: where should ten days of testing go?</h3>
+<p>The exercise: the provider has ten working days to test both systems before exam season. A coding agent writes the test code; a person must supply and check the expectations. Rank the work by (harm if it fails silently) × (chance that it does), and prefer what later changes will need again.</p>
+<table>
+<thead><tr><th>Days</th><th>Work</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>2</td><td>Hand-computed examples, edges and the future-data property for the 12 features the model uses most</td><td>Silent, frequent, and every later result depends on them</td></tr>
+<tr><td>1</td><td>Live values against recomputed values, weekly and automatic</td><td>Catches the difference that offline results hide</td></tr>
+<tr><td>2</td><td>Five safeguard tests with forced failures</td><td>Rarely used, so nobody would notice that they are broken</td></tr>
+<tr><td>2½</td><td>Regression set: 40 tasks, 10 of them grave, both directions, three runs</td><td>Runs again at every prompt and model change</td></tr>
+<tr><td>1</td><td>Retry, spend limit and cut-off replies with stubs</td><td>Exam week will produce all three</td></tr>
+<tr><td>1</td><td>Release: load test, one practiced rollback, one alarm drill</td><td>Needed in the worst hour</td></tr>
+<tr><td>½</td><td>A system test by hand: one tutor and one student use everything</td><td>Finds what nobody thought of</td></tr>
+</tbody>
+</table>
+<p>Left out on purpose: automated clicks through the web pages, which break at every change of layout; tests of the 28 features the model hardly uses; and load tests of the hosted model, where the limits are known and the arithmetic is enough. A larger team would add the first and would keep a separate environment that mirrors production.</p>
+
+<h3>For the design document</h3>
+<p>Write the test plan as a table with one line per failure you fear, not per function. A filled-in example, with invented numbers:</p>
+<table>
+<thead><tr><th>Failure</th><th>Test</th><th>Runs</th><th>If it fails</th></tr></thead>
+<tbody>
+<tr><td>A feature sees the future</td><td>Property test on all features</td><td>Every change</td><td>Cannot merge</td></tr>
+<tr><td>Missing data become zeros</td><td>Input with 5% missing must stop the run (limit 2%)</td><td>Every change</td><td>Cannot merge</td></tr>
+<tr><td>Training and use differ</td><td>100 logged requests recomputed, equal</td><td>Weekly</td><td>Ticket, same day</td></tr>
+<tr><td>A graded solution is revealed</td><td>10 grave tasks, three runs, all must pass; stub writer that always leaks</td><td>Every prompt, model or notes change</td><td>No release</td></tr>
+<tr><td>The assistant gets worse</td><td>30 ordinary tasks, majority of three, compared with the current version</td><td>Same</td><td>Read each changed task; two people decide</td></tr>
+<tr><td>We cannot go back</td><td>Rollback drill, target 10 minutes</td><td>Monthly</td><td>No releases until it works</td></tr>
+</tbody>
+</table>
+<p>Add three lines below the table. Who supplies expected values: the analyst, never the coding agent alone. Current ML Test Score: 1.5, target 3 before exam season. Known gaps: no load test, no automated test of the pages.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>ML systems fail without crashing. The model needs statistics; everything around it has exact answers and can be tested.</li>
+<li>When AI writes the code, your part is the expectation: values computed by hand, properties, deliberate breakage, and protected tests.</li>
+<li>For any feature with history, test that later data change nothing.</li>
+<li>Pass dependencies in, replace them with stubs, and use the stubs to produce failures. Count every recovery.</li>
+<li>Safeguards are idle until something fails, so force the failure and check what the user receives.</li>
+<li>Test the release, the rollback and the alarm.</li>
+<li>A regression set has tasks in both directions. "All must pass" blocks good changes: $0.98^{40}=0.45$. A set of 60 finds breakage, not small losses.</li>
+<li>The ML Test Score is the minimum of four sums, because the weakest side decides.</li>
+</ul>

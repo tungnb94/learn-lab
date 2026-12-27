@@ -1,0 +1,163 @@
+<p>This lesson covers the design half of Kästner, <em>Machine Learning in Production</em>, <a href="https://mlip-cmu.github.io/book/07-planning-for-mistakes.html">chapter 7, "Planning for Mistakes"</a>: "Designing for Failures" and "Hazard Analysis and Risk Analysis". It adds the section on the world and the machine from <a href="https://mlip-cmu.github.io/book/06-gathering-requirements.html">chapter 6</a> and the sections on hazards from <a href="https://mlip-cmu.github.io/book/27-safety.html">chapter 27</a>, all read on 27 December 2026. The proofs, the choice between a threshold and a fixed list, and the two worked analyses are ours. All data about the course provider are invented.</p>
+
+<h3>Requirements are about the world (chapter 6)</h3>
+<p>A model that is wrong on one input in twenty can sit inside a product that does no harm, and an almost perfect model inside one that does. To see why, separate three kinds of statement.</p>
+<ul>
+<li><strong>Requirements (REQ)</strong> speak about the world. "A student who is about to fail gets help in time."</li>
+<li><strong>Specifications (SPEC)</strong> speak about the software, its inputs and outputs. "Every morning the list contains the students with a score of at least 0.30."</li>
+<li><strong>Assumptions (ASM)</strong> connect the two. "The practice log shows how much a student studies. Tutors work through the list. The phone number is right. A call helps."</li>
+</ul>
+<p>Software can only read inputs and write outputs. It meets a requirement only if the specification <em>and</em> the assumptions hold: ASM and SPEC together must imply REQ. The provider can meet its specification perfectly, with every score computed as designed, and fail its requirement because tutors read the list on Fridays. Kästner's point is that engineers spend most of their attention on errors in the code, while in questions of safety, fairness and feedback loops the wrong assumptions are the more pressing problem. His example is an airplane that ran past the end of a runway in Warsaw in 1993. The software was built to block reverse thrust while the plane was in the air. It took "in the air" to mean too little weight on the landing gear and wheels turning too slowly. On a wet runway in strong wind both were true on the ground, and the software did exactly what it was specified to do.</p>
+<p>For systems with a model, one assumption is known to be false from the start: "the prediction is right". So write the requirement without it, and ask what else has to hold. The rest of the lesson gives the building blocks for that "else", and then two methods to find out where they are needed.</p>
+
+<h3>How forceful should the system be? (chapter 7)</h3>
+<p>The first decision is what a prediction is allowed to do. Kästner follows Hulten in distinguishing three modes.</p>
+<table>
+<thead><tr><th>Mode</th><th>What happens</th><th>At the provider</th><th>Suits</th><th>Typical failure</th></tr></thead>
+<tbody>
+<tr><td>Automate</td><td>The system acts, nobody is asked</td><td>Next practice question is shown</td><td>Mistakes that are cheap or easy to reverse, many decisions</td><td>Nobody notices a wrong action</td></tr>
+<tr><td>Prompt</td><td>The system asks a person to act now</td><td>"Call this student today?"</td><td>Costly mistakes, few decisions, a person who can judge</td><td>Too many prompts; people click them away</td></tr>
+<tr><td>Augment</td><td>The system arranges or annotates information; the person decides whether to do anything</td><td>Risk shown next to a name, sorted list, highlighted passages</td><td>Frequent mistakes, unclear consequences, expert users</td><td>Ignored, or trusted without a look</td></tr>
+</tbody>
+</table>
+<p>Put a person in the loop only if that person can do something the model cannot: knows the student, sees the message, has time. A tutor who confirms 200 suggestions a day checks none of them. What people add to a model's decision, and when they make it worse, is a subject of its own: <a href="#/m/asd-infra-people/learn/5">explanations and human oversight</a>.</p>
+<p>Four rules for the screen follow from the same idea, that the user pays for each mistake.</p>
+<ul>
+<li><strong>Count the cost of repair.</strong> A practice plan that is nearly right is worth little if finding the wrong part takes longer than making a plan. Offer three short alternatives where a glance is enough to choose, and one answer where comparing costs effort.</li>
+<li><strong>Stay consistent.</strong> A plan that changes every day because the model changed its mind costs trust. Freeze it for a week, unless something important happens.</li>
+<li><strong>Show doubt in a form the reader can use.</strong> "Risk 0.34" means little to a tutor. "Of ten students like this, three to four failed last year; main reason: no practice since Monday" can be acted on, and the tutor can see when the reason is wrong.</li>
+<li><strong>Let the system say no.</strong> If the search finds no suitable passage, the assistant says so and links the chapter. Coverage falls, trust in the remaining answers rises.</li>
+</ul>
+
+<h3>When to act: a threshold or a fixed number</h3>
+<p>For actions that cost something, "how sure must we be?" has a definite answer.</p>
+<div class="thm"><p><strong>Result 1 (cost threshold).</strong> Acting on a student who did not need it costs $c_{FP}$; not acting on one who did costs $c_{FN}$; the other two cases cost nothing. If $p$ is the probability that the student needs the action, acting has the lower expected cost exactly when</p>
+$$p\ge t^*=\frac{c_{FP}}{c_{FP}+c_{FN}}$$
+<p>(with a tie at equality).</p></div>
+<p><em>Proof.</em> Acting costs $(1-p)c_{FP}$ on average, not acting costs $p\,c_{FN}$. Acting is no worse if $(1-p)c_{FP}\le p\,c_{FN}$, that is, $c_{FP}\le p\,(c_{FP}+c_{FN})$. $\blacksquare$</p>
+<p>Two conditions are hidden in the statement. The number $p$ must be a real probability, so the score has to be calibrated. And help must work. If a call costs $a$ in every case and prevents a failure of value $B$ with probability $\tau$, the condition for calling is $p\,\tau B\ge a$, so the threshold is $a/(\tau B)$. That is Result 1 with $c_{FP}=a$ and $c_{FN}=\tau B-a$: the cost of a miss is what the call would have achieved, not the value of passing the course.</p>
+<p>Now the practical objection. The provider has tutors for 120 calls a week. If 420 students are above the threshold, the threshold does not answer the question.</p>
+<div class="thm"><p><strong>Result 2 (threshold with a capacity).</strong> Under the costs of Result 1, let at most $k$ students be called. The lowest expected cost is reached by calling the students with $p\ge t^*$ if there are at most $k$ of them, and otherwise the $k$ students with the highest $p$.</p></div>
+<p><em>Proof.</em> Compared with calling nobody, calling a student changes the expected cost by $(1-p)c_{FP}-p\,c_{FN}=-g(p)$ with $g(p)=p\,(c_{FP}+c_{FN})-c_{FP}$. The task is to choose at most $k$ students with the largest total of $g$. The best choice takes the largest values of $g$ and stops at $k$ or when $g$ becomes negative. Since $g$ increases in $p$, the largest $g$ are the largest $p$, and $g(p)\ge0$ means $p\ge t^*$. $\blacksquare$</p>
+<div class="ex"><p><strong>Two weeks at the provider.</strong> A needless call costs 1 (twenty minutes of a tutor), a missed student 9. Then $t^*=1/10$.</p>
+<ul>
+<li><strong>Week 5.</strong> 420 of 3,000 students are above 0.10, and there is capacity for 120. The 120th highest risk is 0.34. The effective threshold is 0.34 this week, and it moves with the number of tutors and with the calendar. The costs do not change <em>who</em> is called. They tell you what one more slot is worth: $g(0.34)=0.34\cdot10-1=2.4$, more than twice the cost of the time it takes. That is an argument for more tutors, made from the model's own numbers.</li>
+<li><strong>Week 1.</strong> Only 80 students are above 0.10. The rule says 80 calls, not 120. A list that is always filled up with 120 names teaches tutors that the names at the bottom mean nothing.</li>
+</ul></div>
+<p>As long as capacity is the limit, only the order of the scores matters, and calibration does not affect the list. As soon as there is spare capacity, calibration matters again. If the score is used in both ways, test both properties.</p>
+
+<h3>Undo and appeal (chapter 7)</h3>
+<p>If an action can be reversed, a mistake costs only the time until the reversal. So ask of every automatic action: can it be undone, by whom, and does that person learn that it happened? A changed practice plan can be restored with one click if the old plan was kept. A wrong exam grade can be changed. A message "you are at risk of failing", sent to a student on the evening before the exam, cannot be taken back.</p>
+<p>When a decision affects someone who has no button to press, undo becomes an appeal: a visible way to object, a person who decides, and a deadline. Count appeals and their success. If half of them succeed, the rule is wrong.</p>
+
+<h3>Guardrails and the doer-checker pattern (chapter 7)</h3>
+<p>A <strong>guardrail</strong> is a step between prediction and action that limits what can happen, whatever the model says: a range of allowed values, a list of forbidden cases, an upper limit on the number of actions. "At most 150 calls a day, or stop and ask" does not know which calls are wrong. It turns a flood of errors into a question to a person. Simple rules make good guardrails, because they can be tested completely and fail for other reasons than the model does.</p>
+<p>In the <strong>doer-checker</strong> pattern one component does the work and another one watches the result and may intervene. The checker need not be able to do the work; it must be able to recognize bad results. Its best signals come from somewhere else than the doer's input. For the train in chapter 7, which chooses its speed by a model, the checker reads a sensor that measures how far the train leans.</p>
+<ul>
+<li>Doer: the assistant writes an answer with citations. Checker: does the cited passage exist, and does it contain the quoted number? It cannot write the answer, and it catches the typical invention.</li>
+<li>Doer: the at-risk model. Checker: a rule that finds students without a login for ten days who are not on the list. It uses another signal, and it works when the model's features are stale.</li>
+</ul>
+<p><strong>What the checker's alarm triggers</strong> has to be decided too. Another answer, a safe fallback, or a stop. A checker that only writes a log line changes nothing for the student.</p>
+
+<h3>Fallback, unusual inputs, containment (chapter 7)</h3>
+<p><strong>Graceful degradation</strong> means that the loss of a component lowers the quality and does not end the service. Write down the steps in advance, for the assistant: large model, small model, best passages without generated text, link to the forum. Each step must be simpler than the one before and depend on less. A fallback that uses the same vendor as the main path fails together with it. And a fallback that is never used is probably broken, so switch to it deliberately once a month, at a quiet hour.</p>
+<p><strong>Unusual inputs.</strong> A guardrail looks at the output. One can also look at the input: a question in a language the course does not use, a student with four days of history, a value outside the range seen in training. The system then does not use the prediction, and "no score, too little history" is a better entry on the list than a number. Rules catch the known kinds of unusual input. Statistical detectors catch some others, and miss the rest.</p>
+<p><strong>Containment.</strong> An unimportant part must not be able to stop an important one. With models, the damage mostly travels as data: a wrong score is read by a report, a rule, another model. So list what depends on each prediction, and what those parts do if the value is late, missing or absurd. If the assistant is slow, the exam page must not wait for it; it loads without the assistant after a fixed time.</p>
+
+<h3>Redundancy, and why two checks are not two checks (chapter 7)</h3>
+<p>Two independent components that each fail with probability $p$ fail together with probability $p^2$. For $p=0.05$ that is one case in 400. This calculation is made for physical parts. For models and software, chapter 7 warns, it hardly ever holds, since models trained on similar data fail on the same inputs. The size of the effect is easy to compute.</p>
+<div class="thm"><p><strong>Result 3 (correlated checkers).</strong> Let $A$ and $B$ be the events that the first and the second component are wrong on an input, each with probability $p\in(0,1)$, and let $\rho$ be the correlation of their indicators. Then</p>
+$$P(A\cap B)=p^2+\rho\,p(1-p).$$
+<p>With different rates $p_1$ and $p_2$, $P(A\cap B)=p_1p_2+\rho\sqrt{p_1(1-p_1)\,p_2(1-p_2)}$.</p></div>
+<p><em>Proof.</em> The product of the indicators is the indicator of $A\cap B$, so $\operatorname{Cov}(1_A,1_B)=\mathbb E[1_A1_B]-\mathbb E[1_A]\mathbb E[1_B]=P(A\cap B)-p_1p_2$. An indicator with mean $p_i$ has variance $p_i(1-p_i)$. By definition $\rho$ is the covariance divided by the product of the standard deviations. Solve for $P(A\cap B)$, and set $p_1=p_2=p$ for the first formula. $\blacksquare$</p>
+<div class="ex"><p><strong>Numbers.</strong> With $p=0.05$ and $\rho=0.5$: $0.0025+0.5\cdot0.0475=0.0263$. That is 10.5 times the value under independence and not far from the 0.05 of a single component. With $p=0.10$ and $\rho=0.4$: $0.010+0.036=0.046$ instead of $0.010$. For small $p$ the second term dominates as soon as $\rho$ is larger than $p$: the pair is then roughly as unreliable as $\rho$ times one component.</p></div>
+<p><strong>The picture.</strong> The probability that both fail, for $p=0.05$, against the correlation. The line starts at $p^2$ and ends at $p$ when both always fail together. Half of the benefit of the second component is gone at $\rho=0.5$.</p>
+<!--fig asd-deploy-monitor-9-pair-->
+<p>So a second component is worth its price if it fails for <em>other reasons</em>. A second language model of the same family that checks the first is a weak form of redundancy; a lookup in the database is a strong one. The correlation can be estimated: judge a sample of cases for both components and count the joint failures. A few hundred cases give a rough value, since joint failures are rare. Often it is enough to ask how often the checker catches the doer's mistakes, among the mistakes.</p>
+
+<h3>Fault trees: from the harm back to the causes (chapters 7 and 27)</h3>
+<p>The blocks above cost work and money, and somebody has to decide where they go. Hazard analysis is the method for this. A <em>hazard</em> is a state of the system in which harm can happen, though it need not: a student in trouble whom nobody is watching. The aim is to keep the system out of such states. The analysis runs in two directions.</p>
+<p>A <strong>fault tree</strong> starts with a harm in the world, a violated requirement, and asks what had to happen for it. Causes are joined by <em>and</em> (all are needed) or <em>or</em> (one is enough) and split until it is no longer useful; the leaves are called basic events. "The model is wrong" is a basic event. One can rarely say more about it, and it is never the top of the tree, because a wrong prediction alone harms nobody.</p>
+<p>A set of basic events that together produce the harm is a <strong>cut set</strong>. It is <strong>minimal</strong> if no event can be left out. Minimal cut sets are the result of the analysis: each is one way for the harm to occur, and its size counts the defenses in that way. A cut set with one element is a single point of failure.</p>
+<div class="ex"><p><strong>The provider's tree.</strong> Top event: "a student who is heading for failure gets no help in the first eight weeks". The basic events, for one such student:</p>
+<ul>
+<li>$S$: the student does not ask for help</li>
+<li>$M$: the model gives a low score</li>
+<li>$D$: the student's data are missing or stale, and $W$: the data check does not notice</li>
+<li>$T$: the student is on the list and the tutor does not get to the name, and $N$: nobody follows up on names left over</li>
+</ul>
+<p>The harm needs $S$, and one of three failures of the provider: $M$, or $D$ and $W$, or $T$ and $N$. The minimal cut sets are $\{S,M\}$, $\{S,D,W\}$ and $\{S,T,N\}$.</p></div>
+<p><strong>The picture.</strong> The tree for this example. A gate marked "and" fires only if all branches below it do, a gate marked "or" if one does. The three ways down from the top through the "or" gate, each together with $S$, are the three cut sets.</p>
+<!--fig asd-deploy-monitor-9-tree-->
+<p>The tree already suggests two things without any number. $S$ is in every cut set, so making it easy to ask for help works against all three failures at once, including failures nobody has thought of. And the way through the model has only one defense besides the student, while the other two have two.</p>
+<h4>How probable is the harm?</h4>
+<div class="thm"><p><strong>Result 4 (bounds from cut sets).</strong> Let $C_1,\dots,C_m$ be the minimal cut sets of a tree built from <em>and</em> and <em>or</em> gates, and write $C_j$ also for the event that all its basic events happen. Then, with no assumption of independence,</p>
+$$\max_jP(C_j)\;\le\;P(\text{top event})\;\le\;\sum_{j=1}^mP(C_j).$$</div>
+<p><em>Proof.</em> In a tree of <em>and</em> and <em>or</em> gates, further failures can never prevent the top event. If all events of some cut set happen, the top event happens. Conversely, if the top event happens, the set of all basic events that have happened is a cut set, and it contains a minimal one. So the top event equals the union $C_1\cup\dots\cup C_m$. A union is at least as probable as each of its members and at most as probable as their sum. $\blacksquare$</p>
+<p>The probabilities that go in are the weak point. Chapter 7 warns that a model's mistakes are not random and that their frequency cannot be known in advance, and it attaches no numbers to its fault trees. Multiplying guessed rates deserves even less trust. So do not read the result as "the risk is 21%". Use the bounds as a <strong>sensitivity analysis</strong>: which guess, if it is wrong, changes the ranking of the defenses?</p>
+<div class="ex"><p><strong>Rough guesses.</strong> $P(S)=0.7$, $P(M)=0.25$, $P(D)=0.03$, $P(W)=0.4$, $P(T)=0.1$, $P(N)=0.6$. For the products inside the cut sets we assume independence, to see the orders of magnitude.</p>
+<table>
+<thead><tr><th>Cut set</th><th>Product</th><th>Probability</th></tr></thead>
+<tbody>
+<tr><td>$S,M$</td><td>$0.7\cdot0.25$</td><td>0.175</td></tr>
+<tr><td>$S,D,W$</td><td>$0.7\cdot0.03\cdot0.4$</td><td>0.008</td></tr>
+<tr><td>$S,T,N$</td><td>$0.7\cdot0.1\cdot0.6$</td><td>0.042</td></tr>
+</tbody>
+</table>
+<ul>
+<li>The top event lies between 0.175 and 0.225, given these three values. (If all six events were independent it would be 0.212.)</li>
+<li>Following up on every name removes at most 0.042. A perfect data check removes at most 0.008.</li>
+<li>Even if $P(D)$ is five times the guess, its cut set reaches 0.042, still far below the first. The conclusion "work on $M$ and $S$" does not depend on that guess.</li>
+<li>A second detector next to the model, the rule "no login for ten days", which misses 40% of such students: if its misses were independent of the model's, the first line would become $0.7\cdot0.25\cdot0.4=0.070$. With a correlation of 0.3, Result 3 gives a joint miss of $0.25\cdot0.4+0.3\sqrt{0.25\cdot0.75\cdot0.4\cdot0.6}=0.164$, and the line becomes 0.115. The gain is 0.060 instead of the hoped-for 0.105, and still the best single improvement here.</li>
+</ul></div>
+<p>The independence inside the products is a guess as well. Without it one can only say that a cut set is at most as probable as its least probable event. Students who do not ask for help may be those with little activity, whom the model finds easily, or those who look fine, whom it does not. That is a question for the tutors.</p>
+
+<h3>FMEA and HAZOP: from the parts to the harm (chapter 7)</h3>
+<p>The fault tree finds causes of harms you thought of. <strong>Failure modes and effects analysis (FMEA)</strong> goes the other way: take each component, list the ways in which it can fail, and follow each to its effect. It is a table with one row per failure mode: effect in the world, cause, how it would be noticed, how severe it is, what to do. For a model "wrong prediction" is too coarse a row. Wrong in which way? A score too low, too high, missing, late, right but unexplained: each has another effect.</p>
+<p><strong>HAZOP</strong> helps to fill the table. It is a list of guide words to be applied to every flow of data or action: <em>no, more, less, part of, as well as, reverse, other than, early, late</em>. Most combinations are silly, and some are uncomfortable. Applied to "the tutor gets the call list":</p>
+<ul>
+<li><em>No</em>: the list is empty. Is that good news or a broken job? The screen must be able to tell the two apart.</li>
+<li><em>More</em>: 900 names. The tutors start at the top, alphabetically.</li>
+<li><em>Late</em>: it arrives at 11:00, when the morning's calls are done.</li>
+<li><em>Other than</em>: a tutor sees the list of another tutor's group. That is a privacy incident.</li>
+<li><em>As well as</em>: the list shows the student a label meant for staff.</li>
+<li><em>Reverse</em>: a sign error, and the safest students are called. How long would it take to notice?</li>
+</ul>
+<p>Neither method proves anything. Both miss what nobody in the room can imagine, so the room matters: include a tutor and, better still, a former student. Two hours are enough for a system of this size. Rank the rows by severity and likelihood in three coarse steps. Finer numbers would pretend to a knowledge that nobody has.</p>
+
+<h3>Design exercise: FMEA of the at-risk flag</h3>
+<p><strong>Task.</strong> The system: a nightly job reads the practice log, a model scores 3,000 students, code makes the list of at most 120 names, tutors call, and calls are recorded. Write at least one row for each component. For each row give the effect on a student, how it would be noticed, and one measure. Then choose the three measures you would build first. Try it before you read the table.</p>
+<div class="ex"><p><strong>A worked answer.</strong> Severity and likelihood in three steps: high, medium, low. The judgments are for the invented provider.</p>
+<table>
+<thead><tr><th>Component</th><th>Failure mode</th><th>Effect in the world</th><th>Noticed how</th><th>Severity</th><th>Likelihood</th><th>Measure</th></tr></thead>
+<tbody>
+<tr><td>Practice log</td><td>Events of one app missing</td><td>Diligent students are called; tutors lose trust</td><td>Count by source against last week</td><td>medium</td><td>medium</td><td>Block scoring for that source; mark "no score"</td></tr>
+<tr><td>Practice log</td><td>Copy is a week old</td><td>Students who stopped last week are missed</td><td>Age of the newest event</td><td>high</td><td>low</td><td>Stop; show yesterday's list with its date</td></tr>
+<tr><td>Model</td><td>Score too low for a kind of student</td><td>No help; nobody finds out until the exam</td><td>Failures that were never flagged, by group, each term</td><td>high</td><td>high</td><td>Rule for silence as second detector; visible help button</td></tr>
+<tr><td>Model</td><td>Score too high</td><td>Needless call; may discourage</td><td>Tutor marks "no need"</td><td>low</td><td>high</td><td>Friendly script that names no risk</td></tr>
+<tr><td>List code</td><td>Order reversed after a change</td><td>All calls go to the wrong students</td><td>Mean score on the list against all others</td><td>high</td><td>low</td><td>Test on fixed cases before release; limit on daily change of the list</td></tr>
+<tr><td>List code</td><td>Too many names</td><td>Tutors take the first ones they see</td><td>Length</td><td>medium</td><td>medium</td><td>Cap at 120, ordered by score</td></tr>
+<tr><td>Tutor</td><td>Does not get to the name</td><td>Flagged and not called</td><td>Open names after three days</td><td>high</td><td>medium</td><td>Names move to a colleague</td></tr>
+<tr><td>Tutor</td><td>Trusts the list only</td><td>Students off the list are forgotten</td><td>Share of calls outside the list</td><td>medium</td><td>medium</td><td>Keep a fifth of the slots for tutors' own choice</td></tr>
+<tr><td>Call record</td><td>Not filled in</td><td>Next model learns from wrong history</td><td>Calls without a result</td><td>medium</td><td>high</td><td>Two buttons instead of a form</td></tr>
+<tr><td>Student view</td><td>Student sees the label "at risk"</td><td>Fear, giving up</td><td>Complaints; review of screens</td><td>high</td><td>low</td><td>Label never leaves the staff system</td></tr>
+</tbody>
+</table>
+<p><strong>First three.</strong> (1) The second detector and the help button: the only row with high severity and high likelihood, and nothing in daily operation reveals it. (2) Names that are left over move to a colleague after three days: high severity, medium likelihood, one hour of work. (3) The check of data age, combined with showing yesterday's list: high severity, low likelihood, and cheap. The reversed order gets a test and not a feature. The needless call is left alone on purpose. It is the most frequent mistake and the least harmful one, and a stricter threshold against it would lengthen the third row.</p>
+<p><strong>What the table changed.</strong> Two measures are not technical, the script and the slots for the tutors' own choice. None is "improve the model". That may still be worth doing, but it is a different project, and it would not remove a single row.</p></div>
+
+<h3>For the design document</h3>
+<p>Add a section "When the model is wrong": the requirement in terms of the world, the assumptions it needs, the mode of each prediction, the action rule with its costs, the FMEA table and the cut sets of the worst harm. A filled-in beginning:</p>
+<blockquote><p><strong>Requirement.</strong> A student heading for failure is offered help before week 8. <strong>Assumptions, with owner.</strong> The log covers all apps (data duty); tutors open the list by 10:00 (head of teaching); phone numbers are current (admissions). <strong>Mode.</strong> Prompt to the tutor, never automatic, never shown to the student. <strong>Rule.</strong> At most 120 calls a week, highest risk first, none below 0.10; 24 of the slots are free for tutors. <strong>Worst harm.</strong> Cut sets: silent student and low score; silent student, stale data, no alarm; silent student, overloaded tutor, no follow-up. <strong>Accepted.</strong> About half of the calls go to students who would have passed. <strong>Fallback.</strong> Yesterday's list with its date for two days, then students without a login for ten days.</p></blockquote>
+<p>The line "accepted" protects the project later. A mistake that was expected, priced and written down is part of the design. The same mistake, discovered by the head of teaching in April, is a scandal.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A requirement speaks about the world, a specification about software, and assumptions connect them. "The prediction is right" is an assumption you know to be false.</li>
+<li>Choose how forceful the system is: automate, prompt or augment, by the cost of a mistake and by what the person can add.</li>
+<li>Act if $p\ge c_{FP}/(c_{FP}+c_{FN})$. With capacity for $k$ actions, take the $k$ highest risks among these. Then only the order matters, and the costs tell you the value of one more slot.</li>
+<li>Defenses: undo and appeal, guardrails, a checker with its own signal, planned fallbacks, containment.</li>
+<li>Two components with error rate $p$ fail together with probability $p^2+\rho p(1-p)$. The correlation decides whether a second check is worth anything.</li>
+<li>Fault trees go from a harm to its minimal cut sets. The harm's probability lies between the largest cut-set probability and their sum; use this to compare defenses, not as a forecast.</li>
+<li>FMEA goes from components to effects, with the guide words of HAZOP as prompts. Do both once with the people who do the work, and write down which mistakes you accept.</li>
+</ul>

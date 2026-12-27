@@ -1,0 +1,163 @@
+<p>This lesson covers Huyen, <em>Designing Machine Learning Systems</em>, chapter 6: the section "Evaluating ML Models" with its six tips, and the four phases of model development. We keep her list and test each tip: when it holds, when it misleads, what it costs to follow. The two results on the best of many models, the simulation and all examples are ours, and all data about the course provider are invented. Second sources, read on 27 December 2026: Zinkevich, <a href="https://developers.google.com/machine-learning/guides/rules-of-ml">Rules of Machine Learning</a>; <a href="https://jmlr.org/papers/v11/cawley10a.html">Cawley and Talbot (2010)</a> and <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC1397873/">Varma and Simon (2006)</a> on selection and nested validation; <a href="https://arxiv.org/abs/2103.10948">Viering and Loog (2021)</a> on learning curves; <a href="https://arxiv.org/abs/1707.05589">Melis et al. (2017)</a>; <a href="https://arxiv.org/abs/2305.02997">McElfresh et al. (2023)</a> and <a href="https://arxiv.org/abs/2506.16791">TabArena (2025)</a> on tabular benchmarks; <a href="https://arxiv.org/abs/2210.10723">TabLLM (2022)</a>.</p>
+
+<h3>What you choose is a procedure</h3>
+<p>"We chose gradient-boosted trees" sounds like a statement about a model. What was chosen is longer: these features, this training window, this loss, this space of settings, 80 random trials, the best one by validation AUC, then a refit on everything. Another person with the same algorithm and other habits gets another result.</p>
+<p>So a comparison of two model families compares two <strong>procedures</strong>, each of which contains a search. Keep this in mind for the whole lesson, because most errors below come from forgetting the search. It also tells you what to write down: the whole procedure, precisely enough for a script to run it again on other data. If it cannot be written as a script, it cannot be validated.</p>
+<p>A second distinction saves work. There are requirements a model must <em>meet</em>, and a quantity you want to be <em>as good as possible</em>. For the at-risk flag: the nightly job finishes in an hour, a tutor can be told the main reasons for a flag, no feature needs a new vendor. These are filters. Among the candidates that pass, one number decides: failing students found among the 120 whom tutors can call each week. Two or three numbers to optimize at once are a sign that nobody has decided yet what matters (see <a href="#/m/asd-foundations/learn/2">business and ML objectives</a>).</p>
+
+<h3>The six tips, tested</h3>
+<h4>1. Do not start from the state of the art</h4>
+<p>Huyen's reason is that "state of the art" means best on some fixed public data sets. It says nothing about your data, your response time or your budget. That is right, and the research on tabular data shows how fast the title moves. McElfresh et al. compared 19 algorithms on 176 data sets. For many of these data sets, the difference between neural networks and boosted trees was negligible, or a light tuning of the trees mattered more than the choice between the two. TabArena, two years later, finds trees still strong, neural networks level with them when given more tuning time and ensembling, and pretrained "foundation models" for tables ahead on small data sets.</p>
+<p>The tip can also be overdone. For a table with a few thousand rows, a pretrained tabular model is now a sensible second candidate, because it needs almost no tuning. Read its license before you read its scores: on 27 December 2026 the page of the <a href="https://pypi.org/project/tabpfn/">TabPFN package</a> says that its newer weights are for non-commercial use, while version 2 may be used more freely. A benchmark never tells you this.</p>
+<p>A useful reformulation: a leaderboard is a list of <em>candidates</em>. It tells you what deserves an afternoon.</p>
+<h4>2. Start with the simplest model</h4>
+<p>Three reasons are given for this: you can deploy early and find out whether training and serving agree; you can add parts one at a time and see which one broke something; and you get a baseline. Zinkevich says the same in his Rule 4: keep the first model simple and get the infrastructure right. The first model has to answer whether the labels are correct, the features are available on Monday morning, and the list reaches the tutors.</p>
+<p>But "simple" has three meanings, and they come apart.</p>
+<table>
+<thead><tr><th>Simple to …</th><th>Winner for the at-risk flag</th><th>Winner for sorting forum posts</th></tr></thead>
+<tbody>
+<tr><td>get started with</td><td>A rule: no login for 14 days</td><td>A prompt to a hosted language model</td></tr>
+<tr><td>explain and debug</td><td>The rule, or logistic regression on five features</td><td>Logistic regression on word counts</td></tr>
+<tr><td>run for two years</td><td>One model, one nightly job</td><td>Depends on volume, privacy and vendor changes</td></tr>
+</tbody>
+</table>
+<p>Huyen makes the point with a pretrained language model: complex inside, little effort to begin with. Today this case is common. The advice that survives is to start with the version that tests the riskiest part of the plan for the least effort, and to say which of the three kinds of simplicity you are buying.</p>
+<h4>3. Give the candidates equal effort</h4>
+<p>The engineer who is excited about one architecture tries a hundred versions of it and two of its rival, and reports that the first wins. Melis et al. documented the effect in research. They re-tuned several recurrent language models with a large automatic search, and the standard older LSTM came out ahead of newer designs.</p>
+<p>Is "the same number of trials" then fair? Only roughly. A model with two sensitive settings is well tuned after 20 trials; one with eight is not. Equal trials favor the first, equal hours favor the cheaper one. The honest answer is a curve: the performance of the best configuration found, as a function of the budget, for each family. If the curves cross, the statement "B is better" needs the addition "if we spend more than so many hours". For a small team this is also the practical form of the question, since the budget will be spent again at each retraining.</p>
+<p>There is a second reason for equal effort, and it is purely statistical. Even if all versions of both families are equally good, the family with more trials shows the better best score. The next sections prove this and give its size.</p>
+<h4>4. Compare good now with good later</h4>
+<p>More data arrive every term. A model that is second today may be first with twice the data. Learning curves turn this from an opinion into an estimate; we work one out below. Data are only one half of "later". The other half is what you can still <em>do</em> to each model. A tree on hand-made features improves when somebody has an idea for a feature. Write next to each candidate the next improvement you would try and its cost.</p>
+<h4>5. Make the trade-offs explicit</h4>
+<p>False alarms against misses, accuracy against response time, accuracy against explanation. The tip is correct and does not go far enough: a trade-off that is only named is still decided by whoever speaks last. Put a price on it. If a missed failing student costs the provider about ten times as much as a needless call, then a model that misses 5 fewer and calls 30 more is worth it, and one that calls 60 more is not. The usual pair "accuracy against interpretability" should be tested before it is believed. Fit the simple model properly and measure the gap. It may be smaller than the noise in the comparison.</p>
+<h4>6. Know what the model assumes</h4>
+<p>The book lists assumptions: that Y can be predicted from X at all, independent and identically distributed examples, smoothness, linear boundaries, conditional independence, normality. A list invites the wrong use, namely ticking boxes. All of these are false for the provider's data to some degree, and some do not matter. Least squares does not need normal errors to give good predictions. A naive Bayes classifier can rank well although its independence assumption is false; its probabilities are what suffers.</p>
+<p>Ask of each assumption: <em>which of my conclusions would fail if it is wrong, and how would I see it?</em> For this provider the important one is "identically distributed". Students of one course share a tutor and an exam, so 3,000 rows are fewer than 3,000 independent facts, and next term's students are not drawn from last term's. The consequence is concrete: split by term and keep courses together. A random split gives a validation score for a problem you do not have.</p>
+
+<h3>Learning curves: now or later, worked out</h3>
+<p>A learning curve shows the held-out loss of a procedure as a function of the number $n$ of training examples. A form that often fits, with many exceptions, is a power law with an offset,</p>
+$$\ell(n)=a+b\,n^{-c}.$$
+<p>Here $a$ is the loss the procedure would reach with unlimited data, and $b\,n^{-c}$ is what it still loses because the data are finite. A simple model tends to have a larger $a$ and a smaller $b$. Viering and Loog collect the evidence, including a study in which the curves of logistic regression and decision trees crossed on 15 of 36 data sets, the trees being better on the larger samples.</p>
+<div class="ex"><p><strong>Two candidates for the flag.</strong> Fitted to log loss on held-out students, with $c=\tfrac12$ (invented numbers):</p>
+$$\ell_{\text{logistic}}(n)=0.400+\frac{0.9}{\sqrt n},\qquad \ell_{\text{trees}}(n)=0.370+\frac{2.0}{\sqrt n}.$$
+<table>
+<thead><tr><th>$n$</th><th>250</th><th>500</th><th>1,000</th><th>2,000</th><th>4,000</th></tr></thead>
+<tbody>
+<tr><td>Logistic</td><td>0.457</td><td>0.440</td><td>0.428</td><td>0.420</td><td>0.414</td></tr>
+<tr><td>Trees</td><td>0.496</td><td>0.459</td><td>0.433</td><td>0.415</td><td>0.402</td></tr>
+</tbody>
+</table>
+<p>The curves cross where $0.030=1.1/\sqrt n$, that is at $n=(1.1/0.03)^2\approx1{,}344$. With 1,000 labeled students today and 1,000 more each term, logistic regression wins now, and trees should win after the next term.</p>
+<p><strong>How sure is that?</strong> Suppose you measured the difference between the two losses only at $n=250$, $500$ and $1{,}000$, each time with a standard error of $0.004$, and fitted a line in $1/\sqrt n$. Then the predicted difference at $n=2{,}000$ is $-0.005\pm0.005$, and at $4{,}000$ it is $-0.013\pm0.006$ (one standard error, with $c=\tfrac12$ taken as known and independent errors). So the forecast for next term is close to a guess, and the forecast for two doublings is about two standard errors.</p></div>
+<p><strong>The picture.</strong> The two curves over the number of labeled students, on a logarithmic axis. The part left of the dashed line has been measured, the part on the right is extrapolated. The dot marks the crossing.</p>
+<!--fig asd-modeling-1-curves-->
+<p>Three rules follow. Measure the difference on the same held-out students, because much of the noise is common to both and cancels. Do not extrapolate further than one or two doublings. And remember what the horizontal axis hides: more students of <em>last year's</em> kind. If the course changes, the old rows help less than the curve says. What the gap between training and validation loss tells you, and the choice between more data and a better model, is the subject of <a href="#/m/asd-foundations/learn/5">mind versus data</a>.</p>
+
+<h3>The best of k models looks better than it is</h3>
+<p>You try $k$ configurations, look at $k$ validation scores and keep the winner. Its score is the maximum of $k$ noisy numbers. Maxima of noisy numbers are too high.</p>
+<div class="thm"><p><strong>Result 1 (the winner is flattered).</strong> Let $\mu_1,\dots,\mu_k$ be the true performances of $k$ fixed models (higher is better), and let $X_i=\mu_i+\varepsilon_i$ be their validation scores with $\mathbb E\,\varepsilon_i=0$. Let $\hat\imath$ be the index of the largest score. Then</p>
+$$\mathbb E[\mu_{\hat\imath}]\;\le\;\max_i\mu_i\;\le\;\mathbb E[X_{\hat\imath}].$$
+<p>In particular the expected optimism $\mathbb E[X_{\hat\imath}-\mu_{\hat\imath}]$ is never negative.</p></div>
+<p><em>Proof.</em> The first inequality holds because $\mu_{\hat\imath}\le\max_i\mu_i$ in every single outcome. For the second, let $j$ be the index of a truly best model. The largest score is at least the score of $j$, so $X_{\hat\imath}\ge X_j$ always, and therefore $\mathbb E[X_{\hat\imath}]\ge\mathbb E[X_j]=\mu_j=\max_i\mu_i$. $\blacksquare$</p>
+<p>The proof uses neither independence nor normality. It uses that each single score is fair, which means that the validation data played no part in fitting that model. The result separates two losses that are often mixed up. The right-hand gap is a matter of <em>reporting</em>: the published number is too high. The left-hand gap is a matter of <em>choice</em>: on average you do not even get the best of your models.</p>
+<h4>Only the noise that differs between models counts</h4>
+<p>Write the noise as $\varepsilon_i=c+e_i$. The part $c$ is common to all models: the validation set happened to contain many easy students. It moves all scores together and does not change who wins. So $\hat\imath$ depends only on the $\mu_i+e_i$, and since $\mathbb E\,c=0$, the optimism is $\mathbb E[e_{\hat\imath}]$. An AUC of 0.80 on 3,000 students, 15% of them failing, has a standard error of about 0.013. If the models are similar, the part that differs between them is much smaller. It is the noise in the <em>difference</em> of two models on the same students, divided by $\sqrt2$, and a bootstrap over students (or whole courses) measures it.</p>
+<h4>How large, and is searching worth it?</h4>
+<p>If the models were all equally good, the optimism would be $\sigma\,E_k$, where $\sigma$ is the standard deviation of the $e_i$, taken as independent and normal, and $E_k$ is the expected maximum of $k$ standard normal variables: $E_5=1.16$, $E_{50}=2.25$, $E_{100}=2.51$, $E_{500}=3.04$. The growth of the maximum is proved in <a href="#/m/hds-conc/learn/2">the maximum of N variables</a>, and its use for trading strategies in <a href="#/m/fml-backtest-overfitting/learn/1">the False Strategy Theorem</a>. In a hyperparameter search the models differ, and then the search also finds something. The next result says how much.</p>
+<div class="thm"><p><strong>Result 2 (gain and optimism of a search).</strong> Let the true performances be independent draws $\mu_i\sim N(m,\tau^2)$, and the scores $X_i=\mu_i+e_i$ with independent $e_i\sim N(0,\sigma^2)$, independent of the $\mu_i$. Put $s=\sqrt{\tau^2+\sigma^2}$. Then</p>
+$$\underbrace{\mathbb E[\mu_{\hat\imath}]-m}_{\text{true gain}}=\frac{\tau^2}{s}\,E_k,\qquad \underbrace{\mathbb E[X_{\hat\imath}-\mu_{\hat\imath}]}_{\text{optimism}}=\frac{\sigma^2}{s}\,E_k .$$</div>
+<p><em>Proof.</em> The pairs $(\mu_i,X_i)$ are independent across $i$ and jointly normal, with $\operatorname{Cov}(\mu_i,X_i)=\tau^2$ and $\operatorname{Var}X_i=s^2$. Hence, given all scores, $\mathbb E[\mu_i\mid X_1,\dots,X_k]=m+\frac{\tau^2}{s^2}(X_i-m)$. The index $\hat\imath$ is a function of the scores, so we may insert it: $\mathbb E[\mu_{\hat\imath}\mid X_1,\dots,X_k]=m+\frac{\tau^2}{s^2}(\max_iX_i-m)$. The $X_i$ are independent $N(m,s^2)$, so $\mathbb E\max_iX_i=m+s\,E_k$. Taking expectations gives $\mathbb E[\mu_{\hat\imath}]=m+\frac{\tau^2}{s}E_k$. The optimism is $sE_k-\frac{\tau^2}{s}E_k=\frac{\sigma^2}{s}E_k$. $\blacksquare$</p>
+<p>The ratio of optimism to gain is $\sigma^2/\tau^2$, <em>whatever the number of trials</em>. If the validation noise is as large as the real differences between configurations, half of the improvement you see is real, after 5 trials and after 500. More trials increase both. A better validation (more data, repeated cross-validation, paired comparison) changes the ratio.</p>
+<div class="ex"><p><strong>Numbers.</strong> The configurations of a tree model differ by $\tau=0.004$ in true AUC, and the noise that differs between them is $\sigma=0.006$. Then $s=0.0072$.</p>
+<ul>
+<li>50 trials: true gain $\frac{0.000016}{0.0072}\cdot2.25=0.005$, optimism $\frac{0.000036}{0.0072}\cdot2.25=0.011$. The best score lies 0.016 above the average configuration, and less than a third of that is real.</li>
+<li>500 trials: gain 0.007, optimism 0.015. Ten times the computing buys 0.002 of real AUC and 0.004 of illusion.</li>
+<li>50 trials with half the noise, $\sigma=0.003$: here $s=0.005$, the gain is 0.007 and the optimism 0.004. Halving the noise did as much for the true gain as 450 more trials, and it made the report more honest.</li>
+</ul>
+<p><strong>A correction you can use.</strong> The first line of the proof is a shrinkage formula. If the 50 scores average 0.780 and the best is 0.796, the estimate for the best is $0.780+\frac{16}{52}\cdot0.016=0.785$. You need $\sigma$ from a bootstrap and $s$ from the observed spread of the 50 scores.</p>
+<p><strong>Unequal effort.</strong> Two families are equally good and their configurations do not differ at all ($\tau=0$). Family A gets 100 trials, family B gets 5. With $\sigma=0.006$, A will appear better by $0.006\,(2.51-1.16)=0.008$ on average. That is the size of many announced improvements.</p></div>
+<p><strong>The picture.</strong> True gain and optimism for these numbers as the number of trials grows, on a logarithmic axis. The two curves keep the ratio 4 to 9. Their sum is what the experiment log shows.</p>
+<!--fig asd-modeling-1-search-->
+<p>The assumption that breaks first is the normal distribution of true performances. Real spaces have a few bad regions and a wide plateau, so the gain levels off earlier than the formula says, while the optimism keeps growing. Neighboring configurations also have correlated noise. This reduces the effective number of trials.</p>
+
+<h3>Nested validation: test the search as well</h3>
+<p>The remedy for the reporting gap is simple in principle. The data that judge the winner must not have been used to choose it. With plenty of data, hold out a test set, search on the rest, and look at the test set once. With little data one test set is noisy, and the cure is nested cross-validation: two loops.</p>
+<pre>for each outer fold T:                      # judges
+    D = all data except T
+    for each configuration:                 # chooses
+        score it by cross-validation inside D
+    refit the best configuration on D
+    record its score on T
+report the average over the outer folds
+
+then: run the inner loop once on all data; deploy its winner</pre>
+<p>Three points are often misunderstood.</p>
+<p><strong>It evaluates the procedure.</strong> Each outer fold may choose a different configuration. That is not a defect. The average says how good the result of "search in this way, then refit" is on new data, at a training size of $n(1-1/K)$. It is not the score of a particular model, and it must not be used to pick a configuration. If you compare ten procedures by their nested scores and take the best, you are back at Result 1, one level higher.</p>
+<p><strong>It costs a factor of about $K$.</strong> With 50 configurations and five folds in both loops: $5\,(50\cdot5+1)=1{,}255$ fits, and another 251 for the final model. For trees on 3,000 rows that is minutes.</p>
+<p><strong>The disagreement is information.</strong> If the outer folds choose very different settings with similar scores, the search is choosing among equals, and you can fix sensible defaults and stop tuning.</p>
+<div class="ex"><p><strong>Our own run: coin flips.</strong> 120 rows, 40 columns of random numbers, labels drawn by coin. Nothing can be predicted; the true accuracy of any rule is 50%. We tried 50 linear classifiers (ridge classifiers), each on 8 random columns with a random penalty, scored them with five folds (five in both loops for the nested version), and repeated the experiment 200 times.</p>
+<table>
+<thead><tr><th>What is reported</th><th>Mean accuracy</th><th>Spread over experiments (SD)</th></tr></thead>
+<tbody>
+<tr><td>Cross-validated score of one configuration fixed in advance</td><td>50.5%</td><td>5.7 points</td></tr>
+<tr><td>Best cross-validated score of the 50</td><td>60.7%</td><td>3.5 points</td></tr>
+<tr><td>Nested cross-validation</td><td>49.8%</td><td>5.4 points</td></tr>
+</tbody>
+</table>
+<p>Half of the experiments reported a "best" above 60%. Note also the last column. The nested estimate is right on average, and a single one is still off by five points. Nesting removes the bias. It does not create data.</p></div>
+<p>Varma and Simon did this for two classifiers used on gene data. On data without any signal, the tuned cross-validation error of a support vector machine was below 30% in 38% of the simulated data sets, where the truth is 50%. Their nested version was close to the error on independent data. Cawley and Talbot add a point that matters for comparisons: the bias is not the same for all methods. A method whose selection overfits more easily gains more from the wrong protocol, so the ranking changes along with the level.</p>
+<h4>For data with an order</h4>
+<p>The provider has six past terms. Random folds would let the model learn from the future. The nested version uses time: tune on terms 1 to 3 with term 4 as validation, refit on 1 to 4, judge on 5; then tune on 1 to 4 with 5 as validation, refit on 1 to 5, judge on 6. Two outer judgments are few, and they are the right kind. The financial version with overlapping labels is in <a href="#/m/fml-cross-validation/learn/2">tuning with purged CV</a>. Preprocessing belongs inside the loop as well; <a href="#/m/asd-data/learn/6">data leakage</a> shows what happens when it does not.</p>
+<p><strong>When can you skip it?</strong> When the optimism is small compared with the decision. It is at most about $\sigma\sqrt{2\ln k}$. With ten configurations and a validation set so large that $\sigma=0.0005$, that is 0.001, and nobody will act on 0.001. With 450 failing students and 100 configurations, do not skip it.</p>
+
+<h3>The four phases, with exits</h3>
+<p>Huyen describes development as four phases: no machine learning, the simplest models, optimizing simple models, complex models. Each phase supplies the baseline for the next. The order is good advice. What is missing in most retellings is the condition for <em>leaving</em> a phase, and the possibility of stopping. For the flag:</p>
+<table>
+<thead><tr><th>Phase</th><th>For the at-risk flag</th><th>Question it answers</th><th>Go on only if</th></tr></thead>
+<tbody>
+<tr><td>1. Rules</td><td>No login for 14 days, or last mock exam below 40%</td><td>Do tutors act on a list at all? Do calls help?</td><td>The list is used, and the tutors name students it misses</td></tr>
+<tr><td>2. Simplest model</td><td>Logistic regression on five weekly features</td><td>Are labels and features right on the day of use?</td><td>It beats the rule at 120 calls a week on a later term</td></tr>
+<tr><td>3. Improve it</td><td>Better features, trees, tuning, calibration</td><td>Where does the next gain come from: data, features or settings?</td><td>The learning curve is flat, the error analysis finds patterns that features cannot express, and the gain in reach is worth the cost</td></tr>
+<tr><td>4. Complex model</td><td>A sequence model on raw events</td><td>Is there information in the order of events?</td><td>–</td></tr>
+</tbody>
+</table>
+<p>Two critical remarks. Zinkevich's sentence that a heuristic gets you half of the way to what machine learning would give is a rule of thumb from experience. It is not a measurement, and it should not appear in a business case as one. And phase 1 changes the data of phase 2: once tutors call students from a list, the outcomes record the effect of the calls. Store from the first day who was called. The reason is worked out in <a href="#/m/asd-deploy-monitor/learn/3">feedback loops</a>.</p>
+<p>Most small teams should expect to stop in phase 3 for most problems. That is a result: "we tested whether complexity pays, and it does not".</p>
+
+<h3>When a hosted language model is the baseline</h3>
+<p>The phases were written when a complex model was also the most work. For tasks on text this has turned around. A prompt to a hosted model needs no training data and works the same afternoon. It has become the baseline that a trained model has to beat.</p>
+<div class="ex"><p><strong>Sorting forum posts.</strong> The provider gets 4,000 posts a week and wants them sorted into four kinds: question about content, technical problem, complaint, personal distress. A request takes 600 input tokens (instructions, examples, post) and 30 output tokens.</p>
+<ul>
+<li><strong>Hosted model.</strong> At 2 dollars per million input tokens and 10 per million output tokens, the price of one vendor's mid-size model on 27 December 2026 (<a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic's price list</a>), a week costs $4{,}000\,(600\cdot2+30\cdot10)/10^6=6$ dollars, or 3 with the batch discount. The smallest model on the same list costs a twentieth.</li>
+<li><strong>Own classifier.</strong> It needs perhaps 2,000 labeled posts. At 30 seconds each that is 17 hours of a person's time, about 500 dollars at 30 dollars an hour, plus a training job to maintain. Saving 3 dollars a week, the labels alone pay back after more than three years.</li>
+<li><strong>At a million posts a week</strong> the batch price is 750 dollars a week, and the labels are paid back within the first week.</li>
+</ul>
+<p>Either way you need the third item: a test set of a few hundred posts labeled by a person, with enough cases of distress in it. Without it there is no comparison, only an impression.</p></div>
+<p>For the at-risk flag the hosted model is the wrong baseline. The input is a table of numbers, there are thousands of labeled students, and the output has to be a probability that means something. In TabLLM a language model received table rows as sentences. It did best with few or no labeled examples: up to 256 of them it was level with or ahead of boosted trees on all but two of their public data sets, and with all the data the trees were mostly level or ahead. (The authors fine-tuned an open model of 2022; do not transfer the numbers to today's models, only the pattern that prior knowledge helps most where labels are few.) The flag would also send student records to a vendor every night, for no gain.</p>
+<table>
+<thead><tr><th></th><th>Hosted model as first baseline</th><th>Trained model as first baseline</th></tr></thead>
+<tbody>
+<tr><td>Input</td><td>Text, images, mixed</td><td>Tables, event counts</td></tr>
+<tr><td>Labels</td><td>Few, enough for a test set</td><td>Thousands, arriving anyway</td></tr>
+<tr><td>Output</td><td>A category, a text, extracted fields</td><td>A ranking or a calibrated probability</td></tr>
+<tr><td>Volume and speed</td><td>Low; a second is acceptable</td><td>High, or milliseconds</td></tr>
+<tr><td>Data</td><td>May leave the house under a contract</td><td>May not</td></tr>
+</tbody>
+</table>
+<p>Three warnings carry over from the rest of this lesson. Each prompt you try is a configuration: thirty prompts judged on the same 100 posts are a search, and Result 1 applies to the winner. The public benchmark score of a hosted model is tip 1 in new clothes. And the baseline can move, because the vendor updates or retires models; note the exact version. How to choose among hosted models is treated in <a href="#/m/asd-fm-eval/learn/6">model selection and the evaluation pipeline</a>.</p>
+
+<h3>For the design document</h3>
+<p>Write a section "Model choice" <em>before</em> the comparison. It fixes the candidates, the filter, the deciding number, the budget, and the margin below which the simpler candidate wins.</p>
+<blockquote><p><strong>At-risk flag, model choice.</strong> Filters: runs within the nightly hour; three reasons per flag; no new data source. Deciding number: failing students among the 120 flagged per week, averaged over the first ten weeks of a term. Candidates: current rule; logistic regression (five features); boosted trees. Budget: 60 random trials for trees, 20 for the regression, same split, all logged. Validation: tuned on terms 1–4 with term 5 as validation, then one look at term 6. Intervals from a bootstrap over courses. Margin: trees must find at least 4 more failing students per term than the regression, because they cost us about half a day of maintenance a month. Learning curves at 500, 1,000 and 2,000 students go into the appendix. Not tested, and why: sequence model (phase 3 not finished), hosted language model (tabular input, privacy).</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>The object of choice is a procedure that includes the features, the search and the refit. Write it so that a script can repeat it.</li>
+<li>A leaderboard gives candidates. "Simple" can mean easy to start, easy to explain or easy to run; say which one you mean. Compare families by performance as a function of the tuning budget.</li>
+<li>Learning curves $a+b\,n^{-c}$ of simple and flexible models often cross. Extrapolate the paired difference one or two doublings, with its error.</li>
+<li>$\mathbb E[\mu_{\hat\imath}]\le\max\mu_i\le\mathbb E[X_{\hat\imath}]$: the best validation score is too high, and the chosen model is not always the best one. Only the noise that differs between models matters.</li>
+<li>In the normal case the ratio of optimism to true gain is $\sigma^2/\tau^2$ for any number of trials. Better validation helps more than more trials.</li>
+<li>Nested validation judges the whole procedure on data the search never saw. It is unbiased and can still be noisy.</li>
+<li>Give each phase a condition for leaving it, and count "we stop here" as a result.</li>
+<li>For text with few labels, a hosted model is the baseline to beat. For tables with thousands of labels it is not. Both need a test set labeled by people, and prompts count as trials.</li>
+</ul>

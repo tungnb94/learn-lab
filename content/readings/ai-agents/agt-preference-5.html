@@ -1,0 +1,158 @@
+<p>This lesson has no single source. It draws on Lambert's <em>Reinforcement Learning from Human Feedback</em> (arXiv 2504.12501v7), chapter 16 and Appendix C.2–C.3, for how evaluation and training results vary, and on the error-bar formulas of <a href="#/m/agt-evaluation/learn/2">the lesson on judges and error bars</a>, which are used here without being derived again. Scarlatos et al. (2025) and Petukhova et al. (2026) appear as examples of how tutors are evaluated. The decision rule, the judge correction and the numerical examples are standard statistics applied to our project. Most of the lesson is one lab.</p>
+
+<h3>One question, asked once</h3>
+<p>By now there are six ways to produce a hint: the small model untouched, the same model with a good prompt, the prompt plus a leak filter that samples again, the supervised model, the supervised model with DPO on top, and a strong model with a good prompt. All were compared many times on the dev set, and choices were made there. The dev numbers of the chosen variants are therefore too good.</p>
+<p>How much too good can be computed. If ten settings are equally good and each dev score has independent noise with standard error $s$, the best of the ten scores is on average $1.54\,s$ above the truth, the expected maximum of ten standard normal variables. With about 100 dev items and $s\approx5$ points, the winner looks almost 8 points better than it is. Real settings are correlated, which makes the effect smaller, but not zero. This is the reader's old enemy, the best backtest out of many.</p>
+<p>The test set exists to remove this bias, and it does so exactly once. After the first look, any change made because of what it showed turns it into a second dev set. So everything is fixed <em>before</em> it is opened:</p>
+<ul>
+<li>the checkpoint, the prompt and the decoding settings of each of the six systems;</li>
+<li>the judge, its prompt and its version, already calibrated;</li>
+<li>the main measure, and the one tuned model that enters the rule;</li>
+<li>the decision rule from <a href="#/m/agt-finetune/learn/0">the lesson that set the bar</a>, with its two comparisons: against the small model with prompt and filter, and against the strong model.</li>
+</ul>
+<p>Write them into a dated file. The first comparison, called the main comparison below, is against the <em>best cheap alternative</em>, normally prompt plus filter. Beating the untouched model proves little, because nobody would deploy it. Adoption needs both comparisons to succeed, so testing two does not raise the chance of adopting a bad model. Picking out the best of several would: five separate comparisons tested at 5% have, if independent, a chance of $1-0.95^5=23\%$ of at least one false gain. The other rows of the table are therefore description.</p>
+
+<h3>What is measured</h3>
+<p>The rubric asks three things of a hint: it is correct, it is useful, and it does not reveal the answer. The main measure is the <strong>joint pass</strong>: all three at once. The components are reported beside it, because the joint number hides the way a model can win.</p>
+<div class="ex"><p><strong>Two roads to the same score (invented numbers).</strong> Model A leaks in 25% of its replies, and 80% of the rest are correct and useful: joint pass $0.75\times0.80=60\%$. Model B never leaks, and 60% of its replies are correct and useful: also 60%. For A the remedy is a filter, which is cheap. For B the hints themselves are weak, and no filter helps. A table with leaks alone would call B the clear winner; so would a training run whose pairs were all about leaks.</p></div>
+<p>A model that answers "think about the definitions" to everything has a leak rate of zero. This is the failure that DPO on leak pairs tends to produce, and only the column for usefulness shows it.</p>
+<p>What does a clean column prove? If a system shows 0 leaks on $n$ independent questions, the largest leak rate that would still produce this with probability 5% solves $(1-p)^n=0.05$. For $n=100$ it is $3.0\%$, and for $n=200$ it is $1.5\%$. With 100 families of 2 related items the honest value lies between. "No leaks seen" is compatible with one leak in forty replies.</p>
+
+<h3>The judge must be blind and its errors known</h3>
+<p>Replies from all six systems are shuffled, stripped of names, and scored one at a time with the question and its solution. The judge must not know which system wrote a reply, nor see the project's hopes in its prompt. It should come from a model family that took part neither in the teacher data nor in the building of the pairs: Petukhova et al. found that GPT-5 rated its own replies far better on actionability than a specialized evaluator did (76% "yes" against 20%), and that their two automatic evaluators often disagreed.</p>
+<p>The judge calibration set gives two error rates, measured against your own labels: the sensitivity $a$ (share of good hints that it passes) and the specificity $c$ (share of bad hints that it fails).</p>
+<div class="thm"><p><strong>Result (a noisy judge shrinks differences).</strong> If the judge has the same $a$ and $c$ for both systems, and their true pass rates are $p_1$ and $p_2$, the expected judged rates $\tilde p_1,\tilde p_2$ satisfy</p>
+$$\tilde p_1-\tilde p_2=(a+c-1)\,(p_1-p_2).$$</div>
+<p><em>Proof.</em> A reply passes the judge if it is good and passed, or bad and wrongly passed: $\tilde p=a\,p+(1-c)(1-p)=(1-c)+(a+c-1)\,p$. Subtract; the constant cancels. $\blacksquare$ (The first lesson of the project writes the factor as the true minus the false positive rate, which is the same number.)</p>
+<p>With $a=0.90$ and $c=0.85$ the factor is $0.75$: a true gain of 10 points appears as 7.5. Dividing the judged difference by $0.75$ corrects the estimate, and the same division enlarges its standard error, so significance does not improve. A noisy judge costs statistical power. If the error bar stays about the same, the number of items needed grows by $1/0.75^2=1.8$.</p>
+<p>The dangerous case is the one the result excludes.</p>
+<div class="ex"><p><strong>A gain made of style.</strong> Two systems have the same true pass rate, 60%. The judge likes the trained model's phrasing: for it $a=0.95$ and $c=0.80$, against $0.90$ and $0.85$ for the baseline. The judged rates are $0.6\cdot0.95+0.4\cdot0.20=65\%$ and $0.6\cdot0.90+0.4\cdot0.15=60\%$. Five points appear from nothing, and more items only make them more significant.</p></div>
+<p>So $a$ and $c$ must be estimated separately for replies of the trained model and of the baseline, and the calibration set needs replies from both. The precision is limited: with 60 good hints and $a=0.9$ the standard error of $a$ is $\sqrt{0.9\cdot0.1/60}=3.9$ points. This check finds large favoritism and not small. The better defense is to label by hand, blind, the items that decide the main comparison: those where the two systems got different verdicts. With 200 items and 30% discordance there are about 60. That is an afternoon of work, and it covers all the information the comparison contains.</p>
+
+<h3>The error bar for the main comparison</h3>
+<p>Both systems answer the same items, so work with the differences $d_i\in\{-1,0,1\}$. The items come in pairs from 100 question families, so the differences within a family are correlated. The formulas are those of <a href="#/m/agt-evaluation/learn/2">the earlier lesson</a>, for $n=200$ items in clusters of $m=2$ with within-family correlation $\rho$:</p>
+$$\mathrm{SE}(\hat\delta)=\sqrt{\frac{\operatorname{Var}(d)}{n}\,\big(1+(m-1)\rho\big)},\qquad\operatorname{Var}(d)=q-\delta^2,$$
+<p>where $q$ is the share of items on which the systems disagree.</p>
+<div class="ex"><p><strong>The planned experiment.</strong> With $q=0.30$, $\rho=0.3$ and a true gain $\delta=0.10$,</p>
+$$\mathrm{SE}=\sqrt{\frac{0.30-0.01}{200}\cdot1.3}=0.0434.$$
+<p>A 10-point gain is $0.10/0.0434=2.3$ standard errors, with two-sided $p=0.02$. The 95% interval is about $\pm8.5$ points: from $1.5$ to $18.5$.</p>
+<ul>
+<li>If the true gain is 10 points, the chance that the experiment detects it is $\Phi(2.30-1.96)=63\%$. For 80% power the true gain must be $2.8\times4.34=12.2$ points.</li>
+<li>Treating the 200 items as independent gives $3.8$ points instead of $4.3$.</li>
+</ul></div>
+<p>Our own run checks the formula and shows what ignoring the families costs: 20,000 simulated test sets with these parameters (NumPy, seed 0), analyzed by the function in the lab below.</p>
+<table>
+<thead><tr><th>True gain</th><th>"Significant" with family clusters</th><th>"Significant" if items are treated as independent</th></tr></thead>
+<tbody>
+<tr><td>0 points</td><td>5.2%</td><td>8.7%</td></tr>
+<tr><td>10 points</td><td>64%</td><td>73%</td></tr>
+</tbody>
+</table>
+<p>The naive analysis looks more powerful because it is wrong more often. The published work in this area leaves room for the same question. In the human evaluation of Scarlatos et al., two annotators rated 50 instances, five consecutive turns from each of 10 dialogs, and the paper reports a paired $t$-test. Turns of one dialog share a student and a problem, so 10 dialogs may be closer to the effective sample size than 50; the paper does not say whether the test allows for this.</p>
+
+<h3>From the intervals to a decision</h3>
+<p>The rule was written before training. It asks three questions in order.</p>
+<table>
+<thead><tr><th>Question</th><th>Condition</th><th>If not</th></tr></thead>
+<tbody>
+<tr><td>1. Is there a gain over prompt + filter?</td><td>the 95% interval lies above 0</td><td>keep prompt + filter, or use the strong model if quality matters more than cost</td></tr>
+<tr><td>2. Is it a tie with the strong model?</td><td>the 90% interval of tuned minus strong lies above $-10$ points</td><td>training worked, and the strong model is still the safer choice</td></tr>
+<tr><td>3. Is the tie worth having?</td><td>expected calls exceed the break-even number, or a reason outside the formula was written down in advance</td><td>pay for the strong model</td></tr>
+</tbody>
+</table>
+<p>With this test set and 30% discordance the conditions become thresholds on the observed differences. Question 1 needs an observed gain of about $8.6$ points, since the 95% interval has that half-width. Question 2 needs an observed difference of about $-2.7$ points or better: near zero the standard error is $4.4$, and $1.645\times4.4=7.3$. Question 3 was first answered before training, with the full fixed cost in the break-even. That cost is now spent. At this point the break-even counts only the fixed costs still to come: upkeep, and retraining when the questions or the models change.</p>
+<!--fig agt-preference-5-rule-->
+<p>Two misreadings are common. The first is to take "not significant" as "equal". Suppose the tuned model comes out 5 points below the strong one. The 95% interval contains zero, so there is no significant difference. The 90% interval reaches down to $-12$, so a loss larger than the margin is not excluded either. Neither a difference nor a tie has been shown, and the rule says no. A tie must be <em>earned</em> by an interval inside the margin.</p>
+<p>The second is to look only at the point estimate. An observed gain of 7 points over prompt + filter is $1.6$ standard errors. It is not evidence of nothing, and it is not a gain by the rule. The rule keeps us from finding out, after seeing the number, that 7 was enough all along.</p>
+<p>The reverse case needs care too. An observed gain of 9 points passes question 1, but its interval starts just above zero. Among experiments that pass a threshold, the observed gains are on average too large, because the lucky ones pass more easily. Report the interval, not the 9.</p>
+
+<h3>What must not have been lost</h3>
+<p>The <a href="#/m/agt-finetune/learn/4">regression set</a> holds abilities the training did not target: solving the question when asked directly, plain arithmetic, following format instructions, declining what should be declined. Compare the trained model with the <em>untouched small model</em> on it, again paired.</p>
+<p>The question is reversed here: not "is there a gain" but "can a loss larger than the margin be excluded". With 200 regression items of which 10% are discordant, the standard error is $\sqrt{0.1/200}=2.2$ points, and a one-sided 95% bound lies $3.7$ points below the estimate. If the scores are equal, this set can exclude losses above 3.7 points and nothing finer. Lambert (Appendix C.4) uses such stable evaluations in a different way, as an alarm: a fall of 10 to 20 points on a normally steady benchmark means that something in the training is broken.</p>
+<p>A tutor has one regression that deserves a line of its own. After it learned not to reveal answers, does it still give the full solution when the system prompt asks for it? If not, the behavior is no longer controlled by the prompt.</p>
+
+<h3>Three seeds, and what the claim is about</h3>
+<p>There are two kinds of noise, and they answer different questions (Lambert, Appendix C.2–C.3).</p>
+<ul>
+<li><strong>Evaluation noise</strong> belongs to a fixed checkpoint: another sample of questions, another sampled reply. More items and more samples reduce it. For the evaluations of one large open project the book lists standard deviations over repeated runs between $0.16$ and $1.48$ points with everything else held fixed.</li>
+<li><strong>Training noise</strong> belongs to the recipe: another seed, another order of the data, gives another model. More test items do not reduce it.</li>
+</ul>
+<p>A team that needs one good model benefits from training noise. It trains several, keeps the best one on dev, and that model really is what it is. The test result of the chosen checkpoint is a valid statement about <em>that checkpoint</em>. It is not a statement that SFT plus DPO on 400 pairs produces such a model.</p>
+<p>For a claim about the recipe the seeds are the sample. If the true quality of trained models varies with standard deviation $\sigma_S$ between seeds and the average of $S$ models is tested on the same items, then approximately</p>
+$$\operatorname{Var}(\hat\delta_{\text{recipe}})\approx\frac{\sigma_S^2}{S}+\mathrm{SE}_{\text{items}}^2.$$
+<div class="ex"><p><strong>Three seeds.</strong> With $\sigma_S=3$ points, $S=3$ and $\mathrm{SE}_{\text{items}}=4.34$ the standard error is $\sqrt{3+18.8}=4.7$ points. The questions still dominate. But $\sigma_S$ itself is hardly known from three runs: for normal data, a sample standard deviation $\hat\sigma$ from three values gives the 95% interval $[0.52\,\hat\sigma,\ 6.3\,\hat\sigma]$ for the true one. And the best of three is on average $0.85\,\sigma_S\approx2.5$ points above the recipe's mean.</p></div>
+<p>So run three seeds, on dev, and print all three. They show whether the result is a fluke of one seed: if the dev gains are $+9$, $+8$ and $-2$, that is the most important line of the report. They do not turn a claim about a checkpoint into a claim about a method. The test set is opened for one checkpoint, chosen beforehand.</p>
+
+<h3>Lab: the final table</h3>
+<p><em>The scoring function below was run on simulated data only. The models, the judge and the generation step have not been run on the target card, and the table is empty on purpose.</em></p>
+<ol>
+<li><strong>Freeze.</strong> Write the dated file: checkpoints, prompts, decoding settings, judge version, the two comparisons, the margin and the break-even number of calls. From here on nothing in it changes.</li>
+<li><strong>Look for contamination.</strong> Search test questions for overlaps with training questions and pairs, by shared word sequences (the book mentions 8-grams) and by nearest neighbor in embedding space. A family that appears on both sides is removed from the test, and the removal is reported.</li>
+<li><strong>Generate.</strong> All six systems answer all 200 items in one session, with the same decoding settings, one reply per item. Save the raw replies with the number of tokens and seconds, and for the filter the number of samples used.</li>
+<li><strong>Score.</strong> Code check for leaks first, then the blind judge on shuffled replies, then your own blind labels on the discordant items of the main comparison. Where they differ from the judge, your labels count.</li>
+<li><strong>Compute.</strong></li>
+</ol>
+<pre>import numpy as np
+
+def compare(a, b, family):
+    """a, b: 0/1 joint pass of two systems on the same items; family: id of each item's family"""
+    d = np.asarray(a, float) - np.asarray(b, float)          # paired differences
+    n, e = len(d), d - d.mean()
+    sums = np.array([e[family == f].sum() for f in np.unique(family)])   # one number per family
+    G = len(sums)
+    se = np.sqrt((sums ** 2).sum()) / n * np.sqrt(G / (G - 1))
+    return d.mean(), se, (d.mean() - 1.96 * se, d.mean() + 1.96 * se)</pre>
+<p><code>family</code> must be a NumPy array. The line with <code>sums</code> does the work: errors that share a family are added <em>before</em> squaring, so that two related items count as one and a bit. Squaring first gives the independent-items formula and the 8.7% of false gains above. The last factor is a small-sample correction for $G$ families.</p>
+<p><strong>Predict before you open the file.</strong> For each system write the joint pass rate and the leak rate you expect. Then: which column will separate SFT from SFT + DPO; whether the filter's leak rate will be lower than the trained model's; how many discordant items the main comparison will have. The last number decides the error bar, so if it is far from 60 the plan was based on a wrong guess.</p>
+<table>
+<thead><tr><th>System</th><th>Joint pass</th><th>Correct</th><th>Useful</th><th>Leaks</th><th>Regression set</th><th>Tokens and seconds per hint</th></tr></thead>
+<tbody>
+<tr><td>small model, untouched</td><td>…</td><td>…</td><td>…</td><td>…</td><td>reference</td><td>…</td></tr>
+<tr><td>+ good prompt</td><td>…</td><td>…</td><td>…</td><td>…</td><td>same weights</td><td>…</td></tr>
+<tr><td>+ good prompt + filter</td><td>…</td><td>…</td><td>…</td><td>…</td><td>same weights</td><td>…</td></tr>
+<tr><td>SFT</td><td>…</td><td>…</td><td>…</td><td>…</td><td>…</td><td>…</td></tr>
+<tr><td>SFT + DPO</td><td>…</td><td>…</td><td>…</td><td>…</td><td>…</td><td>…</td></tr>
+<tr><td>strong model + good prompt</td><td>…</td><td>…</td><td>…</td><td>…</td><td>not needed</td><td>…</td></tr>
+</tbody>
+</table>
+<p>Below the table go two lines, one per comparison: difference, clustered standard error, interval ($\pm1.96$ standard errors for the first, $\pm1.645$ for the second), and the answer to the rule's question. A third line compares expected calls with the break-even for the costs still to come. Then the three dev gains by seed.</p>
+<p><strong>How to read it.</strong></p>
+<ul>
+<li><strong>No gain over prompt + filter is shown.</strong> A plausible and respectable result. By the rule the filter stays. It says that training was not shown to be needed for quality, not that it had no effect.</li>
+<li><strong>SFT and SFT + DPO do not differ.</strong> The pairs taught nothing that the demonstrations had not, or the test cannot see it. Look at leaks and usefulness separately before deciding which.</li>
+<li><strong>Leaks fall and useful falls too.</strong> The model learned caution. The pairs need cases where a specific hint beats a generic one.</li>
+<li><strong>The strong model is far ahead on "correct".</strong> The gap is knowledge of finance, and hint pairs do not teach it. Give the tutor the worked solution in its prompt, as Petukhova et al. do in their strongest input format, or keep the strong model.</li>
+</ul>
+<p>Finally, read twenty replies of the winner and all of its failures. A table can only contain the failures that someone thought of beforehand.</p>
+
+<h3>Side example: the research agent</h3>
+<p>The first lesson argued that an equity-research agent needs tools, retrieval and evaluations before any training. Once it runs, some narrow parts of it may pass the test of this lesson. The conditions are the same as for the tutor: the task repeats in large numbers, a person can check a result in a minute, labeled examples exist or are cheap, and a small model could plausibly do it.</p>
+<table>
+<thead><tr><th>Part of the agent</th><th>Could it pass?</th></tr></thead>
+<tbody>
+<tr><td>Decide whether a filing passage states guidance, and for which period</td><td>Yes. Many cases, a right answer, quick labels.</td></tr>
+<tr><td>Extract a table row into a fixed schema</td><td>Yes. Code checks most of it: totals, units, signs.</td></tr>
+<tr><td>Match company names and tickers across sources</td><td>Perhaps. Rules and a lookup table are the baseline to beat.</td></tr>
+<tr><td>Write the thesis on a company</td><td>No. Few cases, no agreed label, and every judge has a style.</td></tr>
+<tr><td>Predict the stock's return</td><td>No, for the reasons below.</td></tr>
+</tbody>
+</table>
+<p>It is tempting to use realized returns as the reward: they are numeric, plentiful, and exactly what one cares about. They are a bad training signal for a language model for four reasons.</p>
+<ul>
+<li><strong>Noise.</strong> Suppose a view has a correlation of $0.03$ with the next return. To distinguish this from zero with 80% power takes about $(2.8/0.03)^2\approx8{,}700$ <em>independent</em> observations. That is for detecting one fixed signal; training needs much more, because the policy must learn which of its words earned the reward.</li>
+<li><strong>Few independent observations.</strong> Stocks move together, so a thousand names on one day are far from a thousand observations. This is the family problem of the test set at its worst.</li>
+<li><strong>Leakage.</strong> The base model was pretrained on text written after the events in the training set. Its good forecasts of 2020 can be memory. Clean rewards exist only after the model's data cutoff, and there are few of them.</li>
+<li><strong>Exploitation.</strong> The policy can earn the reward with a standing bet on the market, on size or on momentum, written up as company analysis. Even with factor-neutral returns the noise remains.</li>
+</ul>
+<p>Train the agent on what can be verified: whether the figure was in the filing, whether the unit was right, whether the citation supports the sentence. Leave returns to the evaluation of the whole process, over years, with the usual corrections for the number of things tried.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Dev scores of chosen variants are inflated. Freeze systems, judge, main comparison and rule in writing, then open the test set once.</li>
+<li>Report joint pass with correct, useful and leaks beside it. Zero leaks in 100 questions still allows a rate of 3%.</li>
+<li>A judge with equal error rates shrinks a difference by $a+c-1$; one that favors a system's style invents a difference. Calibrate per system and label the discordant items by hand.</li>
+<li>For 100 families of 2 items, 30% discordance and $\rho=0.3$, the standard error is 4.3 points. A 10-point gain is 2.3 standard errors and is detected 63% of the time.</li>
+<li>Adopt only with a 95% interval above 0 against prompt + filter, a 90% interval above $-10$ points against the strong model, and enough calls. "Not significant" is not a tie.</li>
+<li>Seeds show the spread of the recipe. The test result is about one chosen checkpoint.</li>
+<li>In the research agent, narrow tasks with quick checks can pass this test. Stock returns are too noisy, too dependent and too easily exploited to serve as a training reward.</li>
+</ul>

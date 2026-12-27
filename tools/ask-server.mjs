@@ -85,7 +85,7 @@ const MODELS = new Map([["opus", "claude-opus-5-6"], ["sonnet", "claude-sonnet-5
 
 function ask(req, res, body) {
   let q; try { q = JSON.parse(body); } catch (e) { res.writeHead(400).end("bad json"); return; }
-  const question = clip(q.question, 8000).trim();
+  const question = clip(q.question, 24000).trim();
   if (!question) { res.writeHead(400).end("empty question"); return; }
   // No key is needed only for the study site itself talking straight to this computer. Everything else must present it:
   // requests relayed from another device, pages opened from disk, and pages served from localhost.

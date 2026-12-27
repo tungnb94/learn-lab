@@ -1,0 +1,210 @@
+<p>This lesson covers Huyen, <em>Designing Machine Learning Systems</em>, chapter 6, "Model Offline Evaluation", the sections on model calibration, confidence measurement and slice-based evaluation under "Evaluation Methods". The proofs, the bias of the calibration error and the part on language models go beyond the chapter, which is from 2022. Second sources, read on 27 December 2026: Guo et al. (2017) and Minderer et al. (2021) on neural networks, Kumar, Liang and Ma (2019) and Roelofs et al. (2020) on measuring calibration, Geifman and El-Yaniv (2017) and Jones et al. (2021) on abstention, Chung et al. (2018) on finding slices, the GPT-4 technical report, Tian et al. (2023) and ffrench-Constant et al. (2026) on the confidence of language models, and the scikit-learn documentation (1.10). All data about the course provider are invented.</p>
+
+<h3>When does the number itself matter?</h3>
+<p>The at-risk flag gives a student the score 0.72. If the 120 highest scores are called, only the order counts, and a score of 72 or 0.0072 would do as well. The number itself matters as soon as somebody reads it, adds it up or compares it with a cost: "72% risk" in the tutor's view, "we expect 380 failures this term", "call if the risk is above 0.30".</p>
+<div class="thm"><p><strong>Definition (calibration).</strong> Let $S\in[0,1]$ be the score and $Y\in\{0,1\}$ the outcome. The <strong>calibration curve</strong> is $C=c(S)=\mathbb E[Y\mid S]$, the true frequency among all cases with that score. The model is <strong>calibrated</strong> if $c(S)=S$ (with probability one).</p></div>
+<p>Note what the definition does not say. It is not about one student: nobody has a frequency. It speaks about a population, all students who get this score, so a model is calibrated <em>for</em> an intake and not in itself. And it does not say that the model is good. Giving everybody the base rate is calibrated.</p>
+<p>The chapter also calls a film list calibrated if its mix of genres matches what the user watches. That is a useful property with the same name. It concerns the composition of a list, not the truth of a probability, and nothing below applies to it.</p>
+
+<h3>The reliability diagram</h3>
+<p>Group the cases by score, and compare the average score of a group with the observed rate.</p>
+<div class="ex"><p><strong>One intake, 2,000 students, 380 failed.</strong> Within each group all students get the same score.</p>
+<table>
+<thead><tr><th>Students $n_k$</th><th>Predicted $p_k$</th><th>Failed</th><th>Observed $o_k$</th><th>95% range if $p_k$ were true</th></tr></thead>
+<tbody>
+<tr><td>800</td><td>0.04</td><td>56</td><td>0.070</td><td>0.026 to 0.054</td></tr>
+<tr><td>600</td><td>0.13</td><td>90</td><td>0.150</td><td>0.103 to 0.157</td></tr>
+<tr><td>300</td><td>0.28</td><td>84</td><td>0.280</td><td>0.229 to 0.331</td></tr>
+<tr><td>180</td><td>0.48</td><td>80</td><td>0.444</td><td>0.407 to 0.553</td></tr>
+<tr><td>120</td><td>0.72</td><td>70</td><td>0.583</td><td>0.640 to 0.800</td></tr>
+</tbody>
+</table>
+<p>The range is $p_k\pm1.96\sqrt{p_k(1-p_k)/n_k}$. The first and the last group fall outside. Low risks are too low and high risks too high: the model is <strong>overconfident</strong>, its scores are too spread out. The three groups in the middle are compatible with being right.</p></div>
+<p><strong>The picture.</strong> The first panel shows the table. The diagonal is perfect calibration. The bars show where the dots would fall by chance if the model were right, so a dot outside its bar is a finding. Without the bars, readers interpret noise. The second panel belongs to the section after next.</p>
+<!--fig asd-modeling-7-reliability-->
+
+<h3>The Brier score, taken apart</h3>
+<p>The <strong>Brier score</strong> is the mean squared distance between score and outcome, $\mathbb E(S-Y)^2$. Lower is better. It mixes two questions: do the numbers mean what they say, and do they separate the students at all? They can be taken apart exactly.</p>
+<div class="thm"><p><strong>Result 1 (decomposition).</strong> Let $\pi=\mathbb E[Y]$ and $C=\mathbb E[Y\mid S]$. Then</p>
+$$\mathbb E(S-Y)^2=\underbrace{\mathbb E(S-C)^2}_{\text{reliability}}-\underbrace{\operatorname{Var}(C)}_{\text{resolution}}+\underbrace{\pi(1-\pi)}_{\text{uncertainty}}.$$</div>
+<p><em>Proof.</em> Write $S-Y=(S-C)+(C-Y)$. The first bracket is a function of $S$, and $\mathbb E[C-Y\mid S]=0$. So the cross term $2\,\mathbb E[(S-C)(C-Y)]$ vanishes, by conditioning on $S$ first. This leaves $\mathbb E(S-C)^2+\mathbb E(C-Y)^2$. Given $S$, the outcome is a coin with probability $C$, so $\mathbb E[(C-Y)^2\mid S]=C(1-C)$. Finally</p>
+$$\mathbb E[C(1-C)]=\mathbb E[C]-\mathbb E[C^2]=\pi-\bigl(\operatorname{Var}(C)+\pi^2\bigr)=\pi(1-\pi)-\operatorname{Var}(C).\qquad\blacksquare$$
+<ul>
+<li><strong>Uncertainty</strong> belongs to the problem. It is the score of someone who always says $\pi$.</li>
+<li><strong>Resolution</strong> is the value of the information: how much the true rates differ between the scores. More is better.</li>
+<li><strong>Reliability</strong> is the price of wrong numbers. It is zero exactly for a calibrated model. (The name is unlucky, because small is good.)</li>
+</ul>
+<div class="ex"><p><strong>The intake.</strong> Weights are $0.40,0.30,0.15,0.09,0.06$ and $\pi=0.19$.</p>
+<ul>
+<li>Reliability: $0.40\cdot0.03^2+0.30\cdot0.02^2+0+0.09\cdot0.0356^2+0.06\cdot0.1367^2=0.0017$.</li>
+<li>Resolution: $0.40\cdot0.12^2+0.30\cdot0.04^2+0.15\cdot0.09^2+0.09\cdot0.254^2+0.06\cdot0.393^2=0.0226$.</li>
+<li>Uncertainty: $0.19\cdot0.81=0.1539$.</li>
+<li>Brier score: $0.0017-0.0226+0.1539=0.133$.</li>
+</ul>
+<p>Two things surprise most people. The score of a useful model is only 14% below that of the constant guess, because most of the outcome cannot be known in week 4. And two dots far from the diagonal cost only 0.0017. The Brier score is a poor alarm for bad calibration, although the risk shown for the last group is 14 points too high.</p></div>
+<p>The result also says what repair can do. Replace $S$ by $C$. The new score is calibrated, since $\mathbb E[Y\mid C]=C$, so its reliability term is zero, and its resolution is still $\operatorname{Var}(C)$. <strong>Recalibration removes the price and adds no information.</strong> If the resolution is poor, you need better inputs. Similar decompositions hold for the other proper scores, log loss among them, so the lesson is not special to squares.</p>
+<h4>If the scores inside a group differ</h4>
+<p>In practice a group is an interval, and the scores in it are not equal. Let case $i$ in group $k$ have score $\bar p_k+d_i$, where $\bar p_k$ is the group mean, so the $d_i$ sum to zero in each group. For each case $(\bar p_k+d_i-y_i)^2=(\bar p_k-y_i)^2+2d_i(\bar p_k-y_i)+d_i^2$. Summing, $\sum_id_i\bar p_k=0$ in each group, so the exact Brier score is the three grouped terms, computed with $\bar p_k$, plus</p>
+$$\frac1n\sum_id_i^2-\frac2n\sum_id_iy_i.$$
+<div class="ex"><p><strong>Smallest case.</strong> One group with scores $0.2$ and $0.4$ and outcomes $0$ and $1$. The Brier score is $(0.04+0.36)/2=0.20$. Grouped: reliability $(0.3-0.5)^2=0.04$, resolution $0$, uncertainty $0.25$, together $0.29$. The extra terms are $0.01$ and $-0.10$, and $0.29+0.01-0.10=0.20$.</p></div>
+<p>If a report shows three terms that do not add up to the Brier score, this is usually the reason and not a bug.</p>
+
+<h3>ECE: one number with two errors in it</h3>
+<p>The common summary of the diagram is the <strong>expected calibration error</strong>, the average distance from the diagonal: $\mathrm{ECE}=\sum_k\frac{n_k}n|o_k-\bar p_k|$. For the intake it is $0.40\cdot0.03+0.30\cdot0.02+0+0.09\cdot0.0356+0.06\cdot0.1367=0.029$. It has two faults, and they pull in opposite directions.</p>
+<p><strong>Too high from noise.</strong> Let the model be perfectly calibrated. The observed rate $o_k$ still differs from $p_k$ by chance, and the absolute value turns every deviation into a positive one. For a large group the deviation is roughly normal with standard deviation $\sqrt{p_k(1-p_k)/n_k}$, and the mean absolute value of a standard normal variable is about $0.80$. So</p>
+$$\mathbb E[\mathrm{ECE}]\approx0.80\sum_k\frac{n_k}n\sqrt{\frac{p_k(1-p_k)}{n_k}}.$$
+<p>For the intake this gives $0.013$. In 200,000 simulated intakes in which the five predictions were true, the ECE was $0.013$ on average and reached $0.029$ in about one of 800. So here the miscalibration is real.</p>
+<p>The second panel of the figure shows how much depends on the size of the sample. With equal bins of width 0.1, a <em>perfect</em> model has an average ECE of $0.053$ on 200 students, $0.017$ on 2,000 and $0.008$ on 10,000. With 20 bins it is $0.073$ on 200. Three habits follow. Never compare the ECE of a small group with that of a large one. State the bins. Print the value that a perfect model would get next to it: draw outcomes from the scores themselves, many times, and compute the ECE each time.</p>
+<p><strong>Too low from grouping.</strong> Take a group with scores from 0.20 to 0.30. Half of the students have score 0.21 and a true rate of 0.11, the others 0.29 and 0.39. Every single prediction is off by 0.10. The group mean is 0.25 on both sides, and the ECE is zero. Kumar, Liang and Ma prove that this is general: grouping can only hide miscalibration, never create it, if the sample is infinite. Roelofs and colleagues show by simulation that in finite samples the result can err in either direction.</p>
+<p>For squares the noise can be removed.</p>
+<div class="thm"><p><strong>Result 2 (debiased calibration error).</strong> Let all $n_k\ge2$ cases of a group have the score $p_k$ and independent outcomes with true rate $c_k$. Then $(o_k-p_k)^2-\dfrac{o_k(1-o_k)}{n_k-1}$ is an unbiased estimate of $(c_k-p_k)^2$.</p></div>
+<p><em>Proof.</em> The observed rate has mean $c_k$ and variance $c_k(1-c_k)/n_k$. So $\mathbb E(o_k-p_k)^2=(c_k-p_k)^2+c_k(1-c_k)/n_k$. Also $\mathbb E[o_k(1-o_k)]=c_k-\bigl(c_k^2+c_k(1-c_k)/n_k\bigr)=c_k(1-c_k)\frac{n_k-1}{n_k}$. Divide by $n_k-1$: the mean of the correction is exactly the unwanted term. $\blacksquare$</p>
+<p>For the intake the correction is $0.0004$, and the reliability term falls from $0.0017$ to $0.0013$. For a well calibrated model the estimate can come out negative, which is as it should be: an unbiased estimate of zero must fall on both sides.</p>
+<p>Finally, an average over all students may be the wrong question. If students above 0.30 are called, errors near 0.30 matter and errors at 0.04 do not. Look at the diagram where you decide.</p>
+
+<h3>Repairing the numbers</h3>
+<p>Keep the model, and put a function between its score and the user. It is fitted on students the model has not seen, by comparing scores and outcomes. Three functions are common. Let $z=\log\frac{s}{1-s}$ be the log-odds of the score.</p>
+<ul>
+<li><strong>Platt scaling</strong>: $\hat p=\sigma(az+b)$, a logistic regression with one input. The slope $a$ repairs over- or underconfidence, the intercept $b$ a wrong overall level.</li>
+<li><strong>Temperature scaling</strong>: $\hat p=\sigma(z/T)$, the special case $a=1/T$, $b=0$. With several classes, all logits (the inputs to the softmax) are divided by the same $T$. The most probable class stays the same, so accuracy cannot change.</li>
+<li><strong>Isotonic regression</strong>: the best non-decreasing step function, without any assumed shape.</li>
+</ul>
+<p>Use the log-odds as input and not the probability itself. With $\sigma(as+b)$ no choice of $a$ and $b$ returns the score unchanged, so a perfectly calibrated model would be made worse.</p>
+<div class="ex"><p><strong>Platt and temperature on the intake</strong> (maximum likelihood).</p>
+<table>
+<thead><tr><th>Score</th><th>Observed</th><th>Platt, $a=0.74$, $b=-0.27$</th><th>Temperature, $T=1.18$</th></tr></thead>
+<tbody>
+<tr><td>0.04</td><td>0.070</td><td>0.068</td><td>0.064</td></tr>
+<tr><td>0.13</td><td>0.150</td><td>0.158</td><td>0.167</td></tr>
+<tr><td>0.28</td><td>0.280</td><td>0.276</td><td>0.310</td></tr>
+<tr><td>0.48</td><td>0.444</td><td>0.419</td><td>0.483</td></tr>
+<tr><td>0.72</td><td>0.583</td><td>0.606</td><td>0.690</td></tr>
+</tbody>
+</table>
+<p>Temperature has no intercept. With $T\gt1$ it pulls every score toward 0.5. Most of ours lie below, so their average rises, from $0.183$ to $0.207$, past the true $0.190$. Platt's intercept prevents that. Temperature scaling was proposed for many classes, and there it does well. For one rare event take both parameters. The table is a fit to the same intake, so it shows how the maps behave and not how good they will be next term.</p></div>
+<h4>Isotonic regression by hand</h4>
+<p>Sort the cases by score and start with their outcomes. Whenever a value is larger than the one after it, replace both by their average, weighted by the number of cases, and look back. Stop when nothing decreases. With eight students and outcomes $0,1,0,0,1,0,1,1$: the pair $1,0$ becomes $\frac12,\frac12$; the next $0$ is smaller, so three students share $\frac13$; the later pair $1,0$ becomes $\frac12,\frac12$. The result is $0,\frac13,\frac13,\frac13,\frac12,\frac12,1,1$. Two things are visible. Students with different scores now tie, so a ranking can lose information. And the ends say 0 and 1, on the evidence of one and two students. That is the overfitting to fear in small samples.</p>
+<h4>Which one, with how many students?</h4>
+<p>We simulated both methods. Scores are drawn from a Beta$(0.95,4.05)$ distribution, which has mean 0.19. In the first world the distortion has Platt's shape: the true rate is $g(s)=\sigma(0.7z-0.3)$. In the second the true rate is $g(s)$ for scores below 0.3, stays flat at $g(0.3)=0.29$ for scores from 0.3 to 0.5, and is $g(s)+0.1$ above 0.5. Each map is fitted on the stated number of students, with outcomes drawn from the true rates: Platt by logistic regression on the log-odds without a penalty, isotonic with scikit-learn's <code>IsotonicRegression</code>. The table shows the mean squared distance between the repaired score and the true rate on 100,000 new students, times 10,000, averaged over 500 fits (200 for the last row).</p>
+<table>
+<thead><tr><th>Students for the fit</th><th>World 1: Platt</th><th>World 1: isotonic</th><th>World 2: Platt</th><th>World 2: isotonic</th></tr></thead>
+<tbody>
+<tr><td>no repair</td><td colspan="2">15</td><td colspan="2">26</td></tr>
+<tr><td>100</td><td>32</td><td>94</td><td>46</td><td>97</td></tr>
+<tr><td>300</td><td>11</td><td>42</td><td>23</td><td>43</td></tr>
+<tr><td>1,000</td><td>3</td><td>17</td><td>16</td><td>18</td></tr>
+<tr><td>5,000</td><td>0.6</td><td>5</td><td>13</td><td>6</td></tr>
+</tbody>
+</table>
+<p>With 100 students <em>every</em> repair made things worse than doing nothing. Isotonic regression overtook Platt only with more than 1,000 students, and only where Platt's shape was wrong. There Platt stops improving at about 13, the price of its wrong shape. The scikit-learn guide puts the point from which isotonic does as well or better at roughly 1,000 cases. Take that as a lower limit: only 19% of our students fail, and what counts is how many failures you have. For a provider with 2,000 students per intake, Platt is the default.</p>
+<h4>Four conditions</h4>
+<ul>
+<li><strong>Unseen data.</strong> On its own training data a flexible model looks too good, and the map would learn the wrong correction. Use a separate part, or predictions from cross-validation.</li>
+<li><strong>Later data.</strong> Fit on one intake, test on the next. A change of the base rate between them breaks calibration even if nothing else moved; <a href="#/m/asd-deploy-monitor/learn/6">drift</a> derives the correction.</li>
+<li><strong>Untreated outcomes.</strong> If tutors called the high scores and the calls helped, the observed rate at the top is too low, and the model <em>looks</em> overconfident. Repairing that would teach it to hide the students who need help. See <a href="#/m/asd-deploy-monitor/learn/9">measuring quality in production</a>. Our table can be read as overconfidence only because this intake was scored silently and nobody was called.</li>
+<li><strong>Repair last.</strong> Averaging calibrated models does not give a calibrated model, and neither does resampling a rare class; <a href="#/m/asd-data/learn/4">class imbalance</a> has the correction for the second. Apply the map after all such steps.</li>
+</ul>
+
+<h3>Which models need it?</h3>
+<p>The chapter says that logistic regression is well calibrated because it minimizes log loss. The exact statement is weaker. With an intercept and no penalty, the fitting condition for the intercept is $\sum_i(y_i-\hat p_i)=0$: on the training data the average prediction equals the base rate. If the true relation is not of the logistic form, single regions can still be wrong. Boosted trees also minimize log loss and lose calibration as they overfit.</p>
+<p>For neural networks the literature has turned once already. Guo and colleagues (2017) found that the networks of their time were overconfident, with an ECE of typically 4% to 10%, and that temperature scaling repaired most of it. Minderer and colleagues (2021) examined newer image models and found the most recent ones among the best calibrated. So neither "deep networks are overconfident" nor its opposite is a law. Measure your model.</p>
+<h4>Language models</h4>
+<p>There are two numbers one can get. The first is the probability that the model gives to its answer, where the service returns it. In OpenAI's report the ECE of GPT-4 on multiple-choice questions was $0.007$ before post-training and $0.074$ after it. The step that makes a model helpful had damaged its probabilities.</p>
+<p>The second is a confidence that the model states in words or as a number when asked. Tian and colleagues (2023) found this often better calibrated than the internal probabilities, for the chat models of that year. In July 2026 ffrench-Constant and colleagues asked 15 leading models for a confidence on 200 multiple-choice questions, some of which cannot be answered. The best had a Brier score of $0.10$. The score of someone who guesses and says so was $0.19$. Several models did worse than that, one with $0.37$, and the most accurate model was not the best calibrated. The set is small, and part of it is built to tempt models into false certainty.</p>
+<p>For the study assistant this gives a rule. "I am 95% sure" is a score like any other. It has no meaning until you have compared it with tutors' verdicts on your own questions, and it has to be compared again when the model or the prompt changes.</p>
+
+<h3>From a probability to a decision not to answer</h3>
+<p>Calibration describes groups. The chapter's section on confidence asks about the single case: should this prediction be shown at all? The alternatives are to refer it to a person, ask for more information, or say nothing.</p>
+<div class="thm"><p><strong>Result 3 (when to refer).</strong> A wrong answer costs 1, a right one 0, and a referral $\lambda\in(0,1)$, whatever the truth. Let $q=P(\text{right}\mid s)$, where $s$ is what the system knows about the case. The expected cost is smallest if the system answers when $q\ge1-\lambda$ and refers otherwise.</p></div>
+<p><em>Proof.</em> Given $s$, answering costs $1-q$ and referring costs $\lambda$. Answering is no worse exactly if $1-q\le\lambda$. Choosing the smaller for each $s$ minimizes the average. $\blacksquare$</p>
+<p>The rule is due to Chow (1970). Its weak point is $q$: it has to be the true frequency, not the stated one.</p>
+<div class="ex"><p><strong>The assistant refers to a tutor.</strong> Tutors checked 1,000 answers for which the assistant had stated its confidence. A referral costs a quarter of a wrong answer, $\lambda=0.25$, so the limit is $0.75$.</p>
+<table>
+<thead><tr><th>Stated</th><th>Answers</th><th>Right</th><th>Observed</th></tr></thead>
+<tbody>
+<tr><td>about 0.97</td><td>500</td><td>460</td><td>0.92</td></tr>
+<tr><td>about 0.90</td><td>250</td><td>205</td><td>0.82</td></tr>
+<tr><td>about 0.78</td><td>150</td><td>99</td><td>0.66</td></tr>
+<tr><td>about 0.55</td><td>100</td><td>41</td><td>0.41</td></tr>
+</tbody>
+</table>
+<ul>
+<li>Answer everything: 195 wrong, cost $195$.</li>
+<li>Trust the stated number: the first three groups are answered. 136 wrong and 100 referred, cost $136+25=161$.</li>
+<li>Use the observed rates: the first two groups are answered. 85 wrong and 250 referred, cost $85+62.5=147.5$.</li>
+</ul>
+<p>The last rule answers 75% of the questions (its <strong>coverage</strong>) and is wrong on $85/750=11\%$ of them.</p></div>
+<p>Choose the threshold on one sample and report the error on another. If a promise is needed, "at most so many wrong among the answered", use an upper confidence limit. For 85 wrong out of 750 at a threshold fixed in advance, the one-sided 95% limit is 13.4%. Geifman and El-Yaniv give a procedure that also pays for searching among thresholds. For a guarantee per prediction, in the form of a set that contains the truth, see <a href="#/m/hds-conf/learn/0">conformal prediction</a>.</p>
+<h4>A 50% that is known, and a 50% that is not</h4>
+<p>Two students have a risk of 0.50. For the first, the model has six weeks of ordinary data, and half of all such students fail. For the second it has one login. Both may be perfectly calibrated. But for the second, a five-minute conversation would move the number a lot, and for the first it would not. A probability does not carry this difference. Show how much data stands behind it, for example "based on 1 of 6 usual signals", and treat "too little data" as its own outcome with its own action: ask, instead of flag. When the student sees the number, a coarse band is more honest than "82%".</p>
+<h4>Abstention can be unfair</h4>
+<p>Average accuracy rises when the least certain cases are left out. It need not rise for everybody. Jones and colleagues examined five data sets and found that abstention often widened existing gaps between groups, and on one data set the accuracy of the worst group <em>fell</em> as more cases were refused: there the model was wrong with confidence. So report coverage and accuracy for each group. That leads to slices.</p>
+
+<h3>Slices: the average is a mixture</h3>
+<p>A <strong>slice</strong> is a part of the data given by a condition: evening students, questions with a table, phones. If $w_g$ is the share of slice $g$, the total accuracy is $\sum_gw_ga_g$. A slice of 5% can fail completely and cost the average 5 points. Two questions follow, and they are different. Is the model worse somewhere than it should be? And is it bad where it matters most, even if it is equally good everywhere?</p>
+<div class="ex"><p><strong>Calibrated on average, wrong for both halves.</strong> Take the 300 students with score 0.28, the row that looked perfect. Of these, 210 study by day and 90 in the evening.</p>
+<ul>
+<li>Day: expected $58.8$ failures, observed 46. The standard deviation is $\sqrt{210\cdot0.28\cdot0.72}=6.5$, so $z=-2.0$.</li>
+<li>Evening: expected $25.2$, observed 38, standard deviation $4.3$, $z=3.0$.</li>
+</ul>
+<p>A tutor who reads "28%" overrates the risk of a day student, whose rate is 22%, and underrates that of an evening student, 42%. The errors cancel in the total. The remedy is a missing input or a separate intercept for evening students. <a href="#/m/asd-infra-people/learn/6">Fairness</a> explains why calibration within groups is the first criterion for an offer of help, and what it rules out.</p></div>
+<h4>Where do slices come from?</h4>
+<p>The chapter names three sources. <strong>Knowledge</strong>: ask tutors which students are different. <strong>Reading errors</strong>: go through 50 wrong cases and name what they share. This is the most productive hour in the list. <strong>Search</strong>: let a program go through combinations of features. Slice Finder, by Chung and colleagues, looks for slices with few conditions, enough cases, a large enough effect and statistical significance, and it controls false discoveries while it searches.</p>
+<p>All three find only slices that the data can express. In medical images Oakden-Rayner and colleagues call the opposite case hidden stratification: the group that fails has no column. For the assistant it could be questions that arrive as a photo of handwriting. If nobody records it, no table will show it, and only reading will.</p>
+<h4>The worst slice is always bad</h4>
+<p>Suppose the assistant is right on 80% of the questions in every topic, and you check 50 questions in each of 40 topics. The standard error for one topic is $0.057$. In a simulation of exactly this case the worst topic showed 67% on average. A meeting about topic 23 follows, a prompt is changed, the next check shows about 80%, and the change gets the credit.</p>
+<p>So handle the two kinds of slices differently.</p>
+<ul>
+<li><strong>Named in advance</strong> (five to ten that matter): report each with its interval and test with a correction for their number. In the box, $z=3.0$ has a two-sided p-value of $0.0027$. With 12 slices, Bonferroni gives $0.03$ for the evening students, which holds. The day students' $0.049$ becomes $0.59$ and proves nothing alone.</li>
+<li><strong>Found by searching</strong>: a hypothesis. Collect fresh cases for this slice and test again. The estimate that made you notice it is too extreme; <a href="#/m/hds-eb/learn/1">selection bias</a> shows by how much.</li>
+<li><strong>Too small to judge</strong>: read the cases. No statistics will help with 12 students.</li>
+</ul>
+
+<h3>Simpson's paradox, and how abstention brings it back</h3>
+<p>One system can be better in every slice and worse in total. For two models scored on the <em>same</em> cases this is impossible: both totals use the same shares $w_g$, and larger terms give a larger sum. It needs different shares. The chapter shows a medical example, in which two treatments were given to different mixes of patients. In model development there are two common ways to get there: each version was measured on its own term, or a version may decline to answer. The second is new with language models, and it happens on one and the same test set.</p>
+<div class="ex"><p><strong>Two versions of the assistant, 1,000 test questions.</strong> 600 are easy and 400 hard. The new version may refer a question to a tutor.</p>
+<table>
+<thead><tr><th></th><th>Easy: right / answered</th><th>Hard: right / answered</th><th>All: right / answered</th></tr></thead>
+<tbody>
+<tr><td>Old</td><td>552 / 600 = 92%</td><td>280 / 400 = 70%</td><td>832 / 1,000 = 83.2%</td></tr>
+<tr><td>New</td><td>513 / 570 = 90%</td><td>99 / 150 = 66%</td><td>612 / 720 = 85.0%</td></tr>
+</tbody>
+</table>
+<p>The new version is less accurate on easy <em>and</em> on hard questions, and more accurate "overall". It has answered fewer hard ones. With the mix of all questions its accuracy is $0.6\cdot0.90+0.4\cdot0.66=80.4\%$.</p></div>
+
+<h3>Design exercise: which version ships, and what does the report look like?</h3>
+<p>The product team shows "85.0% against 83.2%" and asks for the release. Three steps.</p>
+<p><strong>1. Count all questions.</strong> Do not divide by the answered ones. The old version gives 832 right and 168 wrong. The new one gives 612 right, 108 wrong and 280 referred. It avoids 60 wrong answers and gives up 220 right ones.</p>
+<p><strong>2. Put values on the three outcomes.</strong> A right answer is worth 1, a wrong one $-c$, and a referral $v$: the tutor answers correctly, but tomorrow and at a cost. The new version is better if</p>
+$$612-108c+280v\gt832-168c\quad\Longleftrightarrow\quad60c\gt220-280v.$$
+<p>If a referral is worth half a right answer, $v=0.5$, this needs $c\gt1.33$. If a referral is worth nothing, it needs $c\gt3.67$. So the answer depends on the students. Before an exam a wrong formula is expensive, and the new version can win although it is the weaker model.</p>
+<p><strong>3. Ask for the missing candidate.</strong> The old version is better in both slices, and nobody has let <em>it</em> refer. Give the old version a threshold, choose it so that it also answers 720 questions, and compare. Two systems with different coverage are two points on two curves, and a single pair does not show which curve is higher. It is quite possible that the best product is the old model with the new right to refer. Compare also on the questions that both answered, but do not decide on that: the new version chose them.</p>
+<p>The report then has a fixed form.</p>
+<table>
+<thead><tr><th>Slice (named in advance)</th><th>Questions</th><th>Answered</th><th>Right</th><th>Wrong</th><th>Referred</th><th>Wrong, all versions at the same coverage</th></tr></thead>
+<tbody>
+<tr><td>Easy</td><td>600</td><td>570</td><td>513</td><td>57</td><td>30</td><td>to be measured</td></tr>
+<tr><td>Hard</td><td>400</td><td>150</td><td>99</td><td>51</td><td>250</td><td>to be measured</td></tr>
+<tr><td>Second language</td><td colspan="6">same columns, with intervals; these questions are also counted above</td></tr>
+<tr><td>Week before an exam</td><td colspan="6">same columns; tutors' capacity for the referrals checked</td></tr>
+</tbody>
+</table>
+<p>The table shows something else that the 85% hid. The new version refers $250/400=63\%$ of the hard questions. Hard questions are why students come to it. And 280 referrals per 1,000 questions have to fit into the tutors' week.</p>
+
+<h3>For the design document</h3>
+<p>Add a section "What the numbers mean": which outputs are read as probabilities, how they were calibrated and for whom, when the system stays silent, and which slices are reported. A filled-in example:</p>
+<blockquote><p><strong>At-risk flag.</strong> The tutor view shows the risk of failing without a call, in four bands. Calibration: Platt map on log-odds, fitted on the silent intake of 2,000 (380 failures), tested on the next intake before it is shown. Reported: reliability table with chance ranges, Brier score with its three terms, ECE next to the ECE a perfect model would have (0.013 for these groups). Checked separately for day, evening and part-time students, first course and repeaters. Known fault: evening students at 28% fail at 42%; until this is repaired they are shown one band higher. Students with fewer than three usual signals get "too little data", and a short check-in message instead of a risk.</p>
+<p><strong>Assistant.</strong> Stated confidence is never shown. It is mapped to an observed rate with 1,000 answers checked by tutors, and below 0.75 the question goes to a tutor. The map is fitted again at each change of model or prompt. Versions are compared on all questions, with referrals counted, per slice.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>A ranking needs no calibration. A number that is shown, added up or compared with a cost does. Calibration holds for a population, and it does not mean skill.</li>
+<li>Brier score = reliability − resolution + uncertainty. Recalibration removes the first term and cannot improve the second.</li>
+<li>ECE is above zero for a perfect model, more so with few cases and many bins, and it hides errors that cancel within a bin. Print the value of a perfect model next to it.</li>
+<li>Platt has two parameters and is the default for a few thousand cases. Temperature cannot correct the level. Isotonic is flexible and needs many cases. With too few, any repair does harm.</li>
+<li>Fit the map on unseen, later, untreated data, and test it on the next intake.</li>
+<li>A language model's stated confidence is a raw score. Map it to tutors' verdicts on your own questions.</li>
+<li>Refer when the true chance of being right is below $1-\lambda$. Report coverage with accuracy, for each group.</li>
+<li>A model can be calibrated in total and wrong in every slice. Name slices in advance, correct for their number, and confirm the ones you found by searching.</li>
+<li>Better in every slice and worse in total needs different mixes. Abstention creates them. Count right, wrong and referred over all questions.</li>
+</ul>
