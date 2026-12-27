@@ -15,7 +15,7 @@ A personal, zero-build study site for quantitative finance, ML and systems. Each
 - **My Materials**: your own papers and lecture notes get the same treatment through `/study-material` in Claude Code. Materials stay on your computer.
 - **Mixed review**: flashcards, deep questions and misconceptions from every module, interleaved.
 
-Progress lives in your browser's localStorage. Use **Progress → Export JSON** to back it up or move it to another device.
+Progress lives in your browser's localStorage and syncs between your devices through the helper (see *Progress sync*). Use **Progress → Export JSON** for a copy of your own.
 
 ## Run locally
 Double-click `index.html`. No server or build step is needed: content is loaded with plain `<script>` tags, so `file://` works. KaTeX and the fonts come from a CDN.
@@ -66,7 +66,8 @@ run `node tools/make-precache.mjs`. Bump `VERSION` in `sw.js` only to force ever
 
 ## Ask Claude (questions answered by Claude Code on this computer)
 
-The **Ask Claude** button on every page sends your question, with the lesson you have open and any text you selected,
+The **Ask Claude** button on every page sends your question, with the lesson you have open and any text you selected
+(selecting text in a page shows an **Ask Claude about this** button beside it; formulas are sent as LaTeX),
 to a small helper on this computer. The helper starts Claude Code in this folder with read-only tools and streams the
 answer back into the page.
 
@@ -108,6 +109,23 @@ Edit `local/roadmap/source.mjs`, then run `node local/roadmap/build.mjs` to refr
 The helper serves it at `/api/roadmap` with the same permission as notes (the site on this computer, or
 the helper key), and syncs progress at `/api/roadmap/state` (stored next to the helper key, last writer
 wins per task and per week). Each device caches the content after the first load, so it opens offline.
+
+Each task links straight to what to read: the lists are in `local/roadmap/read.mjs` (task → lessons, note or book sections),
+checked by the build. A task shows its next lesson that is not ticked yet; proof tasks list the sections per theorem.
+
+## Progress sync
+
+`js/store.js` keeps lessons, cards, answers, predictions and the rest in the browser and syncs them with
+`/api/study/state` of the helper (file `study-state.json` next to the helper key, a copy per day for 14 days). Each entry carries
+the time it last changed; the newest change wins, a removal included, and prediction lists of two devices are joined. It
+syncs when the app opens, 1.5 s after a change, when the app comes back to the screen, and every 2 minutes. Offline changes wait on the
+device; the Progress page says whether anything waits. "Reset all progress" clears every synced device.
+
+## Figures in the lessons
+
+Drawings are made by scripts in `tools/figs/` (one per module, library `figlib.py`), saved in `content/figs/`, and put where a
+lesson has `<!--fig name-->` when `tools/pack-readings.mjs` runs. They are computed from the mathematics, never copied from a book.
+`python tools/figs/check.py <subject> <prefix> <folder>` renders contact sheets. Rules: `tools/figs/BRIEF.md`.
 
 ## Daily notice ("Hôm nay")
 

@@ -78,7 +78,22 @@
     if (/^#\/[^\s<>"]*$/.test(u)) return u;
     return /^[\w\-./]+\.html(#[\w\-.]*)?$/.test(u) && !u.includes("..") ? u : "";
   }
+  /* Reading list of a task (content READ, built from local/roadmap/read.mjs): groups of lessons and sections with
+     their titles. "Học" opens the first lesson not ticked as done yet, so it moves on as the course is studied. */
+  const readOf = id => (C.READ && C.READ[id]) || [];
+  const lessonDone = x => !!(x.id && window.LAB_READ && window.LAB_READ(x.id));
+  const nextOf = id => { const a = readOf(id).flatMap(g => g.r); return a.find(x => !lessonDone(x)) || a[0] || null; };
+  function readHtml(id) {
+    const G = readOf(id), a = G.flatMap(g => g.r).filter(x => inApp(x.h)); if (!a.length) return "";
+    const it = x => `<a href="${esc(inApp(x.h))}"${x.h.startsWith("#") ? " data-go" : ' target="_blank" rel="noopener"'}>${lessonDone(x) ? "✓ " : ""}${esc(x.l)}</a>`;
+    const rows = G.map(g => `<div class="rd-g">${g.g ? `<b>${esc(g.g)}</b>` : ""}${g.r.filter(x => inApp(x.h)).map(it).join("")}</div>`).join("");
+    if (a.length <= 4 && !G.some(g => g.k)) return `<div class="rd">${rows}</div>`;
+    const les = a.filter(x => x.id), nx = nextOf(id), dn = les.filter(lessonDone).length, course = les.length === a.length && !G.some(g => g.k);
+    if (!course) return `<details class="rd"${a.length <= 12 ? " open" : ""}><summary>Đọc đúng chỗ (${a.length} mục)</summary>${rows}</details>`;
+    return `<div class="rd"><div class="rd-n">${dn === les.length ? `Đã học hết ${dn} bài` : `Bài kế tiếp: ${it(nx)}`}</div><details><summary>Tất cả bài (đã học ${dn}/${les.length})</summary>${rows}</details></div>`;
+  }
   function studyOf(id, u) {
+    const r = nextOf(id); if (r && inApp(r.h)) return inApp(r.h);
     const s = C.STUDY && C.STUDY[id]; if (s && inApp(s)) return inApp(s);
     const a = inApp(u); if (a) return a;
     const m = ((C.MAT && C.MAT[id]) || []).find(x => x.k === "app" || x.k === "page");
@@ -96,7 +111,7 @@
     const L = laneOf(t), s = L ? perPh(L.s, L.sp, t.ph) : 0;
     return `~${fmtH(e.h)} giờ` + (s ? ` · khoảng ${Math.max(1, Math.round(e.h / s))} buổi` : "");
   }
-  const taskLi = (t, sub) => `<li class="rm-task${t.c === "gate" ? " gate" : ""}${isDone(t.id) ? " done" : ""}"><input type="checkbox" id="rmt-${t.id}" data-t="${t.id}"${isDone(t.id) ? " checked" : ""}><div class="rm-tx"><label for="rmt-${t.id}"><span>${esc(t.t)}</span>${t.n ? `<span class="n">${esc(t.n)}</span>` : ""}${hoursTxt(t) ? `<span class="n rm-hrs">${hoursTxt(t)}</span>` : ""}</label>${sub || ""}</div>${t.s ? `<a class="rm-do" href="${esc(t.s)}" title="Mở phần cần học trong app">Học ▶</a>` : ""}<a class="rm-do" href="#/roadmap/do/${esc(t.id)}" title="Mở bàn làm việc: tài liệu, ghi chép, Claude, Python">Làm ▶</a>${t.u && !inApp(t.u) ? link(t.u, "Mở ↗") : ""}</li>`;
+  const taskLi = (t, sub) => `<li class="rm-task${t.c === "gate" ? " gate" : ""}${isDone(t.id) ? " done" : ""}"><input type="checkbox" id="rmt-${t.id}" data-t="${t.id}"${isDone(t.id) ? " checked" : ""}><div class="rm-tx"><label for="rmt-${t.id}"><span>${esc(t.t)}</span>${t.n ? `<span class="n">${esc(t.n)}</span>` : ""}${hoursTxt(t) ? `<span class="n rm-hrs">${hoursTxt(t)}</span>` : ""}</label>${readHtml(t.id)}${sub || ""}</div>${t.s ? `<a class="rm-do" href="${esc(t.s)}" title="Mở phần cần học trong app">Học ▶</a>` : ""}<a class="rm-do" href="#/roadmap/do/${esc(t.id)}" title="Mở bàn làm việc: tài liệu, ghi chép, Claude, Python">Làm ▶</a>${t.u && !inApp(t.u) ? link(t.u, "Mở ↗") : ""}</li>`;
   const pbar = p => `<div class="bar-track"><span style="width:${Math.round(p * 100)}%"></span></div>`;
 
   function header() {
@@ -325,7 +340,7 @@
     $("#rmRetry").addEventListener("click", () => view(main, tab));
   }
   const prep = () => {
-    const mk = ph => t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", d: (C.LEAD && C.LEAD[t[0]]) || null, ph, s: studyOf(t[0], t[3] || "") });
+    const mk = ph => t => ({ id: t[0], c: t[1], t: t[2], u: t[3] || "", n: t[4] || "", d: (C.LEAD && C.LEAD[t[0]]) || null, ph, get s() { return studyOf(t[0], t[3] || ""); } });
     ALL = C.PHASES.flatMap(p => p.tasks.map(mk(p.k))).concat(((C.TV && C.TV.tasks) || []).map(mk("tv")));   // ph "tv": the Trustville lane, outside the phases
   };
   // #/roadmap/do/<id>: the workspace of one task (js/work.js), where the material is read and the work is done inside the app.
@@ -367,7 +382,7 @@
     } catch (e) { err = e.message === "401" ? "Helper từ chối key." : "Không kết nối được helper."; }
     if (!C) return { ok: false, err: err || "Chưa có lộ trình trên thiết bị này." };
     prep(); const P = plan();
-    return { ok: true, offline: !!err, slot: P.s, phase: P.p.name, week: P.week, started: P.started, note: P.note, tasks: P.tasks.map(t => ({ id: t.id, t: t.t, u: t.u, s: t.s, gate: t.c === "gate", done: isDone(t.id), from: fromNote(P, t.id) })), kind: P.kind, target: P.target, math: P.math,
+    return { ok: true, offline: !!err, slot: P.s, phase: P.p.name, week: P.week, started: P.started, note: P.note, tasks: P.tasks.map(t => ({ id: t.id, t: t.t, u: t.u, s: t.s, r: readHtml(t.id), gate: t.c === "gate", done: isDone(t.id), from: fromNote(P, t.id) })), kind: P.kind, target: P.target, math: P.math,
       left: P.tasks.length + (P.s.c.length ? P.extra.length : 0), moved: P.upcoming.length, hToday: P.lg ? P.lg.h[P.i] || 0 : 0, hWeek: sumH(P.lg) };
   }
   function tick(id, v) { S.done[id] = { v: !!v, t: now() }; changed(); }

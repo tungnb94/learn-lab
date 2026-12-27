@@ -109,7 +109,7 @@
     if (!T.msgs.length && disc && disc.kind === "idea") log.innerHTML = `<p class="ask-empty"><b>Thinking an idea through.</b> Claude sees this idea card and will mostly ask questions: what exactly the claim is, why it might be true, what data could test it, what would kill it, and the smallest next step. Start by saying in a sentence or two why the idea caught your attention.</p>`;
     else if (!T.msgs.length && disc && disc.kind === "task") log.innerHTML = `<p class="ask-empty"><b>Học kèm việc này.</b> Claude biết bạn đang làm việc nào và đọc được tài liệu đang mở (nếu là PDF trên máy bạn). Hỏi thẳng chỗ chưa hiểu, bôi đen một đoạn rồi hỏi, nhờ lên kế hoạch cho buổi học, hoặc gõ “kiểm tra tôi” khi học xong một phần.</p>`;
     else if (!T.msgs.length && disc) log.innerHTML = `<p class="ask-empty"><b>Socratic mode.</b> Claude has the case file, answer key included, but will only ask questions and will not reveal anything you have not unlocked in the app. Start with your view in two or three sentences: what is happening, and what you would do.</p>`;
-    else if (!T.msgs.length) log.innerHTML = `<p class="ask-empty">Ask anything about what you are reading. Claude Code on this computer reads the lesson files and answers here. Select text on the page first to ask about that passage.</p>`;
+    else if (!T.msgs.length) log.innerHTML = `<p class="ask-empty">Ask anything about what you are reading. Claude Code on this computer reads the lesson files and answers here. Select text on the page and press <b>Ask Claude about this</b> to ask about that passage.</p>`;
     T.msgs.forEach(m => log.appendChild(bubble(m)));
     log.scrollTop = log.scrollHeight;
     drawMeta();
@@ -213,12 +213,12 @@
     g.addEventListener("pointerup", endR); g.addEventListener("pointercancel", endR);
     window.addEventListener("resize", () => { if (!p.hidden) restorePos(); });
   }
-  const promptText = (q, c) => [c.course && `Course: ${c.course}`, c.module && `Module: ${c.module}`, c.item && `Lesson: ${c.item}`, selection && `Passage:\n"""\n${selection}\n"""`, `Question: ${q}`].filter(Boolean).join("\n");
+  const promptText = (q, c, sel) => [c.course && `Course: ${c.course}`, c.module && `Module: ${c.module}`, c.item && `Lesson: ${c.item}`, sel && `Passage:\n"""\n${sel}\n"""`, `Question: ${q}`].filter(Boolean).join("\n");
 
   // preset: a ready-made prompt from a page button (sent as is); label: the short line shown in its place in the log
   async function send(preset, label) {
     const input = $("#askIn"), q = String(preset || input.value).trim(); if (!q || busy) return;
-    const c = ctx(), sel = selection;
+    const c = ctx(), sel = selection; selection = "";   // the passage goes with this question; one picked while the answer streams is for the next
     showHist = false; if (!T) loadScope();
     const conv = T, qid = rid();
     conv.msgs.push({ id: qid, role: "q", text: preset ? (label || q) : q, item: c.item || "", t: Date.now() }); if (!preset) input.value = ""; saveLocal(conv); draw();
@@ -247,11 +247,62 @@
       if (e.name === "AbortError") failed = "Stopped.";
       else if (e instanceof TypeError) failed = "offline"; else failed = e.message;
     }
-    clearTimeout(timer); busy = null; $("#askSend").textContent = disc ? "Reply" : "Ask"; selection = "";
+    clearTimeout(timer); busy = null; $("#askSend").textContent = disc ? "Reply" : "Ask"; if (failed && !text && !selection && T === conv) selection = sel;
     if (text) conv.msgs.push({ id: qid + "a", role: "a", text, model: by || undefined, t: Date.now() });
-    if (failed === "offline") conv.msgs.push({ role: "err", text: `<p><b>The helper could not be reached${H.url === LOCAL ? " on this device" : " at " + esc(H.url)}.</b> On your computer, double-click <code>ask-claude.cmd</code> in the <code>learn-lab</code> folder, leave its window open, then ask again. If the browser asks whether this site may reach devices on your local network, choose Allow.</p><p>On a phone: turn Tailscale on, then set <b>Helper address</b> below to the address printed in the helper window.</p><button class="btn small" type="button" data-copy="${esc(promptText(q, c))}">Copy the question with its lesson context</button>` });
+    if (failed === "offline") conv.msgs.push({ role: "err", text: `<p><b>The helper could not be reached${H.url === LOCAL ? " on this device" : " at " + esc(H.url)}.</b> On your computer, double-click <code>ask-claude.cmd</code> in the <code>learn-lab</code> folder, leave its window open, then ask again. If the browser asks whether this site may reach devices on your local network, choose Allow.</p><p>On a phone: turn Tailscale on, then set <b>Helper address</b> below to the address printed in the helper window.</p><button class="btn small" type="button" data-copy="${esc(promptText(q, c, sel))}">Copy the question with its lesson context</button>` });
     else if (failed && !(failed === "cancelled")) conv.msgs.push({ role: "err", text: `<p>${esc(failed)}</p>` });
     saveLocal(conv); draw();
+  }
+
+  /* ---- the passage selected on the page ---- */
+  // As text for Claude: formulas as LaTeX (the page holds each one twice, as MathML and as drawn text), drawings as their description.
+  function passage() {
+    const s = window.getSelection && window.getSelection(); if (!s || !s.rangeCount || s.isCollapsed) return "";
+    const r = s.getRangeAt(0).cloneRange(), kx = n => { const e = n.nodeType === 1 ? n : n.parentElement; return e && (e.closest(".katex-display") || e.closest(".katex")); };
+    const a = kx(r.startContainer), z = kx(r.endContainer);   // half a formula selected: take all of it
+    if (a) r.setStartBefore(a); if (z) r.setEndAfter(z);
+    const d = document.createElement("div"); d.appendChild(r.cloneContents());
+    d.querySelectorAll(".katex").forEach(k => { const t = k.querySelector("annotation"); if (!t) return; const w = k.closest(".katex-display"), b = w ? "$$" : "$"; (w || k).replaceWith(b + t.textContent.trim() + b); });
+    d.querySelectorAll("svg").forEach(g => g.replaceWith(g.getAttribute("aria-label") ? `[Figure: ${g.getAttribute("aria-label")}]\n` : ""));
+    d.querySelectorAll("script,style,button,select,textarea").forEach(x => x.remove());
+    d.querySelectorAll("p,li,h1,h2,h3,h4,tr,pre,div,br").forEach(x => x.after("\n")); d.querySelectorAll("td,th").forEach(x => x.after(" "));
+    return cut(d.textContent.replace(/[ \t\u00a0]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{2,}/g, "\n").trim(), 3990);
+  }
+  // A small button beside the selected text: it puts the passage in the panel and waits for the question.
+  function makeTip() {
+    const b = document.createElement("button"); b.type = "button"; b.id = "askTip"; b.className = "ask-tip"; b.hidden = true; b.textContent = "Ask Claude about this";
+    document.body.appendChild(b);
+    let text = "", timer = null, down = false, on = false;   // on: a passage is selected, even if it is scrolled out of view
+    const inPage = n => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!e && !!e.closest("main") && !e.closest("input,textarea,select,button,[contenteditable='true'],dialog"); };
+    const hide = () => { b.hidden = true; on = false; };
+    function place() {
+      const s = window.getSelection(); if (!s.rangeCount) return hide();
+      const R = [...s.getRangeAt(0).getClientRects()].filter(r => r.width > 1 && r.height > 1); if (!R.length) return hide();
+      const top = Math.min(...R.map(r => r.top)), last = R.reduce((p, r) => r.bottom > p.bottom || (r.bottom === p.bottom && r.right > p.right) ? r : p);
+      b.hidden = false; const w = b.offsetWidth, h = b.offsetHeight, H_ = window.innerHeight;
+      if (last.bottom < 0 || top > H_) { b.hidden = true; return; }
+      const touch = window.matchMedia("(pointer: coarse)").matches;   // phones put their own menu above the text and handles under it
+      let y = last.bottom + (touch ? 30 : 8); if (y + h > H_ - 8) y = top - h - (touch ? 56 : 8); if (y < 8) y = H_ - h - (touch ? 84 : 16);
+      b.style.top = y + "px"; b.style.left = Math.max(8, Math.min(last.right - w / 2, document.documentElement.clientWidth - w - 8)) + "px";
+    }
+    function check() {
+      if (down) return;
+      const s = window.getSelection(); if (!s || s.isCollapsed || !s.rangeCount || !inPage(s.anchorNode) || !inPage(s.focusNode)) return hide();
+      text = passage(); if (text.length > 3) { on = true; place(); } else hide();
+    }
+    const soon = ms => { clearTimeout(timer); timer = setTimeout(check, ms); };
+    document.addEventListener("selectionchange", () => soon(250));   // the delay also lets a tap on the button through when the phone drops the selection first
+    document.addEventListener("pointerdown", e => { if (e.target === b) return; if (e.pointerType === "mouse") down = true; hide(); }, true);
+    ["pointerup", "pointercancel"].forEach(t => document.addEventListener(t, e => { if (e.target === b) return; down = false; soon(60); }, true));
+    window.addEventListener("scroll", () => { if (on) place(); }, { passive: true, capture: true });
+    window.addEventListener("resize", () => { if (on) place(); });
+    window.addEventListener("hashchange", hide);
+    b.addEventListener("pointerdown", e => e.preventDefault());   // keep the selection
+    b.addEventListener("click", () => {
+      const picked = text, wk = $("#wkAsk"); clearTimeout(timer); hide();
+      if (wk && !disc) wk.click();   // on a roadmap task: the study coach that knows the task
+      selection = picked; showHist = false; if ($("#askPanel").hidden) open(true); else { draw(); $("#askIn").focus(); }
+    });
   }
 
   function boot() {
@@ -269,7 +320,8 @@
         </form>
         <div class="ask-grip" title="Drag to resize" aria-hidden="true"></div>
       </aside>`);
-    const grab = () => { const s = String(window.getSelection ? window.getSelection() : "").trim(); if (s && s.length > 3) selection = s.slice(0, 4000); };
+    const grab = () => { const s = passage(); if (s.length > 3) selection = s; };
+    makeTip();
     makeMovable(); migrate();
     $("#askBtn").addEventListener("pointerdown", grab);
     $("#askBtn").addEventListener("click", () => open($("#askPanel").hidden));

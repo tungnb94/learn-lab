@@ -98,6 +98,7 @@
     Object.entries(st.mis).forEach(([id, m]) => { if (Store.isScheduledDue("M:" + id)) out.push({ kind: "mis", id, m }); });
     return out;
   }
+  window.LAB_READ = id => !!Store.load().lessons[id];   // is this lesson ticked as done? (reading lists of the roadmap tasks)
   window.LAB_DUE = () => dueItems().length;   // read by the daily notice (js/today.js)
   function updateDue() { const n = dueItems().length, el = $("#dueCount"); if (el) { el.hidden = !n; el.textContent = n; } }
 
@@ -940,7 +941,7 @@
         ${modsOf(s).map(m => { const p = unitProgress(m); return `<tr><td><a href="#/m/${m.id}/learn">${esc(m.title)}</a></td><td>${p.lr}/${p.L}</td><td>${p.ps}/${p.PR}</td><td>${p.qs}/${p.Q}</td><td>${p.cm}/${p.C}</td><td>${p.pd}/${p.P}</td><td>${pct(p.total)}%</td></tr>`; }).join("")}
       </tbody></table></div>`).join("")}
       <h2 class="section-h">Backup</h2>
-      <div class="card backup"><p>Everything you write — answers, explanations, hypotheses — lives in this browser. Export regularly; import on another device.</p>
+      <div class="card backup"><p id="syncMsg">${esc(syncText())}</p><p>Lessons ticked, answers, cards and hypotheses are kept in this browser and synced between your devices through the helper on your computer. Export a copy now and then; importing keeps what is not in the file.</p>
         <div class="row"><button class="btn primary" id="exp" type="button">Export JSON</button>
         <label class="btn">Import JSON<input type="file" id="imp" accept="application/json,.json" hidden></label>
         <button class="btn bad" id="rst" type="button">Reset all progress</button></div><p class="meta" id="bkMsg" aria-live="polite"></p></div>`;
@@ -950,8 +951,25 @@
       r.onload = () => { try { Store.importJSON(r.result); $("#bkMsg").textContent = "Imported."; updateDue(); setTimeout(viewProgress, 400); } catch (err) { $("#bkMsg").textContent = "Import failed: " + err.message; } };
       r.readAsText(f);
     });
-    $("#rst").addEventListener("click", () => { if (confirm("Delete all progress in this browser? Export first if unsure.")) { Store.reset(); updateDue(); viewProgress(); } });
+    $("#rst").addEventListener("click", () => { if (confirm("Delete all progress, here and on every synced device? Export first if unsure.")) { Store.reset(); updateDue(); viewProgress(); } });
   }
+  /* Progress that came from another device or tab (js/store.js): redraw the pages that show it, keep the place on the
+     page, and leave alone a page where something is being typed or a review session is running. */
+  document.addEventListener("lab:progress", () => {
+    updateDue();
+    const a = (location.hash || "#/").slice(2).split("/")[0], f = document.activeElement;
+    if (!["", "s", "m", "roadmap", "progress"].includes(a) || (f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName))) return;
+    if (a === "m" && !$("#markRead")) return;
+    const y = window.scrollY; route(); window.scrollTo(0, y);
+  });
+  const syncText = () => {
+    const i = Store.syncInfo();
+    if (i.err === "key") return "Not synced: the helper refused the key. Paste the helper address again in Ask Claude › Helper address.";
+    if (i.err === "old") return "Not synced: the helper on the computer is an older version. Restart ask-claude.cmd.";
+    if (i.err) return `Not synced: the helper cannot be reached. ${i.dirty} change(s) wait on this device and will be sent when it can.`;
+    return i.at ? `Synced with your other devices at ${new Date(i.at).toTimeString().slice(0, 5)}.` : "Syncing…";
+  };
+  document.addEventListener("lab:synced", () => { const el = $("#syncMsg"); if (el) el.textContent = syncText(); });
   function notFound() { main().innerHTML = `<div class="done-box"><h3>Not found</h3><p><a href="#/">Back home</a></p></div>`; }
 
   /* ---------- search ---------- */

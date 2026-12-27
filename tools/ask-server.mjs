@@ -426,6 +426,62 @@ function desk(req, res, url) {
   });
 }
 
+// ---------- study progress (js/store.js): lessons, cards, answers… one time-stamped entry each, private, next to the key ----------
+// File: { sid, rev, e: { map: { key: { t, v, r } } } }; v null = removed, r = the revision that last changed the entry.
+const STUDY_STATE = process.env.LAB_STUDY_STATE || path.join(path.dirname(KEY_FILE), "study-state.json");   // env: only for tests
+const STUDY_MAPS = "lessons cards projects ideas stars days pos answers teach mis preds hyps matRead probs feed".split(" "), MAX_STUDY = 24 * 1024 * 1024;
+const predKey = p => JSON.stringify([p && p.params, p && p.guess, p && p.actual, p && p.date]);
+function mergeEntry(m, a, b) {   // keep the same as mergeEntry in js/store.js
+  if (m === "preds" && a && b && Array.isArray(a.v) && Array.isArray(b.v)) {
+    const by = new Map(); for (const p of (a.t <= b.t ? a.v.concat(b.v) : b.v.concat(a.v))) { const k = predKey(p), o = by.get(k); if (!o || String((p && p.note) || "").length >= String(o.note || "").length) by.set(k, p); }
+    return { t: Math.max(a.t, b.t), v: [...by.values()].sort((x, y) => String(x.date).localeCompare(String(y.date)) || (predKey(x) < predKey(y) ? -1 : 1)) };
+  }
+  if (!a || !b) return a || b;
+  if (a.t !== b.t) return a.t > b.t ? a : b;
+  const w = e => e.v == null ? "" : JSON.stringify(e.v), x = w(a), y = w(b);
+  return x.length !== y.length ? (x.length > y.length ? a : b) : x >= y ? a : b;
+}
+function readStudy() {
+  let raw; try { raw = fs.readFileSync(STUDY_STATE, "utf8"); } catch (e) { if (e.code !== "ENOENT") throw e; return { sid: crypto.randomBytes(9).toString("hex"), rev: 0, e: {} }; }
+  return JSON.parse(raw);   // a damaged file is an error, never silently replaced by an empty one
+}
+function writeStudy(s) {
+  fs.mkdirSync(path.dirname(STUDY_STATE), { recursive: true });
+  const d = new Date(), day = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`, bak = STUDY_STATE.replace(/\.json$/, "") + "-" + day + ".bak.json";
+  if (fs.existsSync(STUDY_STATE) && !fs.existsSync(bak)) {   // the state before the first change of each day, last 14 kept
+    fs.copyFileSync(STUDY_STATE, bak);
+    const pre = path.basename(STUDY_STATE).replace(/\.json$/, "") + "-", old = fs.readdirSync(path.dirname(STUDY_STATE)).filter(f => f.startsWith(pre) && /-\d{8}\.bak\.json$/.test(f)).sort();
+    for (const f of old.slice(0, -14)) fs.unlinkSync(path.join(path.dirname(STUDY_STATE), f));
+  }
+  fs.writeFileSync(STUDY_STATE + ".tmp", JSON.stringify(s)); fs.renameSync(STUDY_STATE + ".tmp", STUDY_STATE);
+}
+function study(req, res) {
+  const json = (code, o) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(o));
+  if (!notesAllowed(req)) { res.writeHead(401).end("key required"); return; }
+  if (req.method !== "POST") { res.writeHead(405).end("method"); return; }
+  if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) { res.writeHead(415).end("json only"); return; }
+  const chunks = []; let size = 0, big = false;
+  req.on("data", d => { size += d.length; if (size > MAX_STUDY) { if (!big) { big = true; res.writeHead(413, { Connection: "close" }).end("too large"); } } else chunks.push(d); });
+  req.on("end", () => {
+    if (big) return;
+    let q; try { q = JSON.parse(Buffer.concat(chunks).toString("utf8")); if (!q || typeof q !== "object") throw 0; } catch (e) { res.writeHead(400).end("bad json"); return; }
+    let s; try { s = readStudy(); } catch (e) { res.writeHead(500).end("the progress file cannot be read"); return; }
+    const isNew = !fs.existsSync(STUDY_STATE), limit = Date.now() + 5 * 60000; let changed = false; const rev = s.rev + 1;
+    for (const m of STUDY_MAPS) for (const [k, x] of Object.entries((q.e && q.e[m]) || {})) {
+      if (k === "__proto__" || k.length > 200 || !x || typeof x !== "object" || !(x.t > 0)) continue;
+      const inc = { t: Math.min(Number(x.t), limit), v: x.v === undefined ? null : x.v }, M = s.e[m] = s.e[m] || {}, old = Object.prototype.hasOwnProperty.call(M, k) ? M[k] : null;
+      const win = mergeEntry(m, old && { t: old.t, v: old.v }, inc);
+      if (!old || win.t !== old.t || JSON.stringify(win.v) !== JSON.stringify(old.v)) { M[k] = { t: win.t, v: win.v, r: rev }; changed = true; }
+    }
+    if (changed) s.rev = rev;
+    try { if (changed || isNew) writeStudy(s); } catch (e) { res.writeHead(500).end("could not save"); return; }
+    // what this device has not seen; everything if it last talked to another store
+    const since = q.sid === s.sid && q.since <= s.rev ? Number(q.since) || 0 : 0, out = {};
+    for (const [m, M] of Object.entries(s.e)) for (const [k, x] of Object.entries(M)) if (x.r > since) (out[m] = out[m] || {})[k] = { t: x.t, v: x.v };
+    json(200, { sid: s.sid, rev: s.rev, e: out });
+  });
+}
+
 // ---------- idea inbox: quick ideas captured on any page (private), next to the key; last writer wins per idea ----------
 const INBOX_STATE = process.env.LAB_INBOX_STATE || path.join(path.dirname(KEY_FILE), "inbox-state.json");   // env: only for tests
 const IDEA_ID = /^i[a-z0-9]{6,30}$/, IDEA_ST = ["new", "thinking", "todo", "done", "dropped"];
@@ -659,6 +715,7 @@ const server = http.createServer((req, res) => {
   if (url === "/api/kids/events" || url === "/api/kids/status") return kids(req, res, url);
   if (url === "/api/desk/state") return desk(req, res, url);
   if (url === "/api/inbox/state") return inbox(req, res);
+  if (url === "/api/study/state") return study(req, res);
   if (url === "/api/work/state") return work(req, res);
   if (url === "/api/doc" || url.startsWith("/api/doc/")) return docs(req, res, url, new URLSearchParams(qs || "")).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
   if (req.method === "GET" && url === "/api/health") { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: !!CLAUDE, app: "ask-claude", claude: !!CLAUDE })); return; }

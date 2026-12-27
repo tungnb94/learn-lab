@@ -45,13 +45,25 @@ function check(file, html) {
   return math.length;
 }
 
+// <!--fig name--> on a line of its own becomes the drawing content/figs/<subject>/<name>.svg (made by tools/figs/).
+const used = new Set();
+function figures(file, subject, html) {
+  return html.replace(/<!--fig ([\w-]+)-->/g, (a, name) => {
+    let t; try { t = fs.readFileSync(path.join(ROOT, "content", "figs", subject, name + ".svg"), "utf8"); } catch (e) { fail(file, "no figure " + name); return ""; }
+    if (/<script|<image|<foreignObject|\son\w+=|href=/i.test(t)) fail(file, "figure " + name + " has something other than shapes and text");
+    if (used.has(name)) fail(file, "figure " + name + " is used twice (its ids would clash)"); used.add(name);
+    const i = t.lastIndexOf("</svg>") + 6, cap = t.slice(i).trim();
+    return `<div class="fig">${t.slice(0, i)}${cap ? `<p class="fig-c">${cap}</p>` : ""}</div>`;
+  });
+}
+
 const byModule = {};
 for (const subject of fs.existsSync(SRC) ? fs.readdirSync(SRC).filter((d) => fs.statSync(path.join(SRC, d)).isDirectory()) : []) {
   for (const f of fs.readdirSync(path.join(SRC, subject)).filter((x) => x.endsWith(".html")).sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) {
     const id = f.replace(/\.html$/, ""), mod = id.replace(/-\d+$/, "");
     const html = fs.readFileSync(path.join(SRC, subject, f), "utf8").replace(/\r\n/g, "\n").trim();
     const n = check(`${subject}/${f}`, html);
-    (byModule[`${subject}/${mod}`] ||= []).push([id, html, n]);
+    (byModule[`${subject}/${mod}`] ||= []).push([id, figures(`${subject}/${f}`, subject, html), n]);
   }
 }
 if (errors) { console.log(`${errors} error(s); nothing written`); process.exit(1); }
