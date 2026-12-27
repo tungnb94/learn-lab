@@ -1,0 +1,51 @@
+{
+ "asd-data-1": {
+  "problem": "A panel of daily prices sits in thousands of CSV files, one per ticker. Every cross-sectional query opens all of them, and one file silently parses a ticker as a boolean or a date. The research is slow and slightly wrong because of a storage choice nobody made on purpose.",
+  "use": "For a small team the answer is usually plain: raw files kept unchanged, typed Parquet partitioned by date for research, and one relational database for state that is edited. The row-versus-column argument is what justifies it. Graph and document stores rarely earn a place in this kind of work.",
+  "leads": "<a href=\"#/m/asd-data/learn/1\">Storage engines, ETL, batch and stream</a> adds how data moves. <a href=\"#/m/asd-infra-people/projects\">A laptop-size ML platform</a> builds on typed, columnar tables and an immutable raw layer.",
+  "level": "skim",
+  "know": "Explain which layout suits appending events and which suits scanning a few fields, and why raw data is never overwritten. The survey of data models can be looked up."
+ },
+ "asd-data-2": {
+  "problem": "A backtest uses an earnings field that was joined on the fiscal period, or on the time your loader ran, instead of the time the market could read it. Nothing errors. The result is too good or impossible to reproduce, and the cause is one timestamp column that was never defined.",
+  "use": "Event time versus processing time is the part you will use weekly: store both on every row of a filings, news or activity-log pipeline, and define features on when the value became available. Streaming matters less: overnight research and a small product can run on scheduled batch jobs.",
+  "leads": "<a href=\"#/m/asd-data/learn/6\">Data leakage and engineering good features</a> turns the two timestamps into a point-in-time join. <a href=\"#/m/asd-infra-people/learn/3\">Feature store and build versus buy</a> packages that join, and <a href=\"#/m/asd-deploy-monitor/learn/0\">One pipeline for batch and online</a> removes the skew.",
+  "level": "thorough",
+  "know": "For any dataset you own, name its period, availability and load times and say which one a feature may use."
+ },
+ "asd-data-3": {
+  "problem": "You reweight a sample of stocks to match the size and liquidity mix of another universe, and report the estimate as if it rested on all the rows. A handful of observations carry most of the weight, so the real uncertainty is several times what the table shows.",
+  "use": "Report $n_{\\text{eff}}=(\\sum w_i)^2/\\sum w_i^2$ next to any weighted regression, reweighted backtest or off-policy estimate. Reservoir sampling is handy for pulling a fair audit sample from agent logs that never stop. Choosing the unit to sample, stock or stock-day, student or click, decides whom the result describes. No weighting repairs selection on something you did not record.",
+  "leads": "<a href=\"#/m/asd-deploy-monitor/learn/3\">Data distribution shifts</a> uses importance weights for covariate shift. <a href=\"#/m/hds-conf/learn/3\">Conformal prediction when the distribution moves</a> uses the same weights for prediction intervals. <a href=\"#/m/fml-sample-weights/learn/0\">Concurrency and uniqueness</a> treats a different reason why rows count for less.",
+  "level": "thorough",
+  "know": "Prove the importance identity and state its support condition, compute an effective sample size, and give the induction for the reservoir."
+ },
+ "asd-data-4": {
+  "problem": "You want a sentiment or guidance-change label on filings, and paying experts to read thousands is out of reach. A language model labels them all in an afternoon, and now you have to say how wrong those labels are and what the error does to the signal.",
+  "use": "The delay rule applies to every outcome label: rows younger than the horizon have no final label yet, so do not count them as negatives. The noise formulas tell you what noisy labels do to a probability. Weak supervision combines cheap rules with model labels, but its independence assumption is often false: three rules that read the same phrase are closer to one vote.",
+  "leads": "<a href=\"#/m/asd-data/projects\">Labels without labellers</a> compares weak supervision with language-model labels. <a href=\"#/m/fml-labeling/learn/1\">The triple-barrier method</a> and <a href=\"#/m/fml-sample-weights/learn/0\">Concurrency and uniqueness</a> handle labels defined over an interval.",
+  "level": "idea",
+  "know": "State a label as definition, delay, noise and lineage, and show why symmetric noise leaves the 0.5 decision unchanged but squeezes probabilities."
+ },
+ "asd-data-5": {
+  "problem": "A classifier for a rare event, a dividend cut or a dropped course, is trained on a rebalanced sample. Its scores rank well, so someone multiplies them by a loss amount, and the expected cost comes out far too high. The probabilities belonged to the resampled world.",
+  "use": "Use the correction $p=\\beta p_s/(1-p_s+\\beta p_s)$ whenever negatives were subsampled and the number itself will be read. Before resampling at all, try the plain model with a threshold set from the costs; it often gives the same trade-off. Augmentation deserves more suspicion with market data, where few transformations are known to leave the label unchanged.",
+  "leads": "<a href=\"#/m/asd-modeling/learn/6\">Calibration, confidence and slices</a> checks the corrected probabilities on held-out data. <a href=\"#/m/fml-sample-weights/learn/3\">Class weights and combining the layers</a> works out how class weights meet the other weights in a return model.",
+  "level": "idea",
+  "know": "Derive the subsampling map and its inverse, and explain why AUC does not notice the damage. Look up focal loss and SMOTE when needed."
+ },
+ "asd-data-6": {
+  "problem": "Your live score for a stock differs from the research score on the same day, although the code is the same. The research version imputed and scaled with statistics from a longer sample, and those numbers were never saved with the model.",
+  "use": "You already do most of these operations. The habits worth taking are to store every fitted number (bounds, bucket edges, vocabularies, target encodings) as part of the model version, and to add an indicator when a value is missing instead of only filling it. Hashing matters for open vocabularies such as authors, tags or newly created exercises; a universe with permanent identifiers rarely needs it.",
+  "leads": "<a href=\"#/m/asd-data/learn/6\">Data leakage and engineering good features</a> shows what happens when those parameters see test data. <a href=\"#/m/asd-infra-people/learn/3\">The ML platform</a> stores them next to the model.",
+  "level": "skim",
+  "know": "List the fitted parameters hidden in your own feature pipeline and say on which rows each was fitted. Skip position embeddings."
+ },
+ "asd-data-7": {
+  "problem": "A new feature lifts out-of-sample accuracy far more than anything you tried in a year. You can spend a quarter building on it, or spend an afternoon asking when each value was knowable.",
+  "use": "Run the availability question on each column, use an as-of join for every dataset with revisions, and choose the split that matches deployment: by time for future dates, by group for new entities, with a gap as long as the label horizon. The same audit applies to agents that search the web while you test them on past events: a search result written later is a leak.",
+  "leads": "<a href=\"#/m/fml-cross-validation/learn/0\">Why K-fold leaks</a> works out purging and embargo. <a href=\"#/m/asd-data/projects\">Leakage hunt on a public dataset</a> trains the eye. <a href=\"#/m/agt-memory-multi/projects\">Backtest hygiene for agent memory</a> extends it to agents.",
+  "level": "thorough",
+  "know": "Write a point-in-time join from memory and find the leak in five suspicious features. Know that a small, plausible leak passes the too-good test, so availability must be checked for every column."
+ }
+}

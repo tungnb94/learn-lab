@@ -1,12 +1,13 @@
 /* Quant Study Lab — app shell (no build step). */
 (function () {
   "use strict";
-  const S = { subjects: [], mods: {}, ext: {}, mats: {}, feeds: {}, readings: {} };
+  const S = { subjects: [], mods: {}, ext: {}, mats: {}, feeds: {}, readings: {}, why: {} };
   window.LAB = {
     subject(o) { S.subjects.push(o); },
     module(sid, m) { m.subject = sid; S.mods[m.id] = m; },
     extend(id, x) { S.ext[id] = x; },
     reading(lessonId, html) { S.readings[lessonId] = html; },   // full written lesson for an external-course lesson (data/<subject>/r/)
+    why(map) { Object.assign(S.why, map); },   // what a lesson is for, shown at its end (data/why.js, from content/why/)
     material(m) { m.isMaterial = true; S.mats[m.id] = m; },
     feed(w) { S.feeds[w.week] = w; },
     // Macro desk (js/desk.js): cases cut at a date, live forecast questions, and their settled outcomes
@@ -306,7 +307,7 @@
     pane.innerHTML = `
       <div class="lesson-wrap">
         <details class="toc"${matchMedia("(min-width:1241px)").matches ? " open" : ""}><summary class="eyebrow">On this page</summary><ol id="toc"></ol></details>
-        <article class="prose" id="lesson">${l.html ? ownLesson(l, i, m.lessons.length) : extLesson(l, i, m.lessons.length)}</article>
+        <article class="prose" id="lesson">${l.html ? ownLesson(l, i, m.lessons.length) : extLesson(l, i, m.lessons.length)}${whyBox(l)}</article>
       </div>
       <div class="lesson-foot">
         ${st.lessons[l.id]
@@ -353,6 +354,14 @@
       ${excerpts.map(originalPages).join("")}
       ${l.focus || ""}
       ${reading ? `<div class="reading"><p class="reading-h">Full lesson</p>${reading}</div>` : ""}`;
+  }
+
+  const LEVEL = { thorough: "Thoroughly", idea: "The main ideas", skim: "Skim" };
+  function whyBox(l) {
+    const w = S.why[l.id], mine = window.LAB_ROADMAP && window.LAB_ROADMAP.forLesson ? window.LAB_ROADMAP.forLesson(l.id) : [];   // private: from the roadmap saved on this device
+    if (!w && !mine.length) return "";
+    return `<section class="why-box"><h3>Why learn this</h3>${w ? `<p><strong>The problem.</strong> ${w.problem}</p><p><strong>Where you use it.</strong> ${w.use}</p><p><strong>Where it leads.</strong> ${w.leads}</p><p><strong>How well to know it: ${LEVEL[w.level].toLowerCase()}.</strong> ${w.know}</p>` : ""}
+      ${mine.length ? `<div class="why-rm"><strong>In your roadmap</strong><ul>${mine.map(t => `<li><a href="${esc(t.h)}">${esc(t.t)}</a>${t.g ? ` <span class="meta">${esc(t.g)}</span>` : ""}${t.done ? " ✓" : ""}</li>`).join("")}</ul></div>` : ""}</section>`;
   }
 
   function paneCheat(pane, m) {

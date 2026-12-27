@@ -159,5 +159,6 @@ window.LAB_FILES = [
   "hds/r/hds-pca.js",
   "hds/r/hds-ridge.js",
   "hds/r/hds-rmt.js",
-  "hds/r/hds-sparse.js"
+  "hds/r/hds-sparse.js",
+  "why.js"
 ];

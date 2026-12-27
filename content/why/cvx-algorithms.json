@@ -1,0 +1,58 @@
+{
+  "cvx-algorithms-1": {
+    "problem": "You need the unconstrained optimal book for 200 alpha variants on the same risk model, and the code inverts the covariance matrix inside the loop. One factorisation would do, followed by 200 cheap solves.",
+    "use": "Any step that contains $\\Sigma^{-1}$: generalised least squares, minimum-variance and mean-variance weights, Mahalanobis distances. The same Cholesky factor also draws correlated scenarios. Diagonal plus low rank is the structure to look for. For speed in a real system, count the solves and the shape of each matrix before you think about hardware.",
+    "leads": "<a href=\"#/m/cvx-algorithms/learn/4\">Equality-constrained minimization</a> solves structured KKT systems this way, <a href=\"#/m/cvx-first-order/learn/6\">ADMM and OSQP</a> saves time by reusing one factorisation, and <a href=\"#/m/cvx-portfolio/learn/0\">Classical Markowitz</a> applies it to the factor model.",
+    "level": "thorough",
+    "know": "Solve $(D+FF^T)x=b$ by block elimination and give its cost, explain factor once and solve many times, and avoid explicit inverses. Know the order of a dense Cholesky factorisation. Exact constants, pivoting and fill-in rules can be looked up. Flop counts ignore memory traffic, so measure before you conclude."
+  },
+  "cvx-algorithms-2": {
+    "problem": "Training loss on a return model falls quickly, then crawls. One person wants a smaller learning rate, another wants more epochs. If the inputs have very different scales, neither addresses the cause: the step is limited by the steepest direction while the flat ones hardly move.",
+    "use": "Diagnosing slow gradient training, and deciding whether standardising or rotating features will help. The condition number is the quantity to look at. The theory covers smooth, strongly convex functions with exact gradients, so for a neural network on noisy returns it is a guide and not a guarantee.",
+    "leads": "<a href=\"#/m/cvx-first-order/learn/5\">Proximal gradient and acceleration</a> and <a href=\"#/m/cvx-first-order/learn/3\">From Adagrad to Adam</a> both respond to the conditioning problem, and <a href=\"#/m/rlt-pg/learn/3\">Gradient domination</a> uses a related inequality for policies, where convexity is absent.",
+    "level": "idea",
+    "know": "Derive the linear rate from the two quadratic bounds, sketch the zig-zag on a stretched bowl, and explain backtracking. Say why the gradient norm alone does not give the distance to the optimum unless you know the curvature."
+  },
+  "cvx-algorithms-3": {
+    "problem": "A likelihood fit by gradient descent takes thousands of iterations, and the count changes when you rescale one feature. Newton's method on the same fit converges in a few steps whatever the units, because it uses curvature. Knowing this keeps you from tuning step sizes where a second-order method would do.",
+    "use": "Small and medium smooth problems: logistic regression, likelihood fits, portfolio problems with barriers. The Newton decrement gives a stopping test that does not depend on how variables are scaled. For models with millions of parameters the linear solve is the obstacle, which is why deep learning uses other methods.",
+    "leads": "<a href=\"#/m/cvx-algorithms/learn/4\">Equality-constrained minimization</a> and <a href=\"#/m/cvx-algorithms/learn/7\">Primal-dual interior-point methods</a> extend the step, and <a href=\"#/m/rlt-pg/learn/4\">The natural policy gradient</a> applies the same idea of steepest descent in a chosen metric.",
+    "level": "idea",
+    "know": "Derive the Newton step from the quadratic model, show that it does not change under a linear change of variables, and describe the damped and quadratic phases. Look up the classical constants."
+  },
+  "cvx-algorithms-4": {
+    "problem": "The classical analysis of Newton's method contains constants that nobody can compute for a real problem, so it cannot tell you when a solver will finish. Self-concordance removes them. This is theory of solver internals, and its product is a guarantee that applies to log barriers.",
+    "use": "You will not apply the definition in portfolio work. It helps when you read solver papers, or when you need to judge whether a new barrier or penalty will suit Newton's method. The implementation half, on structured Newton systems, repeats ideas that you will use, from the linear algebra lesson.",
+    "leads": "<a href=\"#/m/cvx-algorithms/learn/5\">The barrier method</a> applies Newton's method to these functions, and <a href=\"#/m/cvx-algorithms/learn/6\">Complexity via self-concordance</a> turns the bound into a count for the whole algorithm. Nothing outside this module uses it.",
+    "level": "skim",
+    "know": "State the definition for one variable, check it for $-\\log x$, and say what the iteration bound depends on: the initial gap, the line search parameters and the accuracy. Skip the proofs on a first pass."
+  },
+  "cvx-algorithms-5": {
+    "problem": "A cross-sectional factor regression has a market factor and a full set of industry dummies. The columns are collinear, so the factor returns are not unique until you impose a linear condition, such as cap-weighted industry returns summing to zero. That is least squares with an equality constraint, and it is solved by one linear system.",
+    "use": "Constrained regressions and equality-constrained mean-variance problems, both in one solve. The invertibility condition tells you whether your constraints pin down the answer.",
+    "leads": "<a href=\"#/m/cvx-algorithms/learn/5\">The barrier method</a> and <a href=\"#/m/cvx-algorithms/learn/7\">Primal-dual methods</a> solve a system of this form at each step, and <a href=\"#/m/cvx-algorithms/projects\">Daily rebalancing: warm starts and factorization reuse</a> measures what an infeasible start saves.",
+    "level": "idea",
+    "know": "Write the KKT system for a quadratic with $Ax=b$, state when it has a unique solution, and explain why one full Newton step restores the equalities. The convergence proof and the convex-concave games can be skipped."
+  },
+  "cvx-algorithms-6": {
+    "problem": "A long-only optimiser returns hundreds of weights that are tiny but not zero. They are not small convictions. An interior-point method stays strictly inside the limits, and at a finite tolerance a weight that should be zero is left slightly positive.",
+    "use": "Setting tolerances and cleaning up solver output. On the central path, multiplier times slack equals $1/t$, so you can tell a residue of the algorithm from a real position by looking at both. Phase I explains what a solver does when it has to find out whether your limits are compatible.",
+    "leads": "<a href=\"#/m/cvx-algorithms/learn/7\">Primal-dual interior-point methods</a> is the version used in practice, <a href=\"#/m/cvx-algorithms/projects\">Barrier and primal-dual IPMs for a portfolio QP</a> has you write both, and <a href=\"#/m/rlt-pg/learn/3\">Log barrier regularisation</a> uses the same penalty to keep a policy away from the boundary.",
+    "level": "idea",
+    "know": "Derive the duality gap $m/t$ from the centrality condition, and describe the loop of centring and increasing $t$. Explain how near-infeasible limits slow phase I. Look up the phase I variants."
+  },
+  "cvx-algorithms-7": {
+    "problem": "This is background theory. It proves that a broad class of convex programs can be solved in a number of Newton steps that grows no faster than about $\\sqrt m$, and that one algorithm covers linear, cone and semidefinite constraints. No daily decision depends on the proof.",
+    "use": "The practical residue is a cost intuition. A second-order cone counts as 2 in the duality gap, however many assets it contains, and a $p\\times p$ matrix inequality counts as $p$. The number of steps hardly changes, but each step with a large matrix inequality is expensive.",
+    "leads": "<a href=\"#/m/cvx-algorithms/learn/7\">Primal-dual interior-point methods</a> follows the same central path with better practical behaviour. No other lesson on the site relies on the complexity result.",
+    "level": "skim",
+    "know": "Say why the bound is a guarantee and not a forecast, and give the barrier for each of the three cones. Skip the counting argument and the phase I complexity unless you plan to read the interior-point literature."
+  },
+  "cvx-algorithms-8": {
+    "problem": "One night the solver log shows the gap shrinking while the primal residual stays flat, and the run ends inaccurate. The problem may be badly scaled, close to infeasible, or fine at a looser tolerance. The columns of the log are the residuals defined in this lesson.",
+    "use": "Reading solver logs and choosing a solver type. Interior-point methods suit problems where you want accurate weights and reliable multipliers. For long sequences of nearly equal problems, a method that can start from yesterday's answer may be faster.",
+    "leads": "<a href=\"#/m/cvx-first-order/learn/6\">ADMM, operator splitting and OSQP</a> is the main alternative, <a href=\"#/m/cvx-algorithms/projects\">Barrier and primal-dual IPMs for a portfolio QP</a> has you implement this one, and <a href=\"#/m/cvx-portfolio/learn/3\">Back-tests and solve time</a> depends on the choice.",
+    "level": "idea",
+    "know": "Write the three residuals, explain how the step shrinks them together, and say why most of the time goes into one factorisation per iteration. You are not expected to write a production solver. The network and semidefinite examples can be looked up."
+  }
+}

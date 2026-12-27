@@ -127,6 +127,12 @@ device; the Progress page says whether anything waits. "Reset all progress" clea
 task workspace may run 90 minutes), per day, area and device, and draws the year grid on the Progress page. The two books load it
 through their `book.js`. It is stored and synced like the rest of the progress (map `time`), and is separate from the hours typed in the Roadmap log.
 
+## "Why learn this" at the end of a lesson
+
+What the lesson is for: the problem, where it is used, where it leads, how well to know it. Sources and rules in `content/why/`,
+packed by `node tools/pack-why.mjs` into `data/why.js`. The "In your roadmap" lines come from the private roadmap on the device.
+A new lesson needs a box.
+
 ## Figures in the lessons
 
 Drawings are made by scripts in `tools/figs/` (one per module, library `figlib.py`), saved in `content/figs/`, and put where a

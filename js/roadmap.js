@@ -390,5 +390,11 @@
   // Hours from the workspace timer go to today's cell of this week's log, the same number the Roadmap tab shows.
   function addHours(h) { const lg = logFor(isoWeek(new Date()), true), i = todayIdx(); lg.h[i] = Math.min(16, Math.round((lg.h[i] + h) * 100) / 100); lg.t = now(); changed(); return lg.h[i]; }
   const hours = () => { const lg = logFor(isoWeek(new Date())); return { today: lg ? lg.h[todayIdx()] || 0 : 0, week: sumH(lg) }; };
-  window.LAB_ROADMAP = { view, today, tick, isDone, addHours, hours, api };
+  // The tasks that use a lesson (reading lists, READ), for the end of the lesson page. From the copy on this device, no request.
+  function forLesson(id) {
+    if (!C || !C.READ) return [];
+    try { prep(); } catch (e) { return []; }
+    return ALL.map(t => { const g = readOf(t.id).find(g => g.r.some(x => x.id === id)); return g && { t: t.t, h: "#/roadmap/do/" + t.id, g: g.k ? g.g : "", done: isDone(t.id) }; }).filter(Boolean).slice(0, 4);
+  }
+  window.LAB_ROADMAP = { forLesson, view, today, tick, isDone, addHours, hours, api };
 })();

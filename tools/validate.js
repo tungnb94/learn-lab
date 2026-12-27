@@ -79,7 +79,7 @@ function checkProblem(E, p, i) {
 }
 
 for (const f of files) {
-  if (['subject.js', 'index.js'].includes(path.basename(f))) continue;
+  if (['subject.js', 'index.js', 'why.js'].includes(path.basename(f))) continue;   // why.js: checked by tools/pack-why.mjs
   if (/[\\/]feed[\\/]weeks[\\/]/.test(f)) { // weekly digests exported by feeds/export_learnlab.py
     let w = null;
     try { vm.runInNewContext(fs.readFileSync(f, 'utf8'), { LAB: { feed: x => { w = x; } } }, { filename: f }); } catch (e) { err(f, 'syntax/runtime: ' + e.message); continue; }
