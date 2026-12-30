@@ -172,5 +172,6 @@ window.LAB_FILES = [
   "ai-system-design/r/asd-infra-people.js",
   "ai-system-design/r/asd-data.js",
   "ai-system-design/r/asd-foundations.js",
-  "ai-system-design/r/asd-modeling.js"
+  "ai-system-design/r/asd-modeling.js",
+  "ai-system-design/r/asd-prompt-rag-agents.js"
 ];

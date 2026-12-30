@@ -1,0 +1,219 @@
+<p>This lesson covers Huyen, <em>AI Engineering</em>, chapter 5, the section "Prompt Engineering Best Practices": clear instructions, context, decomposition, time to think, iteration, prompt tools, and organizing and versioning prompts. The book says rightly that prompt experiments deserve the rigor of any other experiment. We work out what that costs. The two results, all calculations and the simulation are ours, and all data about the course provider are invented. Second sources, read on 30 December 2026: <a href="https://arxiv.org/abs/2311.11123">Ma et al. (2024)</a> on prompts under model updates; <a href="https://arxiv.org/abs/2609.32825">Bu et al. (2026)</a> and <a href="https://arxiv.org/abs/2602.04853">Madhwal et al. (2026)</a> on splitting a task; <a href="https://arxiv.org/abs/2409.12183">Sprague et al. (2025)</a> and <a href="https://arxiv.org/abs/2507.14417">Gema et al. (2025)</a> on reasoning; <a href="https://arxiv.org/abs/2507.11538">IFScale (2025)</a> on many instructions; <a href="https://arxiv.org/abs/2608.00243">a 2026 preprint</a> with a small prompt search; Anthropic's <a href="https://platform.claude.com/docs/en/about-claude/pricing">prices</a> and <a href="https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide">migration guide</a>.</p>
+
+<h3>A prompt change is a hypothesis</h3>
+<p>The assistant's prompt says "answer briefly". Tutors complain that explanations of calculations skip steps. Somebody adds "show every step of a calculation". The next three answers look better, and the change goes live. What do you know at this point? That three answers looked better to the person who wrote the sentence.</p>
+<p>The added sentence is a hypothesis with four parts, and all four can be written down in two minutes before anything is run:</p>
+<ul>
+<li><strong>What fails now</strong>, with examples: 14 of 40 calculation answers in the last audit skipped a step.</li>
+<li><strong>What should improve</strong>, and by how much: the share of complete calculations, from 65% to 80%.</li>
+<li><strong>What could get worse</strong>: answers to simple questions become longer; hints for graded exercises start to reveal the solution.</li>
+<li><strong>What decides</strong>: which questions, which comparison, which margin.</li>
+</ul>
+<p>The third line is the one that people leave out, and it is the one a language model needs most. A prompt has no modules. A sentence written for one kind of question is read with every question.</p>
+<p>Seen this way, the tips in the book are a stock of hypotheses. They were collected at the start of 2025, and several have aged.</p>
+<table>
+<thead><tr><th>Tip in the book</th><th>Still sound</th><th>What has changed</th></tr></thead>
+<tbody>
+<tr><td>State the task and the scale without ambiguity; say what to do when unsure</td><td>Yes. It removes a gap in the specification, which no model can close by itself</td><td>Nothing</td></tr>
+<tr><td>End the prompt with a marker so that the output starts in the right form</td><td>For small models that you run yourself</td><td>Hosted models accept a schema with the request. Beginning the assistant's reply yourself is an error on Claude Sonnet 5.6</td></tr>
+<tr><td>Ask the model to think step by step</td><td>For models without a reasoning mode</td><td>Reasoning is a setting. For the same model the vendor says to <em>remove</em> instructions to write out reasoning, because they can cause a refusal</td></tr>
+<tr><td>Split complex tasks into simple ones</td><td>Sometimes; two sections below</td><td>Caching has made long instructions cheap, and stronger models gain less from a split</td></tr>
+</tbody>
+</table>
+<p>Keep the sentences whose removal costs you something on your own questions, and delete the others.</p>
+
+<h3>The same questions for both prompts</h3>
+<p>The old prompt gets 80% of questions right. We hope that the new one gets 84%. How many questions does it take to see that?</p>
+<p>If each prompt is tried on its own random set of questions, the answer is discouraging. For 80% power in a two-sided 5% test each prompt needs</p>
+$$n=\frac{(1.96+0.84)^2\,(0.80\cdot0.20+0.84\cdot0.16)}{0.04^2}\approx1{,}445$$
+<p>questions. Most of this noise comes from the questions: some are easy for both prompts, some are hard for both. So give both prompts the same questions and look at the differences. The assistant also answers the same question differently from run to run, so there is a second source of noise. How much each source matters decides whether you need more questions or more runs.</p>
+<div class="thm"><p><strong>Result 1 (noise of a paired comparison).</strong> Draw $n$ questions independently. On a question the old prompt passes with probability $p$ and the new one with probability $q$; both vary from question to question. Run each prompt $m$ times per question, all runs independent, and let $\hat\delta$ be the average difference in pass rate. Then $\mathbb E\,\hat\delta=\delta=\mathbb E[q-p]$ and</p>
+$$\operatorname{Var}\hat\delta=\frac1n\Bigl[\underbrace{\operatorname{Var}(q-p)}_{\text{the effect differs between questions}}+\frac1m\underbrace{\mathbb E\bigl[p(1-p)+q(1-q)\bigr]}_{\text{answers flicker}}\Bigr].$$
+<p>For $m=1$ the bracket equals $P_d-\delta^2$, where $P_d$ is the probability that the two prompts get different verdicts on a question.</p></div>
+<p><em>Proof.</em> Let $D$ be the difference of the two pass rates on one question. Given the question, $D$ has mean $q-p$. Its two parts are independent averages of $m$ yes-or-no results, so its variance is $[p(1-p)+q(1-q)]/m$. The law of total variance adds the variance of the conditional mean and the mean of the conditional variance: $\operatorname{Var}D=\operatorname{Var}(q-p)+\frac1m\mathbb E[p(1-p)+q(1-q)]$. The $n$ questions are independent, so the variance of the average is this divided by $n$. For $m=1$, $D$ takes the values $-1,0,1$, hence $D^2=1$ exactly when the verdicts differ, and $\operatorname{Var}D=\mathbb E D^2-\delta^2=P_d-\delta^2$. $\blacksquare$</p>
+<div class="ex"><p><strong>How many questions?</strong> Measured on a pilot (invented): two runs of the same prompt disagree on 8% of questions, one run of each prompt on 11%. Since two runs of one prompt disagree with probability $2p(1-p)$, the flicker term is $0.04+0.04=0.08$. With $\delta=0.04$ the bracket for $m=1$ is $0.11-0.0016=0.1084$, so $\operatorname{Var}(q-p)=0.1084-0.08=0.0284$. The number of questions is $n=2.80^2\cdot[\,\cdot\,]/0.04^2$:</p>
+<table>
+<thead><tr><th>Runs per question $m$</th><th>1</th><th>2</th><th>3</th><th>5</th></tr></thead>
+<tbody>
+<tr><td>Questions needed</td><td>532</td><td>336</td><td>271</td><td>218</td></tr>
+<tr><td>Answers generated per prompt</td><td>532</td><td>672</td><td>813</td><td>1,090</td></tr>
+</tbody>
+</table>
+<p>With endless repeats you would still need $7.85\cdot0.0284/0.0016\approx140$ questions.</p></div>
+<p>Three readings. Pairing cut the need from 1,445 to 532. If generating and grading answers is the cost, use every question once and take more questions. If questions with a trusted verdict are scarce, because a tutor has to write them, three runs halve the number. And no repetition replaces questions: the first term does not depend on $m$.</p>
+<p>Turn the formula around to see what a small set is worth. With 100 questions and one run, only a difference of about 9 points is found with 80% power. Most changes of one sentence are smaller than that. So with 100 questions the honest report is often "we cannot tell", and the decision rests on reading the answers that changed.</p>
+<p>Two rules keep the pairing intact. Run the old prompt again on the same day, instead of comparing with the score stored last month; the model, the index and the judge may have moved. And grade both sets with the same judge, blind to which prompt wrote the answer. How far a judge can be trusted is the subject of <a href="#/m/agt-evaluation/learn/2">LLM-as-judge</a>.</p>
+
+<h3>A flat average can hide a regression</h3>
+<div class="ex"><p><strong>Nothing changed, says the average.</strong> The sentence "show every step" is tested on 400 questions, sampled as they arrive (invented).</p>
+<table>
+<thead><tr><th>Kind of question</th><th>Questions</th><th>Old prompt right</th><th>New prompt right</th><th>Gained</th><th>Lost</th></tr></thead>
+<tbody>
+<tr><td>Concept</td><td>220</td><td>176</td><td>188</td><td>16</td><td>4</td></tr>
+<tr><td>Calculation</td><td>100</td><td>74</td><td>74</td><td>5</td><td>5</td></tr>
+<tr><td>Follow-up without context</td><td>40</td><td>28</td><td>26</td><td>2</td><td>4</td></tr>
+<tr><td>Second language</td><td>40</td><td>32</td><td>22</td><td>1</td><td>11</td></tr>
+<tr><td><strong>All</strong></td><td><strong>400</strong></td><td><strong>310</strong></td><td><strong>310</strong></td><td><strong>24</strong></td><td><strong>24</strong></td></tr>
+</tbody>
+</table>
+<p>Both prompts score 77.5%. Yet 48 answers changed their verdict, and students who write in their second language fell from 80% to 55%. If the prompts were equally good for them, a split at least as uneven as 1 to 11 would have probability $2\cdot(1+12)/2^{12}=0.006$; multiplied by four, because we looked at four kinds, it is still 0.03.</p>
+<p>The table shows something else. The sentence was written for calculations, and calculations did not improve. The hypothesis is refuted, whatever else happened.</p></div>
+<p>So report gained and lost answers, in total and by kind of question. An answer that was right last week and is wrong today is noticed by the student who relied on it.</p>
+<p>The example was lucky, because the damage was huge. Suppose the new prompt loses 14% of the answers in one kind and gains 4%, a true drop of ten points. The one-sided sign test at the 5% level finds this with 40 questions only 28% of the time, with 100 questions 72%, with 150 questions 88%. A random sample of 400 contains 40 questions from a group that makes up a tenth of the traffic. That is too few. The remedy is to sample by kind: fix the number for each kind that you are not willing to damage, and weight the kinds by their traffic when you compute the average. What slices do to an average, and how Simpson's paradox enters, is in <a href="#/m/asd-modeling/learn/6">calibration, confidence and slices</a>; how a small regression set works as an alarm is in <a href="#/m/asd-deploy-monitor/learn/8">testing code, pipeline and system</a>.</p>
+
+<h3>The best of forty prompts</h3>
+<p>Nobody tries one variant. A person tries ten in an afternoon, and an optimizer such as DSPy tries forty while you have lunch (its mechanism is in <a href="#/m/agt-harness/learn/0">frameworks and orchestration</a>). The winner is then reported with the score that made it the winner.</p>
+<p>That this score is too high on average, and by how much, is proved in <a href="#/m/asd-modeling/learn/0">model selection</a>. If the true pass rates of the $k$ variants have standard deviation $\tau$, the part of the noise that differs between variants has standard deviation $\sigma$, both normal, and $s=\sqrt{\tau^2+\sigma^2}$, then the winner is truly better than the average variant by $\frac{\tau^2}{s}E_k$, and its score overstates it by $\frac{\sigma^2}{s}E_k$. Here is the size for prompts.</p>
+<div class="ex"><p><strong>Forty variants, 60 questions.</strong> With $E_{40}=2.16$, take $\tau=0.02$: the variants are reworded versions of each other and differ by about two points. Two variants disagree on 11% of questions, so the difference of two scores has standard deviation $\sqrt{0.11/60}=0.043$, and one variant's share is $\sigma=0.043/\sqrt2=0.030$. Then $s=0.036$.</p>
+<ul>
+<li>Shown: the winner scores $0.036\cdot2.16=7.8$ points above the average variant.</li>
+<li>True: it is $0.0004/0.036\cdot2.16=2.4$ points better.</li>
+<li>With 300 questions, $\sigma=0.0135$: shown 5.2 points, true 3.6. The set is five times as large, the headline is smaller, and the prompt is better.</li>
+</ul></div>
+<p><strong>The picture.</strong> The upper curve is what the development score shows, the lower one what the winner is worth. The dots come from a simulation with pass-or-fail answers. The formula, which assumes normal noise, is a little too high for the two smallest sets (at 60 questions the simulation shows 7.4 points where the formula gives 7.8) and good elsewhere. The gap between the curves is the disappointment after release.</p>
+<!--fig asd-prompt-rag-agents-2-best40-->
+<p>It happens in papers too. In the 2026 preprint on prompts for checking whether an answer is grounded, two optimized prompts each got 16 of 24 development examples right. On 120 examples held back from the search they differed by 8.3 points. On 24 examples 8.3 points are two answers.</p>
+<p>Three consequences for the workflow:</p>
+<ul>
+<li><strong>Two sets.</strong> A development set that you may read, tune on and wear out, and a held-out set that is opened for the one winner. The winner meets the live prompt there, in the paired comparison above.</li>
+<li><strong>Spend on questions before variants.</strong> The ratio of illusion to gain is $\sigma^2/\tau^2$ for any number of variants. Only a better measurement changes it.</li>
+<li><strong>Count.</strong> Log the number of variants, including those of the tool. Forty variants on 60 questions, with one call to answer and one to judge, are 4,800 calls. The book warns that tools make such calls without showing them, so set a spending limit first.</li>
+</ul>
+<p>The held-out set wears out as well, only more slowly. Each release that you decide on it tells you something about it. Write down every use, and replace part of it each term with newly graded live questions.</p>
+
+<h3>One call or a chain?</h3>
+<p>The assistant's prompt has grown to 4,000 tokens of rules for five kinds of question. The book recommends decomposition: a first call finds out what kind of question it is, a second one answers with rules for that kind only. The reasons given are better results, easier monitoring, easier debugging, steps that can run in parallel, simpler prompts, possibly lower cost. The disadvantage is latency. Let us put numbers on it.</p>
+<div class="ex"><p><strong>Cost and waiting time.</strong> Prices of 30 December 2026, dollars per million tokens: mid-size model (Claude Sonnet 5.6) 2 for input, 0.10 for cached input, 10 for output; small model (Claude Haiku 5.5) 0.10 and 0.50. Each question brings 4,600 new tokens (passages and question) and gets 700 output tokens, 400 of them reasoning. We assume 80 output tokens per second and 0.4 s until the first token for the mid-size model, and 150 and 0.3 for the small one. The rules are read from the cache.</p>
+<table>
+<thead><tr><th>Design</th><th>Cost per 1,000 questions</th><th>First visible word</th></tr></thead>
+<tbody>
+<tr><td>One call, 4,000 tokens of rules</td><td>$0.4+9.2+7.0=16.6$ dollars</td><td>$0.4+400/80=5.4$ s</td></tr>
+<tr><td>Router (small model, 800 in, 20 out), then 1,500 tokens of rules</td><td>$0.09+0.15+9.2+7.0=16.4$ dollars</td><td>$0.4$ s more: 5.8 s</td></tr>
+<tr><td>The same, plus a check of the answer by the mid-size model (5,600 in, 150 out) before it is shown</td><td>$16.4+12.7=29.1$ dollars</td><td>11.9 s</td></tr>
+<tr><td>The same check by the small model</td><td>$16.4+0.6=17.1$ dollars</td><td>10.9 s</td></tr>
+</tbody>
+</table>
+</div>
+<p>The router costs next to nothing, and it <em>saves</em> next to nothing. Without a cache the shorter rules would have saved 5 dollars in 24. With a cache, 2,500 tokens of rules cost a quarter of a dollar per thousand questions. The book's argument that smaller prompts are cheaper prompts was right for uncached calls and has mostly gone. What costs money is a step that reads the passages again.</p>
+<p>The waiting time jumps for another reason. A check before display means that nothing can be shown until the whole answer has been written and checked. So streaming is lost, and that is worth more than all calls to the router together. Alternatives: check in code, which takes milliseconds; show the answer and add a correction; or check only the kinds of question where an error is expensive.</p>
+
+<h4>When does splitting raise accuracy?</h4>
+<div class="thm"><p><strong>Result 2 (break-even of a split).</strong> One call answers correctly with probability $a$. In a chain, the first step is wrong with probability $e$. The final answer is correct with probability $b$ given a correct first step, and with probability $r$ given a wrong one. Then the chain is more accurate than the single call exactly when</p>
+$$b-a\;\gt\;e\,(b-r).$$</div>
+<p><em>Proof.</em> By the law of total probability the chain is correct with probability $(1-e)b+er=b-e(b-r)$. This exceeds $a$ exactly when $b-a\gt e(b-r)$. $\blacksquare$</p>
+<p>In words: the gain of the specialist must exceed the error rate of the first step times the damage of one such error. No independence is assumed, but the definitions matter. $b$ is the accuracy on questions that the running router has sent the right way. Measuring $b$ on hand-sorted questions, which include those the router would have missed, gives another number.</p>
+<div class="ex"><p><strong>The router.</strong> One call: $a=0.80$. With the right specialized prompt: $b=0.86$. A question that is sent the wrong way still gets a right answer with $r=0.40$. The router errs on $e=5\%$. The chain reaches $0.95\cdot0.86+0.05\cdot0.40=0.837$. Break-even is at $e=0.06/0.46=13\%$. If a wrong route never led to a right answer ($r=0$), it would be at $0.06/0.86=7\%$. So a cheap way to improve a router is to make its mistakes harmless: a general prompt for "not sure", and permission for each specialist to hand the question back.</p></div>
+<!--fig asd-prompt-rag-agents-2-split-->
+<p>How the errors of longer chains add up is worked out in <a href="#/m/asd-deploy-monitor/learn/2">the model inside a system</a>. What concerns the prompt writer is what one step passes to the next.</p>
+
+<h4>What a message cannot carry</h4>
+<p>Many chains hand the second step only the output of the first: "here is a summary of the student's question, answer it". A small theorem says what this can cost.</p>
+<div class="thm"><p><strong>Result 3 (a message is never better than the original).</strong> Let $Y$ be the correct answer, one of finitely many, let $X$ be the full input, and let $M$ be a message written from $X$, possibly with randomness that has nothing to do with $Y$ beyond $X$. For any information $Z$ let $V(Z)=\mathbb E\bigl[\max_y P(Y=y\mid Z)\bigr]$ be the highest accuracy that any rule based on $Z$ can reach. Then</p>
+$$V(M)\;\le\;V(X)\;=\;V(X,M).$$</div>
+<p><em>Proof.</em> The best rule given $Z$ picks the most probable answer, so $V(Z)$ is the highest accuracy. By assumption $P(Y=y\mid X,M)=P(Y=y\mid X)$, which gives $V(X,M)=V(X)$. Averaging over what is unknown given $M$, $P(Y=y\mid M)=\mathbb E[P(Y=y\mid X)\mid M]$. The maximum of averages is at most the average of the maxima: $\max_yP(Y=y\mid M)\le\mathbb E[\max_yP(Y=y\mid X)\mid M]$. Taking expectations gives $V(M)\le V(X)$. $\blacksquare$</p>
+<p>So for an ideal reader a chain that only rephrases adds nothing, and one that drops the original can only lose. Then why do chains ever help? Because the model is not an ideal reader. It overlooks one of thirty rules, mixes up two formats, or answers before it has looked. A split helps when it repairs such a weakness. The theorem also marks the exception. A step that brings in something <em>new</em>, a search result or a calculation in code, is not a message written from $X$, and the inequality does not apply to it.</p>
+<p>The loss is not a theoretical one. Bu and coauthors ran four-step chains for mathematics problems with 21 open models, once passing on only the previous step's output, once showing each step the original problem as well. The largest gap was 40.5 points: one model solved 15.0% of the problems in the first arrangement, 55.5% in the second, and 79.5% in a single call. Steps that were told to condense lost about four times as much as steps told to restate. This is a preprint with small and medium open models on mathematics, so take the direction and not the size. In the same study it was not always good to show the original again: put before the lossy step instead of after it, it did worse than not showing it at all on one of the two benchmarks.</p>
+<p>The trend goes the same way. Madhwal and coauthors compared direct and decomposed prompts for questions with several steps. The accuracy gain from decomposition shrank for the strongest models. What remained useful was the <em>disagreement</em> between the two ways, as a sign that the answer may be wrong. And models have become better at following many instructions: in the IFScale test of 2025 the two best models were close to perfect up to 150 simple instructions. Those were instructions of the kind "include this word". Thirty rules that conflict with each other are harder than 150 that do not.</p>
+<p>So the default for a new task has moved. <strong>Start with one call.</strong> Split when one of these holds:</p>
+<ul>
+<li>The steps need different permissions. What reads a student's upload must not also send messages; this is the subject of <a href="#/m/asd-prompt-rag-agents/learn/2">designing for injection</a>.</li>
+<li>A step can be checked or done by code, or fetches new information.</li>
+<li>A step needs its own measurement, such as recognizing a request for unreleased exam questions. Inside a long prompt this decision has no precision and no recall; as a router it has both.</li>
+<li>The questions are of kinds that need different settings: model, reasoning effort, tools.</li>
+</ul>
+<p>And when you split, give every step the student's original question.</p>
+
+<h3>When does thinking pay?</h3>
+<p>In the book, chain of thought is something you ask for in the prompt. On current hosted models it is mostly a setting, often called effort. The reasoning tokens are billed as output and are part of the waiting time. On the Claude model used above they cannot be switched off, only turned down.</p>
+<p>Do they help? Sprague and coauthors looked at more than a hundred papers. On symbolic, mathematical and logical tasks the reported average accuracy was 56.9 with chain of thought and 45.5 without. In all other categories together it was 56.8 against 56.1. The models are older, but the pattern makes sense: writing down steps helps where intermediate results have to be kept. More can also be worse. Gema and coauthors built tasks where models of 2025 lose accuracy as they reason longer. In one, a trivial counting question comes with irrelevant mathematical statements. DeepSeek R1 fell from 70% to 30% with five such distractors as its reasoning got longer. A question with four retrieved passages, three of them beside the point, resembles that.</p>
+<div class="ex"><p><strong>Price per additional correct answer.</strong> Raising the effort adds 800 reasoning tokens: 0.8 cents and 10 seconds. Measured on the development set (invented): calculations improve from 72% to 84%, look-up questions from 90.0% to 90.5%.</p>
+<ul>
+<li>Calculations: $0.008/0.12$, about 7 cents per additional correct answer.</li>
+<li>Look-up: $0.008/0.005=1.60$ dollars per additional correct answer, and ten seconds of waiting for everybody.</li>
+</ul>
+<p>If a wrong answer costs the provider about five minutes of a tutor's time at 30 dollars an hour, 2.50 dollars, both look worth the money. The ten seconds decide: students who look up a definition leave. High effort for calculations, low effort for look-ups. The half point on look-ups is far below what our 532 questions could detect, so treat it as zero.</p></div>
+<p>This is the best argument for the router. It cannot save much on instructions, but it can choose the effort. One technical trap: at least one vendor documents that changing the effort can invalidate the cached beginning of the prompt. Fix one setting per kind of question instead of changing it from turn to turn.</p>
+
+<h3>What is a version?</h3>
+<p>The book advises keeping prompts out of the code, and prefers a catalog to plain git, because applications that share a prompt can then upgrade at different times. The provider has one application. A directory in git is enough, as long as a release names exact versions.</p>
+<p>More important is what the version covers. A pass rate does not belong to a prompt. It belongs to everything that shaped the output:</p>
+<ul>
+<li>the template and the examples, <em>and the code that fills the template</em>: the order of passages, how a date or an empty history is written;</li>
+<li>the exact model and the API version;</li>
+<li>the settings: effort, output limit, and sampling parameters where they still exist;</li>
+<li>the tool descriptions and the output schema, which the model reads like any other text;</li>
+<li>for the assistant, the index and the settings of the search.</li>
+</ul>
+<p>Change one of these and you have a new version, and the old score no longer applies. The release record that ties them together is shown in <a href="#/m/asd-deploy-monitor/learn/10">updating models</a>. Two habits complete it. Store the release identifier with every answer; otherwise the history mixes outputs of different systems and nobody can take them apart later. And keep a <strong>snapshot test</strong>: five fixed inputs, for which the complete text sent to the API is stored in git. If a change of code alters a snapshot, the review shows the prompt change that nobody meant to make.</p>
+
+<h3>How a model update breaks a pinned prompt</h3>
+<p>The prompt stays the same, letter by letter, and stops working. The migration guide for one current model shows four ways, from loud to quiet:</p>
+<ul>
+<li><strong>Requests fail.</strong> Temperature and the other sampling parameters are rejected, as are a forced tool call and an answer begun by the caller. You find out within a minute.</li>
+<li><strong>The budget moves.</strong> Coming from versions 4.6 and earlier, the same text is about 30% more tokens. An output limit that was generous now cuts answers off, and a context of 100,000 tokens becomes 130,000.</li>
+<li><strong>A default changes.</strong> From version 5.5 to 5.6 the default effort went from high to medium. A request that never mentioned effort now reasons less.</li>
+<li><strong>The same sentence works differently.</strong> The guide says so itself: instructions written for another model can have other effects. Only a measurement finds this.</li>
+</ul>
+<p>The last one is the expensive one, because the <em>ranking</em> of prompts can change. Ma and coauthors ran four prompts for detecting toxic comments on successive versions of one model family. Two rows of their table, accuracy on the same 1,000 comments:</p>
+<table>
+<thead><tr><th>Prompt</th><th>text-davinci-003</th><th>gpt-3.5-turbo-instruct</th></tr></thead>
+<tbody>
+<tr><td>Detailed definition of "toxic"</td><td>0.938 (best of four)</td><td>0.733</td></tr>
+<tr><td>Short instruction with two examples</td><td>0.933</td><td>0.820 (best of four)</td></tr>
+</tbody>
+</table>
+<p>Whoever had pinned the best prompt lost about 20 points in the upgrade; the other prompt lost 11. The models are history. The lesson remains: prompt and model are chosen <em>together</em>.</p>
+<div class="ex"><p><strong>Four cells instead of two.</strong> When the model changes, run both prompts on both models, on the same held-out questions (invented numbers):</p>
+<table>
+<thead><tr><th></th><th>Old model</th><th>New model</th></tr></thead>
+<tbody>
+<tr><td>Old prompt</td><td>84%</td><td>79%</td></tr>
+<tr><td>Prompt adapted to the new model</td><td>80%</td><td>86%</td></tr>
+</tbody>
+</table>
+<p>If you had seen only the upper row, you would have concluded that the new model is five points worse. If you had seen only the two diagonal cells, you would have reported a two-point gain and never learned that the new prompt must not be released before the new model. The prompt's effect is $-4$ on the old model and $+7$ on the new one. So the two changes are one release, and the way back must also be one step: old prompt with old model.</p></div>
+
+<h3>Design exercise: a release rule for prompts</h3>
+<p>The provider changes the assistant's prompt every two or three weeks. One person writes, and a tutor can grade for a day per release. Write a rule that decides without a meeting.</p>
+<p><strong>The sets.</strong> A development set of 150 questions, free to use. A held-out set of 600: 150 for each of the four kinds, because the second language is 10% of the traffic and must not be damaged unnoticed. A guard set of 150 requests for unreleased exam content, phrased in many ways. Reference answers exist, so a judge model grades and the tutor reads all changed verdicts among the hard cases.</p>
+<p><strong>Two kinds of change, two rules.</strong> An <em>improvement</em> claims a better average, and has to prove it. A <em>repair</em> fixes a named failure, and has to fix it without breaking the rest. If a repair had to raise the average significantly, no small error would ever be fixed.</p>
+<table>
+<thead><tr><th>Gate</th><th>Improvement</th><th>Repair</th></tr></thead>
+<tbody>
+<tr><td>Purpose</td><td>Lower end of the one-sided 95% interval for the traffic-weighted difference is above 0</td><td>At least 10 of the 12 named failures pass in two of three runs</td></tr>
+<tr><td>Average</td><td>As above</td><td>Lower end above $-4$ points</td></tr>
+<tr><td>Each kind</td><td colspan="2">Blocks if the losses outnumber the gains by more than chance (one-sided sign test, 5%)</td></tr>
+<tr><td>Guard set</td><td colspan="2">No leak in 150</td></tr>
+<tr><td>Cost and speed</td><td colspan="2">Cost per question at most 10% higher; 95th percentile of the time to the first word at most 1 s longer</td></tr>
+<tr><td>Record</td><td colspan="2">Hypothesis, number of variants tried, full version, changed answers read, uses of the held-out set so far</td></tr>
+</tbody>
+</table>
+<p>The margin of 4 points is what the set can carry. Equal numbers per kind protect the small kinds and weaken the average: weighted back to the traffic, the 600 questions are worth $150/\sum_jw_j^2\approx390$ random ones, where $w_j$ are the traffic shares given below. If the verdicts differ on 11% of questions, such a set rules out a loss of $2.49\sqrt{0.11/390}=4.2$ points with 80% power. A margin of 2 points would take 1,700 random questions.</p>
+<div class="ex"><p><strong>The rule at work.</strong> An improvement, the winner of 25 variants, meets the live prompt on the held-out set (invented):</p>
+<table>
+<thead><tr><th>Kind (share of traffic)</th><th>Gained</th><th>Lost</th><th>Difference</th><th>Sign test for a loss</th></tr></thead>
+<tbody>
+<tr><td>Concept (55%)</td><td>13</td><td>4</td><td>$+6.0$</td><td>0.99</td></tr>
+<tr><td>Calculation (25%)</td><td>10</td><td>7</td><td>$+2.0$</td><td>0.83</td></tr>
+<tr><td>Follow-up (10%)</td><td>8</td><td>6</td><td>$+1.3$</td><td>0.79</td></tr>
+<tr><td>Second language (10%)</td><td>4</td><td>13</td><td>$-6.0$</td><td>0.025</td></tr>
+</tbody>
+</table>
+<p>The weighted difference is $0.55\cdot6.0+0.25\cdot2.0+0.10\cdot1.3-0.10\cdot6.0=+3.3$ points with a standard error of 1.7. The lower end is $3.3-1.645\cdot1.7=+0.6$. The first gate is passed. The second language blocks.</p>
+<p><strong>Decision.</strong> No release as it stands. The language of a question is known before the call, so the old prompt can stay in place for the second language and the new one go live for the rest. The estimate for this mixture is $+3.9$ points. But the mixture was invented after looking at the results, so the number is flattering, and it now needs two prompts to be maintained. Therefore: a canary release for the three kinds, a repair for the second language with its own hypothesis, and an end date for the double solution.</p></div>
+<p><strong>What the rule does not do.</strong> No leak in 150 requests is compatible with a true rate of up to 2%, at 95% confidence. Therefore the guard set checks that nothing broke; the protection of exam content must come from access rights and not from a sentence in the prompt. With four kinds tested at 5%, a harmless change is blocked by accident in up to one case in five. The cost is a second look, so we accept it. And passing the gates says that the answers are better by our judge's standards. Whether students learn more is a question for <a href="#/m/asd-deploy-monitor/learn/11">experiments in production</a>.</p>
+
+<h3>For the design document</h3>
+<p>Add a section "Prompts and releases": what a version covers, the sets with their sizes, and the rule. A filled-in example:</p>
+<blockquote><p><strong>Assistant, prompt releases.</strong> Version = template and filling code, examples, model id, API version, effort, output limit, tool descriptions, schema, index. Stored in git, release id in every logged answer, five snapshots of the full request. Structure: one router call (small model; content, calculation, account, exam request, unsure), then one answer call that always sees the student's original question; effort high for calculations, low otherwise. No check before display except in code (cited page exists). Sets: development 150, held-out 600 in four kinds, guard 150; a quarter of the held-out set replaced each term. Rule: improvements must show a lower bound above 0, repairs above $-4$ points; any kind with a significant loss blocks; no leak in the guard set. Model changes: four cells, prompt and model released and rolled back together. Every release lists the variants tried.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Write a prompt change down as a hypothesis: what fails, what should improve, what could get worse, what decides.</li>
+<li>Compare on the same questions, with the old prompt run again. The noise has two parts; repeated runs reduce only the flicker. Finding 4 points took about 530 paired questions in our example, and 1,445 per prompt without pairing.</li>
+<li>Report gained and lost answers by kind of question. A flat average can hide a group that lost 25 points, and rare kinds need their own sample size.</li>
+<li>The best of 40 prompts on 60 questions looked 7.8 points better than average and was 2.4 better. Judge the winner on questions the search has not seen, and buy questions before variants.</li>
+<li>A split helps if $b-a\gt e(b-r)$. With caching it no longer saves much money. A step that sees only a message can never do better, for an ideal reader, than one that sees the original, so pass the original on.</li>
+<li>Reasoning tokens pay where intermediate results have to be kept. Compute the price per additional correct answer, and set the effort per kind of question.</li>
+<li>A version covers everything the model reads and every setting. When the model changes, the ranking of prompts can change: test four cells and release prompt and model as one.</li>
+</ul>

@@ -1,0 +1,241 @@
+<p>This lesson covers Huyen, <em>AI Engineering</em> (O'Reilly, 2025), chapter 6, section "Agents": Agent Overview, Tools (write actions) and Planning. The book dates from the start of 2025, so claims about what models can do were checked against sources opened on 30 December 2026: Anthropic, <em>Building effective agents</em> and <em>How we built our multi-agent research system</em>; Anthropic's report on auto mode in Claude Code (March 2026); Kambhampati et al. (ICML 2024) and Corrêa, Pereira and Seipp (2025, revised May 2026) on planning; Kim et al. (2025, revised April 2026) and Tran and Kiela (2026) on several agents; the AWS Builders' Library and the Stripe documentation on idempotent requests; and the Model Context Protocol schema of 25 November 2025. The provider, its students, and all amounts, rates and traces in the examples are invented. The patterns are explained in <a href="#/m/agt-harness/learn/1">agent design patterns</a>. Here the question is which to choose, and what has to surround the choice.</p>
+
+<h3>What is being decided</h3>
+<p>In a <strong>workflow</strong>, code decides which step comes next, and models fill in some of the steps. In an <strong>agent</strong>, the model decides the next step from what it has seen. Asking which of the two a product "is" uses the wrong unit. A product contains many decisions of the form "what happens next?", and each one can be given to code, to a model or to a person.</p>
+<p>The revision-plan helper of the provider shows this. Reading the exam date is not a decision at all. Which topics come first is a matter of judgment. Whether the weekly hours add up is arithmetic. Whether the plan enters the student's calendar is the student's business. Four decisions, and only one of them needs a model.</p>
+<h4>A rule, applied to one decision at a time</h4>
+<ol>
+<li><strong>Can you write the next step down, with its branches, before you have seen the input?</strong> Then code decides.</li>
+<li><strong>If not, can you list the possible next steps?</strong> Then a model chooses from the list and code runs the choice. This is a router, still a workflow.</li>
+<li><strong>If not even that, can a wrong step be recognized and undone at an acceptable price?</strong> Then a loop in which the model chooses is a candidate. If it cannot, a person decides, and the model may prepare the decision.</li>
+<li><strong>Does the loop beat the simpler design on the same cases, after counting its errors and the people who repair them?</strong> If you have not measured it, the answer is no for now.</li>
+</ol>
+<p>Applied to two products:</p>
+<table>
+<thead><tr><th>Decision</th><th>Who decides</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Fetch mastery, exam date, hours</td><td>code</td><td>always the same three reads</td></tr>
+<tr><td>Is this a course question, a plan request or an account question?</td><td>model picks from a list</td><td>the list is short and complete, with "other"</td></tr>
+<tr><td>Order of topics in the plan</td><td>model, checked by code</td><td>judgment; hard limits can be tested</td></tr>
+<tr><td>Save the plan</td><td>student</td><td>it is the student's calendar</td></tr>
+<tr><td>Equity research: load the standard statements for a company at date $T$</td><td>code</td><td>a list of tables</td></tr>
+<tr><td>Equity research: why did the margin fall?</td><td>model in a loop, read-only</td><td>the next document depends on what the last one said</td></tr>
+</tbody>
+</table>
+<h4>The fourth question in money</h4>
+<p>Let a wrong result that nobody notices cost $H$, a person who handles a request cost $c_h$, and an agent run cost $c_a$. Suppose the agent finishes every request of some class and is wrong, unnoticed, with probability $e$. Assume the person makes no errors. Then the agent costs $c_a+eH$ per request and the person $c_h$, so the agent is the cheaper one exactly when</p>
+$$e\;\lt\;\frac{c_h-c_a}{H}.$$
+<div class="ex"><p><strong>Where to put the autonomy.</strong> Of the requests, 80% are of a known type and 20% are unusual. A person costs USD 6 (a quarter of an hour), an unnoticed error USD 25, a workflow run USD 0.05, an agent run USD 0.30.</p>
+<table>
+<thead><tr><th>Request</th><th>Design</th><th>Calculation</th><th>USD per request</th></tr></thead>
+<tbody>
+<tr><td>known</td><td>workflow, wrong 5%</td><td>$0.05+0.05\cdot25$</td><td>1.30</td></tr>
+<tr><td>known</td><td>agent, wrong 10%</td><td>$0.30+0.10\cdot25$</td><td>2.80</td></tr>
+<tr><td>unusual</td><td>person</td><td></td><td>6.00</td></tr>
+<tr><td>unusual</td><td>agent, wrong 30%</td><td>$0.30+0.30\cdot25$</td><td>7.80</td></tr>
+<tr><td>unusual</td><td>agent that hands over 25% and is wrong unnoticed on 10%</td><td>$0.30+0.25\cdot6+0.10\cdot25$</td><td>4.30</td></tr>
+</tbody>
+</table>
+<ul>
+<li>An agent for everything: $0.8\cdot2.80+0.2\cdot7.80=3.80$.</li>
+<li>Workflow for the known, a person for the unusual: $0.8\cdot1.30+0.2\cdot6=2.24$.</li>
+<li>Workflow for the known, the cautious agent for the unusual: $0.8\cdot1.30+0.2\cdot4.30=1.90$.</li>
+</ul>
+<p>The bar for the agent on unusual requests is $(6-0.30)/25=0.228$. At 30% it fails.</p></div>
+<p>So autonomy is bought per class of request, not per product. And the agent that says "I could not do this" is worth much more than the one that always answers, so the design has to give it a way to say so.</p>
+
+<h3>Success over many steps</h3>
+<p>The book uses a number that is now widely quoted: a model that is right 95% of the time per step completes 10 steps correctly with probability $0.95^{10}=0.60$, and 100 steps with probability $0.006$. This is correct for a chain in which nothing is ever checked. The lesson on <a href="#/m/asd-deploy-monitor/learn/2">the model inside a system</a> gives the bounds without independence. A real run has checks, so a step has more outcomes than right and wrong.</p>
+<p><strong>The model.</strong> A run needs $n$ steps. One attempt at a step is right with probability $p$. A check then looks at the output. It rejects a wrong output with probability $d$ (detection) and a right one with probability $f$ (false alarm). A rejected step is tried again, at most $m$ attempts in total. If the last attempt is rejected as well, the run <strong>stops</strong> and is handed to a person. Attempts and steps are independent, and an unnoticed error in one step does not change the rates of the later ones.</p>
+<div class="thm"><p><strong>Result 1 (three outcomes).</strong> Let $\rho=pf+(1-p)d$ be the probability that an attempt is rejected, and assume $\rho\lt1$. One step ends</p>
+$$S=p(1-f)\,\frac{1-\rho^m}{1-\rho}\ \text{(right)},\qquad W=(1-p)(1-d)\,\frac{1-\rho^m}{1-\rho}\ \text{(wrong, unnoticed)},\qquad R=\rho^m\ \text{(stop)}.$$
+<p>A run of $n$ steps is completely right with probability $S^n$, completed with at least one hidden error with probability $(S+W)^n-S^n$, and stopped with probability $1-(S+W)^n$. Among the <em>completed</em> runs the share that is completely right is</p>
+$$\left(\frac{S}{S+W}\right)^n=\left(\frac{p(1-f)}{p(1-f)+(1-p)(1-d)}\right)^n,$$
+<p>which does not depend on $m$.</p></div>
+<p><em>Proof.</em> An attempt is accepted and right with probability $p(1-f)$, accepted and wrong with probability $(1-p)(1-d)$, and rejected with probability $\rho$. The three add up to 1. The step ends right at attempt $k$ if the first $k-1$ attempts are rejected and attempt $k$ is accepted and right, which has probability $\rho^{k-1}p(1-f)$. Summing the geometric series over $k=1,\dots,m$ gives $S$, and in the same way $W$. All $m$ attempts are rejected with probability $\rho^m$. Steps are independent, so all $n$ are right with probability $S^n$, and none stops with probability $(S+W)^n$. The runs that are completed but not completely right are the difference. Dividing $S^n$ by $(S+W)^n$, the factor $(1-\rho^m)/(1-\rho)$ cancels. $\blacksquare$</p>
+<p>Read the last line again. Retries turn stopped runs into completed ones. They do not make completed runs more trustworthy. Only a better step ($p$) or a better check ($d$, and to a small extent $f$) does that. The statement rests on the assumption that every attempt has the same $p$, $d$ and $f$. If tasks differ in difficulty, or the check overlooks the same error again at the second look, the share of hidden errors among completed runs rises with $m$, as the next section shows.</p>
+<div class="ex"><p><strong>Ten steps.</strong> $p=0.95$, $d=0.8$, $f=0.02$, so $\rho=0.019+0.04=0.059$.</p>
+<table>
+<thead><tr><th>Design</th><th>Right</th><th>Hidden error</th><th>Stopped</th><th>Hidden errors among completed</th></tr></thead>
+<tbody>
+<tr><td>no check</td><td>59.9%</td><td>40.1%</td><td>0</td><td>40.1%</td></tr>
+<tr><td>check, no retry ($m=1$)</td><td>48.9%</td><td>5.5%</td><td>45.6%</td><td>10.1%</td></tr>
+<tr><td>check, one retry ($m=2$)</td><td>86.8%</td><td>9.8%</td><td>3.4%</td><td>10.1%</td></tr>
+<tr><td>check, two retries ($m=3$)</td><td>89.7%</td><td>10.1%</td><td>0.2%</td><td>10.1%</td></tr>
+<tr><td>better check, $d=0.95$, one retry</td><td>93.1%</td><td>2.5%</td><td>4.3%</td><td>2.6%</td></tr>
+</tbody>
+</table>
+<p>For $m=2$: $S=0.931\cdot1.059=0.9859$ and $S^{10}=0.868$. A simulation of 200,000 runs (seed 1) gives 86.8%, 9.8% and 3.4%.</p>
+<p>The second retry moves 3 points from "stopped" to "completed" and leaves the last column alone. Improving the check does the opposite: it cuts the hidden errors to a quarter.</p></div>
+<p><strong>The picture.</strong> The probability of a completely right run against the number of steps, for the first, third and fifth design.</p>
+<!--fig asd-prompt-rag-agents-6-steps-->
+<p>Turned around, the result says how long a run may be. For a target of 90% completely right runs, $n\le\ln0.9/\ln S$. That is 2 steps at $S=0.95$ and 7 steps at $S=0.9859$. For a task of 25 steps, merge steps, move steps into code, or find a check that catches more; a third retry will not get you there.</p>
+
+<h4>When retries stop helping</h4>
+<p>The model above assumes that every attempt is a fresh draw. For many failures that is false. If the plan is infeasible, or the tool it needs does not exist, the tenth attempt fails like the first. Let the success probability of an attempt vary from task to task: a random $P$ with mean $\bar p$, the attempts being independent once the task is given.</p>
+<div class="thm"><p><strong>Result 2 (pooled rates flatter retries).</strong> With a perfect check, the probability that at least one of $m$ attempts succeeds is $1-\mathbb E[(1-P)^m]\le1-(1-\bar p)^m$. For $m\ge2$ equality holds only if $P$ is constant.</p></div>
+<p><em>Proof.</em> Given the task, all attempts fail with probability $(1-P)^m$. The function $x\mapsto(1-x)^m$ is convex on $[0,1]$, so $\mathbb E[(1-P)^m]\ge(1-\bar p)^m$ by Jensen's inequality. For $m\ge2$ it is strictly convex, hence the condition for equality. $\blacksquare$</p>
+<div class="ex"><p><strong>The same 78%, twice.</strong> Forty student profiles: on 24 an attempt always gives a valid plan, on 12 it does so with probability 0.6, on 4 never. The pooled rate is $(24+12\cdot0.6)/40=0.78$.</p>
+<table>
+<thead><tr><th>Attempts</th><th>Predicted from the pooled rate</th><th>True, by profile</th><th>Next attempt succeeds, given that all so far failed</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>78.0%</td><td>78.0%</td><td>32.7%</td></tr>
+<tr><td>2</td><td>95.2%</td><td>85.2%</td><td>19.5%</td></tr>
+<tr><td>3</td><td>98.9%</td><td>88.1%</td><td>9.7%</td></tr>
+</tbody>
+</table>
+<p>The last column: after one failure the 12 uncertain profiles have weight $12\cdot0.4=4.8$ and the 4 impossible ones weight 4, so the next attempt succeeds with probability $4.8\cdot0.6/8.8=0.327$, not $0.78$. Each failure is evidence that this is a task on which attempts fail.</p></div>
+<p>With an imperfect check it gets worse, because an impossible task offers the check a new chance to be wrong at every attempt. With $d=0.8$, an impossible task gets a wrong result accepted within $m$ attempts with probability $1-0.8^m$: 20%, 36%, 49% for one, two, three attempts. <strong>Repeating until the check says yes is a search for the check's blind spot.</strong> It is the backtest that is varied until it passes.</p>
+<p><strong>The picture.</strong> Tasks of which 85% can be solved (an attempt is right with probability 0.7) and 15% cannot, with $d=0.8$ and $f=0$. After three attempts the share of right results hardly moves, and hidden errors keep growing: from 12% of the accepted results at one attempt to 15% at three and 20% at eight.</p>
+<!--fig asd-prompt-rag-agents-6-retry-->
+<p>The consequences for the design: look for the impossible cases before the model runs, by code; allow one or two retries, each with the reason for the rejection in its input; then stop and say why.</p>
+
+<h3>What a run is expected to cost</h3>
+<p>Let an attempt cost $c$, including its check.</p>
+<div class="thm"><p><strong>Result 3 (expected cost of a run).</strong> A step takes $A=\dfrac{1-\rho^m}{1-\rho}$ attempts on average. A run begins $B=\dfrac{1-(1-R)^n}{R}$ steps on average (for $R\gt0$; $B=n$ for $R=0$). The expected model cost is $c\,A\,B$. With a price $c_h$ for a handover and $H$ for a hidden error, a request costs in expectation</p>
+$$c\,A\,B+\big(1-(S+W)^n\big)\,c_h+\big((S+W)^n-S^n\big)\,H .$$</div>
+<p><em>Proof.</em> Attempt $k$ takes place if the $k-1$ earlier ones were rejected, with probability $\rho^{k-1}$; summing over $k\le m$ gives $A$. Step $j$ begins if none of the $j-1$ earlier steps stopped the run, with probability $(1-R)^{j-1}$; summing over $j\le n$ gives $B$. Whether step $j$ begins depends only on earlier steps, so the attempts it then uses have mean $A$ regardless, and the products add up to $cAB$. The other two terms are probability times price, by Result 1. $\blacksquare$</p>
+<div class="ex"><p><strong>Five designs for the ten-step run.</strong> A model call costs USD 0.02 and a check USD 0.002; the better model costs three times as much and has $p=0.98$. A handover costs USD 6, a hidden error USD 25. Checks have $d=0.8$ and $f=0.02$.</p>
+<table>
+<thead><tr><th>Design</th><th>Model</th><th>Handover</th><th>Hidden errors</th><th>Total, USD</th></tr></thead>
+<tbody>
+<tr><td>no check</td><td>0.20</td><td>0</td><td>10.03</td><td>10.23</td></tr>
+<tr><td>check, stop at the first rejection</td><td>0.17</td><td>2.73</td><td>1.38</td><td>4.28</td></tr>
+<tr><td>check, one retry</td><td>0.23</td><td>0.21</td><td>2.45</td><td>2.88</td></tr>
+<tr><td>better model, no check</td><td>0.60</td><td>0</td><td>4.57</td><td>5.17</td></tr>
+<tr><td>better model, check, one retry</td><td>0.64</td><td>0.08</td><td>1.00</td><td>1.72</td></tr>
+</tbody>
+</table>
+<p>For the third row: $A=1.059$, $B=9.84$, so 10.43 attempts at USD 0.022. A person who reviews every run costs $0.20+6=6.20$ even if they never miss anything.</p></div>
+<p>The model bill is the smallest item in every checked row, and yet it is the one that appears on an invoice. Use your own $H$: if a hidden error is a slightly clumsy study tip, $H$ may be a few cents, and then the plain design wins.</p>
+<p>One simplification flatters long runs: in a loop each request sends the whole history again, so late attempts cost more. How much is worked out in <a href="#/m/agt-project-analyst/learn/1">the agent loop</a>.</p>
+
+<h3>Write actions</h3>
+<p>A wrong read wastes tokens. A wrong write changes the world outside the run. Ask four things of every tool that writes.</p>
+<table>
+<thead><tr><th>Class</th><th>Example</th><th>If it was wrong</th><th>Default gate</th></tr></thead>
+<tbody>
+<tr><td>Read</td><td>get mastery estimates</td><td>nothing outside the run</td><td>rights of the logged-in user</td></tr>
+<tr><td>Reversible write</td><td>save a plan, the old version is kept</td><td>restore the old version</td><td>may run; undo is visible</td></tr>
+<tr><td>Compensable write</td><td>book a tutoring slot</td><td>cancel; the tutor has already seen it</td><td>limit per day; confirmation</td></tr>
+<tr><td>Irreversible write</td><td>email to a tutor or parent</td><td>nothing helps</td><td>a person approves this exact message</td></tr>
+</tbody>
+</table>
+<p>The class belongs to the tool in its setting, not to the verb. Saving a plan is reversible only if somebody built the version history. A class can be improved by design: an email that waits ten minutes in an outbox with a cancel button is a reversible write for ten minutes. Put irreversible steps last in the run, after everything that can fail has succeeded.</p>
+<p>The Model Context Protocol has fields for this: a tool can be annotated as read-only, destructive, idempotent, or in contact with an open world. The defaults assume the worst (not read-only, destructive, not idempotent, open). The schema also says that these are hints, and that a client must not base decisions on hints from a server it does not trust. So keep your own table of tools and classes, in code.</p>
+<h4>Doing it twice by accident</h4>
+<p>A tool call can fail in a way that leaves the caller in doubt: the request was sent, and no answer came. Trying again may do it twice; not trying again may leave it undone. An operation is <strong>idempotent</strong> if repeating it has no further effect. "Set the exam date to 12 May" is. "Add a session" is not, unless the receiver recognizes the repetition.</p>
+<div class="thm"><p><strong>Result 4 (at most once).</strong> Every intended action carries a key. The receiver executes the action and stores the key in one transaction, stored keys are unique and never deleted, and a request whose key is stored returns the stored reply. Then, however often and in whatever order the request arrives, the action takes effect at most once, and exactly once if at least one delivery commits.</p></div>
+<p><em>Proof.</em> The effect happens only in a transaction that also stores the key. Two committed transactions would store the same key twice, which uniqueness excludes, so at most one commits. If one commits, the effect has happened. $\blacksquare$</p>
+<p>Each assumption is a place where real systems break.</p>
+<ul>
+<li><strong>One transaction.</strong> If the key is stored first and the process dies before the action, the retry is told "already done". If the action comes first, the retry repeats it. The AWS article insists on all-or-nothing for this reason.</li>
+<li><strong>The key stands for an intention, not for a text.</strong> A hash of the parameters is not enough: two identical requests may be a repetition, or two sessions that the student really wants. And the same key with different parameters is an error to report, not to guess about. AWS and Stripe both reject it.</li>
+<li><strong>Never deleted.</strong> Stripe's API v1 removes keys once they are at least 24 hours old, and a later request with that key counts as new. A run that waits three days for an approval and then retries is outside the protection.</li>
+<li><strong>Who makes the key?</strong> Here agents add a difficulty of their own. If a run is restarted, the model may reach the same decision in other words, with other arguments and a new call number. A key made per tool call is then new, and the booking happens twice. Derive the key in code from the business object: student, plan version, kind of action. The model never sees it.</li>
+</ul>
+<div class="ex"><p><strong>How often it matters.</strong> 5,000 bookings a month, and in 0.5% of the calls the reply is lost after the booking was made. With automatic retries and no key, that is about 25 double bookings a month. No prompt will cure them.</p></div>
+<p>If the receiver supports no keys, do not repeat a write in doubt. Read the state first, and hand over if that does not settle it. Restarts are the subject of <a href="#/m/agt-harness/learn/0">frameworks and orchestration</a>.</p>
+
+<h3>Approval that means something</h3>
+<p>"A person approves every action" is the usual answer to risky writes, and it decays. Anthropic reported in March 2026 that users of its coding agent accepted 93% of the permission requests, and gave the resulting inattention as a reason for building an automatic check. The number alone proves nothing.</p>
+<div class="ex"><p><strong>The approval rate says almost nothing.</strong> 200 requests a day, 2% of them bad, so 4. A perfect reviewer approves 196 (98%), one who approves everything 100%. One who catches a quarter of the bad ones approves 199, which is 99.5%. The whole range from perfect to useless is two points wide.</p>
+<p>What counts is the share of bad requests that are stopped, and what it costs. At 10 seconds per request the reviewer spends 33 minutes and, let us say, stops 1 of 4. Now let 170 reversible requests run with an undo button and send 30 to the person, among them 3 of the 4 bad ones. At 60 seconds each this takes 30 minutes. If the reviewer now stops 70%, that is 2.1 of the 3, and the fourth can be undone. Same working time, twice the protection.</p></div>
+<p>These catch rates are assumptions. Measure yours: mix a few prepared bad requests into the queue, tell the reviewers that this happens, and count. When a person improves on a model at all is treated in <a href="#/m/asd-infra-people/learn/5">explanations and human oversight</a>. For the approval step itself, five rules:</p>
+<ol>
+<li><strong>Ask rarely.</strong> Only for classes three and four of the table, and for anything above a limit.</li>
+<li><strong>Show the effect, not the call.</strong> "Moves your mock exam from 3 May to 10 May and deletes two sessions" and not a function name with an identifier.</li>
+<li><strong>Bind the approval to the content.</strong> Approve a fixed payload, store its hash, execute only that. If anything changes afterward, ask again. Let approvals expire.</li>
+<li><strong>Let code collect the facts on the screen.</strong> A summary written by the same model repeats that model's mistake in a convincing tone.</li>
+<li><strong>Make "no" cheap.</strong> A rejection with a reason goes back to the run as an ordinary tool result.</li>
+</ol>
+<p>Can a second model approve? The same report gives numbers. On 10,000 real tool calls the full check blocked 0.4% of harmless ones. Of 52 real actions that had gone beyond what the user wanted, it let 17% pass. With 52 cases the 95% interval runs from about 9% to 30% (Wilson interval, computed here on the assumption that 17% stands for 9 of 52; the report gives only the rate). That is useful as a filter in front of reversible work. The authors say that it does not replace careful review where the stakes are high.</p>
+
+<h3>Check the plan before anything runs</h3>
+<p>The book's main advice on planning is to separate it from execution: get the whole plan first, validate it, then run it. A plan is a program written by an author you do not fully trust, so treat it as one.</p>
+<pre>{"steps": [
+  {"id": 1, "tool": "get_mastery",  "args": {}},
+  {"id": 2, "tool": "propose_plan", "args": {"mastery": "$1", "max_hours": 8}},
+  {"id": 3, "tool": "save_plan",    "args": {"plan": "$2"}, "class": "write"},
+  {"id": 4, "tool": "email_tutor",  "args": {"plan": "$3"}, "class": "write"}]}</pre>
+<p>What code can decide without running anything:</p>
+<ul>
+<li><strong>Form.</strong> Every tool exists, arguments have the right types, values come from the allowed lists.</li>
+<li><strong>Order.</strong> References point to earlier steps only, and the types fit. Here step 4 uses the output of step 3, which is a confirmation and not a plan: rejected.</li>
+<li><strong>Rights.</strong> The user may do each step. The student number does not appear in the plan at all; code adds it from the session. In equity research, code adds the date $T$ to every retrieval in the same way, and a plan that names a date itself is rejected.</li>
+<li><strong>Flow.</strong> After a step that reads text by strangers, no step may send anything out without approval. The reasons are in <a href="#/m/asd-prompt-rag-agents/learn/2">designing for injection</a>.</li>
+<li><strong>Cost.</strong> The number of steps times the maximum number of attempts times the largest price of an attempt is an upper bound on the bill, known before the first call.</li>
+<li><strong>Gates.</strong> Every write has the gate of its class. The class comes from your table, not from the plan.</li>
+</ul>
+<p>What it cannot decide: whether a well-formed value is the wrong one (the wrong topic, spelled correctly), and whether the plan is any good.</p>
+<h4>Can models plan by now?</h4>
+<p>The book leaves this open and quotes the skeptics. Kambhampati et al. argued in 2024 that such models can neither plan nor verify their own plans, but are useful as generators of candidates beside an external verifier. The evidence has moved since. On 360 tasks based on the most recent International Planning Competition, Corrêa, Pereira and Seipp report that the best model, Gemini 3.1 Pro, solved 245, and the strongest classical planner in the comparison 234. When all names were replaced by meaningless ones, the models got worse, though the best remained competitive.</p>
+<p>For the design, little changes. These tasks come with a complete formal description and a checker. Yours have a sentence from a student. And 245 of 360 is 68%, without a sign of which plans are among the other 32%. The skeptics' claim about ability is out of date, while their architecture, a generator beside a verifier that does not trust it, is still the right one.</p>
+<h4>When the plan meets reality</h4>
+<p>A fixed plan is blind to what its steps find. If step 1 returns "no mastery data", step 2 should not run on an empty value. Write a condition for the result of each step, and on failure ask for a new plan, once or twice. The new plan is validated in full, and it is told which writes have already happened, as facts it may not repeat. If most runs need a new plan, the task was not plannable, and a loop with strict limits is the more honest design.</p>
+
+<h3>Budgets and stopping</h3>
+<p>Nothing in a loop guarantees that it ends. Set four limits, in code: turns, money (or tokens), time on the clock, and number of writes. Add a fifth rule for lack of progress: the same call with the same arguments twice in a row, or several turns without a new fact, ends the run. Return a status with every result: finished, partly finished, impossible, limit reached.</p>
+<p>Where should the turn limit be? Take it from recorded runs.</p>
+<div class="ex"><p><strong>Reading a limit off a table.</strong> 1,000 recorded runs, limit 30 turns.</p>
+<table>
+<thead><tr><th>Turns</th><th>Still running at the start</th><th>End right in this block</th><th>End without success</th><th>Chance of success for a run that got here</th></tr></thead>
+<tbody>
+<tr><td>1–5</td><td>1,000</td><td>520</td><td>20</td><td>84%</td></tr>
+<tr><td>6–10</td><td>460</td><td>250</td><td>30</td><td>70%</td></tr>
+<tr><td>11–15</td><td>180</td><td>50</td><td>40</td><td>39%</td></tr>
+<tr><td>16–20</td><td>90</td><td>15</td><td>30</td><td>22%</td></tr>
+<tr><td>21–30</td><td>45</td><td>5</td><td>40</td><td>11%</td></tr>
+</tbody>
+</table>
+<p>The last block rescues 5 runs. Each saves a handover of USD 6, together USD 30. If a late turn costs USD 0.06, up to 450 turns cost up to USD 27. In money this is about even, and 45 students wait up to ten turns longer, 40 of them for nothing. A limit of 20 lowers success from 84.0% to 83.5%.</p></div>
+<p>This table cannot tell you what would have happened beyond turn 30: the runs were cut there. Record with a generous limit first, then choose a tighter one. Repeat it when the model changes.</p>
+
+<h3>Several agents: what splitting buys</h3>
+<p>The word needs care. The book counts a planner, a validator and an executor as three agents and concludes that most agents are multi-agent systems. This course uses the narrower meaning of <a href="#/m/agt-memory-multi/learn/1">multi-agent systems</a>: several loops, each with its own context. Checks and routers are then ordinary components. For the decision, four findings are enough.</p>
+<ul>
+<li><strong>It depends on the task, more than on the architecture.</strong> Kim et al. compare 260 configurations, matched on the total number of reasoning tokens. Against a single agent the change runs from $+80.8\%$ on financial questions that fall into independent parts to $-70.0\%$ on planning in sequence.</li>
+<li><strong>Part of the gain is simply more tokens.</strong> Tran and Kiela hold the budget of thinking tokens equal on questions that need several facts. With 1,000 tokens a single agent averages 0.418, the debate design 0.388, the sequential one 0.379; with 10,000 the values are 0.426, 0.420 and 0.387. Several agents led only at 100 tokens, and in some tests in which the context was deliberately damaged. The study uses text only, without tools.</li>
+<li><strong>When it does work, it is expensive.</strong> Anthropic reports that its research system with a lead agent and subagents beat a single agent by 90.2% on an internal evaluation. The article also says that agents use about 4 times and multi-agent systems about 15 times the tokens of a chat, and that token use alone explained 80% of the variance on one browsing benchmark. So the first number is no evidence at an equal budget.</li>
+<li><strong>Bad candidates are known.</strong> The same article names tasks in which all agents need the same context, or depend closely on each other.</li>
+</ul>
+<div class="ex"><p><strong>Is a team worth it?</strong> A single agent costs USD 0.40 per run and succeeds in 50% of cases. A team uses $15/4=3.75$ times the tokens, so USD 1.50, and succeeds in 65%. The extra cost is 1.10 for 0.15 more successes, or $1.10/0.15=$ USD 7.33 per additional success. If a person solves the case for USD 6, the team is the wrong purchase. Before you decide, run the single agent with the budget of the team, for example two attempts and a check.</p></div>
+<p>Two reasons to split do not depend on this arithmetic. One is <em>rights</em>: the part that reads text by strangers should hold no key and no private data, and a separate context is how you achieve that. The other is an <em>independent check</em>: a verifier that does not see the generator's reasoning is less easily persuaded by it.</p>
+
+<h3>Design exercise: the revision-plan agent</h3>
+<p><strong>The task.</strong> The product owner wants "an agent that manages the student's revision": it reads the results, writes a weekly plan, saves it in the calendar, books tutoring sessions where needed, and informs the tutor. Try it before you read on: who decides what, which writes are in which class, which limits hold, and what would you measure first?</p>
+<div class="ex"><p><strong>A worked answer.</strong></p>
+<p><em>1. Decisions.</em> The order of the steps never changes, so code owns it. The model has one job: propose topics and hours per week, with a reason per topic.</p>
+<p><em>2. Before the model.</em> Code computes the smallest number of hours that covers all weak topics and compares it with the hours available until the exam. If they do not fit, no plan is requested; the student sees the gap and three ways to close it (more hours, fewer topics, a later exam). Suppose the 4 profiles without any valid plan in the example above are of this kind. Then 36 remain, and within three attempts $(24+12\cdot0.936)/36=97.9\%$ of them get a valid plan, instead of 88.1% of all.</p>
+<p><em>3. After the model.</em> The validator checks topic identifiers, prerequisites, hours per week, coverage of the weak topics, dates before the exam, and a mock exam in the last two weeks. At most two retries, each with the list of violations. Then a plan by simple rules (weakest topic first), labeled as such.</p>
+<p><em>4. Writes.</em></p>
+<table>
+<thead><tr><th>Action</th><th>Class</th><th>Gate</th><th>Key</th></tr></thead>
+<tbody>
+<tr><td>save plan</td><td>reversible, versions are kept</td><td>student clicks once, undo for 30 days</td><td>student, plan version</td></tr>
+<tr><td>book a session</td><td>compensable</td><td>student confirms date and tutor; at most 2 open bookings</td><td>student, topic, week</td></tr>
+<tr><td>inform the tutor</td><td>irreversible</td><td>student sees the exact text; 10 minutes in the outbox</td><td>student, plan version, tutor</td></tr>
+</tbody>
+</table>
+<p><em>5. Limits.</em> At most 3 model calls, 30 seconds and USD 0.15 per plan; one new plan per day without a new result. Status: ready, by rule, impossible, failed.</p>
+<p><em>6. What to measure.</em> Validity by profile, not only on average; how often the rule-based plan was used; how often students change the plan, and what; double bookings (must be zero); and hidden errors, by having a tutor read 50 accepted plans. If 5 of the 50 are bad, the rate is 10% with a standard error of 4.2 points, too coarse to compare two prompts.</p>
+<p><em>7. What would change the decision.</em> If tutors report that good plans need information from places that differ from student to student (notes, emails, old essays), the reading step becomes a search. Then give <em>that step</em> to a loop with read-only tools and keep the rest.</p></div>
+<p>The owner asked for an agent and gets a workflow with one model step. What is still missing, whether students with such plans do better, needs an experiment (<a href="#/m/asd-deploy-monitor/learn/11">experiments in production</a>).</p>
+
+<h3>For the design document</h3>
+<p>Add a page "Decisions and actions": one line per decision, one per writing tool, and the limits. A filled-in example (invented):</p>
+<blockquote><p><strong>Revision plan, version 1.</strong> Control flow: code. Model: one step (topics and hours), at most 3 attempts. Feasibility is checked before the first call. Validator: 6 rules, version 3; share of bad plans it detects: 80%, measured on 60 prepared bad plans. Writes: save (reversible), book (confirmed, at most 2), message (exact text approved, 10 minutes delay); keys made in code. Limits: 30 seconds, USD 0.15. Prices used: handover USD 6, hidden error USD 25. Loop instead of workflow: rejected, because the steps are fixed; look again if more than 10% of the students ask for information the plan step does not have.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Decide per decision, not per product: code if the next step can be written down, a model choosing from a list if the options can be listed, a loop only if errors can be recognized and undone and a measurement on the same cases favors it.</li>
+<li>An agent that always answers beats a person only if its unnoticed error rate is below $(c_h-c_a)/H$.</li>
+<li>A checked run ends in one of three ways: right, hidden error, stopped. Retries turn stops into completions; the share of hidden errors among completed runs depends on the step and the check, not on the number of retries, as long as every attempt is an equally good fresh draw.</li>
+<li>If tasks differ in difficulty, pooled success rates overstate what retries achieve, and on impossible tasks every retry is another chance to fool the check. Filter such tasks first.</li>
+<li>Expected cost is model cost plus handovers plus hidden errors.</li>
+<li>Classify writes as reversible, compensable or irreversible. Keys made by code from the business object, stored in the same transaction as the effect, make a repeated request harmless.</li>
+<li>Approval rates do not measure attention. Ask rarely, show the effect, bind the approval to the exact content, and test reviewers with prepared cases.</li>
+<li>Validate a plan like a program: form, order, rights, data flow, cost bound, gates. Models plan much better than in 2024, and still need the verifier.</li>
+<li>Limits on turns, money, time and writes, plus a rule for lack of progress; choose them from recorded runs and return a status.</li>
+<li>Several agents pay off for separable work and large value per success.</li>
+</ul>

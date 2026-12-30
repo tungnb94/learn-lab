@@ -1,0 +1,167 @@
+<p>This lesson starts from the sections "Retrieval Optimization" and "RAG Beyond Texts" of chapter 6 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025), which name chunking, reranking, query rewriting, added context, images and tables. How these techniques work is in <a href="#/m/agt-blocks/learn/0">the lesson on retrieval-augmented generation</a>. Here the questions are in which order to improve a system on real documents, how to test each change, and what goes wrong with tables, scans, dates and deletions. The order, the simulation and the calculations are ours. Papers, prices and documentation were read on 30 December 2026. All data about the provider and the equity assistant are invented.</p>
+
+<h3>Begin with the failures</h3>
+<p>The previous lesson followed 400 test questions through the study assistant and found the evidence complete for 320. Of the 80 failures, 8 were never in the collection, 22 were lost when text was extracted, 16 by cuts and missing labels, 4 in the filter, 12 in the first search and 18 in the last cut from 50 candidates to 8.</p>
+<p>Such a table takes a day. For each failed question, write down the sentences that hold the answer and look for them: in the original file, in the extracted text, in one passage or in two halves, among the candidates, among the delivered. The first place where they are missing is the cause. Two rules follow.</p>
+<ul>
+<li><strong>Repair upstream first.</strong> A later stage cannot restore what an earlier one destroyed, and every upstream change alters the input of the later stages. A chunk size tuned on broken text has to be tuned again.</li>
+<li><strong>Prefer the repairs that are certain.</strong> A missing document, a scrambled table or an absent company name are defects. You can see that the repair is right without a statistical test. The best chunk size is a matter of degree and needs one.</li>
+</ul>
+<p>That gives the order of this lesson: extraction, passages and their labels, the query, reranking. Versions and dates run through all of them. Numbers take a different road.</p>
+
+<h3>Extraction: the stage nobody looks at</h3>
+<p>A PDF stores positions of characters on a page. Headings, columns, reading order and table cells have to be guessed from them. A scan does not even contain characters. Annual reports of Vietnamese companies are a good hard case, because one file often combines everything: text pages, scanned statements with stamps and signatures, tables of nine-digit numbers, and a language in which small marks carry the meaning.</p>
+<h4>How good is recognition?</h4>
+<p>The <a href="https://arxiv.org/abs/2603.15409">SEA-Vision benchmark</a> (March 2026) measured whole-page parsing in 11 languages by normalized edit distance, where 0 is perfect. Averaged over its systems, Vietnamese pages scored 0.243 and English pages 0.172. The gap is a matter of the system: one general model reached 0.107 in Vietnamese and 0.133 in English. So the choice of the extractor matters more than the language does, and an English demonstration says little. Note that this distance also counts wrong order and layout, so it is not a character error rate.</p>
+<p>What does a small error rate mean for a search? Suppose each character is right with probability 0.98 and errors are independent.</p>
+<ul>
+<li>A phrase of 14 characters survives with probability $0.98^{14}=0.75$. Keyword search misses the rest.</li>
+<li>A nine-digit amount survives with probability $0.98^{9}=0.83$. The other 17% are numbers, and they look like any other number.</li>
+<li>At 99.5% per cell, a table of 60 cells is entirely right with probability $0.995^{60}=0.74$.</li>
+</ul>
+<p>Independence is not true: bad pages collect the errors. But the lesson holds. Text degrades gracefully and amounts do not. So check amounts by arithmetic, which is free:</p>
+<ul>
+<li>Do the parts add up to the printed total? Do assets equal liabilities plus equity? One wrong cell breaks a sum.</li>
+<li>Does this year's "previous year" column agree with last year's report? A mismatch is a recognition error or a restatement, and both are worth knowing.</li>
+<li>The sums cannot find an error that hits all cells alike: the wrong unit, two exchanged columns, a missing minus sign on a whole block. Take the unit ("million VND", "thousand VND") from the page and store it with <em>every</em> table. Compare one amount, such as total assets, with a second source.</li>
+</ul>
+<h4>Diacritics, and strings that look the same</h4>
+<p>Three traps, each verified with a few lines of Python:</p>
+<ul>
+<li><strong>Two encodings of one letter.</strong> The word "nợ" (debt) can be stored as 2 characters or as 4, with the marks separate. On the screen they are equal. To an index they are different words. Bring documents and queries to the same Unicode form (NFC) before anything else.</li>
+<li><strong>Two spellings.</strong> "hòa" and "hoà" are both in use and differ even after this step. Map one to the other.</li>
+<li><strong>Missing marks.</strong> People type without them, and weak recognition drops them. If you strip all marks, "lãi" (profit, interest) becomes "lai", and so do "lại" and "lái". "nợ" becomes "no", like "nở" and "nó". Folding finds more and distinguishes less. Keep two fields, the exact text with a high weight and the folded text with a low one.</li>
+</ul>
+<p>Vietnamese also writes spaces between syllables, not words. "Doanh thu" (revenue) is two tokens for a naive keyword index, and each of them is common. A word segmenter or an index of pairs of neighboring syllables restores the unit. A <a href="https://aclanthology.org/2026.findings-eacl.110">comparison over ten Vietnamese collections</a> (EACL Findings 2026) found the weighted sum of BM25 and dense scores the most reliable method in all domains, ahead of either alone and also ahead of fusion by ranks. Its best weights gave dense similarity 0.6 to 0.8. For English course books, rank fusion without tuning is a fair start. For a Vietnamese collection with 200 labeled questions, tune the weight.</p>
+<h4>Pictures as a second channel</h4>
+<p>A model that reads images can look at the page itself. A robust design uses both forms: search in the extracted text, then give the model the text and the page image, and let it cite the page. Extraction errors then cost recall and no longer correctness, except where text and image disagree, which is a signal worth logging. Images cost tokens, so send the two or three best pages. Check what your citation tool can point to: <a href="https://platform.claude.com/docs/en/build-with-claude/citations">the one documented here</a> cites sentences of the extracted PDF text and cannot cite images.</p>
+
+<h3>Passages: the size depends on the question</h3>
+<p>Two decisions hide in "chunk size": what the search compares with the question, and what the model gets to read. We begin with the usual case, where they are the same.</p>
+<p>A passage of $s$ tokens with overlap $o$ contains a given span of $a$ tokens completely with probability $\min\{1,(s-a+1)/(s-o)\}$, if the span starts at a random place. (One of the questions of this module asks for the proof.) With $s=400$, $o=40$ and a worked example of $a=120$ tokens this is $281/360=0.78$. An overlap of 119 makes it certain and enlarges the index by $400/281=1.42$. This formula always favors large passages. It ignores the price: a large passage takes the room of several small ones, and its vector is an average over more topics.</p>
+<p>So the size has to be judged at a <strong>fixed token budget</strong>. If the reader gets $B$ tokens, passages of $s$ tokens come $k=B/s$ at a time. We simulated the trade-off.</p>
+<div class="ex"><p><strong>Our own simulation.</strong> 60 synthetic documents of 240 sentences, 20 tokens each. A sentence is a vector: a part shared by the document, one shared by its section of 40 sentences, one shared by its paragraph of 5, and its own. A passage is represented by the direction of the mean of its sentences, and a question by the mean of the sentences it needs plus noise. Search is exact, by cosine. Success means that <em>all</em> needed sentences are delivered, in one passage or in several. 1,500 questions per run, 5 seeds (0 to 4), no overlap. The spread between seeds is at most 0.02. The noise in the question, twice the standard deviation of its entries, was fixed after trying three levels, so that the rates stay away from 0 and 1. Afterwards we varied it from 1.5 to 4 times (3 seeds each): the first, second and fourth rows keep their shape, the third does not.</p>
+<table>
+<thead><tr><th>Passage size</th><th>40</th><th>100</th><th>200</th><th>400</th><th>800</th></tr></thead>
+<tbody>
+<tr><td>One sentence needed, 2,400 tokens delivered</td><td><strong>0.81</strong></td><td>0.73</td><td>0.58</td><td>0.49</td><td>0.45</td></tr>
+<tr><td>Six sentences needed, 2,400 tokens delivered</td><td>0.45</td><td>0.52</td><td>0.69</td><td><strong>0.72</strong></td><td>0.69</td></tr>
+<tr><td>One sentence needed, 4 passages delivered</td><td>0.46</td><td>0.48</td><td>0.42</td><td>0.43</td><td>0.49</td></tr>
+<tr><td>Six sentences needed, 4 passages delivered</td><td>0.05</td><td>0.20</td><td>0.53</td><td>0.66</td><td><strong>0.73</strong></td></tr>
+</tbody>
+</table></div>
+<p><strong>The picture.</strong> The same numbers. In the first panel the two kinds of questions want opposite sizes: the smallest for one sentence, 200 tokens or more for six. Among 200, 400 and 800 the differences are within the spread between seeds, at every noise level. In the second panel, where every size delivers four passages, the six-sentence curve rises all the way to the largest passage, because that one delivers the most text. The one-sentence curve is flat within 0.07, so the advantage of small passages has disappeared. Its order depends on the noise: with less noise the smallest passage still wins, with more the largest.</p>
+<!--fig asd-prompt-rag-agents-5-chunk-->
+<p>The levels mean nothing outside this toy. Two things carry over. Comparing sizes at equal $k$ is not a comparison of sizes. And there is no best size for a collection, only for a collection <em>and</em> its questions. Real data agree: a <a href="https://arxiv.org/abs/2505.21700">study over several collections</a> (2025) found 64 to 128 tokens best where answers are short facts, 512 to 1,024 where they need wider context, and a dependence on the embedding model. The toy flatters small passages in one respect. Its sentences carry the topic of their section in their vector. A real sentence of 20 tokens often says "this must not exceed the amount above".</p>
+<p>What to do with it:</p>
+<ul>
+<li><strong>Cut where the author cut.</strong> One passage per exercise, glossary entry, note to the accounts. Within long sections, whole paragraphs up to a limit. Never cut inside a table; repeat its header row and unit if it has to be split. Cutting by changes in meaning, computed with an embedding model, sounds better and <a href="https://arxiv.org/abs/2410.13070">was not worth its cost</a> in a systematic test.</li>
+<li><strong>Search small, read large.</strong> Separate the two decisions. Compare the question with paragraphs of about 100 tokens, and deliver the section of about 600 tokens around each hit, each section once. With a budget of 2,400 tokens that is four sections. Short facts are found by the small unit, and long evidence arrives whole.</li>
+<li><strong>Report by kind of question.</strong> Definitions, worked examples, comparisons. The average hides that they move in opposite directions.</li>
+</ul>
+
+<h3>Labels: say where a passage comes from</h3>
+<p>A passage torn out of its document no longer says which company, period or method it is about. Attach that. The question is how much to pay for it.</p>
+<div class="ex"><p><strong>Three ways to label 16,680 book passages.</strong></p>
+<ul>
+<li><strong>From the structure.</strong> Book, chapter, section title, item id, in front of the text. No model, no cost, correct by construction.</li>
+<li><strong>A model reads the chapter</strong> (15,000 tokens) for each passage and writes a sentence of context: $16{,}680\cdot15{,}000=250$ million input tokens. With the small model Claude Haiku 5.5, at USD 0.10 per million for prompts of this length, USD 25 without a cache and about 2.50 if every read came from one. The sentences written add less than a dollar.</li>
+<li><strong>A model reads the whole book</strong> (250,000 tokens): 4.2 billion tokens. The same model costs five times as much for prompts above 100,000 tokens, which gives USD 2,085, or about 210 with every read from the cache.</li>
+</ul></div>
+<p>The money no longer speaks against the second way. Two others remain. The sentence is generated text and enters the index as if it were a source, so mark it and never show it as a quotation. And it has to be written again whenever the document changes. Begin with the free labels and test whether the generated ones add anything.</p>
+<p>Labels do a second job. Company, period, document type, publication date, book, edition, syllabus topic and release status belong in columns as well, where the filter of the previous lesson can use them. A date inside the text helps the search. A date in a column can guarantee something.</p>
+
+<h3>The question, and the last cut</h3>
+<p><strong>Rewriting.</strong> "And for the second method?" cannot be searched. A model turns it into a complete question, using the conversation. For filings, let the same call return typed fields: company, period, document type. The company goes into the filter, matched against a list of known names by code. If the list has two candidates or none, ask the user. A guessed company gives a perfect answer about the wrong firm. Log the rewritten question next to the original. In a failure analysis this is the first thing to look at.</p>
+<p><strong>Reranking.</strong> The table at the beginning lost 12 questions before the 50 candidates and 18 after. A better final order can recover at most the 18. A longer candidate list can recover at most the 12, and only if the reranker then finds the passage among more competitors. That is not guaranteed. <a href="https://arxiv.org/abs/2411.11767">Jacob et al.</a> (2024) gave rerankers longer and longer lists. A short list usually helped. With the longest lists, thousands of passages, recall fell below that of the first search in about half of the experiments. So plot the result against the number of candidates and stop at the top. The cost is small either way: 50 passages of 430 tokens cost USD 0.0012 per question at 0.05 per million tokens, and 200 cost 0.0049.</p>
+
+<h3>Which version, and as of when?</h3>
+<p>Documents have versions. The syllabus for 2027 replaces that for 2026, an item explanation is corrected, a company restates its fourth quarter. An index that was filled year after year contains them all, and vectors of two versions are nearly equal.</p>
+<p>The first effect is crowding. If a passage on lease accounting exists in five editions with small changes, the best eight passages may be two texts, five times and three times. The budget is spent and the evidence is poorer. Keep one row per logical passage with its versions, choose the version by rule, and only then take the best eight.</p>
+<p>The rule depends on the question:</p>
+<ul>
+<li>Study assistant: the version valid for the student's exam date.</li>
+<li>Equity assistant, a question about today: the latest version, with a note if an earlier one said something else.</li>
+<li>Equity assistant, analysis date T: the latest version <em>published by T</em>. This needs two dates per version, the period it describes and the day it became public, as <a href="#/m/agt-project-analyst/learn/2">the lesson on tools</a> shows for restated figures.</li>
+</ul>
+<h4>The filter alone does not stop the future</h4>
+<p>That lesson proves that nothing leaks from the store if every output is a function of the records published by T. A search over a filtered index violates this in ways that are easy to miss, because the <em>ranking</em> may depend on documents that were filtered out.</p>
+<div class="ex"><p><strong>A leak through a word count.</strong> On date T a new regulation is named in 3 of 10,000 passages. Later it is everywhere: 400 of 12,000. BM25 weights a word by its rarity, $\ln\frac{N-n+0.5}{n+0.5}$.</p>
+<ul>
+<li>Counted on what existed at T: $\ln(9997.5/3.5)=7.96$.</li>
+<li>Counted on the whole index: $\ln(11600.5/400.5)=3.37$.</li>
+</ul>
+<p>Both searches return only passages from before T. They return them in a different order, and the second order knows that the word became common. For reading about the past this is a detail. For a backtest of a signal built on the retrieved text, it is look-ahead.</p></div>
+<p>Other channels of the same kind: summaries and labels written by a model whose training data end after T, an embedding model trained after T, a list of company names that contains a later merger, and a reranker tuned on later questions. The first remedy is an index per period, built only from what was public then, so that the statistics are right by construction. For the models there is no full remedy. Record their dates, and run the test of that lesson: change every document after T to nonsense and require an identical result.</p>
+<h4>Stale entries and deletions</h4>
+<p>An index is a copy, and a copy is wrong from the moment the original changes. Suppose 300 questions a day concern a rule that was corrected at a random time of the day. With a nightly rebuild, about 150 answers use the old text. If the correction reaches the index within five minutes, it is one.</p>
+<ul>
+<li><strong>Update by event, verify by night.</strong> The change of a document triggers its extraction and replaces <em>all</em> its passages in one transaction, never a part. At night, compare document ids and content hashes between the source and every index, and report the differences. The comparison finds what the events missed.</li>
+<li><strong>Delete by document, in every copy:</strong> vector index, keyword index, generated labels, page images, cached answers, evaluation sets. A graph index may not support removal at all; the <a href="https://github.com/facebookresearch/faiss/wiki/Guidelines-to-choose-an-index">Faiss documentation</a> says so for its HNSW. Then deleted entries are only marked until the next rebuild, and the mark must be tested on every path.</li>
+<li><strong>Test with a decoy.</strong> Insert a document with an invented word, find it, delete it, and search for the word again in all ways. For personal data, <a href="#/m/asd-infra-people/learn/8">the lesson on privacy</a> says which dates have to be promised.</li>
+</ul>
+
+<h3>Numbers do not live in passages</h3>
+<p>"Which of 300 companies raised their gross margin three years in a row?" No list of eight passages contains that. Even if one passage per company were fetched, and each were right with probability 0.99, all 300 would be right with probability $0.99^{300}=0.05$. Counting, sums, averages, rankings and comparisons over many objects are the work of a database. The model translates the question into a query, the database computes, the model explains the result. The book calls this retrieval over tables. The design problem is that the retriever is now a program written a second ago.</p>
+<ul>
+<li><strong>A query that runs may be wrong.</strong> Restated quarters are the standard example. With both versions of a fourth quarter in the table, 110 and 95, a plain sum over the period gives 205. No error, no warning.</li>
+<li><strong>Give it views, not tables.</strong> The model sees a few views with telling column names, units in the names, one row per company and period, already restricted to T and to the user's rights. Joins and version rules are written once, by you, and tested. <a href="https://arxiv.org/abs/2411.07763">Spider 2.0</a> shows the alternative: 632 tasks on real company databases, often with more than 1,000 columns, where the model has to find its way through the schema and the documentation first.</li>
+<li><strong>Limit what it can do.</strong> A read-only role that owns nothing, a time limit, a row limit, and one statement per call. If the limit cuts the result, say so in the result.</li>
+<li><strong>Check the answer's shape.</strong> Is the row count plausible? How many of the 300 companies have a value, and which are missing? Return coverage with every aggregate. An average over the 212 companies that reported is not an average over 300.</li>
+<li><strong>Show the query,</strong> in words: "gross margin, latest version published by T, 212 of 300 companies". That is the citation of a number.</li>
+</ul>
+<p>Evaluate by the result and not by the text of the query. Two different queries can both be right. Two that agree on today's data can differ when a company is missing, so run each test on a second, small database with awkward rows: a restatement, a missing quarter, a zero in a denominator.</p>
+<p>Questions that need both ("why did the margin fall?") take the number from the database and the reason from the filing, and cite both. For the number in the text, there is a last check: does it agree with the database?</p>
+
+<h3>Checking citations</h3>
+<p>A citation makes four claims, and each has its own check.</p>
+<table>
+<thead><tr><th>Claim</th><th>Check</th><th>Who</th></tr></thead>
+<tbody>
+<tr><td>The source exists and was delivered</td><td>Is the passage id among those sent?</td><td>Code, every answer</td></tr>
+<tr><td>The quoted words are in it</td><td>Search for the quotation after normalization; numbers with unit</td><td>Code, every answer</td></tr>
+<tr><td>The passage supports the sentence</td><td>Judgment</td><td>Judge model on every answer or a sample, calibrated against people</td></tr>
+<tr><td>The answer really rests on the passage</td><td>Remove the passage and ask again</td><td>Experiment, now and then</td></tr>
+</tbody>
+</table>
+<p>Vendors now solve the first two. The <a href="https://platform.claude.com/docs/en/build-with-claude/citations">citations function</a> of the model priced in the previous lesson guarantees that its pointers are valid, because the quoted text is cut out of the document by the program. That is a guarantee about the pointer. Whether the quoted sentence supports the claim beside it remains open. And you still have to notice a sentence with no citation at all. The function also cannot be combined with a prescribed output format, so decide early which of the two you need.</p>
+<div class="ex"><p><strong>What a judge can do on every answer.</strong> Suppose 5% of the citations do not support their sentence. A judge finds 85% of these and raises a false alarm on 5% of the good ones. Of all citations, 4.25% are flagged rightly and 4.75% wrongly. So fewer than half of the flags are real (47%), and it would be wrong to block the answer at each flag. Write the sentence again with the passage in view, or drop it. Among the citations that pass, $0.75/91=0.8\%$ are bad instead of 5%.</p></div>
+<p>The fourth claim sounds academic. <a href="https://arxiv.org/abs/2412.18004">Wallat et al.</a> (2024) found in their experiment that up to 57% of the citations were not faithful: the model answered from memory and then attached a passage that fits. The citation is correct, so a reader is not misled today. But the answer will not change when the document does. For a syllabus with a new edition every year, that is the failure to fear. The test is cheap. Change a number in the passage, ask again, and see whether the answer follows.</p>
+
+<h3>Design exercise: ten weeks of improvement</h3>
+<p><strong>Task.</strong> The study assistant has the 80 failures listed at the beginning. Plan the changes, their order and the test for each. Say how you would read a gain of nine questions. Try it before you read on.</p>
+<div class="ex"><p><strong>A worked answer.</strong> Fix the budget at 3,440 delivered tokens and keep the reader unchanged. The measure is the number of the 400 questions with sufficient context, compared question by question. Four steps, each starting from the version kept so far. The outcomes are invented.</p>
+<table>
+<thead><tr><th>Step</th><th>Can recover at most</th><th>Gained</th><th>Lost</th><th>$z=\frac{b-c}{\sqrt{b+c}}$</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td>1. New extraction, tables with header and unit, sum checks</td><td>22</td><td>19</td><td>2</td><td>3.7</td><td>Keep: 337</td></tr>
+<tr><td>2. Labels from the structure, one passage per item</td><td>16</td><td>15</td><td>3</td><td>2.8</td><td>Keep: 349</td></tr>
+<tr><td>3. Passages of 250 instead of 400 tokens</td><td>open</td><td>12</td><td>10</td><td>0.4</td><td>No evidence; keep 400, which needs fewer vectors</td></tr>
+<tr><td>4. Weighted hybrid search, 100 candidates, other reranker</td><td>30</td><td>13</td><td>4</td><td>2.2</td><td>Promising; confirm on new questions</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The nine questions of step 4.</strong> Alone, 13 against 4 has an exact two-sided $p$ of 0.049. It is the fourth test, and with four tests the usual correction asks for 0.0125. The step also mixes three changes. Repeat it on 200 fresh questions, and separate the changes only if it holds.</li>
+<li><strong>Step 3 was not a failure.</strong> It lost 10 questions and gained 12, so the sizes suit different questions. That is an argument for "search small, read large" as step 5, not for another size.</li>
+<li><strong>Losses count.</strong> Read the questions lost in every step. In step 1, both came from a book whose formulas the new extractor drops. That is a defect with a repair.</li>
+<li><strong>Steps are not additive.</strong> The gain of each was measured on top of the earlier ones. If step 1 is ever undone, the later numbers are void.</li>
+<li><strong>The optimism.</strong> The same 400 questions chose every step. Keep a second set that is opened once at the end, for the reason computed in <a href="#/m/asd-modeling/learn/0">the lesson on model selection</a>.</li>
+<li><strong>The 8 questions about missing documents</strong> need an editor, not an engineer. They go to the content team in week 1. Until then the right answer to them is "this is not in your material".</li>
+</ul>
+<p><strong>For the equity assistant</strong> the order is the same with two insertions. Before step 1: a table of documents with company, period, publication date and version, because without it no test at a date T means anything. After step 1: the path for numbers through the database, because most questions about figures should never reach the passages.</p></div>
+
+<h3>For the design document</h3>
+<p>Extend the section "Evidence" by the rules that keep the collection right. A filled-in beginning:</p>
+<blockquote><p><strong>Extraction.</strong> Tool and version recorded per document; tables kept whole with header and unit; sums checked; failed pages listed for a person. <strong>Passages.</strong> One per item and glossary entry, otherwise paragraphs up to 400 tokens; book, edition, chapter and section in front and in columns. <strong>Versions.</strong> One row per version, valid from and to; the student's exam date chooses. <strong>Freshness.</strong> A corrected explanation is searchable within 5 minutes; comparison with the source every night; decoy test every month. <strong>Numbers about the student.</strong> Two read-only views, own rows only, coverage returned. <strong>Citations.</strong> Id and quotation checked in code on every answer; support judged on 200 answers a month, half of them by a tutor as well. <strong>Changes.</strong> 400 fixed questions at an equal token budget, gains and losses listed, final check on a closed set of 200.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Trace each failed question to the first stage where its evidence is missing. Repair upstream first, and defects before degrees.</li>
+<li>Extraction errors turn amounts into other amounts. Check sums, store units, normalize Unicode, and keep folded text as a second field for languages with marks.</li>
+<li>Compare passage sizes at an equal token budget. Short facts want small passages and long evidence wants large ones; search small and read large serves both.</li>
+<li>Labels from the document's structure are free and certain. Generated labels are cheap now, and they are generated text.</li>
+<li>Choose the version by rule before filling the budget. At a date T, the ranking too must depend only on what was public by T: word counts leak.</li>
+<li>Update by event, verify every night, delete in every copy and test it with a decoy.</li>
+<li>Counting and comparing over many objects belongs in a database: tested views, a read-only role, coverage with every aggregate.</li>
+<li>A valid pointer is not support, and support is not reliance. Check each in its own way.</li>
+</ul>

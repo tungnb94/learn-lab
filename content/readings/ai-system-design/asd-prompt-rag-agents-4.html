@@ -1,0 +1,211 @@
+<p>This lesson starts from the sections "RAG", "RAG Architecture" and "Retrieval Algorithms" of chapter 6 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025), and asks the questions that come before and after the algorithms: whether to retrieve at all, how large the thing you build will be, and how you know that it works. BM25, dense retrieval, HNSW, rank fusion and the retrieval metrics are assumed; they are in <a href="#/m/agt-blocks/learn/0">the lesson on retrieval-augmented generation</a>. The proofs and calculations are ours. Prices, documentation and papers were read on 30 December 2026 and are linked where they are used. All data about the course provider and the equity assistant are invented.</p>
+
+<h3>Three ways to give a model your documents</h3>
+<p>A student asks the study assistant a question about lease accounting. The answer is somewhere in the provider's 30 textbooks and 20,000 item explanations. There are three basic ways to get it in front of the model.</p>
+<ul>
+<li><strong>Long context.</strong> Put the material into the prompt: the chapter, or the whole book.</li>
+<li><strong>File search.</strong> Give the model tools that list files, search for words and open a section, and let it look for the answer over several turns.</li>
+<li><strong>Index.</strong> Cut the material into passages beforehand, build a keyword index, a vector index or both, and send the best few passages with the question.</li>
+</ul>
+<p>Huyen argued at the start of 2025 that longer windows would not end retrieval, for two reasons: whatever the length of the window, some applications will need more text than it holds, because stored data keep growing; and a model that accepts a long input does not necessarily use it well. She also passed on a vendor's advice to skip retrieval for a knowledge base below about 200,000 tokens. Two things have moved since then. Windows of a million tokens are ordinary, and reading a cached prompt has become very cheap: on the <a href="https://platform.claude.com/docs/en/about-claude/pricing">price list</a> used below, 5% of the normal input price for several models and 2.5% for some, against 10% for most older ones. So "does it fit?" is no longer the question. The questions are what it costs at your traffic, how well the model uses it, and whether you can still filter and check.</p>
+
+<h4>What is known about quality</h4>
+<p>Three studies give the direction. None of them settles your case.</p>
+<ul>
+<li><a href="https://arxiv.org/abs/2407.16833">Li et al. (2024)</a> compared both on nine datasets with three models. Long context was better on average, 49.7 against 37.3 for Gemini 1.5 Pro. For 63% of the questions the two gave identical answers. Asking the model first whether the retrieved text is sufficient, and only otherwise sending everything, reached 46.4 with 38% of the tokens.</li>
+<li><a href="https://arxiv.org/abs/2606.20898">Hamilton et al. (2026)</a> did it for manuals of three machines with two small models of 2026. Correct answers: 73.1% with all documents in the prompt (about 248,000 tokens), 65.4% with semantic retrieval, at 26 times the token cost per question.</li>
+<li><a href="https://arxiv.org/abs/2502.05167">NoLiMa</a> (2025) shows the weak side of the long prompt. When question and passage share few words, 11 of 13 models fell to half of their short-prompt score or lower at 32,000 tokens. Students paraphrase. The models are from 2024 and early 2025, so repeat the test on yours; <a href="#/m/asd-prompt-rag-agents/learn/0">the lesson on what a context costs</a> has more on usable length.</li>
+</ul>
+<p>For file search, two studies of 2026 are useful. <a href="https://arxiv.org/abs/2602.23368">One</a> found that an agent with plain keyword search reached 91% of the answer correctness of a vector pipeline, averaged over five small document sets. <a href="https://arxiv.org/abs/2605.15184">The other</a> compared word search and vector search inside agents on 116 questions about long chat histories. Word search was ahead whenever results were put directly into the conversation, and lost that lead in some setups where results went through files. Its authors do not claim that one beats the other in general. What both support is modest: for a small, changing collection with literal wording, try file search before you build an index.</p>
+
+<h3>What a question costs</h3>
+<p>We price one question with a mid-size hosted model, Claude Sonnet 5.6, at the <a href="https://platform.claude.com/docs/en/about-claude/pricing">list prices</a> of 30 December 2026: USD 2 per million input tokens, 10 per million output tokens, 2.50 for writing to a five-minute cache, 4 for a one-hour cache, 0.10 for reading from either. Any vendor's list will do. Only the ratios matter for the conclusion.</p>
+<p>Every design pays for the same fixed part: 2,000 tokens of cached instructions, a question of 60 tokens and an answer of 350. That is $0.0002+0.00012+0.0035=0.00382$ dollars. Then:</p>
+<table>
+<thead><tr><th>Design</th><th>Extra input</th><th>USD per question</th><th>At 120,000 questions a month</th></tr></thead>
+<tbody>
+<tr><td>Index: 8 passages of 430 tokens, chosen from 50 by a reranker</td><td>3,440 tokens, never cached; reranker reads 24,500 tokens at 0.05 per million</td><td>0.0119</td><td>1,431</td></tr>
+<tr><td>File search: 4 searches, each a call of 100 output tokens and 1,500 tokens of results, then the answer</td><td>each step writes its 1,600 new tokens to the cache and rereads the earlier ones from it</td><td>0.0256</td><td>3,076</td></tr>
+<tr><td>Whole book (250,000 tokens), in the cache</td><td>250,000 cached</td><td>0.0288</td><td>3,458</td></tr>
+<tr><td>Whole book, never cached</td><td>250,000 at full price</td><td>0.504</td><td>60,458</td></tr>
+<tr><td>One chapter (15,000 tokens), in the cache</td><td>15,000 cached</td><td>0.0053</td><td>638</td></tr>
+</tbody>
+</table>
+<p>The reranker price is that of <a href="https://docs.voyageai.com/docs/pricing">one vendor</a>. Two lines deserve a second look. A cached chapter costs less than half of the retrieval pipeline. And the whole book differs by a factor of 17 depending on the cache. So the size at which "put it all in" is cheaper depends on how often the cache is warm. That can be solved exactly.</p>
+<div class="thm"><p><strong>Result 1 (break-even size).</strong> Let the retrieval design add $T$ uncached input tokens and a reranking cost worth $T'$ input tokens. Let the material have $L$ tokens, let a cache read cost $r$ and a cache write $w$ times the input price, and let a share $h$ of the questions find the material in the cache, while the others write it. All else equal, the full prompt is cheaper exactly when</p>
+$$L\;\lt\;L^*=\frac{T+T'}{h\,r+(1-h)\,w}.$$
+<p>If questions about this material arrive as a Poisson process with rate $\lambda$ and every use renews the cache for a time $\tau$, then $h=1-e^{-\lambda\tau}$.</p></div>
+<p><em>Proof.</em> In units of the input price, the full prompt adds $L\,(hr+(1-h)w)$ on average and retrieval adds $T+T'$. Compare. A question finds a warm cache if and only if the previous one came less than $\tau$ earlier. The gaps of a Poisson process are exponential, so this has probability $1-e^{-\lambda\tau}$. $\blacksquare$</p>
+<div class="ex"><p><strong>Numbers.</strong> Here $T=3{,}440$, the reranker is worth $0.001225/(2\cdot10^{-6})=612$ tokens, $r=0.05$ and $w=1.25$.</p>
+<ul>
+<li>Always warm: $L^*=4{,}052/0.05=81{,}000$ tokens.</li>
+<li>90% hits: $4{,}052/0.17=23{,}800$.</li>
+<li>Never warm: $4{,}052/1.25=3{,}200$. Writing a cache that nobody reads is worse than not caching.</li>
+</ul>
+<p><strong>Quiet weeks.</strong> 120,000 questions a month over 500 chapters are 240 per chapter, one every three hours. Even the one-hour cache is warm for only $1-e^{-0.33}=28\%$ of them. With $w=2$ for that cache, a chapter costs $15{,}000\cdot(0.28\cdot0.05+0.72\cdot2)\cdot2\cdot10^{-6}=0.044$ dollars, plus the fixed part: four times the retrieval design. Without any cache the chapter costs $0.030$ dollars plus the fixed part, which is still almost three times.</p>
+<p><strong>The week before an exam.</strong> 30 questions an hour on one chapter give $h=1-e^{-2.5}=92\%$ with the five-minute cache, and $0.0045+0.0038=0.0083$ dollars in total. Now the chapter is cheaper.</p></div>
+<p><strong>The picture.</strong> The cost of a question against the size of the material, on logarithmic axes. Retrieval is a flat line, because it always sends the same number of tokens. The three curves are the full prompt at three hit rates, and the dots are $L^*$.</p>
+<!--fig asd-prompt-rag-agents-4-cost-->
+<p>Three remarks. The passages found by retrieval cannot be cached, since they differ from question to question, and that is why a cached prefix many times longer can cost the same. Real traffic comes in bursts, which usually raises the hit rate above the Poisson value for the same average, so measure $h$ from the usage fields of the responses. And the calculation leaves out the fixed cost of an index, which is people and not machines. Embedding 40,000 passages of 500 tokens costs USD 2.40 at 0.12 per million. Keeping the index in step with the documents for three years is the expense.</p>
+
+<h4>Latency</h4>
+<p>The same comparison in seconds. The time to the first visible word is roughly the uncached input divided by the reading speed of the server, plus the time of anything that runs before. If the server reads 20,000 uncached tokens per second (an assumption; measure yours), a cold book costs 12.5 seconds before the first word, and 3,440 passage tokens cost 0.2 seconds plus the search and the reranker. File search has another problem: its five model calls run one after the other, and no faster server removes the waiting between them. Use it where a person expects research, not where a student expects an answer.</p>
+
+<h3>The retriever's recall as a ceiling</h3>
+<p>Suppose you build the index. The assistant answers 77% of a test set correctly. What limits it? The lesson on retrieval gave the formula with the hit rate. Here is the full accounting, with the condition under which it is a ceiling.</p>
+<p>For a test question, call the delivered context <strong>sufficient</strong> if the passages in the prompt contain everything needed for the correct answer. This is stricter than "one relevant passage was found", and it needs no reference answer: a person or a judge model reads the question and the passages. <a href="https://arxiv.org/abs/2411.06037">Joren et al.</a> proposed the notion for this purpose. Let $S$ be the event that the context is sufficient, $C$ that the answer is correct, and $G$ that the answer is correct <em>and</em> fully supported by the delivered passages.</p>
+<div class="thm"><p><strong>Result 2 (decomposition and ceiling).</strong> Write $s=P(S)$, $a=P(C\mid S)$ and $b=P(C\mid\text{not }S)$ over the questions of a test set.</p>
+<ol>
+<li>$P(C)=s\,a+(1-s)\,b$.</li>
+<li>$P(G)\le s$. With equality only if every answer with sufficient context is correct and supported.</li>
+<li>If the context survives a chain of stages, that is, $S=E_m\subseteq E_{m-1}\subseteq\dots\subseteq E_1$ where $E_j$ means "the evidence is still complete after stage $j$", then $s=P(E_1)\prod_{j=2}^{m}P(E_j\mid E_{j-1})$.</li>
+<li>If a change makes the context sufficient for a further share $\nu$ of the questions and alters no other answer, accuracy rises by $\nu\,(a_N-b_N)$, where $a_N$ and $b_N$ are the accuracies on exactly these questions after and before the change.</li>
+</ol></div>
+<p><em>Proof.</em> (1) is the law of total probability. (2) An answer can be fully supported by the delivered passages only if these contain the support, so $G\subseteq S$, hence $P(G)\le P(S)$, with equality if and only if $P(S\text{ and not }G)=0$. (3) For nested events $P(E_j)=P(E_j\mid E_{j-1})\,P(E_{j-1})$; multiply. No independence is used. (4) Only the questions in the new share change, and on these the mean moves from $b_N$ to $a_N$. $\blacksquare$</p>
+<p>Point 2 is the ceiling. It holds for supported answers. Plain correctness can exceed $s$, because a model may know the answer from training. For a product that promises citations, such an answer is not a success: the student cannot check it, and next year's rule change will make it wrong.</p>
+<div class="ex"><p><strong>Reading a test of 400 questions.</strong></p>
+<table>
+<thead><tr><th></th><th>Correct</th><th>Wrong</th><th>Declined to answer</th><th>Total</th></tr></thead>
+<tbody>
+<tr><td>Context sufficient</td><td>288</td><td>16</td><td>16</td><td>320</td></tr>
+<tr><td>Context not sufficient</td><td>20</td><td>36</td><td>24</td><td>80</td></tr>
+</tbody>
+</table>
+<ul>
+<li>$s=0.80$, $a=0.90$, $b=0.25$, and $0.8\cdot0.9+0.2\cdot0.25=0.77$.</li>
+<li>If all 288 are properly cited, supported accuracy is 72%, and no better model can lift it above 80% with this retriever.</li>
+<li>A perfect reader would add at most 32 supported answers. Perfect retrieval with the present reader would add $0.2\cdot(0.90-0.25)=13$ points of accuracy, if the rescued questions are as easy to read as the others. They may not be, which is why point 4 has its own $a_N$.</li>
+<li>Of the 52 wrong answers, 36 come from the lower row. The cheapest repair is neither a better retriever nor a better model. It is to decline more often when the context is not sufficient. Joren et al. found that the stronger models of their test tended to answer wrongly in this situation when they should have declined.</li>
+</ul></div>
+<p>Now the chain. For the 80 failures, look for the needed sentences at each stage and note where they were lost.</p>
+<div class="ex"><p><strong>Where 80 questions went.</strong></p>
+<table>
+<thead><tr><th>Stage</th><th>Lost here</th><th>Still complete</th><th>Rate of this stage</th></tr></thead>
+<tbody>
+<tr><td>In the collection at all</td><td>8</td><td>392</td><td>98.0%</td></tr>
+<tr><td>Text extracted correctly</td><td>22</td><td>370</td><td>94.4%</td></tr>
+<tr><td>Usable passages (cut, labels)</td><td>16</td><td>354</td><td>95.7%</td></tr>
+<tr><td>Passed the filter</td><td>4</td><td>350</td><td>98.9%</td></tr>
+<tr><td>Among the 50 candidates</td><td>12</td><td>338</td><td>96.6%</td></tr>
+<tr><td>Among the 8 delivered</td><td>18</td><td>320</td><td>94.7%</td></tr>
+</tbody>
+</table>
+<p>The rates multiply to 0.80. Repairing extraction completely cannot rescue more than 22 questions, and if the rescued ones fare like the others in the later stages it is $22\cdot320/370=19$. No stage looks bad on its own. A new embedding model can touch at most 12 of the 80, so in our view it is the wrong place to begin.</p></div>
+<p>The product also explains why evidence in several places is hard. If a question needs passages from $m$ places and each is delivered with probability $\rho$, all of them arrive with a probability between $\max(0,\,1-m(1-\rho))$ and $\rho$, whatever the dependence. For $\rho=0.9$ and $m=3$ that is anything from 0.70 to 0.90, and $0.73$ under independence.</p>
+<p><a href="https://arxiv.org/abs/2311.11944">FinanceBench</a> (2023) shows the ceiling on real filings. The same model answered the same 150 questions. With one index over all filings it was right on 19%, with a separate index for each filing on 50%, with the filing in the prompt on 79%, and with the correct pages handed to it on 85%. Models have improved since. The comparison between the first two numbers has not aged: restricting the search to the right document was worth more than anything in the ranking.</p>
+
+<h3>How big is the index?</h3>
+<p>The memory of a vector index is a multiplication. A passage has a vector of $d$ numbers with $\beta$ bytes each. An HNSW graph with parameter $M$ adds about $8M$ bytes of links, by <a href="https://github.com/facebookresearch/faiss/wiki/Guidelines-to-choose-an-index">the Faiss documentation</a>. So</p>
+$$\text{memory}\approx N\,(d\,\beta+8M)\ \text{bytes}.$$
+<p>Two cases with $d=1{,}024$ and $M=16$, so 128 bytes of links per vector.</p>
+<ul>
+<li><strong>Course library.</strong> About $N=40{,}000$ passages.</li>
+<li><strong>Equity assistant.</strong> Annual and interim reports and news on 1,500 companies over 10 years, taken as 400,000 tokens per company and year. That is 6 billion tokens, and with one passage per 450 tokens $N=13.3$ million.</li>
+</ul>
+<table>
+<thead><tr><th>Stored form of a vector</th><th>Bytes</th><th>Library: vectors + links</th><th>Equity: vectors + links</th></tr></thead>
+<tbody>
+<tr><td>32-bit floats</td><td>4,096</td><td>0.17 GB</td><td>54.6 + 1.7 = 56.3 GB</td></tr>
+<tr><td>16-bit floats</td><td>2,048</td><td>0.09 GB</td><td>27.3 + 1.7 = 29.0 GB</td></tr>
+<tr><td>8-bit integers</td><td>1,024</td><td>0.05 GB</td><td>13.7 + 1.7 = 15.4 GB</td></tr>
+<tr><td>1 bit per dimension</td><td>128</td><td>0.01 GB</td><td>1.7 + 1.7 = 3.4 GB</td></tr>
+</tbody>
+</table>
+<p>What to read from it:</p>
+<ul>
+<li>The library needs no approximate index. We timed a full scan of 40,000 random vectors of this size with NumPy on a desktop processor (Intel i5-14500): 10 milliseconds, including the choice of the best eight. At 200,000 vectors it was 47 milliseconds. A full scan has perfect recall, accepts changes at once and has no parameters.</li>
+<li>At 13 million vectors the scan reads 55 GB, about three seconds at the 17 GB per second we measured. Here an approximate index earns its place, or a filter that shrinks the search first, which is the next section.</li>
+<li>Compression below 8 bits runs into the links. From 8 bits to 1 bit the vectors shrink by a factor of 8 and the index by 4.5.</li>
+<li>One bit per dimension loses information, so it is used as a first pass: fetch, say, 200 by the bits and reorder them with the full vectors, which can stay on disk. <a href="https://github.com/pgvector/pgvector">pgvector</a> documents this pattern. The final recall is again a product, and only the first factor is new. Measure it on your vectors, since it depends on the embedding model.</li>
+<li>Embedding the equity collection once costs 13.3 million times 500 tokens, USD 800 at 0.12 per million. Changing the embedding model means paying it again and rebuilding everything, so keep the text, and record the model with each vector.</li>
+</ul>
+<p>An approximate index adds one more stage to the chain, with its own rate: the share of the exact top passages that the index returns. You can measure it without any labels by comparing with a full scan for a few hundred real questions. Do it once at the start and again when the collection has grown.</p>
+
+<h3>Filters: before the search, not after</h3>
+<p>Real questions come with conditions. Only the books this student has bought. Only released items. Only filings published up to the date T. The easy implementation fetches the nearest passages and drops the forbidden ones. It loses recall without an error message.</p>
+<div class="thm"><p><strong>Result 3 (recall after post-filtering).</strong> Fetch the $k'$ best passages of the whole collection by an exact ranking, keep those that pass the filter, and return the first $k\le k'$. Suppose each passage passes with probability $\sigma$, independently of the others and of the ranking, and that the collection is large enough to contain at least $k$ passing passages (we neglect the chance that it does not). Then the share of the correct top $k$ (the best $k$ among the passing ones) that is returned has the mean</p>
+$$\mathbb E[\text{recall@}k]=\frac{\mathbb E[\min(X,k)]}{k},\qquad X\sim\text{Bin}(k',\sigma),$$
+<p>and it is at most $\min(1,\,k'\sigma/k)$.</p></div>
+<p><em>Proof.</em> The correct result is the first $k$ passing passages of the full ranking. Among the first $k'$ positions there are $X$ passing ones, and by the assumption $X$ is binomial. They come first among all passing passages, in the right order. So the method returns $\min(X,k)$ passages, all correct. Divide by $k$ and take the mean. The function $x\mapsto\min(x,k)$ is concave, so Jensen's inequality gives $\mathbb E[\min(X,k)]\le\min(k'\sigma,k)$. $\blacksquare$</p>
+<div class="ex"><p><strong>Eight passages from a list of 40.</strong> Forty is the default length of the search list in pgvector's HNSW index.</p>
+<table>
+<thead><tr><th>Share that passes</th><th>List of 40</th><th>List of 100</th><th>List of 400</th></tr></thead>
+<tbody>
+<tr><td>20%</td><td>0.88</td><td>1.00</td><td>1.00</td></tr>
+<tr><td>10%</td><td>0.50</td><td>0.95</td><td>1.00</td></tr>
+<tr><td>5%</td><td>0.25</td><td>0.61</td><td>1.00</td></tr>
+<tr><td>1%</td><td>0.05</td><td>0.13</td><td>0.50</td></tr>
+</tbody>
+</table>
+<p>To have eight survivors in 95% of the searches one needs a list of 129 when 10% pass, and of 1,312 when 1% pass. The mean alone would suggest 80 and 800.</p></div>
+<p><strong>The picture.</strong> The same formula as curves. Each list length works down to some share of passing passages and then collapses. A list ten times as long tolerates a filter ten times as strict, no more.</p>
+<!--fig asd-prompt-rag-agents-4-filter-->
+<p>The independence assumption is the kind case. With a date filter it is wrong in the bad direction. Take a question about a tax change with T in March. The matter exploded in the news in April, so the 40 passages nearest to the question are mostly from April and later, and perhaps two of them pass although half of the collection does. What matters is the share that passes <em>near the question</em>. The same happens to a student who asks about a topic that is covered mainly in books that he does not own.</p>
+<p>Better designs, in the order in which to try them:</p>
+<ol>
+<li><strong>Select first, then scan.</strong> Find the passing rows with an ordinary index on company, date or student, and compare the question with all of them. If at most about 100,000 pass, that is some 25 milliseconds by the measurement above, and exact. One company's filings up to T are a few thousand passages. The equity assistant with its 13 million vectors may never need an approximate search if every question names a company.</li>
+<li><strong>Separate indexes</strong> per student, tenant or region, when the filter takes few values and is always present. For private notes this also protects against a forgotten condition.</li>
+<li><strong>A filter inside the approximate search</strong>, for the middle range.</li>
+</ol>
+<p>Know what your database does. An <a href="https://arxiv.org/abs/2508.16263">experimental comparison of 2025</a> found that a standard HNSW search with a filter fails altogether when 0.1% of the items pass, while it is competitive when more than half do. <a href="https://arxiv.org/abs/2602.11443">Another, of 2026</a>, found that the planner of pgvector often chose the approximate index where a full scan would have had perfect recall at about the same speed. Defaults change too. Since version 1.0 of 8 December 2026, pgvector continues an HNSW search until enough rows have passed, and stops at about 20,000 visited rows. By Result 3 this cures the case of 1%. If 0.02% pass, 4 survivors are expected among 20,000 and half of the answer is still missing.</p>
+<h4>Access rights</h4>
+<p>For access rights, recall is the smaller worry. The rule must hold for every path: keyword search, vector search, "open this section", suggestions, cached answers. So put it into the storage layer, driven by the session and not by an argument that the model writes. In PostgreSQL, <a href="https://www.postgresql.org/docs/current/ddl-rowsecurity.html">row security</a> evaluates its condition before those of the query (functions declared leakproof are the exception), and a table with row security but no policy shows no rows. The owner of a table normally bypasses it, so the application must not connect as the owner. A sentence in the prompt is not an access control. And unreleased exam items do not belong in this index with a flag. They belong somewhere else.</p>
+
+<h3>Measuring recall when not everything was judged</h3>
+<p>Recall needs the number of <em>all</em> relevant passages. For 200 questions and 40,000 passages that is 8 million judgments. The standard way out is <strong>pooling</strong>: judge only what the compared systems return in their top positions, and count everything else as irrelevant. Compute recall over the whole test set as found relevant passages divided by all relevant passages.</p>
+<div class="thm"><p><strong>Result 4 (what pooling does to recall).</strong> Let $R$ be the set of all relevant (question, passage) pairs, $J\subseteq R$ the relevant pairs in the judged pool, and $H$ the relevant pairs that a system delivers. True recall is $\rho=|H|/|R|$, and pooled recall is $\hat\rho=|H\cap J|/|J|$.</p>
+<ul>
+<li>If everything the system delivers was judged, $\hat\rho=\rho\,|R|/|J|\ge\rho$. All such systems are overstated by the same factor, so their ratios are correct.</li>
+<li>For any other system, $\hat\rho=(|H|-|H\setminus J|)/|J|$. Every relevant pair that nobody else found is counted as an error.</li>
+</ul></div>
+<p><em>Proof.</em> In the first case $H\subseteq J$, so $|H\cap J|=|H|=\rho\,|R|$. The second line is $|H\cap J|=|H|-|H\setminus J|$. $\blacksquare$</p>
+<div class="ex"><p><strong>A better system that loses.</strong> There are 500 relevant pairs, which nobody knows. Systems A and B were pooled, and the judges found 400. A delivers 300 of them, B 280. A new system N delivers 320 relevant pairs, 60 of them outside the pool.</p>
+<table>
+<thead><tr><th></th><th>True recall</th><th>Old pool (400)</th><th>Pool with N judged too (460)</th></tr></thead>
+<tbody>
+<tr><td>A</td><td>0.60</td><td>0.75</td><td>0.65</td></tr>
+<tr><td>B</td><td>0.56</td><td>0.70</td><td>0.61</td></tr>
+<tr><td>N</td><td>0.64</td><td>0.65</td><td>0.70</td></tr>
+</tbody>
+</table>
+<p>With the old pool N is the worst system, and it is in fact the best. After judging its new passages the order is right. The levels are still too high, by $500/460$.</p></div>
+<p>A <a href="https://arxiv.org/abs/2609.02745">study of 2026</a> measured this on four collections. The largest loss of a system whose family of models was left out of the pool was between 0.008 and 0.055 in nDCG@10, depending on the collection. That is the size of many claimed improvements. Practical rules:</p>
+<ul>
+<li>Pool systems that fail differently, at least one lexical and one dense, and go deeper than the number of passages you deliver.</li>
+<li>Judge the new passages of every new system <em>before</em> you compare it, and report the share of unjudged passages next to each score.</li>
+<li>Do not try to estimate the rest by a random sample of the unjudged. If 2 of 39,960 unjudged passages are relevant to a question, a sample of 200 contains 0.01 of them on average. Weighted sampling as in <a href="#/m/asd-deploy-monitor/learn/9">the lesson on audits</a> works only if some signal concentrates the relevant ones.</li>
+<li>Questions written from a passage give you one known relevant passage for free. They also share its words, which favors keyword search, and there may be a second passage that answers just as well.</li>
+</ul>
+<p>For daily decisions there is a way around the problem. Use the rate $s$ of sufficient context. It requires a judgment only on what was delivered, one per question and system, and it is the quantity in Result 2. Recall by stage is the diagnosis for the questions that fail.</p>
+<h4>Error bars</h4>
+<p>On 200 questions a rate of 0.80 has a 95% interval of $\pm5.5$ points. Compare two retrievers on the same questions, and count only those where they differ. If they differ on 10% of the questions and the true gain is 4 points, detecting it with 80% power takes $7.85\cdot(0.10-0.04^2)/0.04^2\approx480$ questions; the formula is derived in <a href="#/m/agt-evaluation/learn/2">the lesson on judges</a>. Ten questions on the same chapter are not ten independent ones. Resample chapters, not questions, when you compute the interval.</p>
+
+<h3>Design exercise: two assistants</h3>
+<p><strong>Task.</strong> For the study assistant and for the equity assistant, decide for each kind of material: prompt, file search or index; exact or approximate; which filter, and where. State the measurement that would change your mind. Try it before you read on.</p>
+<div class="ex"><p><strong>A worked answer.</strong> The rule used, in this order: (1) Who may see it, and as of when? That fixes the filter and the store. (2) Is the answer a number in a table? Then it is a database query, the subject of <a href="#/m/asd-prompt-rag-agents/learn/4">the next lesson</a>. (3) How many tokens are left after the filter? Below $L^*$ at the measured hit rate: prompt. (4) Otherwise retrieve: a full scan up to a few hundred thousand vectors, an approximate index beyond.</p>
+<table>
+<thead><tr><th>Material</th><th>Size after the filter</th><th>Decision</th><th>What would change it</th></tr></thead>
+<tbody>
+<tr><td>Textbooks and explanations</td><td>7.5 million tokens and 20,000 items; filter: books owned, released items</td><td>Keyword and vector search over 40,000 passages, full scan, filter first; 50 candidates, 8 delivered</td><td>Sufficient context below 85% after the repairs of the next lesson</td></tr>
+<tr><td>The chapter a student is reading, exam weeks</td><td>15,000 tokens</td><td>Whole chapter in the prompt when the hourly count for that chapter exceeds about 20</td><td>Measured hit rate and price ratio</td></tr>
+<tr><td>A student's own notes</td><td>A few thousand tokens</td><td>All of it, from a store of its own; no index. It goes to the model that reads untrusted text, not to the main one (<a href="#/m/asd-prompt-rag-agents/learn/2">Untrusted text</a>)</td><td>Notes above 20,000 tokens</td></tr>
+<tr><td>Filings and news, question names a company</td><td>Some thousand passages with date up to T</td><td>Select by company and date, full scan; section headings as an overview that the model can open</td><td>Selection slower than 100 ms</td></tr>
+<tr><td>Filings and news, question across companies</td><td>Up to 13 million passages</td><td>Approximate index with a filter inside; separate index per year, so that T removes whole indexes</td><td>Recall against a full scan below 95% on 300 logged questions</td></tr>
+</tbody>
+</table>
+<p>The threshold of 20 questions an hour comes from Result 1: with the five-minute cache, $h=1-e^{-20/12}=0.81$, so $L^*=4{,}052/(0.81\cdot0.05+0.19\cdot1.25)\approx14{,}600$ tokens, about one chapter.</p>
+<p><strong>What is not in the answer.</strong> A vector database as a product. For the library, a table with vectors in the database that is already there is enough, and the filter, the delete and the backup come with it. The last row is the only one that needs more, and it can wait until somebody asks such questions.</p></div>
+
+<h3>For the design document</h3>
+<p>Add a section "Evidence": the material, its size, who may see it, how it reaches the model, and the measured chain. A filled-in beginning:</p>
+<blockquote><p><strong>Library.</strong> 40,000 passages, 0.2 GB, full scan plus keyword index in the main database. <strong>Filter.</strong> Ownership and release status by row security, applied before both searches; unreleased items are not in this database. <strong>Delivered.</strong> 8 of 50 candidates, 3,440 tokens. <strong>Cost.</strong> USD 0.012 per question at prices of 30 December 2026, USD 1,430 a month at 120,000 questions. <strong>Quality.</strong> On 400 questions: context sufficient 80% (interval 76 to 84), correct given sufficient 90%, correct otherwise 25%. <strong>Largest losses.</strong> Extraction 22 of 80, last cut from 50 to 8 18 of 80. <strong>Review.</strong> When prices, the model or the collection change by a factor of two.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Long context, file search and an index are alternatives. Published comparisons put long context ahead on quality on average and far behind on cost, and they do not decide your case.</li>
+<li>The full prompt is cheaper below $L^*=(T+T')/(hr+(1-h)w)$ tokens. The hit rate $h$ matters more than any other number: here $L^*$ runs from 3,200 to 81,000.</li>
+<li>Accuracy is $sa+(1-s)b$. Supported accuracy cannot exceed $s$, the share of questions with sufficient context. Split $s$ along the stages and count where the evidence is lost before you change a component.</li>
+<li>Index memory is $N(d\beta+8M)$ bytes. Below a few hundred thousand vectors a full scan is fast and exact.</li>
+<li>Filtering after the search returns $\mathbb E\min(X,k)/k$ of the right passages. Select first, then search. Access rules belong in the storage layer.</li>
+<li>Pooled recall overstates all pooled systems equally and punishes newcomers. Judge new finds before comparing, or measure sufficiency, which needs judgments only on delivered text.</li>
+</ul>

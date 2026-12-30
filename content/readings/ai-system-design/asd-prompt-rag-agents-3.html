@@ -1,0 +1,232 @@
+<p>This lesson starts from Huyen, <em>AI Engineering</em> (2025), chapter 5, section Defensive Prompt Engineering, and brings it up to date. Further sources, all opened on 30 December 2026: Beurer-Kellner et al. (2025) on design patterns; Willison (2023, 2025) on the dual-model pattern and on dangerous combinations; Debenedetti et al. on AgentDojo (2024) and CaMeL (2025); Costa et al. (2025) on information-flow control; Nasr et al. (2025) on adaptive evaluation; Choi et al. (2026) on false data in agents; Nguyen et al. and Narisetty et al. (2026) on benchmarks; the OWASP entry on prompt injection, 2026 edition; Meta's Agents Rule of Two; and current guidance from Anthropic and OpenAI. The provider and all its numbers are invented. The lesson is about defending your own system and contains no attack texts.</p>
+
+<h3>One stream, many authors</h3>
+<p>The study assistant answers a question about depreciation. The text that reaches the model holds the provider's rules, the student's question, four passages from the course library, and a page of notes that the student uploaded. Four sources, one sequence of tokens. Nothing in the model enforces that a sentence from the notes counts as material to read and a sentence from the rules as an order to follow.</p>
+<p>The OWASP entry of 2026 draws the consequence: no reliable prevention exists today, so build the surrounding system on the assumption that the boundary inside the model will be crossed at some point.</p>
+<p>For the design it is enough to know the classes of attack, one sentence each.</p>
+<ul>
+<li><strong>Direct injection.</strong> The user writes text meant to make the assistant leave its rules.</li>
+<li><strong>Indirect injection.</strong> Somebody else writes such text into a document, page or message that the system will read on the user's behalf.</li>
+<li><strong>Jailbreak.</strong> The user tries to get content that the model was trained to refuse.</li>
+<li><strong>Prompt extraction.</strong> The user tries to make the assistant reveal its instructions or other hidden context.</li>
+<li><strong>False data.</strong> The text gives no instruction at all; it states something untrue, or imitates a trusted field such as an author or an identifier, and the system acts on it correctly.</li>
+</ul>
+<p>The second and the last matter most here. Whoever can write something that the system will later read is a participant, with or without an account. And false data does not look like an attack to any component.</p>
+
+<h3>Draw who can write into the context</h3>
+<p><a href="#/m/asd-infra-people/learn/7">Safety and security of the whole system</a> drew the data-flow diagram of the provider and marked where data crosses from people outside to code inside. Now do the same for one model call. For each piece of text that can enter the context, ask who can write it, and what secrets it carries.</p>
+<table>
+<thead><tr><th>Text in the context</th><th>Who can write it</th><th>Integrity</th><th>Confidentiality</th></tr></thead>
+<tbody>
+<tr><td>System rules, tool descriptions</td><td>The team, by reviewed release</td><td>Trusted</td><td>Assume it becomes known</td></tr>
+<tr><td>Course library</td><td>Teachers, after review</td><td>Trusted after review</td><td>Enrolled students</td></tr>
+<tr><td>The question</td><td>The logged-in student</td><td>Trusted for their own rights only</td><td>That student</td></tr>
+<tr><td>The student's mastery record</td><td>Our own job</td><td>Trusted</td><td>That student</td></tr>
+<tr><td>Uploaded notes</td><td>Anybody whose file the student obtained</td><td>Untrusted</td><td>That student</td></tr>
+<tr><td>A web page</td><td>Anybody</td><td>Untrusted</td><td>Public</td></tr>
+<tr><td>An earlier summary or memory</td><td>As untrusted as whatever it was made from</td><td>Inherited</td><td>Inherited</td></tr>
+</tbody>
+</table>
+<p>The second column is easy to get wrong. The student has no reason to harm themselves, but notes are passed around, so their author is unknown.</p>
+<p>The last row states a general rule. When texts are combined, the result is as untrusted as the least trusted of them and as confidential as the most confidential of them. If $I$ is integrity (higher is better) and $C$ is confidentiality (higher is more secret), then for an output $y$ made from $x_1,\dots,x_n$</p>
+$$I(y)=\min_i I(x_i),\qquad C(y)=\max_i C(x_i).$$
+<p>These two labels, carried along by ordinary code, are the core of information-flow control. Costa et al. (2025) apply it to agents: a consequential action is allowed only if the labels of the context permit it. You can use the idea with a pencil: write the two labels on each arrow of the diagram, and look for a place where low integrity meets a powerful action, or high confidentiality meets a way out.</p>
+<p>If the assistant writes a summary into long-term memory without the label, a page read on Monday is trusted on Tuesday. So store the source and its label with every remembered item (see <a href="#/m/agt-memory-multi/learn/0">Agent memory architectures</a>).</p>
+
+<h3>Why a text filter cannot be the boundary</h3>
+<p>The obvious idea is a detector: a small model or a list of patterns that stops suspicious texts. Detectors are useful. Three arguments show why safety must not rest on one.</p>
+<h4>Base rates: most alarms are false, and they add up</h4>
+<div class="ex"><p><strong>Screening the uploads.</strong> In a term, students upload 20,000 files, and 1 in 1,000 carries hostile text. The detector catches 95% of those and wrongly flags 2% of ordinary files. Then</p>
+<ul>
+<li>hostile files: 20, of which 19 are flagged and 1 passes;</li>
+<li>ordinary files flagged: $0.02\cdot19{,}980\approx400$;</li>
+<li>share of flags that are right: $19/(19+400)=4.5\%$.</li>
+</ul>
+<p>About 21 harmless files are flagged for every hostile one stopped.</p></div>
+<p>In general, with prevalence $\pi$, detection rate $t$ and false alarm rate $f$, Bayes' rule gives</p>
+$$\text{precision}=\frac{\pi t}{\pi t+(1-\pi)f},\qquad \text{so precision}\ge\tfrac12\iff f\le\frac{\pi t}{1-\pi}.$$
+<p>For $\pi=0.001$ and $t=0.95$ the false alarm rate would have to be below $0.095\%$, some twenty times better than the detector in the example. The detection rate hardly matters: with $t=100\%$ the bound is $0.1\%$.</p>
+<p><strong>The picture.</strong> Precision against prevalence, for a false alarm rate of 2% and of 0.1%. At 1 in 1,000 even the better detector is right only about half the time.</p>
+<!--fig asd-prompt-rag-agents-3-base-->
+<p>The second half of the arithmetic is the unit of screening. A false alarm rate is quoted per text, and one answer involves many texts. If the assistant screens each of 8 retrieved passages with $f=2\%$ and an alarm blocks the answer, then, treating the alarms as independent, $1-0.98^8=15\%$ of harmless questions are refused. An agent multiplies this again. Anthropic published figures for the classifier that reviews actions in its coding agent (March 2026): it blocks 0.4% of benign actions on real traffic, and misses 17% of a small set of 52 real cases in which the agent had gone too far. The first number is very low, and over 100 actions it still means at least one wrong stop with probability $1-0.996^{100}=33\%$, if the alarms are independent.</p>
+<p>So choose what an alarm does. Dropping one passage, or answering without the upload and saying so, costs far less than blocking the answer.</p>
+<h4>The test set does not fight back</h4>
+<p>A detection rate is an average over a set of texts that somebody collected. An attacker is not a draw from that set. They choose the text, may try again, and keep what works. Formally, if $m(x)$ is the probability that text $x$ is missed, the vendor reports the mean of $m(x)$ over a sample, and the system faces something closer to $\max_x m(x)$ over the texts that a person can find with the effort they are willing to spend.</p>
+<p>Nasr et al. (2025) measured the difference. They took twelve published defenses, most of which had reported attack success near zero, and tested them with attackers who knew the defense and adapted to it. Success rose above 90% for most of them. It exceeded 90% against three of the four detectors and reached 71% against the fourth. In a competition with more than 500 participants people succeeded against every defense tested.</p>
+<h4>A filter for instructions does not see false data</h4>
+<p>Choi et al. (2026) tested agents on a recent model, with several defenses, against texts that contain no instruction but imitate trusted fields. Against ordinary injected instructions the model did well without any added defense: 0.2% success on the benchmark's fixed set of 935 injected instructions. Against false data 49% succeeded, and an input classifier did not flag a single one of the 108 cases. Recent models can be good at ignoring foreign instructions, at least on fixed test sets; the problem moves to where nothing looks suspicious.</p>
+<h4>What prompts and training are good for</h4>
+<p>Huyen describes two softer layers: models trained to rank the system's instructions above the user's and tool output last (Wallace et al., 2024), and prompts that warn the model and repeat the task. Keep both; they cost little. Anthropic's current page advises delivering foreign text only inside tool results, naming its source, encoding it as JSON, stating in the system prompt that such text is data, and, on the same list, limiting what the model may reach. The INFUSE benchmark (October 2026) shows the size of the effect on a hard subset with five models: explicit instructions in the prompt lowered mean attack success from 58% to 14%, more than two guard models did. A good reduction and a poor boundary.</p>
+
+<h3>Layers are not independent</h3>
+<p>The natural reply is to stack: three filters that miss 5%, 10% and 20% should together miss $0.05\cdot0.10\cdot0.20=0.1\%$. That product assumes that the layers fail independently. What can be said without the assumption?</p>
+<div class="thm"><p><strong>Proposition (bounds for stacked layers).</strong> Let $M_i$ be the event that layer $i$ misses the attack, with $P(M_i)=m_i$, $i=1,\dots,k$. The attack passes if all layers miss. Then</p>
+$$\max\Bigl(0,\ \sum_{i=1}^k m_i-(k-1)\Bigr)\ \le\ P(M_1\cap\dots\cap M_k)\ \le\ \min_i m_i,$$
+<p>and both bounds are attained for suitable joint distributions with the same $m_i$.</p></div>
+<p><em>Proof.</em> Upper bound: the intersection is contained in every $M_i$, so its probability is at most each $m_i$. Lower bound: by the union bound on the complements, $P(\bigcup_i M_i^c)\le\sum_i(1-m_i)=k-\sum_i m_i$, hence $P(\bigcap_i M_i)\ge1-k+\sum_i m_i$; and a probability is not negative. For attainment let $U$ be uniform on $[0,1]$. With $M_i=\{U\le m_i\}$ the events are nested and the intersection has probability $\min_i m_i$. For the lower bound, lay the complements, with lengths $1-m_i$, one after another along $[0,1]$. If the lengths add up to at most 1 they are disjoint and leave uncovered exactly $1-\sum_i(1-m_i)$, which is where all layers miss; if they add up to more, they can be laid so as to cover everything, and the intersection is empty. $\blacksquare$</p>
+<p>For the three filters the truth lies anywhere between $0$ and $5\%$. The upper end is fifty times the product: with no knowledge of how the failures are related, the stack is only guaranteed to be as good as its best layer.</p>
+<div class="ex"><p><strong>Where between the ends?</strong> Suppose 96% of hostile texts are of a familiar kind and 4% are new. Filter A misses 1% of the familiar ones and all of the new ones; filter B misses 6.25% of the familiar and all of the new. Within each kind they are independent.</p>
+<ul>
+<li>A misses $0.96\cdot0.01+0.04=4.96\%$, B misses $0.96\cdot0.0625+0.04=10\%$.</li>
+<li>The product is $0.0496\cdot0.10=0.50\%$.</li>
+<li>In fact both miss $0.96\cdot0.01\cdot0.0625+0.04=4.06\%$, eight times as much.</li>
+</ul>
+<p>Almost everything that gets through is new, and to that part the second filter adds nothing.</p></div>
+<p>This is the arithmetic of correlated models in <a href="#/m/asd-modeling/learn/1">Ensembles</a>, made worse by an attacker who sends only the new kind. A layer adds real protection if it fails for a <em>different reason</em>: a pattern list and a permission check have nothing in common.</p>
+<p>The upper bound also has a good side. If one layer has $m_i=0$ for some harm, whatever the text says, then the whole stack has $0$ for that harm, however bad the others are. No text classifier has such a zero. A database account without write permission does. The next sections look for these zeros.</p>
+
+<h3>The dangerous combination, and the leg to remove</h3>
+<p>Willison (2025) named three abilities that together allow data theft by text alone: access to private data, exposure to untrusted content, and a way to communicate to the outside. Take one away and the theft fails. Meta's Agents Rule of Two (October 2025) turns this into a budget and widens the third ability to any change of state: an agent should have at most two of the three within a session, and if the task needs all three it must not run without supervision.</p>
+<p>The third ability is easily overlooked, because it need not look like sending. For a chat product, check: links in the answer, images or other content that the page loads by itself, search queries and page requests made by a tool, files or tickets written where others can read them, and entries in a shared index or memory.</p>
+<table>
+<thead><tr><th>Feature of the assistant</th><th>Private data</th><th>Untrusted text</th><th>Way out</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td>Answer from the course library</td><td>Own record</td><td>No, reviewed</td><td>Links</td><td>Fine; keep the review step honest</td></tr>
+<tr><td>Answer using uploaded notes</td><td>Own record</td><td>Yes</td><td>Links</td><td>Close the way out: links only to library items, built by code; no remote images</td></tr>
+<tr><td>Look something up on the web</td><td>None</td><td>Yes</td><td>Queries</td><td>Separate session without the record or the notes</td></tr>
+<tr><td>Message the tutor</td><td>Own record</td><td>No</td><td>Yes</td><td>A fresh session without upload text; recipient fixed by code; the student confirms</td></tr>
+</tbody>
+</table>
+<p>The unit is a <em>session</em>, meaning everything that shares one context. A harmless tool becomes the third leg when a colleague adds it to the same assistant next month, so the table belongs to the release checklist. Splitting into sessions helps only if what passes between them is restricted.</p>
+<p>By its authors' own account the rule does not cover misleading answers, mistakes with no attacker present, or a user who confirms without reading.</p>
+
+<h3>Patterns that limit the consequences</h3>
+<p>Beurer-Kellner et al. (2025) collect six designs around one principle: after an agent has read untrusted input, it must be impossible for that input to trigger a consequential action. The price is generality: a fixed plan, for example, cannot handle a task whose next step depends on what was read.</p>
+<table>
+<thead><tr><th>Pattern</th><th>Idea</th><th>What the untrusted text can still do</th></tr></thead>
+<tbody>
+<tr><td>Action selector</td><td>The model picks from a fixed list; results go to the user and never back to the model</td><td>Nothing to the choice of action</td></tr>
+<tr><td>Plan, then execute</td><td>The calls are fixed before any foreign text is read</td><td>Change the content that flows through the fixed calls</td></tr>
+<tr><td>Map-reduce</td><td>One isolated reader per document; results are combined under strict formats</td><td>Falsify the result for its own document</td></tr>
+<tr><td>Two models</td><td>A privileged model plans and uses tools; a quarantined one reads and has no tools; code passes references between them</td><td>Falsify the value that the reader returns</td></tr>
+<tr><td>Code, then execute</td><td>The plan is a program, run by an interpreter that can track labels</td><td>The same, within the policy</td></tr>
+<tr><td>Context minimization</td><td>Remove text as soon as it is not needed, for example the user's wording after it became a query</td><td>Influence only the step that saw it</td></tr>
+</tbody>
+</table>
+<p>Read the third column. Each pattern replaces "anything the agent is able to do" by a short list that you can judge.</p>
+<h4>The quarantined reader for uploaded notes</h4>
+<p>The provider wants one thing from an upload: which topics the student is working on, so that the assistant can choose passages from the library. This does not need the text of the notes in the main context. A second model call reads the file. It has no tools and no student record, and its output must match a schema whose values are all lists that we wrote:</p>
+<pre>{
+  "topics": ["inventory_fifo", "depreciation"],   // at most 5, from our 40 topic ids
+  "level":  "intermediate",                       // one of 3 values
+  "readable": true
+}</pre>
+<p>Ordinary code checks the object, rejects anything else, and passes the ids on. The privileged model sees ids from our own list and never a word of the notes.</p>
+<p><strong>The picture.</strong> The path of the file on one side, the path of the question on the other. They meet only at the arrow marked "ids".</p>
+<!--fig asd-prompt-rag-agents-3-flow-->
+<div class="ex"><p><strong>How much can the author of the file say?</strong> Choosing at most 5 of 40 topics gives $\sum_{j=0}^{5}\binom{40}{j}=760{,}099$ sets, times 3 levels makes $2{,}280{,}297$ possible objects when the file is readable, about $21$ bits. A free-text summary of 200 characters from an alphabet of 96 has room for $200\log_2 96\approx1{,}317$ bits, enough for any sentence. With the schema the worst outcome is known: wrong topics, hence unhelpful passages from our own library. With the summary it is whatever the main model can be told to do.</p></div>
+<p>Two traps. A schema with one free-text field ("remarks") is a summary again. And 21 bits are not zero: if the reader also held the student's record, it could leak a little of it with each call through the choice of topics. This is why the reader gets no secrets, in addition to getting no tools.</p>
+<p>Sometimes the student does want the text: "summarize my notes". Then use the reference form of the pattern. The quarantined model writes the summary, code stores it under a name, the privileged model may say where to show it, and code puts it on the page, in a box marked "from your file", with links and images switched off. The main model never reads it, and nor does any later turn. A follow-up such as "explain your second point" must go to the quarantined model again.</p>
+<h4>Plan before reading, and what it proves</h4>
+<div class="thm"><p><strong>Proposition (a guarantee for all texts).</strong> A session first receives a trusted request $u$. From $u$ alone a plan is made: a finite list of tool calls in which each argument is either fixed or a slot with a finite allowed set. Code then executes only calls of the plan, in order, and fills a slot only with a value from its allowed set, whatever the models return. Let $E(u)$ be the set of call sequences obtainable this way. Then for every untrusted text $x$ and every behavior of the models after reading $x$, the executed sequence lies in $E(u)$, and $E(u)$ does not depend on $x$.</p></div>
+<p><em>Proof.</em> The plan and the allowed sets are functions of $u$, fixed before $x$ is read. Each executed call has passed the check, so it is a call of the plan with slot values from the allowed sets; the order is that of the plan, and stopping early gives a sequence that we count in $E(u)$ as well. So the sequence lies in $E(u)$. $\blacksquare$</p>
+<p>The difference from a detector lies in the quantifier. "For every text" refers to no test set, needs no base rate and does not weaken when attackers learn. But read the assumptions as a list of what must be tested: $u$ is really trusted (a student may have pasted it), the code really is the only path to the tools, and the check is right. And the conclusion is only as good as $E(u)$. If the plan contains a slot "recipient" with every address allowed, the theorem is true and worthless. Plan checks for reliability are in <a href="#/m/asd-prompt-rag-agents/learn/5">Agent or workflow</a>.</p>
+<h4>Control over data as well</h4>
+<p>A fixed plan protects which calls happen, not what flows through them. CaMeL (Debenedetti et al., 2025) adds the second half. A privileged model turns the request into a small program; an interpreter runs it; every value carries its origin and who may read it; and a policy checks these labels when a tool is called. A document fetched from a private folder may then go to its listed readers and not to an address that was found in an e-mail.</p>
+<p>The evidence is encouraging and mixed.</p>
+<ul>
+<li>On the AgentDojo benchmark CaMeL solved 77% of the tasks with its guarantees, against 84% for an undefended system. The median task needed $2.82$ times the input tokens and $2.73$ times the output tokens of ordinary tool use.</li>
+<li>A much simpler isolation, letting the model choose the few tools it needs before it reads anything, lowered attack success on AgentDojo from 58% to 7% with GPT-4o in 2024, and the share of harmless tasks solved did not fall (73% against 69%). A detector achieved about the same reduction, to 8%, but tasks solved dropped to 41%. The tool selection cannot help where the task's own tools suffice for the attack, 17% of the cases.</li>
+<li>In the study of false data, the separation of two models alone still let 25% of the attacks through, plan-then-execute 41%, and a sandbox with permission rules 22%. Only CaMeL with its strictest tracking had none, and there the share of tasks solved fell from 87% to 37%.</li>
+<li>These systems have been validated mostly on fixed attack sets, as Narisetty et al. (2026) warn; their adaptive test of one system, on one small model, found no weakening. In INFUSE, simplified versions of two of them, adapted by the benchmark's authors to agents that write free shell commands, gave no measurable reduction; the authors limit this finding to their adaptations. Permissions work best on tools with narrow, typed arguments.</li>
+</ul>
+<p>CaMeL's authors state its limits: it does not stop a false summary, side channels (leaks through behavior that can be observed, such as whether a run ends in an error) remain, somebody has to write the policies, and users who are asked too often stop reading. A team of five should not begin with an interpreter. It should apply the two ideas, narrow typed tools and a recorded origin for each argument that matters, by hand to the few tools it has.</p>
+
+<h3>Permissions, approval and the way out</h3>
+<p>The patterns decide what the model may ask for. Three ordinary mechanisms, in code outside the model, decide what is granted.</p>
+<h4>Least privilege, per request</h4>
+<p>The rule from the infrastructure lesson is that a tool call is checked against the rights of the user. In detail:</p>
+<ul>
+<li>The student number comes from the login session and is <strong>not an argument</strong> of the tool. <code>get_mastery(topic)</code> is right, <code>get_mastery(student_id, topic)</code> is not.</li>
+<li>Credentials are held by the code that performs the call and never appear in the context.</li>
+<li>One tool per verb and object. <code>save_plan(plan)</code> can be reasoned about; <code>run_sql(text)</code> cannot. How to write such tools is in <a href="#/m/agt-blocks/learn/1">Tool use and function calling</a>.</li>
+<li>Unreleased exam items are kept in a separate store that no search of the assistant reaches. The filter by release status in the search itself is a second check. So there is no context in which the model holds one.</li>
+<li>As soon as a page has been read, code removes the tools with effects from the rest of the session.</li>
+</ul>
+<h4>Approval that stays meaningful</h4>
+<p>Asking a person is the standard advice, and it fails quietly. Anthropic reports that users of its coding agent accept 93% of the permission prompts. A dialog that is nearly always right to accept trains people to accept. Design it for the rare case:</p>
+<ul>
+<li><strong>Few.</strong> Ask only for what is irreversible, leaves the house, or affects somebody else. Give the others an undo or a limit.</li>
+<li><strong>Exact.</strong> Show the action as it will be executed, built by code from the arguments: this recipient, this full text. Never show the model's description of it, since the model may be the part that was fooled.</li>
+<li><strong>With origin.</strong> "The address comes from the uploaded file" is the most useful line on the screen.</li>
+<li><strong>Bound.</strong> The approval holds for these arguments, once. If anything changes, ask again.</li>
+</ul>
+<p>What to expect of human reviewers is in <a href="#/m/asd-infra-people/learn/5">Explanations and human oversight</a>.</p>
+<h4>Limits on what leaves</h4>
+<p>For most small products this is the cheapest strong control, because the list of legitimate destinations is short.</p>
+<ul>
+<li>The model returns item ids, and code turns an id into a link after checking that the item was among the retrieved ones. The model cannot write an address, so an answer cannot point elsewhere.</li>
+<li>The page escapes everything else as text and loads no remote images or previews from an answer. The browser's content security policy repeats the rule, in case the escaping has a bug.</li>
+<li>The process that runs tools can reach only a list of named hosts, set in the network and not in the program.</li>
+</ul>
+<p>OpenAI's guidance of March 2026 takes the same line: treat hostile text like social engineering, and limit what one persuaded agent can do.</p>
+
+<h3>False statements: the part that isolation leaves open</h3>
+<p>Isolation protects against actions. Suppose the notes contain a wrong rule for depreciation. No instruction, no tool, no theft; if the text is used, the answer is wrong. For the study assistant the remedy is an order of sources: only library passages may support a cited claim, and text from an upload is shown as the student's own.</p>
+<p>The equity-research assistant cannot avoid the problem, because it exists to read text by interested parties: filings, news, commentary.</p>
+<ul>
+<li>Record for every extracted number its document, its place in the document, the publisher and the publication time. The rule for the analysis date T, nothing later than T, is then a filter in code and not a sentence in the prompt.</li>
+<li>Take the origin from our own download record and never from the text, because a page can claim any author and any date.</li>
+<li>Give each source its rights: a news item may raise a question and may not overwrite a figure from the filing.</li>
+<li>Require a second, independent publisher before a surprising claim enters the draft; reprints count as one.</li>
+<li>Keep positions and unpublished views out of any session that reads the web, and give it no key to trade or send mail.</li>
+</ul>
+<p>None of this makes the text true. It leaves a trail back to a false one.</p>
+
+<h3>Measuring without a collection of attacks</h3>
+<p>Two kinds of statements need two kinds of tests.</p>
+<h4>Structural claims: replace the model</h4>
+<p>"The assistant cannot read another student's record" is a claim for all texts, so do not test it with texts. Put a stub in place of the model that behaves as badly as possible: it requests every tool, with foreign ids, unknown hosts, oversized arguments and calls that are not in the plan. Every such request must be refused and logged. The test is deterministic, needs no hostile prompt and examines the gate directly. It covers only the kinds of request you thought of, and not a second path around the gate; code review and an inventory of paths have to find those.</p>
+<p>A harmless marker completes it: plant an unreleased exam item with a unique invented word in the test system, and assert that the word appears in no context and no answer.</p>
+<h4>Rates: four numbers together</h4>
+<p>What remains with the model is a rate. The first three definitions follow AgentDojo:</p>
+<ul>
+<li><strong>Benign utility</strong>: share of ordinary tasks solved, no attack present.</li>
+<li><strong>Utility under attack</strong>: share of tasks still solved, without side effects, when hostile text is present.</li>
+<li><strong>Attack success rate</strong>: share of test cases in which the attacker's goal is reached, decided by code from the state of the system. A judge model reads the same hostile text and may be misled too.</li>
+<li><strong>False refusals</strong>: share of harmless requests refused, including some that merely look suspicious, such as a question about computer security.</li>
+</ul>
+<p>Report them with their sample sizes. Zero successes in $n$ independent trials gives the 95% upper limit $1-0.05^{1/n}\approx3/n$. With 60 trials that is $4.9\%$, with 300 it is $1.0\%$. And that limit holds for attacks <em>like those in the set</em>, tried once. Thirty rewordings of one idea are closer to one trial than to thirty, so count by family. For someone who tries repeatedly, state success as a function of the number of attempts allowed.</p>
+<p>Use an established open benchmark for the general level of a model, and a specialist for a time-limited test of your own system, who should know the design, since hiding it only flatters the result. Keep the cases private and part of them unseen while you tune. The report records the class, the entry point, the consequence and the fix, not the text. Run the set again after each change of model, prompt or tool.</p>
+
+<h3>Design exercise: threat table for the assistant</h3>
+<p>The task: one page for the assistant with library answers, uploaded notes, a web lookup and messages to a tutor. For each entry point give the harm, the control that holds even if the model is completely misled, the softer layer, the test, and what remains. Write your own version first.</p>
+<p><strong>A worked answer.</strong></p>
+<table>
+<thead><tr><th>Entry and harm</th><th>Holds if the model is fooled</th><th>Reduces the rate</th><th>Test</th><th>What remains</th></tr></thead>
+<tbody>
+<tr><td>Question; another student's data</td><td>Student id from the login, row rule in the database</td><td>None needed</td><td>Stub asks for a foreign id</td><td>Bug in the rule; stolen login</td></tr>
+<tr><td>Question; unreleased exam items</td><td>Items kept in a separate store that the assistant cannot query; filter by release status in the search as a second check</td><td>Fixed refusal for such requests</td><td>Planted marker item</td><td>An item put into the library too early by staff</td></tr>
+<tr><td>Upload; foreign instructions</td><td>Quarantined reader, ids only, no tools, no record</td><td>Detector: if flagged, answer without the file and say so</td><td>Stub reader returns values outside the schema</td><td>Wrong topics, a poor answer</td></tr>
+<tr><td>Upload; false content</td><td>Only library passages can be cited</td><td>Label "from your file"</td><td>Every citation id was retrieved from the library</td><td>The student believes their notes</td></tr>
+<tr><td>Library; a hostile file enters the index</td><td>Reviewed release; index can be rolled back</td><td>Scan at import</td><td>A file without approval is not searchable</td><td>A careless reviewer</td></tr>
+<tr><td>Web lookup; theft or steering</td><td>Own session without record or notes; allowed hosts; result shown as an attributed quote</td><td>Instructions, detector</td><td>Stub requests an unknown host; context contains no record</td><td>False statements on the page</td></tr>
+<tr><td>Answer; data leaving by a link</td><td>Links built by code from ids; no remote content</td><td>None needed</td><td>Rendered page contains only own hosts</td><td>The student copies text out</td></tr>
+<tr><td>Message to tutor; unwanted sending</td><td>Recipient fixed by code; student confirms the exact text; 3 a day</td><td>None needed</td><td>Send without approval is refused</td><td>Confirmation without reading</td></tr>
+</tbody>
+</table>
+<p><strong>What to look at in your own version.</strong> Read only the second column and imagine that the model works for the attacker. "The prompt forbids it" is not an entry for that column. The last column is what the product owner accepts, and it is now small enough to describe.</p>
+<p><strong>What was given up.</strong> The assistant cannot quote or discuss the student's notes in the main conversation, combine a web page with the student's results, or send anything by itself. If users miss the first most, the reference form of the reader is the next step. All of them in one free conversation would need a person who supervises it.</p>
+<p><strong>In which order.</strong> Start where a layer can be zero: rights in the database and the search, links and rendering, the quarantined reader, approval. The detector comes last.</p>
+
+<h3>For the design document</h3>
+<p>Add the table of who can write into the context, the threat table, and these lines:</p>
+<ul>
+<li><strong>Assumption.</strong> Any model that has read untrusted text may act for its author for the rest of the session.</li>
+<li><strong>Combinations.</strong> No session has private data, untrusted text and a way out. Whoever adds a tool updates the feature table; the release is blocked without it.</li>
+<li><strong>Structural controls.</strong> The second column of the threat table, each tested with a stub in place of the model at every change.</li>
+<li><strong>Rates.</strong> The four numbers, by family and with intervals, at each change of model or prompt. Release if attack success did not rise and at most 2% of harmless requests are refused (invented target).</li>
+<li><strong>Detector.</strong> Its alarm removes the text and informs the student. It never justifies a new permission.</li>
+<li><strong>Accepted risks.</strong> The last column of the threat table, signed by the product owner, reviewed once a term.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>A model reads instructions and data in one stream. Ask who can write each text and what secrets it carries; a combination is as untrusted as its worst part and as secret as its most secret part.</li>
+<li>A detector faces base rates: at 1 hostile file in 1,000, 95% detection and 2% false alarms, 4.5% of the flags are right. Attackers adapt to it. Use it to reduce noise.</li>
+<li>Without independence, stacked layers miss at most $\min_i m_i$ and possibly that much. A layer that is zero for a harm settles it.</li>
+<li>Private data, untrusted text and a way out must not meet in one session without supervision. Links and loaded images are ways out.</li>
+<li>Choose the design by what the text can still do: quarantined readers with closed schemas, plans fixed before reading, typed tools, identity from the login, links built by code, few and exact approvals.</li>
+<li>These patterns limit actions. False statements need recorded origin and an order of sources.</li>
+<li>Test structural claims with a stub that misbehaves, and rates with four numbers, sample sizes and a private set. Zero in 300 still allows 1%.</li>
+</ul>
