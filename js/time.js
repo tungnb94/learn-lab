@@ -27,7 +27,7 @@
   }
   function settle() {   // add the time since the last look
     const now = Date.now(), dt = Math.max(0, Math.min(now - last, 2 * TICK)); last = now;
-    if (!shown || !dt || area === "fit") return;   // the training plan is not study time
+    if (!shown || !dt || area === "fit" || area === "meet") return;   // the training plan and the board are not study time
     const f = document.activeElement, limit = f && f.tagName === "IFRAME" ? (f.closest(".wk-yt") ? VIDEO : FRAME) : IDLE;
     if (now - act > limit || !lease()) return;
     const k = ymd(new Date(now)) + "|" + area; acc[k] = (acc[k] || 0) + dt;

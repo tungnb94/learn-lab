@@ -1048,6 +1048,7 @@
     else if (a === "books") viewBooks();
     else if (a === "roadmap" && window.LAB_ROADMAP) window.LAB_ROADMAP.view(main(), b, c);
     else if (a === "desk" && window.LAB_DESK) window.LAB_DESK.view(main(), b, c);
+    else if (a === "meet" && window.LAB_MEET) window.LAB_MEET.view(main(), b, c);
     else if (a === "fit" && window.LAB_FIT) window.LAB_FIT.view(main(), b);
     else if (a === "feed") viewFeed(b);
     else if (a === "mat") viewMaterial(b, c, d);
