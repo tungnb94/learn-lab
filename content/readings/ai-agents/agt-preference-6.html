@@ -1,0 +1,245 @@
+<p>This lesson has no single source. The shaping theorem is from Ng, Harada and Russell (1999), <em>Policy invariance under reward transformations</em>. The evidence comes from Search-R1 (Jin et al. 2025, arXiv 2503.09516v5), RAGEN (Wang et al. 2025, arXiv 2504.20073v2), GiGPO (Feng et al. 2025, arXiv 2505.10978v3), SWE-Gym (Pan et al. 2024, arXiv 2412.21139v2) and Agent Q (Putta et al. 2024, arXiv 2408.07199v1), with ArCHer (Zhou et al. 2024, arXiv 2402.19446v1) for critics. The hand calculations, the toy and the lab belong to this lesson. Policy gradients, baselines and GRPO are <a href="#/m/agt-self-improving/learn/3">derived elsewhere</a> and only used here, and so are <a href="#/m/agt-self-improving/learn/2">ReAct, RLEF and SWiRL</a>.</p>
+
+<h3>From one reply to a trajectory</h3>
+<p>In the previous lesson the model wrote one text, or one side of a dialog, and a number came back. An agent alternates. It writes a turn, a tool answers, it writes the next turn with the answer in view, and after up to $H$ turns somebody checks the outcome. Write $x$ for the task, $a_t$ for everything the model writes in turn $t$ (reasoning and tool call), $o_t$ for the text the environment returns, and $h_t=(x,a_1,o_1,\dots,a_{t-1},o_{t-1})$ for the context before turn $t$. A trajectory is $\tau=(a_1,o_1,\dots,a_H,o_H)$, with probability</p>
+$$p_\theta(\tau\mid x)=\prod_{t=1}^{H}\ \underbrace{\pi_\theta(a_t\mid h_t)}_{\text{model}}\ \underbrace{P(o_t\mid h_t,a_t)}_{\text{environment}}.$$
+<p>The environment may have a hidden state, such as a file system or a student's mind. $P$ is then the distribution of the next observation with that state averaged out given everything seen so far. The objective is $J(\theta)=\mathbb E[R(\tau)]$.</p>
+<div class="thm"><p><strong>Result (only the model's own tokens have a gradient term).</strong> Suppose neither $P$ nor the reward rule depends on $\theta$, and trajectories have bounded length. Then for a fixed task</p>
+$$\nabla_\theta J=\mathbb E_{\tau\sim p_\theta}\Big[R(\tau)\sum_{t=1}^{H}\nabla_\theta\log\pi_\theta(a_t\mid h_t)\Big].$$</div>
+<p><em>Proof.</em> There are finitely many trajectories, so the sum can be differentiated term by term: $\nabla\sum_\tau p_\theta(\tau)R(\tau)=\sum_\tau p_\theta(\tau)R(\tau)\nabla\log p_\theta(\tau)$, where trajectories of probability zero contribute nothing for a softmax policy. The logarithm of the product is $\sum_t\log\pi_\theta(a_t\mid h_t)+\sum_t\log P(o_t\mid h_t,a_t)$, and the second sum does not contain $\theta$. If the reward is random given $\tau$, replace $R(\tau)$ by its conditional mean, which does not contain $\theta$ either. $\blacksquare$</p>
+<p>We never need to know $P$. That is why RL can be run against a search engine or a compiler. The price is that all the noise of $P$ stays in $R$.</p>
+
+<h4>The mask, and what happens without it</h4>
+<p>To the trainer a trajectory is one long token sequence, and the network assigns a probability to every token in it, including those of the tool output. The result says that these must be multiplied by zero. This is the <strong>loss mask on tool output</strong>. The model still reads the tokens. They are context, and only their role as targets is removed.</p>
+<!--fig agt-preference-6-mask-->
+<p>Forgetting the mask is not a harmless inefficiency, and a baseline does not save you. For the model's own tokens a constant weight averages to zero, since $\mathbb E_{a\sim\pi_\theta}[\nabla\log\pi_\theta(a\mid h)]=0$. Observations are drawn from $P$, not from $\pi_\theta$. With a constant weight $c$ the extra term is</p>
+$$c\,\mathbb E_{o\sim P}\big[\nabla_\theta\log\pi_\theta(o\mid h,a)\big]=-c\,\nabla_\theta\,\mathrm{KL}\big(P(\cdot\mid h,a)\,\big\|\,\pi_\theta(\cdot\mid h,a)\big).$$
+<p>A positive weight trains the model to predict search results, and a negative one trains it to find the actual search results <em>unlikely</em>. The second has no floor, because a log-probability can fall forever. With group-centered advantages the update does both at once: imitate the tool output of successful rollouts, and move away from that of failed ones.</p>
+<div class="ex"><p><strong>Who dominates the loss?</strong> Three searches return 500 tokens each, and the model writes 180 tokens in all. Without a mask, $1500/1680=89\%$ of the terms belong to the search engine. If the loss is averaged over all tokens, the correct part of the gradient is also scaled down to $180/1680=0.107$ of its masked size.</p></div>
+<p>The same mask belongs in every quantity computed per token: the KL penalty, the entropy bonus, the clip statistics, the length of the reply. The mask follows authorship, not position. If the agent writes a summary of its own context and continues from it, those tokens are its own and stay in the loss. The assumption on $P$ fails when the environment contains the policy itself, for example a user simulated by the model under training, or a memory store that earlier rollouts wrote to.</p>
+<p><strong>Measured.</strong> Search-R1 trains a model to call a search engine and compares runs with and without the mask (Table 6, PPO, exact match averaged over seven question-answering sets): 0.431 against 0.343 for the 7B model and 0.303 against 0.262 for the 3B model. The direction is what the algebra predicts. The text says that the masked model is consistently better, but on two of the seven sets the unmasked 3B model scores higher, and the paper does not mention repeated seeds.</p>
+
+<h3>The signal gets rarer with every turn</h3>
+<p>Suppose a task needs $H$ turns to go right, each goes right with probability $p$ given that the earlier ones did, and nothing can be repaired. Then the success rate is $q=p^H$.</p>
+<table>
+<thead><tr><th>$p$ per turn</th><th>$H=5$</th><th>$H=10$</th><th>$H=20$</th></tr></thead>
+<tbody>
+<tr><td>0.80</td><td>0.328</td><td>0.107</td><td>0.012</td></tr>
+<tr><td>0.90</td><td>0.590</td><td>0.349</td><td>0.122</td></tr>
+<tr><td>0.95</td><td>0.774</td><td>0.599</td><td>0.358</td></tr>
+<tr><td>0.99</td><td>0.951</td><td>0.904</td><td>0.818</td></tr>
+</tbody>
+</table>
+<p>Real agents can recover. If an error is noticed and repaired with probability $c$, the reliability of a turn becomes $p+(1-p)c$. With $p=0.9$ and $c=0.5$ that is $0.95$, and at $H=20$ success rises from 0.122 to 0.358. Teaching recovery can therefore be worth more than teaching the first attempt. (The same exponential appears as a <a href="#/m/agt-self-improving/learn/5">constant failure rate</a> in the time-horizon data, where the data deviate from one rate in the direction that a mixture of tasks with different rates predicts.)</p>
+<p>GRPO compares $G$ rollouts of one task. If all rewards are equal, every advantage is zero and the group teaches nothing. For independent rollouts with success rate $q$ this happens with probability $q^G+(1-q)^G$, as an <a href="#/m/agt-optimization-data/learn/2">earlier lesson</a> showed. What is new is how the horizon enters. Take $G=8$.</p>
+<div class="ex"><p><strong>The window for learning.</strong> At $p=0.8$ and $H=10$ we have $q=0.107$, and $0.893^8=40\%$ of the groups are all failures. At $q=0.01$ it is 92%: only 7.7% of the groups are mixed, so an informative group costs 13 groups, or 104 trajectories, each with its tool calls.</p>
+<p>Half of the groups or more are mixed if and only if $0.083\le q\le0.917$. In terms of one turn this means $0.083^{1/H}\le p\le0.917^{1/H}$:</p>
+<table>
+<thead><tr><th>$H$</th><th>1</th><th>5</th><th>10</th><th>20</th><th>40</th></tr></thead>
+<tbody>
+<tr><td>lowest useful $p$</td><td>0.083</td><td>0.608</td><td>0.780</td><td>0.883</td><td>0.940</td></tr>
+<tr><td>highest useful $p$</td><td>0.917</td><td>0.983</td><td>0.991</td><td>0.996</td><td>0.998</td></tr>
+</tbody>
+</table>
+<p>At 20 turns a model must already do 88% of the turns right before the final outcome is a usable signal. RL on long tasks sharpens a competent agent. It does not create one.</p></div>
+<!--fig agt-preference-6-window-->
+<p>Two warnings about this arithmetic. First, <strong>the average success rate hides the answer</strong>. If every task has $q=0.2$, 83% of the groups are mixed. If a fifth of the tasks always succeed and the rest never do, the average is the same 0.2 and no group is mixed. Ask a paper, or your own pilot, for the distribution of $q$ over tasks. Second, <strong>one lucky success gets a loud voice</strong>. With division by the group's population standard deviation, one success among eight receives advantage $+\sqrt7=2.65$ and each failure $-0.38$ (with the sample standard deviation, which TRL uses, $+2.47$ and $-0.35$), whether the success was earned or a verifier error.</p>
+<p>What follows for the choice of tasks:</p>
+<ul>
+<li><strong>Measure before training.</strong> Run 8 rollouts on each of 50 to 100 tasks with the untrained model and keep the tasks inside the window. RAGEN does this during training: it ranks prompts by the standard deviation of reward among their rollouts and keeps the top 25% (§4.2). With PPO on Sokoban and Frozen Lake this delays or prevents the collapse of training, with GRPO it helps a little. It also changes the objective from average success over all tasks to average success over currently uncertain ones, so report results on the full set.</li>
+<li><strong>Shorten the horizon first.</strong> Start episodes from a later state, with the first steps already done, and move the start back as success rises. Or merge five calls into one better tool. The second option often makes RL unnecessary.</li>
+<li><strong>Do not raise $G$ blindly.</strong> At $q=0.01$, $G=64$ makes 47% of the groups mixed, and most of these contain a single success.</li>
+</ul>
+
+<h3>Who gets the credit?</h3>
+<p>One number now has to be shared among $H$ decisions. In the estimator, turn $t$ contributes its score $s_t=\nabla\log\pi_\theta(a_t\mid h_t)$ times a weight. There are four common weights, each with its own price.</p>
+<div class="ex"><p><strong>Why the whole return is noisy (hand calculation).</strong> Let each of $H$ turns be a fair coin flip between a good action ($a_t=1$) and a bad one ($a_t=0$), and let the return be the number of good turns, revealed at the end. With one logit per turn the score is $s_t=a_t-\frac12$, and $R-\mathbb E R=\sum_js_j$. The contribution of turn $t$ is</p>
+$$s_t(R-\mathbb E R)=\tfrac14+s_t\sum_{j\ne t}s_j,\qquad \text{mean }\tfrac14,\quad\text{variance }\tfrac{H-1}{16}.$$
+<p>The noise-to-signal ratio is $\sqrt{H-1}$. One turn has no noise at all here. At 20 turns the noise is 4.4 times the signal, and an error of one third of the signal needs $9\times19=171$ trajectories. A baseline that knows the state before turn $t$ removes the turns before it, and the variance becomes $(H-t)/16$. Weighting the turn by its own effect on the expected return removes the rest.</p></div>
+<ol>
+<li><strong>The whole return, minus the group mean.</strong> This is GRPO applied to trajectories, as in Search-R1 and RAGEN's GRPO runs. With the leave-one-out mean and no division by the standard deviation it is unbiased. A brilliant turn in a failed trajectory is pushed down, and a useless one in a successful trajectory is pushed up. Only averaging separates them.</li>
+<li><strong>Reward-to-go.</strong> Rewards received before turn $t$ depend on $h_t$ only, so they act as a baseline and can be dropped without bias. This helps only if there <em>are</em> earlier rewards. With a single reward at the end and no discounting, the reward-to-go of every turn is the whole return, and nothing has changed. Discounting does create differences between turns, but by changing the objective: it prefers short solutions.</li>
+<li><strong>A value function per turn (critic).</strong> Used as a baseline, $R-\hat V(h_t)$ is unbiased however wrong $\hat V$ is, provided it was not fitted on the same trajectories. Used to replace the future, $r_t+\hat V(h_{t+1})-\hat V(h_t)$, it removes the noise of later turns and adds the bias $\mathbb E[(\hat V-V)(h_{t+1})\mid h_t,a_t]$, up to a function of $h_t$. <a href="#/m/rlt-npg/learn/3">GAE</a> interpolates between the two. ArCHer puts the critic at the level of whole turns, with token-level policy gradients inside a turn. Its Theorem 1 gives a worst-case bound for the error of the estimated advantages that is smaller than the bound for a critic on tokens by the factor $\gamma\sqrt L$, with $\gamma$ the discount per turn and $L$ the maximum number of tokens in a turn. The critic is a second model to train and store.</li>
+<li><strong>Groups per state.</strong> GiGPO looks for moments at which several rollouts of one group stand in the same environment state, compares the discounted returns from there, and adds this step advantage to the whole-trajectory one (its Eq. 8). It needs no extra rollouts and no critic.</li>
+</ol>
+<p>Some consequences of the last idea are our analysis and not the paper's. With a terminal reward and no discount, the state group is a baseline that depends on the state, estimated from the rollouts that reached it. (The paper's mean includes the rollout itself, which shrinks its advantage by $(n-1)/n$ in a group of $n$. Our toy below uses the mean of the others.) It removes noise from the past and not from the future. A state visited once gets advantage zero, so rare states are under-weighted. If one rollout visits a state twice, its own later return enters the comparison for the first visit, and the baseline is no longer independent of the action. If the policy reads its history but the key is only the environment's state, rollouts with different knowledge are compared as if they were equal. States must also recur at all. They do among the few rooms of a household simulator. In a web session or a research task two contexts are almost never identical, and the paper then groups by text similarity above 0.9 (§5.1), or falls back to GRPO.</p>
+<h4>A toy with a known answer</h4>
+<p>An agent has 8 turns and succeeds if it makes at least 6 steps of progress. A good action makes a step with probability 0.8, a bad one with 0.3. The policy starts at one half everywhere, and there is one logit for each pair (turn, progress so far). The success rate is 0.22, and dynamic programming gives the exact gradient. We estimated the mean and variance of five estimators from 40,000 groups of 8 rollouts (our own run, numpy, seed 0, about two seconds). The "wrong critic" is the exact value function plus fixed errors with standard deviation 0.15, clipped to $[0,1]$ and exact at the end. Bias is relative to the length of the true gradient.</p>
+<table>
+<thead><tr><th>Weight of a turn</th><th>Bias</th><th>Groups needed until noise equals signal</th></tr></thead>
+<tbody>
+<tr><td>whole return minus the mean of the others</td><td>0</td><td>13.7</td></tr>
+<tr><td>return minus the mean of the others in the same state</td><td>0.12</td><td>11.3</td></tr>
+<tr><td>return minus a wrong critic</td><td>0</td><td>9.4</td></tr>
+<tr><td>one-step difference of the wrong critic</td><td>0.64</td><td>3.1</td></tr>
+<tr><td>one-step difference of the exact critic</td><td>0</td><td>1.4</td></tr>
+</tbody>
+</table>
+<!--fig agt-preference-6-error-->
+<p>The bootstrapped wrong critic wins below 26 groups and loses above. It never improves past its bias, and more data only makes the wrong direction more certain. With other random errors of the same size (8 draws) its bias ranged from 0.31 to 0.67. With errors of 0.05 it was 0.12 to 0.25. The state groups gain little here because most of the noise lies in the future. Their small bias comes from states that only one rollout visited. In a real run nobody knows the true gradient, so the bias is invisible. What can be measured is whether $\hat V$ predicts returns on fresh trajectories.</p>
+
+<h3>Rewards along the way</h3>
+<p>If the final signal is rare, it is tempting to pay for progress: a valid search, a compiled file, a found document. Which payments leave the goal unchanged?</p>
+<div class="thm"><p><strong>Result (potential-based shaping; the sufficient half of Theorem 1 of Ng, Harada and Russell).</strong> Let $\Phi$ be a bounded function of the state, and add to every transition $s_t\to s_{t+1}$ the reward</p>
+$$F(s_t,s_{t+1})=\gamma\,\Phi(s_{t+1})-\Phi(s_t).$$
+<p>Let either $\gamma\lt1$ with an infinite horizon, or let every episode end in a terminal state with $\Phi=0$. Then for <em>every</em> policy $\pi$ and every start $s_0$ the new value is $V'^{\pi}(s_0)=V^{\pi}(s_0)-\Phi(s_0)$. The ranking of policies, and therefore the set of optimal ones, does not change.</p></div>
+<p><em>Proof.</em> Along any trajectory up to time $T$ the added rewards telescope:</p>
+$$\sum_{t=0}^{T-1}\gamma^t\big(\gamma\Phi(s_{t+1})-\Phi(s_t)\big)=\gamma^T\Phi(s_T)-\Phi(s_0).$$
+<p>The term $\gamma^T\Phi(s_T)$ is zero if $s_T$ is terminal, and tends to zero if $\gamma\lt1$ and $\Phi$ is bounded. What remains depends on the start only. Take expectations. $\blacksquare$</p>
+<p>The proof covers all policies, so the ranking also holds inside a restricted class such as "what this network can represent". For an agent the state is the full context $h_t$ together with the state of the environment. The conditions are easy to break:</p>
+<ul>
+<li><strong>A turn limit is an ending.</strong> If the episode is cut at turn $H$ and $\Phi$ is not set to zero there, the sum keeps $\gamma^H\Phi(s_H)$, and the agent is paid for ending with a high potential instead of a solved task.</li>
+<li>$\Phi$ must be one function for both terms of every step of an episode. A learned progress score that is updated in the middle of an episode no longer telescopes.</li>
+<li>The $\gamma$ in $F$ must be the $\gamma$ of the objective.</li>
+<li>The theorem speaks about optima and rankings, not about speed. The authors also prove a converse: for a payment not of this form there are transition probabilities and a reward for which every policy that is optimal with the payment is suboptimal without it.</li>
+</ul>
+<p><strong>A consequence for GRPO that is easy to miss.</strong> Suppose all rollouts of a group start in the same state and each trajectory is weighted by its total undiscounted return. A potential-based bonus then adds the same constant $-\Phi(s_0)$ to every rollout, and the group mean removes it. The update is <em>exactly</em> the one without shaping. Under reward-to-go it adds $-\Phi(s_t)$, which is a baseline. So there is a choice. Either the bonus is safe, and then it can only act as a baseline or through a method with credit per turn. Or it changes what trajectory-level GRPO learns, and then it changes the objective.</p>
+<div class="ex"><p><strong>A bonus that is farmed (invented numbers).</strong> A research agent has 8 turns and must end with an answer. The answer pays 1 if right. To encourage searching, every search that returns a document pays $0.2$. Policy A makes two good searches and is right with probability 0.7. Policy B repeats one harmless search seven times and is right with probability 0.3.</p>
+$$\text{A: }0.7+2(0.2)=1.1,\qquad\text{B: }0.3+7(0.2)=1.7.$$
+<p>B wins for every bonus above $(0.7-0.3)/5=0.08$. The logs look good: more tool use, higher reward. Now let $\Phi$ be $0.2$ times the number of distinct required documents in the context, with $\Phi=0$ after the answer and at the turn limit. A repeated search does not change $\Phi$ and earns nothing, and what was earned is returned at the end. The totals are $0.7$ and $0.3$ again. A simpler repair pays once per required document. It is not potential-based, but the distortion is limited to $0.2$ times the number of documents.</p></div>
+<p>Ng et al. open with real cases: a simulated bicycle rewarded for progress toward a goal, with no charge for riding away, learned to ride in small circles. Their diagnosis fits agents well. Look for a <em>cycle</em> with positive pay: open and close, break and fix the test, ask and ask again.</p>
+
+<h3>The environment is part of the training set</h3>
+<p>An RL policy searches for flaws in its environment and returns to them. Check these points before the first update.</p>
+<ul>
+<li><strong>Resets.</strong> The group mean is a fair baseline only if all rollouts of a group start from the same task and state. TRL reuses environment objects between episodes, so whatever <code>reset</code> forgets to clear leaks into the next rollout: a cached answer, a file, a counter.</li>
+<li><strong>Determinism.</strong> Randomness in the tools is legitimate and only adds noise. Randomness in the <em>checker</em>, such as timeouts or flaky tests, pays for luck.</li>
+<li><strong>Leakage.</strong> Can the agent read the tests, the reference answer, a log of an earlier run, or a commit from the future of the repository?</li>
+<li><strong>A verifier that passes nothing.</strong> Zhu et al. (2025, arXiv 2507.02825, §5) audited popular agent benchmarks. In τ-bench 38% of the airline tasks are deliberately impossible and count as solved if nothing changes, so an agent that does nothing passes them. In SWE-Lancer the agent can overwrite the test files. In an evaluation this inflates a number. In training it is the first thing learned. Always run an agent that does nothing, one that gives a constant answer, and one that knows the answer but skips the work.</li>
+<li><strong>Simulated users.</strong> A user played by a language model is an environment with one personality. The <a href="#/m/agt-preference/learn/3">lesson on code rewards</a> discusses how a tutor adapts to it.</li>
+</ul>
+<div class="ex"><p><strong>A small false-pass rate against a rare success.</strong> Let the verifier accept a failed trajectory with probability $f=0.05$. The share of rewarded trajectories that are false is $\frac{(1-q)f}{q+(1-q)f}$. At $q=0.5$ it is 4.8%. At $q=0.05$ it is 49%: half of all positive examples teach the flaw. Long tasks thus need a much better verifier than short ones, and they are the tasks whose outcomes are hardest to check.</p></div>
+<p><strong>Context and cost.</strong> The 491 successful software trajectories of SWE-Gym average about 19 turns and 19,000 tokens (§4.2). If the context grows evenly and every turn reads it again from the start, one such trajectory processes $1000\cdot\frac{19\cdot20}2=190{,}000$ prompt tokens. With a cached prefix it is 19,000. The training pass must hold the full sequence. RAGEN's appendix D reports no 7B result for its web-shopping task because of memory limits on four H100 cards. A synchronous group also waits for its slowest rollout. If durations are exponential with mean 1, the slowest of eight takes 2.72 on average.</p>
+<p><strong>The sampler and the trainer disagree.</strong> Rollouts come from a fast inference engine, gradients from a training framework. The two compute slightly different probabilities for the same weights, so the data is slightly off-policy even at the first step. Qi et al. (2025, arXiv 2510.26788) attribute instability of RL runs to this mismatch and trace it to rounding in the BF16 number format. They report more stable training with FP16. A length argument shows why it matters for agents. If the log-ratio of a token has independent errors with mean zero and standard deviation 0.02, then over 2,000 model-written tokens the log-ratio of the sequence has standard deviation $0.02\sqrt{2000}=0.89$, a typical factor of 2.4 in an importance weight. A related trap is text that is decoded and tokenized again between turns: the trainer then scores tokens that were never sampled. TRL's documentation requires a chat template that leaves earlier messages unchanged when a tool message is appended.</p>
+
+<h3>What published work shows</h3>
+<p>Read the following with three questions: compared with what, with how many seeds, and scored by whom?</p>
+<p><strong>Search-R1</strong> (question answering with a Wikipedia search tool; Table 2, exact match averaged over seven sets, 7B). Retrieval with a prompt gives 0.304, supervised training on filtered successful trajectories 0.348, and RL 0.385 from the instruction-tuned model or 0.431 from the base model. The filtered trajectories came from the instruction-tuned model, five per question. The closer comparison is thus with RL from the instruction-tuned model, a gain of 3.7 points and not 8.3. That reading is ours: the paper does not say which model the filtered data then trained, and it does not match the two on the number of rollouts. PPO against GRPO (Table 3) changes sign with the starting model: 0.431 against 0.350 from the base model, 0.385 against 0.396 from the tuned one. No seeds are mentioned.</p>
+<p><strong>RAGEN</strong> (small games and web shopping, mostly a 0.5B model). Its most useful finding is negative. Plain PPO and GRPO improve early and then often collapse into repeated phrases, and the spread of rewards within groups falls before the average reward does. That makes the within-group spread the first curve to plot. Evaluation uses 256 prompts, so a success rate near 21% has a standard error of 2.5 points. In Table 1, 4 rollouts per prompt score 25.4% on one variant and 16 rollouts 21.5%, which is about one standard error of the difference. The paper calls the advantage of 4 rollouts consistent. We would call it unresolved.</p>
+<p><strong>GiGPO</strong> (household simulator and web shopping, three seeds; Table 1, success in %):</p>
+<table>
+<thead><tr><th></th><th>ALFWorld, 1.5B</th><th>ALFWorld, 7B</th><th>WebShop, 7B</th></tr></thead>
+<tbody>
+<tr><td>best prompting method, same model</td><td>21.8</td><td>42.7</td><td>28.8</td></tr>
+<tr><td>PPO with critic</td><td>54.4 ± 3.1</td><td>80.4 ± 2.7</td><td>68.7 ± 5.1</td></tr>
+<tr><td>GRPO</td><td>72.8 ± 3.6</td><td>77.6 ± 5.2</td><td>66.1 ± 3.7</td></tr>
+<tr><td>GiGPO, divided by std</td><td>86.7 ± 1.7</td><td>90.8 ± 1.3</td><td>72.8 ± 3.2</td></tr>
+</tbody>
+</table>
+<p>This is the strongest evidence here that credit per turn helps. If the ± is a standard deviation over seeds (the caption does not say), the gain over GRPO on ALFWorld is 4 to 6 standard errors. PPO against GRPO at 7B is less than one. ALFWorld is also the kind of world in which states repeat: more than 65% of the state groups had two or more members (§5.5). On search questions, where states rarely repeat, the headline 47.2% against 38.5% for Search-R1 (Table 2) needs a second look. One of the seven sets, Bamboogle, contributes 68.9 against 36.8. Without it the averages are 43.6 and 38.6. Search-R1's own best 7B run, from the base model, averages 43.1 on the same six sets. Small claims deserve a check too: the added computation is given as below 0.002% of the time, but the paper's own seconds, 0.54 of 363, make 0.15% (§5.6). It is still negligible.</p>
+<p><strong>SWE-Gym</strong> (repairing software issues; no policy gradient, which is why it belongs here). A 32B model with a general agent scaffold solves 3.0% of SWE-bench Lite. Supervised training on 491 successful trajectories of stronger models gives 15.3% (Table 3). Adding 868 successful trajectories of the trained model itself <em>lowers</em> this to 8.7% (§4.2). With a more restrictive scaffold and shorter horizon the <em>untrained</em> 32B model solves 19.0%, more than the trained one in the general scaffold, and two rounds of self-training bring it to 19.7% (Table 4). On SWE-bench Verified, choosing among 16 rollouts with a trained verifier raises 20.6% to 32.0%, while some rollout is right in 42.8% of cases (§5.1). The training repositories were chosen to be different from those of the benchmark, which limits contamination but says nothing about the base model's pretraining.</p>
+<p><strong>Agent Q</strong> (booking a table on a live website, 70B; §6.2). The untrained model succeeds in 18.6% of cases. One round of supervised training on 600 successful trajectories reaches 67.2%. Preference training on final outcomes adds 4.6 points, and the full method with tree search and step-level feedback reaches 81.7%. Filtering delivered 48.6 of the 63.1 points. Success is judged by a vision-language model (GPT-4V), so part of any gain may be skill at satisfying that judge.</p>
+<p>Together: outcome-only RL works on short tool tasks, credit per turn helps where states repeat, and the comparison with filtered supervised training on the same number of rollouts is often missing or small. The authors of ArCHer note that filtering often matches or beats RL in earlier work, and treat beating it as the sign that the RL part works (§5.2). That is a good test to demand from any paper.</p>
+
+<h3>When not to do this</h3>
+<p>Go down this list and stop at the first step that reaches the target on held-out tasks.</p>
+<ol>
+<li><strong>Read 30 failures.</strong> If the model lacks information or misreads a tool, <a href="#/m/agt-project-analyst/learn/2">fix the tool</a>. Shorter horizons help every later step too. In SWE-Gym a change of scaffold was worth more than the training run.</li>
+<li><strong>Prompt and filter.</strong> Add instructions, an example, and a check in code that sends the agent back.</li>
+<li><strong><a href="#/m/agt-preference/learn/1">Best-of-n</a></strong>, if a verifier is available at run time. Its cost comes with every call, while the cost of training comes once.</li>
+<li><strong>Supervised training on filtered successful trajectories</strong>, your own or a stronger model's. Cap the number per task, or the easy tasks take over. Expect gains to stop after a round or two.</li>
+<li><strong>RL</strong>, only if all of these hold: trivial agents score zero and false passes are rare compared with true successes; at least half of the groups in a pilot are mixed; the environment resets exactly and you can afford tens of thousands of rollouts; the remaining failures are decisions the model sometimes gets right; the volume of calls pays for it; and the plan includes filtered supervised training on the same number of rollouts as a control, with three seeds each.</li>
+</ol>
+<div class="ex"><p><strong>Break-even against best-of-8 (invented prices).</strong> A rollout costs USD 0.03. Best-of-8 adds seven, USD 0.21 per call. An RL run with 300 updates of 16 tasks and 8 rollouts needs 38,400 rollouts, USD 1,152 before any training compute or work. If the trained model equals best-of-8 with a single rollout, it pays after about 5,500 calls. For three seeds and a control run, multiply by at least four. An agent that writes ten reports a week never gets there.</p></div>
+<p><strong>The hint tutor.</strong> A conversation with a simulated student is a multi-turn environment, and no real student data is involved. The student's lines are observations. Without the mask, the tutor would also be trained to write the student's part. A leak happens in one identifiable turn, so a penalty can be charged to that turn, and here reward-to-go really differs from the whole return: turns after the leak are not blamed for it. The student's final solve rate remains a shared, noisy signal. For our project the answer is still step 2 or 4. Check every turn in code, regenerate if it leaks, and collect the accepted conversations for supervised training or <a href="#/m/agt-preference/learn/2">pairs</a>.</p>
+<p><strong>An equity-research agent.</strong> Parts of the work have honest verifiers: a figure matches the filing, a citation contains the claim, a model balances. Those could be trained, though a tool often solves them. The quality of a thesis has no such verifier, and realized returns are not a substitute. All rollouts for one company and date share the same realized return. Within the group, the reward then only says which <em>direction</em> was right that time. The policy is trained to remember history, which a pretrained model may know already.</p>
+
+<h3>Lab: is there a signal at all?</h3>
+<p><strong>This script has not been run on the target card.</strong> The API was checked in the documentation and source of TRL 1.21.0 (its environment feature needs transformers 5.2.0 or later). The environment itself is plain Python, and we ran it on a CPU. A fictional company has two line items for two years, in different units on purpose. Level 1 needs one lookup, level 2 two, level 3 four.</p>
+<pre># desk.py
+import random
+
+def firm(seed):
+    r = random.Random(seed); rev = r.randint(800, 5000)
+    T = {("revenue", 2023): rev, ("revenue", 2024): round(rev * r.uniform(.85, 1.3))}
+    for y in (2023, 2024): T["operating_income", y] = round(1000 * T["revenue", y] * r.uniform(.04, .25))
+    return T                                    # revenue in USD million, operating income in USD thousand
+
+def task(seed, level):
+    T = firm(seed); m = lambda y: 100 * T["operating_income", y] / 1000 / T["revenue", y]
+    q, ans, need = {
+        1: ("What was revenue in 2024, in USD million?", T["revenue", 2024], [("revenue", 2024)]),
+        2: ("What was the operating margin in 2024, in percent, to one decimal?", m(2024),
+            [("revenue", 2024), ("operating_income", 2024)]),
+        3: ("By how many percentage points did the operating margin change from 2023 to 2024, to one decimal?",
+            m(2024) - m(2023), list(T))}[level]
+    return q, round(ans, 1), set(need)
+
+class Desk:
+    def reset(self, seed, level, **kwargs):     # everything is rebuilt: nothing survives from the last rollout
+        self.T = firm(seed); _, self.answer, self.need = task(seed, level)
+        self.seen, self.given = set(), None
+
+    def lookup(self, item: str, year: int) -&gt; str:
+        """Look up one line item of the company.
+
+        Args:
+            item: Either "revenue" or "operating_income".
+            year: 2023 or 2024.
+
+        Returns:
+            The value with its unit, or an error message.
+        """
+        if (item, year) not in self.T: return "error: unknown item or year"
+        self.seen.add((item, year))
+        return f"{self.T[item, year]:,} USD " + ("million" if item == "revenue" else "thousand")
+
+    def submit(self, value: float) -&gt; str:
+        """Submit the final answer. Only the first submission counts.
+
+        Args:
+            value: The answer as a plain number.
+
+        Returns:
+            A confirmation.
+        """
+        if self.given is None: self.given = float(value)
+        return "received"
+
+    def get_reward(self) -&gt; float:              # right number AND every needed item was looked up
+        return float(self.given is not None and self.need &lt;= self.seen and abs(self.given - self.answer) &lt;= .051)</pre>
+<pre># run.py
+import sys
+from datasets import Dataset
+from peft import LoraConfig
+from trl import GRPOConfig, GRPOTrainer
+from desk import Desk, task
+
+level, lr, steps = int(sys.argv[1]), float(sys.argv[2]), int(sys.argv[3])
+RULES = "Use lookup to find the figures you need, then call submit once with a plain number. "
+rows = [{"prompt": [{"role": "user", "content": RULES + task(s, level)[0]}], "seed": s, "level": level}
+        for s in range(1000)]                   # seeds from 10,000 on are kept for the final test
+trainer = GRPOTrainer(
+    model="Qwen/Qwen3-0.6B",
+    train_dataset=Dataset.from_list(rows),
+    environment_factory=Desk,                   # one instance per rollout; seed and level go to reset()
+    peft_config=LoraConfig(r=16, target_modules="all-linear", task_type="CAUSAL_LM"),
+    args=GRPOConfig(
+        output_dir=f"desk-{level}", learning_rate=lr, max_steps=steps,
+        num_generations=8, per_device_train_batch_size=2, gradient_accumulation_steps=4,   # one group per step
+        max_completion_length=1024, max_tool_calling_iterations=8, scale_rewards="none",
+        chat_template_kwargs={"enable_thinking": False}, logging_steps=1, report_to="none"))
+trainer.train(); trainer.save_model()</pre>
+<p>The lines that matter:</p>
+<ul>
+<li>The seed is a column of the data set, so all eight rollouts of a group see the same company. If <code>reset</code> drew the company itself, the group would mix easy and hard tasks.</li>
+<li>Public methods of the class become tools. Their type hints and docstrings become the tool descriptions in the prompt, and transformers raises an error if an argument lacks either. <code>reset</code> and <code>get_reward</code> are not shown to it.</li>
+<li>TRL masks the tool results itself: in the source the loss mask is the completion mask times a <code>tool_mask</code> that is 0 on tool tokens. Look for this line in any other library.</li>
+<li><code>max_completion_length</code> covers all turns and tool results together. The default of 512 can cut long episodes before they submit.</li>
+<li>When <code>max_tool_calling_iterations</code> is reached, the last tool call is not executed. A limit that is too low by one makes every <code>submit</code> fail silently.</li>
+</ul>
+<p><strong>Step 0, on a CPU: attack the verifier.</strong> Our own run, 2,000 companies per level: an agent that does nothing scores 0 on all levels, and so does one that submits the right number without any lookup. One that looks everything up and submits 0 scores 0, 0 and 0.75%. One that forgets the units scores 100%, 0 and 0. The 0.75% are companies whose margin did not change, a false-pass rate to compare with $q$ at level 3.</p>
+<p><strong>Step 1, no learning: a pilot.</strong> Run <code>python run.py 1 0 64</code>, then levels 2 and 3. A learning rate of 0 leaves the weights alone, so these are 64 groups of the untrained model. Predict first: the success rate at each level, whether level 3 is near the square of level 2, and the share of groups without a signal. TRL logs the last as <code>frac_reward_zero_std</code>, and with one group per step the logged reward is the success rate of one task. Compare the measured share with $q^8+(1-q)^8$ at the average $q$. If it is larger, tasks differ in difficulty. Also read twenty transcripts. The model may request several lookups in one turn, and then the horizon is shorter than you think.</p>
+<p><strong>Step 2, only for a level inside the window.</strong> Train with a learning rate of <code>1e-5</code> for 200 steps, which is 1,600 rollouts. Predict which error disappears first, the units or the missing lookup. Plot success, the share without a signal, and the number of tool calls.</p>
+<p><strong>Step 3, the control.</strong> Sample 1,600 rollouts from the untrained model, keep the successful ones, at most two per company, and run one <a href="#/m/agt-finetune/learn/1">masked supervised epoch</a>. Then compare four systems on 200 unseen companies: untrained, untrained with one worked example in the prompt, filtered supervised, and RL. At a success rate of 50% the standard error of one system is 3.5 points, so differences below about 10 points mean nothing without <a href="#/m/agt-preference/learn/5">a paired test and more seeds</a>.</p>
+<p><strong>How to read it.</strong> If the example in the prompt closes the gap, the lesson of the lab is that RL was the wrong tool. If the filtered model equals the RL model, the reward was useful and the policy gradient was not needed. RL has earned its place only if it is ahead on companies <em>and</em> a level it was not trained on.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The gradient of the expected return contains only the tokens the model wrote. Unmasked tool output adds a term that no baseline removes. It trains the model to predict the results of good rollouts and to find those of bad ones unlikely.</li>
+<li>Success compounds as $p^H$. With groups of 8, half of them carry a signal only for $0.083\le q\le0.917$, which at 20 turns means at least 88% reliability per turn. Look at the distribution of $q$ over tasks, not at the average.</li>
+<li>One return for all turns is unbiased and noisy, in the simple model with noise-to-signal $\sqrt{H-1}$. With one terminal reward, reward-to-go changes nothing. A bootstrapped critic trades noise for a bias that more data does not cure.</li>
+<li>Potential-based bonuses keep the ranking of all policies if the potential is zero at every ending. In trajectory-level GRPO they cancel exactly, so a bonus that changes the update also changes the goal, and may be farmed.</li>
+<li>Test the environment with agents that do nothing, guess, or skip the work. With 5% false passes and 5% true successes, half of the rewarded trajectories are wrong.</li>
+<li>Better tools, a filter, best-of-n and supervised training on successes come first. Ask every agent-RL paper for the comparison with filtered supervised training on the same rollouts.</li>
+</ul>

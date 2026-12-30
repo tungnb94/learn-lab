@@ -257,6 +257,34 @@ LAB.extend("agt-preference", {
         "url": "https://arxiv.org/abs/2312.08358",
         "relation": "adapted from"
       }
+    },
+    {
+      "id": "agt-preference-q9",
+      "type": "derive",
+      "difficulty": 3,
+      "prompt": "<p>An agent makes $H$ decisions and gets one reward at the end. You can train with whole returns, or with a critic that is cheap but wrong. Find out when each is better.</p><ol><li>Let the decisions be independent fair coin flips $a_t\\in\\{0,1\\}$ with one logit each, and let the return be $R=\\sum_ta_t$. For decision $t$ compute the mean and the variance of the single-trajectory estimate $s_t(R-\\mathbb E R)$, where $s_t=a_t-\\frac12$.</li><li>A critic replaces the future by a prediction, so that the weight of decision $t$ becomes $(a_t-\\frac12)+b\\,(a_t-\\frac12)$, where $b$ is the critic's error in valuing the good action. Give the bias and the variance of this estimate. For how many trajectories $n$ does the whole return have the smaller mean squared error?</li><li>Evaluate for $H=20$ with $b=-0.3$ and $b=-1.5$. What is qualitatively different in the second case, and what does more data do there?</li><li>The true gradient is unknown in practice. Which measurements on fresh rollouts would tell you that you are in the second case?</li></ol>",
+      "whyItMatters": "Papers present credit per turn as a free improvement. It is a trade of noise for bias, and the bias does not show up in any training curve of the critic's own making.",
+      "hints": [
+        "Write $R-\\mathbb E R=\\sum_js_j$ and use $s_t^2=\\frac14$.",
+        "The critic's estimate depends on $a_t$ only through $s_t^2$, so what is its variance?",
+        "Averaging over $n$ trajectories divides the variance by $n$ and leaves the squared bias alone."
+      ],
+      "keyPoints": [
+        "Whole return: $s_t(R-\\mathbb E R)=\\frac14+s_t\\sum_{j\\ne t}s_j$, with mean $\\frac14$ (the true gradient) and variance $\\frac{H-1}{16}$. The noise-to-signal ratio is $\\sqrt{H-1}$.",
+        "Critic: $s_t\\cdot(1+b)s_t=\\frac{1+b}4$. The variance is zero and the bias is $\\frac b4$. The mean squared errors are $\\frac{H-1}{16n}$ and $\\frac{b^2}{16}$, so the whole return is better exactly when $n\\gt\\frac{H-1}{b^2}$.",
+        "For $H=20$: $b=-0.3$ gives $n\\gt211$, and the critic still points the right way with 70% of the length, which a larger step size repairs. $b=-1.5$ gives $n\\gt8.4$, and the critic's gradient is $-\\frac18$: the wrong sign. More data makes the policy worse with more certainty.",
+        "A uniform error in the length is harmless; errors that differ between decisions turn the direction. In the lesson's toy, critic errors with standard deviation 0.15 gave a bias of 0.64 of the gradient's length.",
+        "Measurements: regress realized returns of fresh rollouts on the critic's advantage of the chosen action, or branch a few states, try both actions with several completions each, and compare the signs. In training: the critic's advantages rise while success on held-out tasks does not. The critic's training loss is no evidence, because it is measured on the states and actions that the policy already prefers."
+      ],
+      "followUps": [
+        "How does the answer change if the critic is used only as a baseline, with weight $R-\\hat V(h_t)$?",
+        "GiGPO compares returns within groups of rollouts that share a state. Which part of the variance $\\frac{H-1}{16}$ can this remove, and which part not?"
+      ],
+      "source": {
+        "label": "Zhou et al. (2024), ArCHer: Training Language Model Agents via Hierarchical Multi-Turn RL, sections 3 and 4",
+        "url": "https://arxiv.org/abs/2402.19446",
+        "relation": "motivated by"
+      }
     }
   ],
   "problems": [
@@ -864,5 +892,4 @@ LAB.extend("agt-preference", {
       ]
     }
   ]
-}
-);
+});

@@ -2,7 +2,7 @@ LAB.module("ai-agents", {
   "id": "agt-preference",
   "order": 11,
   "title": "Learning from preferences and rewards: reward models, best-of-n, DPO and an honest test",
-  "summary": "How a model learns from \"this reply is better than that one\": what comparisons determine, what optimizing a learned reward costs and where it stops helping, how DPO fits preferences without a reward model, and what goes wrong with rewards computed by code. One project runs through all five lessons, a tutor that gives a useful hint without giving the answer, and it ends with a single test that decides whether training was worth it.",
+  "summary": "How a model learns from \"this reply is better than that one\": what comparisons determine, what optimizing a learned reward costs and where it stops helping, how DPO fits preferences without a reward model, what goes wrong with rewards computed by code, and what changes when the model acts over many turns with tools. One project runs through the lessons, a tutor that gives a useful hint without giving the answer, and it ends with a single test that decides whether training was worth it.",
   "sources": [
     {
       "label": "Lambert, Reinforcement Learning from Human Feedback (arXiv 2504.12501, version 7), the spine of the module",
@@ -43,6 +43,46 @@ LAB.module("ai-agents", {
     {
       "label": "Miller (2024), Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations",
       "url": "https://arxiv.org/abs/2411.00640"
+    },
+    {
+      "label": "Ng, Harada and Russell (1999), Policy invariance under reward transformations: Theory and application to reward shaping",
+      "url": "https://people.eecs.berkeley.edu/~pabbeel/cs287-fa09/readings/NgHaradaRussell-shaping-ICML1999.pdf"
+    },
+    {
+      "label": "Jin et al. (2025), Search-R1: Training LLMs to Reason and Leverage Search Engines with Reinforcement Learning",
+      "url": "https://arxiv.org/abs/2503.09516"
+    },
+    {
+      "label": "Wang et al. (2025), RAGEN: Understanding Self-Evolution in LLM Agents via Multi-Turn Reinforcement Learning",
+      "url": "https://arxiv.org/abs/2504.20073"
+    },
+    {
+      "label": "Feng et al. (2025), Group-in-Group Policy Optimization for LLM Agent Training",
+      "url": "https://arxiv.org/abs/2505.10978"
+    },
+    {
+      "label": "Pan et al. (2024), Training Software Engineering Agents and Verifiers with SWE-Gym",
+      "url": "https://arxiv.org/abs/2412.21139"
+    },
+    {
+      "label": "Putta et al. (2024), Agent Q: Advanced Reasoning and Learning for Autonomous AI Agents",
+      "url": "https://arxiv.org/abs/2408.07199"
+    },
+    {
+      "label": "Zhou et al. (2024), ArCHer: Training Language Model Agents via Hierarchical Multi-Turn RL",
+      "url": "https://arxiv.org/abs/2402.19446"
+    },
+    {
+      "label": "Zhu et al. (2025), Establishing Best Practices for Building Rigorous Agentic Benchmarks",
+      "url": "https://arxiv.org/abs/2507.02825"
+    },
+    {
+      "label": "Qi et al. (2025), Defeating the Training-Inference Mismatch via FP16",
+      "url": "https://arxiv.org/abs/2510.26788"
+    },
+    {
+      "label": "Further reading, use with care: Roitman (2026), The Hitchhiker's Guide to Agentic AI. A broad free survey (chapter 12 is on training agents), but several references point to other papers and its section 7.5 on GRPO variants misdescribes Dr. GRPO; check claims in the original papers",
+      "url": "https://arxiv.org/abs/2606.24937"
     }
   ],
   "lessons": [
@@ -137,6 +177,38 @@ LAB.module("ai-agents", {
         }
       ],
       "focus": "<h3>Watch for</h3><ul><li><strong>A reward with two parts.</strong> The simulated student's solve rate after the dialog, minus a penalty $\\lambda$ if any judge finds a leak or an unhelpful manner. Only the first part is computed by code.</li><li><strong>The threshold.</strong> An honest hint beats a detected leak only if $\\lambda\\gt1-q$, where $q$ is the solve rate after the hint. Hard questions need the larger penalty.</li><li><strong>What GRPO sees.</strong> It compares replies to the same question. In a group with two kinds of replies the penalty is a switch, and in a group where every reply leaks it cancels.</li><li><strong>How each part is gamed.</strong> Rounded numbers, numbers in words, unfinished arithmetic; the judge's taste; a student that is one fixed model.</li></ul><h3>Predict before you read</h3><ol><li>With no penalty at all, what share of dialogs do you expect to contain the answer after training?</li><li>If all eight sampled replies to a question leak, which one does the update favor?</li><li>Write three replies that give the answer away and pass a check for the number.</li></ol><h3>Leave with</h3><p>A reward computed by code is cheap and exact about the wrong thing. It teaches only where the samples differ, and the policy finds every reply on which the check and your intention disagree.</p><h3>Equity-QR angle</h3><p>The penalty works like a turnover or risk penalty: its size decides which trades are worth making, and one value is too weak for some names and too strong for others. The simulated student is a backtest engine with one fixed fill model. A strategy tuned against it for long enough learns the simulator. The use without RL, scoring candidates once and reading them, corresponds to using the simulator for ranking and not for optimization.</p>"
+    },
+    {
+      "id": "agt-preference-6",
+      "title": "Reinforcement learning for multi-turn agents",
+      "minutes": 90,
+      "links": [
+        {
+          "label": "Jin et al. (2025), Search-R1: Training LLMs to Reason and Leverage Search Engines with Reinforcement Learning, sections 3.1 and 4, Appendix D",
+          "url": "https://arxiv.org/abs/2503.09516"
+        },
+        {
+          "label": "Ng, Harada and Russell (1999), Policy invariance under reward transformations: Theory and application to reward shaping, sections 1 to 3",
+          "url": "https://people.eecs.berkeley.edu/~pabbeel/cs287-fa09/readings/NgHaradaRussell-shaping-ICML1999.pdf"
+        },
+        {
+          "label": "Feng et al. (2025), Group-in-Group Policy Optimization for LLM Agent Training (GiGPO), sections 4 and 5",
+          "url": "https://arxiv.org/abs/2505.10978"
+        },
+        {
+          "label": "Wang et al. (2025), RAGEN: Understanding Self-Evolution in LLM Agents via Multi-Turn Reinforcement Learning, section 4",
+          "url": "https://arxiv.org/abs/2504.20073"
+        },
+        {
+          "label": "Pan et al. (2024), Training Software Engineering Agents and Verifiers with SWE-Gym, sections 4 and 5",
+          "url": "https://arxiv.org/abs/2412.21139"
+        },
+        {
+          "label": "TRL 1.21.0 documentation, GRPO Trainer, section Agent training",
+          "url": "https://huggingface.co/docs/trl/v1.21.0/en/grpo_trainer"
+        }
+      ],
+      "focus": "<h3>Watch for</h3><ul><li><strong>The mask.</strong> The gradient contains the model's own tokens only. Tool output is read but never a target, and no baseline repairs a missing mask.</li><li><strong>The window.</strong> Success compounds as $p^H$. With groups of 8, half of the groups carry a signal only for $0.083\\le q\\le0.917$, which at 20 turns means at least 88% reliability per turn.</li><li><strong>Credit.</strong> One return for all turns is unbiased and noisy. A bootstrapped critic is less noisy and wrong in a way that more data does not cure.</li><li><strong>Bonuses.</strong> The kind that provably keeps the goal cancels out of trajectory-level GRPO. The kind that changes the update can be farmed.</li><li><strong>The missing control.</strong> Compare every RL result with supervised training on the successful rollouts.</li></ul><h3>Predict before you read</h3><ol><li>An agent gets 90% of its turns right and needs 20 in a row. How often does it succeed?</li><li>A verifier passes 5% of the failures, and 5% of the rollouts truly succeed. What share of the rewarded rollouts is wrong?</li><li>You pay a small bonus for each successful search. What will the agent do after 200 updates?</li></ol><h3>Leave with</h3><p>RL sharpens an agent that already succeeds some of the time in an environment that cannot be fooled. Most failures of agents are cheaper to repair with a better tool, a filter or supervised training on successes.</p><h3>Equity-QR angle</h3><p>One return for twenty decisions is the attribution problem of a portfolio: a good year does not say which trade was good. The critic is a risk model used for attribution, less noise at the price of its own errors. The trap specific to equities is the reward itself. All rollouts for one stock and date share one realized return, so the group comparison teaches which way that stock went, not how to analyze it.</p>"
     },
     {
       "id": "agt-preference-5",
@@ -243,6 +315,21 @@ LAB.module("ai-agents", {
       "term": "Decision rule",
       "formula": "\\text{95\\% interval vs. filter}\\gt0,\\qquad \\text{90\\% interval vs. strong model}\\gt-10\\text{ points}",
       "note": "Both, and enough calls to pay the costs still to come. \"Not significant\" is not a tie. Written down before the test set is opened."
+    },
+    {
+      "term": "Policy gradient of a multi-turn agent",
+      "formula": "\\nabla J=\\mathbb E\\Big[R(\\tau)\\sum_{t}\\nabla\\log\\pi_\\theta(a_t\\mid h_t)\\Big]",
+      "note": "Sum over the model's own turns only. Tool output is context, never a target: mask it in the loss, the KL and the entropy. A baseline does not remove the term that a missing mask adds."
+    },
+    {
+      "term": "Signal against horizon",
+      "formula": "q=p^H,\\qquad \\Pr(\\text{mixed group})=1-q^G-(1-q)^G",
+      "note": "For G = 8 at least half of the groups are mixed if q lies between 0.083 and 0.917. At 20 turns that needs p of at least 0.883 per turn. Look at q per task, not at the average."
+    },
+    {
+      "term": "Safe bonus (potential-based shaping)",
+      "formula": "F=\\gamma\\Phi(s')-\\Phi(s)\\ \\Rightarrow\\ V'^{\\pi}(s_0)=V^{\\pi}(s_0)-\\Phi(s_0)",
+      "note": "Keeps the ranking of all policies if Φ is bounded, fixed, and zero at every ending, turn limit included (or γ < 1 without an end). In GRPO on whole undiscounted returns it cancels exactly."
     }
   ],
   "flashcards": [
@@ -333,6 +420,22 @@ LAB.module("ai-agents", {
     {
       "q": "Three seeds gain +9, +8 and −2 on dev, and the best is tested. What may you claim?",
       "a": "Something about that checkpoint. The seeds say that the recipe is unreliable, and three runs hardly determine how unreliable: the 95% interval for the seed standard deviation runs from 0.52 to 6.3 times its estimate."
+    },
+    {
+      "q": "Why does subtracting the group mean not make up for a missing mask on tool output?",
+      "a": "A constant weight averages to zero only for tokens drawn from the policy. Tool tokens are drawn from the environment, and their term is $-c\\,\\nabla\\mathrm{KL}(P\\,\\|\\,\\pi_\\theta)$, which is zero only if the model already predicts the tool output exactly."
+    },
+    {
+      "q": "With one terminal reward and no discount, what does reward-to-go gain over the whole return?",
+      "a": "Nothing. There are no earlier rewards to drop, so every turn has the same weight as before. Credit per turn then needs a critic, comparisons in the same state, or rewards along the way."
+    },
+    {
+      "q": "A bonus is potential-based and the potential is zero at every ending. What does it do to GRPO on whole undiscounted returns?",
+      "a": "Nothing at all. It adds $-\\Phi(s_0)$ to every rollout of the group, and the group mean removes it. A bonus that changes this update also changes the objective."
+    },
+    {
+      "q": "A verifier passes 5% of the failures, and 5% of the rollouts truly succeed. How many of the rewarded rollouts are wrong?",
+      "a": "$\\frac{0.95\\cdot0.05}{0.05+0.95\\cdot0.05}=49\\%$. The rarer the success, the better the verifier has to be."
     }
   ],
   "projects": [
@@ -538,5 +641,4 @@ LAB.module("ai-agents", {
       "Suppose the final table says that prompt plus filter wins. What would you want to know before you tried preferences again?"
     ]
   }
-}
-);
+});
