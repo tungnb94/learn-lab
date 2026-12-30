@@ -426,6 +426,54 @@ function desk(req, res, url) {
   });
 }
 
+// ---------- training plan (js/fit.js): the plan in local/fit/content.json, weights and daily ticks next to the key; private ----------
+const FIT_CONTENT = process.env.LAB_FIT_CONTENT || path.join(ROOT, "local", "fit", "content.json"), FIT_STATE = process.env.LAB_FIT_STATE || path.join(path.dirname(KEY_FILE), "fit-state.json");   // env: only for tests
+function cleanFit(s) {
+  const o = { w: {}, d: {}, set: { t: 0 } }; if (!s || typeof s !== "object") return o;
+  for (const [k, x] of Object.entries(s.w || {}).slice(0, 5000)) {   // weight per date; kg null = removed
+    if (!YMD.test(k) || !x || typeof x !== "object") continue;
+    const e = { t: rnum(x.t, 0, 9e15), kg: x.kg >= 40 && x.kg <= 150 ? Math.round(x.kg * 10) / 10 : null };
+    if (e.kg != null && x.waist >= 50 && x.waist <= 150) e.waist = Math.round(x.waist * 2) / 2;
+    o.w[k] = e;
+  }
+  for (const [k, x] of Object.entries(s.d || {}).slice(0, 5000)) {
+    if (!YMD.test(k) || !x || typeof x !== "object") continue;
+    const c = {}; for (const f of ["water", "steps", "train", "sleep", "clean"]) if (x.c && x.c[f] === true) c[f] = true;
+    o.d[k] = { t: rnum(x.t, 0, 9e15), c };
+  }
+  const p = s.set; if (p && typeof p === "object") { o.set.t = rnum(p.t, 0, 9e15); if (YMD.test(p.start || "")) o.set.start = p.start; if (["low", "mid", "high"].includes(p.walk)) o.set.walk = p.walk; if (["band", "none"].includes(p.equip)) o.set.equip = p.equip; }
+  return o;
+}
+function mergeFit(a, b) {
+  const o = { w: { ...a.w }, d: { ...a.d }, set: b.set.t > a.set.t ? b.set : a.set };
+  for (const f of ["w", "d"]) for (const [k, v] of Object.entries(b[f])) if (!o[f][k] || v.t > o[f][k].t) o[f][k] = v;
+  return o;
+}
+function readFit() { let s; try { s = fs.readFileSync(FIT_STATE, "utf8"); } catch (e) { if (e.code === "ENOENT") return { rev: 0, state: cleanFit({}) }; throw e; } return JSON.parse(s); }   // an unreadable file is an error, never an empty state that would overwrite it
+function fit(req, res, url) {
+  const json = (code, o) => res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(o));
+  if (!notesAllowed(req)) { res.writeHead(401).end("key required"); return; }
+  if (url === "/api/fit") {
+    if (req.method !== "GET") { res.writeHead(405).end("method"); return; }
+    let c; try { c = fs.readFileSync(FIT_CONTENT, "utf8"); } catch (e) { res.writeHead(404).end("no training plan on this computer"); return; }
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(c); return;
+  }
+  if (req.method === "GET") { try { return json(200, readFit()); } catch (e) { res.writeHead(500).end("could not read"); return; } }
+  if (req.method !== "POST") { res.writeHead(405).end("method"); return; }
+  if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) { res.writeHead(415).end("json only"); return; }
+  const chunks = []; let size = 0, big = false;
+  req.on("data", d => { size += d.length; if (size > MAX_STATE) { if (!big) { big = true; res.writeHead(413, { Connection: "close" }).end("too large"); } } else chunks.push(d); });
+  req.on("end", () => {
+    if (big) return;
+    let inc; try { inc = cleanFit(JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch (e) { res.writeHead(400).end("bad json"); return; }
+    try {
+      const old = readFit(), base = cleanFit(old.state), merged = mergeFit(base, inc), diff = JSON.stringify(merged) !== JSON.stringify(base), rec = { rev: (old.rev || 0) + (diff ? 1 : 0), state: merged };
+      if (diff) { fs.mkdirSync(path.dirname(FIT_STATE), { recursive: true }); fs.writeFileSync(FIT_STATE + ".tmp", JSON.stringify(rec)); fs.renameSync(FIT_STATE + ".tmp", FIT_STATE); }
+      json(200, rec);
+    } catch (e) { res.writeHead(500).end("could not save"); }
+  });
+}
+
 // ---------- study progress (js/store.js): lessons, cards, answers… one time-stamped entry each, private, next to the key ----------
 // File: { sid, rev, e: { map: { key: { t, v, r } } } }; v null = removed, r = the revision that last changed the entry.
 const STUDY_STATE = process.env.LAB_STUDY_STATE || path.join(path.dirname(KEY_FILE), "study-state.json");   // env: only for tests
@@ -714,6 +762,7 @@ const server = http.createServer((req, res) => {
   if (url === "/api/roadmap" || url === "/api/roadmap/state") return roadmap(req, res, url);
   if (url === "/api/kids/events" || url === "/api/kids/status") return kids(req, res, url);
   if (url === "/api/desk/state") return desk(req, res, url);
+  if (url === "/api/fit" || url === "/api/fit/state") return fit(req, res, url);
   if (url === "/api/inbox/state") return inbox(req, res);
   if (url === "/api/study/state") return study(req, res);
   if (url === "/api/work/state") return work(req, res);
