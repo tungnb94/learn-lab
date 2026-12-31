@@ -124,6 +124,8 @@ window.LAB_FILES = [
   "mt/q/mt-hilb.js",
   "mt/mt-dist.js",
   "mt/q/mt-dist.js",
+  "mt/mt-ol.js",
+  "mt/q/mt-ol.js",
   "rl-theory/subject.js",
   "rl-theory/rlt-mdp.js",
   "rl-theory/q/rlt-mdp.js",
@@ -228,5 +230,6 @@ window.LAB_FILES = [
   "mt/r/mt-info.js",
   "mt/r/mt-cp.js",
   "mt/r/mt-hilb.js",
-  "mt/r/mt-dist.js"
+  "mt/r/mt-dist.js",
+  "mt/r/mt-ol.js"
 ];

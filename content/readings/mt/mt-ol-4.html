@@ -1,0 +1,170 @@
+<p>This lesson changes the comparator: from the best expert over the whole period to the best <em>sequence</em> of experts. Sources: Herbster &amp; Warmuth, <a href="https://mwarmuth.bitbucket.io/pubs/J39.pdf"><em>Tracking the Best Expert</em></a> (HW), §3 to §5 (the share update, Lemmas 2 and 3, Theorem 1 and Corollary 1); Hazan, <a href="https://arxiv.org/abs/1909.05207"><em>Introduction to Online Convex Optimization</em></a>, §10.2 and §10.3 (adaptive regret, Theorem 10.3); Orabona, <a href="https://arxiv.org/abs/1912.13213"><em>Online Learning</em></a>, §14.3 (tracking regret). HW prove the bound by following one weight through time. We use the Bayesian reading instead, because it also shows what the algorithm assumes. The prices in bets, the comparison with detection delays and the experiment are our own. Link only: the <a href="stochastic-notes/ch05.html#sec-hmm-filter">filter of a hidden Markov model</a>, <a href="#/m/mt-cp/learn/3">Bayesian online detection</a>, the <a href="#/m/mt-cp/learn/1">run lengths of the CUSUM</a> and the <a href="#/m/mt-cp/learn/4">retiring rule</a>.</p>
+<p><strong>Notation.</strong> $N$ experts, $T$ days, losses $\ell_{t,i}$, weights $w_t$ chosen before the losses of day $t$ are seen. Under log loss, expert $i$ gives a density $p_{t,i}$ for the outcome $y_t$, $\ell_{t,i}=-\ln p_{t,i}(y_t)$, and the learner forecasts with the mixture density $\bar p_t=\sum_iw_{t,i}p_{t,i}$, as in the <a href="#/m/mt-ol/learn/2">lesson on combining forecasts</a>. A <strong>path</strong> is a sequence of experts $z=(z_1,\dots,z_T)$. It has $m$ switches if $z_t\ne z_{t-1}$ for $m$ of the days $2,\dots,T$. Its loss is $L(z)=\sum_t\ell_{t,z_t}$. $\alpha\in(0,1)$ is the share rate and $H(p)=-p\ln p-(1-p)\ln(1-p)$ the entropy of a coin, in nats.</p>
+
+<h3>Why static regret is a weak target</h3>
+<p>Signals decay. Suppose expert A is right for five years and expert B for the next five. The best <em>single</em> expert is then a poor benchmark, and a learner with small static regret may be just as poor. Hedge is an example. Its weights depend only on the totals $L_{t,i}$, so it remembers every day equally.</p>
+<div class="ex"><p><strong>The memory of Hedge.</strong> Two forecasters, log loss, equal prior weights. Let the right one gain $I$ nats per day on average over the other. The log-odds of A against B are the sum of the daily log-likelihood ratios. After $n$ days on which A was right they are $nI$ on average. When B becomes right they fall by $I$ a day. So Hedge needs another $n$ days until it prefers B. After five years of good service an expert is dismissed five years after its death.</p></div>
+<p>The evidence is not wrong. It answers the question "which expert was better in total?", and nobody asked that.</p>
+
+<h3>Fixed share (HW §3)</h3>
+<p>Each day has two steps. First the loss step of Hedge with $\eta=1$, which is Bayes' rule. Then every expert keeps the fraction $1-\alpha$ of its weight and hands the rest to the others in equal parts:</p>
+$$v_{t,i}=\frac{w_{t,i}\,e^{-\ell_{t,i}}}{\sum_jw_{t,j}\,e^{-\ell_{t,j}}},\qquad w_{t+1,i}=(1-\alpha)\,v_{t,i}+\frac\alpha{N-1}\sum_{j\ne i}v_{t,j},\qquad w_{1,i}=\frac1N.\tag{1}$$
+<p>As $\sum_{j\ne i}v_{t,j}=1-v_{t,i}$, a day costs $O(N)$ operations. The share step is one line of code and has one visible effect.</p>
+<div class="thm"><p><strong>Lemma (floor).</strong> If $\alpha\le\frac{N-1}N$, then $w_{t,i}\ge\frac\alpha{N-1}$ for all $t\ge2$ and all $i$.</p></div>
+<p><em>Proof.</em> $w_{t+1,i}=\frac\alpha{N-1}+v_{t,i}\big(1-\alpha-\frac\alpha{N-1}\big)$. The bracket is $1-\frac{\alpha N}{N-1}\ge0$. $\blacksquare$</p>
+<p>No expert is ever forgotten. An expert that starts to be right has to climb from $\frac\alpha{N-1}$ at worst, whatever its history.</p>
+
+<h3>The Bayesian reading and the bound (HW Theorem 1)</h3>
+<p>Put a prior on paths: the first expert is uniform; on each later day the path stays with probability $1-\alpha$ and otherwise jumps to one of the $N-1$ others, each equally likely. A path with $m$ switches has prior probability</p>
+$$\pi(z)=\frac1N\,(1-\alpha)^{T-1-m}\Big(\frac\alpha{N-1}\Big)^m.\tag{2}$$
+<div class="thm"><p><strong>Theorem (fixed share is a mixture over all paths).</strong> For every sequence of outcomes, with the weights (1),</p>
+$$\prod_{t=1}^T\bar p_t(y_t)=\sum_z\pi(z)\prod_{t=1}^Tp_{t,z_t}(y_t).\tag{3}$$
+<p>Hence for log loss, for every path $z$ with $m$ switches,</p>
+$$\sum_{t\le T}-\ln\bar p_t(y_t)\ \le\ L(z)+\ln N+m\ln\frac{N-1}\alpha+(T-1-m)\ln\frac1{1-\alpha}.\tag{4}$$</div>
+<p><em>Proof.</em> Let $J_t(i)$ be the sum over all paths up to day $t$ with $z_t=i$ of prior probability times $\prod_{s\lt t}p_{s,z_s}(y_s)$, the likelihood of the days before $t$. We claim $J_t(i)=w_{t,i}\prod_{s\lt t}\bar p_s(y_s)$. For $t=1$ both sides are $\frac1N$. Let it hold for $t$. The prior is Markov, so a path that is in $j$ on day $t$ continues to $i$ with a probability that depends on $j$ only:</p>
+$$J_{t+1}(i)=(1-\alpha)J_t(i)p_{t,i}(y_t)+\frac\alpha{N-1}\sum_{j\ne i}J_t(j)p_{t,j}(y_t).$$
+<p>By the claim for $t$ and Bayes' rule, $J_t(j)\,p_{t,j}(y_t)=\big(\prod_{s\lt t}\bar p_s(y_s)\big)w_{t,j}\,p_{t,j}(y_t)=\big(\prod_{s\le t}\bar p_s(y_s)\big)v_{t,j}$. Inserting this gives $J_{t+1}(i)=\big(\prod_{s\le t}\bar p_s(y_s)\big)w_{t+1,i}$ by (1). Now sum $J_T(i)\,p_{T,i}(y_T)$ over $i$. The left side becomes the sum over all paths in (3), the right side $\prod_{t\le T}\bar p_t(y_t)$. For (4), a sum of non-negative terms is at least each single term, so $\prod_t\bar p_t(y_t)\ge\pi(z)e^{-L(z)}$. Take $-\ln$ and use (2). $\blacksquare$</p>
+<p>So the $O(N)$ recursion does the work of $N^T$ experts, one for each path, with prior weights that punish switching. The bound is the old one, $\ln\frac1{\text{prior}}$, and the comparator may be any path, since every path has positive prior weight. We compared (3) with the sum over all 729 paths for $N=3$, $T=6$ and random losses: equal to all digits. The bound cannot be improved for this algorithm. If only one path explains the data and all others have likelihood zero, (3) has a single term and (4) is an equality. In 400 random and adversarial sequences the regret reached 99.99% of the bound.</p>
+<p><strong>The choice of $\alpha$.</strong> The part of (4) that depends on $\alpha$ is $m\ln\frac1\alpha+(T-1-m)\ln\frac1{1-\alpha}$. Its derivative vanishes at $\alpha^*=\frac m{T-1}$, the true frequency of switches, and then</p>
+$$\text{regret}\ \le\ \ln N+m\ln(N-1)+(T-1)\,H\Big(\frac m{T-1}\Big).\tag{5}$$
+<p>HW read it as a code: $\ln N$ to name the first expert, $\ln(N-1)$ for each new one, and the entropy term for the dates. With another $\alpha$ the bound rises by exactly $(T-1)\,\mathrm{kl}(\alpha^*,\alpha)$ with $\mathrm{kl}(p,q)=p\ln\frac pq+(1-p)\ln\frac{1-p}{1-q}$ (HW Corollary 1). For ten years of days and five true switches, $\alpha=\frac1{250}$, twice the true rate, adds $1.6$ nats. $\alpha=\frac1{21}$ adds $102$. A share rate of one in a month asserts that the best expert changes about once a month, and the bound charges for that assertion on every day on which nothing changes.</p>
+<p>$\alpha^*$ is known only in hindsight. In use $\alpha$ is a prior on how long experts live, and must be written down before the data are seen.</p>
+
+<h4>Other losses</h4>
+<p>Replace $e^{-\ell}$ by $e^{-\eta\ell}$ in (1). The proof never used that $e^{-\ell_{t,i}}$ is a density, so (3) holds with the mix loss $m_t=-\frac1\eta\ln\sum_iw_{t,i}e^{-\eta\ell_{t,i}}$ in place of $-\ln\bar p_t(y_t)$ and with $\eta L(z)$ in place of $L(z)$. Let $C$ be the right side of (4) without $L(z)$. Then $\sum_tm_t\le L(z)+\frac C\eta$. The rest is known from the first and the third lesson of this module.</p>
+<ul>
+<li>If the loss is $\eta$-exp-concave, the weighted mean loses at most $m_t$, and the regret is at most $\frac C\eta$. HW state this for a wider class, called $(c,\eta)$-realisable, with $c$ in the place of $\frac1\eta$.</li>
+<li>If the losses are linear in the weights with a daily spread of at most $1$, each mixability gap is at most $\frac\eta8$. The regret is at most $\frac C\eta+\frac{\eta T}8=\sqrt{\frac{TC}2}$ at $\eta=\sqrt{8C/T}$. With $N=50$, $T=2520$ and five switches this is $274$ units of the spread, against $70$ for the best single expert.</li>
+</ul>
+
+<h3>What a switch costs</h3>
+<p>Use $(T-1)H(\frac m{T-1})\le m\ln\frac{e(T-1)}m$. Then (5) is at most $\ln N$ plus, per switch,</p>
+$$\ln\frac{(N-1)\,e\,(T-1)}m.\tag{6}$$
+<div class="ex"><p><strong>Fifty experts, ten years.</strong> $N=50$, $T=2520$. A bet with information coefficient $\rho=0.03$ carries $\frac{\rho^2}2=0.00045$ nats.</p>
+<table><thead><tr><th>switches $m$</th><th>bound (5), nats</th><th>per switch (6)</th><th>in bets at $\rho=0.03$</th></tr></thead><tbody>
+<tr><td>1</td><td>16.6</td><td>12.7</td><td>28,300</td></tr>
+<tr><td>5</td><td>59.5</td><td>11.1</td><td>24,700</td></tr>
+<tr><td>20</td><td>198</td><td>9.7</td><td>21,600</td></tr>
+</tbody></table>
+<p>For $m=1$: $\ln50=3.9$, $\ln49=3.9$, and the date costs $2519\,H(\frac1{2519})=8.8$.</p></div>
+<p>A regime of $n$ bets, in which the new expert is better by an IC of $\rho$, is worth following only if $\frac{n\rho^2}2$ exceeds (6). With one bet a day, 28,000 bets are a century. With 100 independent bets a day they are a little more than a year. <strong>Breadth decides whether tracking is affordable, not the cleverness of the update.</strong> These are worst-case numbers. The next section shows how much smaller the typical cost is.</p>
+
+<h3>The same recursion in other clothes</h3>
+<div class="thm"><p><strong>Theorem (hidden Markov filter).</strong> Let $z_t$ be a Markov chain on $\{1,\dots,N\}$, uniform at the start, with transition probabilities $1-\alpha$ on the diagonal and $\frac\alpha{N-1}$ elsewhere. Given the chain and the past, let $y_t$ have the density $p_{t,z_t}$. Then $w_{t,i}=\Pr(z_t=i\mid y_1,\dots,y_{t-1})$ and $\bar p_t$ is the conditional density of $y_t$. No other forecast has a smaller expected log loss under this model.</p></div>
+<p><em>Proof.</em> $J_t(i)$ above is the joint density of $z_t=i$ and $y_1,\dots,y_{t-1}$ in this model. Divide by its sum over $i$, which is $\prod_{s\lt t}\bar p_s(y_s)$. This gives $w_{t,i}$. The conditional density of $y_t$ follows by summing over $z_t$. For any other density $q$ that uses the past only, the expected excess log loss of day $t$ is the mean of the relative entropy $\mathrm{KL}(\bar p_t\,\|\,q)\ge0$. $\blacksquare$</p>
+<p>So the regret bound holds for every sequence, and the algorithm is optimal for one particular model. Compare three neighbours.</p>
+<ul>
+<li><strong>Bayesian online detection.</strong> There too a coin is tossed each day. After a change the data are forecast by a <em>fresh</em> learner that starts from its prior. In fixed share they are forecast by an existing expert. Use the first when the new regime is unknown and the second when the candidates are on the shelf.</li>
+<li><strong>Forgetting factor.</strong> Raise the weights to a power $\lambda\lt1$ before each update. For two experts the log-odds then follow $x_t=\lambda x_{t-1}+\text{(log-likelihood ratio of day }t)$. This is an exponential average of the evidence with half-life $\frac{\ln\frac12}{\ln\lambda}$. If the drift of the evidence changes its sign and keeps its size, the mean of $x_t$ crosses zero after one half-life at most, however long the old regime was. We claim no regret bound for it. It forgets in quiet times as well, and never becomes sure.</li>
+<li><strong>Adaptive conformal inference</strong> (<a href="#/m/hds-conf/learn/3">lesson on calibration over time</a>) has the same aim for one quantile: a step size that never goes to zero, so that the past cannot fix the answer.</li>
+</ul>
+
+<h4>Regret on every interval (Hazan §10.2 and §10.3)</h4>
+<p>Tracking regret counts switches. <strong>Adaptive regret</strong> asks for small regret on every interval of days at once, against the best expert of that interval. For fixed share and log loss it follows from the floor.</p>
+<div class="thm"><p><strong>Result.</strong> Let $\alpha\le\frac{N-1}N$ and $2\le r\le s\le T$. The regret of fixed share over the days $r,\dots,s$ against any fixed expert is at most $\ln\frac{N-1}\alpha+(s-r)\ln\frac1{1-\alpha}$.</p></div>
+<p><em>Proof.</em> Start the argument of (3) on day $r$ with the prior $w_r$. The constant path $i$ has prior weight $w_{r,i}(1-\alpha)^{s-r}\ge\frac\alpha{N-1}(1-\alpha)^{s-r}$. Take $-\ln$. $\blacksquare$</p>
+<p>Hazan's Theorem 10.3 gives the same order for exp-concave losses, with a share step that mixes in $\frac\delta N$ for all experts including the receiver. A stronger notion (strongly adaptive regret) lets the bound shrink with the length of the interval, up to logarithms. It is reached by running copies of an algorithm that start at different dates and combining them (Orabona §14.2), and is one of the frontier threads of this module.</p>
+
+<h3>Tracking against detection</h3>
+<p>In the worst case a new expert climbs from $\frac\alpha{N-1}$ at a rate of $I=\mathrm{KL}$ nats per day, so it needs $\ln\frac{N-1}\alpha\big/I$ days. This has the form $\frac{\ln\mathrm{ARL}_0}I$ of the CUSUM, with $\frac1\alpha$ in the place of the mean time to a false alarm. For the CUSUM the formula overstates the delay by a large factor when the change is small. Does it here?</p>
+<p>Our simulation: two forecasters $N(0,1)$ and $N(\delta,1)$, so that $I=\frac{\delta^2}2$; ten years; one switch in the middle; $\alpha=\frac1{1000}$; 1,000 runs (16,000 for the first row). With $N=2$ the floor is $\alpha$ and the bound (4) is $10.1$ nats in every row.</p>
+<table><thead><tr><th>$\delta$</th><th>mean regret, nats</th><th>days until the new expert has half the weight, mean</th><th>$\ln(1/\alpha)/I$</th><th>$(\ln(I/\alpha)-1)/I$</th></tr></thead><tbody>
+<tr><td>0.05</td><td>0.7</td><td>188</td><td>5,526</td><td>not usable</td></tr>
+<tr><td>0.1</td><td>2.0</td><td>156</td><td>1,382</td><td>122</td></tr>
+<tr><td>0.2</td><td>3.9</td><td>89</td><td>345</td><td>100</td></tr>
+<tr><td>0.5</td><td>6.2</td><td>29</td><td>55</td><td>31</td></tr>
+<tr><td>1</td><td>7.8</td><td>11</td><td>14</td><td>10</td></tr>
+</tbody></table>
+<p>(Standard errors of the regret are at most $0.04$. At $\delta=0.05$ half a percent of the runs never got there and are left out of the mean.)</p>
+<p>It does, for small changes: at $\delta=0.1$ the formula says 1,382 days and the simulation 156. The reason is the starting point. Before the switch the weight of the wrong expert is not at its floor $\alpha$. Sharing pushes it up by about $\alpha$ a day, evidence pushes it down at the relative rate $I$, and the two balance near $\frac\alpha I$. For $\delta=0.1$ this is $0.2$, and the simulated mean weight is $0.26$. So the climb starts at $\ln\frac I\alpha$ and not at $\ln\frac1\alpha$. The last column uses this and subtracts one, as in the CUSUM formula for the delay. It is a rule of thumb without a proof, and it needs $\frac I\alpha$ of about 20 or more.</p>
+<p>The regret has the same explanation. When the experts are nearly equal, confusing them is cheap. <strong>The bound is a statement about experts that are far apart. For experts $0.1$ standard deviations apart, which is the information of 100 bets a day at an IC of $0.01$, the simulated regret is a fifth of it.</strong></p>
+<!--fig mt-ol-4-memory-->
+<p>The figure shows a single run at $\delta=0.2$. By the day of the switch Hedge has collected 34 nats against the new expert, and at the end of the ten years it still prefers the old one. Fixed share changes its mind 60 days after the switch. The price is seen before the switch, too: it never becomes sure.</p>
+
+<h3>Experiment: a book of signals that die</h3>
+<p><strong>Choose the experts before the algorithm.</strong> A book of ten signals is not a choice of one signal out of ten. The experts must be the statements you are uncertain about. Here these are ten separate questions, "is signal $i$ alive?", each with two experts: the signal's forecast, and zero. The combined forecast is $\sum_iw_{t,i}\,\rho_is_i$ with $w_{t,i}$ the weight of "alive" in pair $i$. Each pair is updated on its own, as if the other signals were not there.</p>
+<p><strong>Set-up.</strong> 2,520 days and 100 stocks with independent residual returns of unit variance. Signal $i$ is standard normal and independent across stocks and signals. While it lives, it adds $\rho_is_i$ to the return; after an exponential life it adds nothing. The ICs $\rho_i$ are known to every policy. Two books: medium, $\rho_i$ equally spaced from $0.01$ to $0.03$, and slow, from $0.003$ to $0.01$. With 100 bets a day a signal has an annual information ratio of $\rho_i\sqrt{25200}$, so these are $1.6$ to $4.8$ and $0.5$ to $1.6$. The slow book is the one nearer to equity factors.</p>
+<p><strong>Score.</strong> A forecast $f_j$ for each stock is scored by $\sum_j\big(f_jr_j-\frac12f_j^2\big)$, the log-likelihood of the day's returns under $N(f_j,1)$ less that under $N(0,1)$, in nats. A living signal earns $50\rho_i^2$ nats a day in the mean, and a dead signal held at full weight loses as much. Policies, all causal:</p>
+<ul>
+<li><strong>Hold all</strong>: every signal at full weight for ever. It starts with the knowledge that all signals are alive.</li>
+<li><strong>Hedge</strong> ($\alpha=0$) and <strong>fixed share</strong>, one pair of experts per signal, starting at $\frac12$. One more version of fixed share starts at $0.95$, since a signal that has just gone live is believed.</li>
+<li><strong>CUSUM</strong>: the retiring rule of the change-point module. The input is the day's cross-sectional covariance of signal and return, scaled to unit variance, the allowance is half of its mean while alive, and a signal is dropped for good at the alarm: weight one before, zero after, no review. The threshold is from Siegmund's formula, for a mean time to a false alarm of 20 years per signal, one false alarm in two years for the book. A second version uses 200 years.</li>
+<li><strong>Pick one</strong>: fixed share with $\alpha=\frac1{1000}$ over 11 experts, "only signal $i$ works" and "nothing works".</li>
+</ul>
+<p>The table gives nats lost in ten years, for the whole book, against an oracle that knows the dates of death (300 books per cell; standard errors of the fixed-share entries are at most $0.5$; the entries in the hundreds are uncertain by a few per cent; the row for hold all is the exact expectation, $50\rho_i^2$ times the expected number of days after death).</p>
+<table><thead><tr><th rowspan="2">policy</th><th colspan="4">medium, mean life in years</th><th colspan="4">slow, mean life in years</th></tr>
+<tr><th>1</th><th>5</th><th>20</th><th>no death</th><th>1</th><th>5</th><th>20</th><th>no death</th></tr></thead><tbody>
+<tr><td>hold all</td><td>500</td><td>315</td><td>118</td><td>0</td><td>53.6</td><td>33.8</td><td>12.7</td><td>0</td></tr>
+<tr><td>Hedge</td><td>61</td><td>114</td><td>57</td><td>7.0</td><td>10.1</td><td>13.7</td><td>9.3</td><td>5.0</td></tr>
+<tr><td>fixed share, $\alpha=1/250$</td><td>54</td><td>54</td><td>51</td><td>49</td><td>12.0</td><td>11.9</td><td>11.8</td><td>11.4</td></tr>
+<tr><td>fixed share, $\alpha=1/1000$</td><td>33</td><td>34</td><td>27</td><td>22</td><td>9.7</td><td>9.9</td><td>9.1</td><td>8.1</td></tr>
+<tr><td>fixed share, $\alpha=1/2520$</td><td>29</td><td>31</td><td>21</td><td>13.5</td><td>8.8</td><td>9.7</td><td>8.0</td><td>6.4</td></tr>
+<tr><td>the same, starting at 0.95</td><td>32</td><td>28</td><td>17</td><td>8.0</td><td>12.3</td><td>9.2</td><td>5.7</td><td>3.4</td></tr>
+<tr><td>CUSUM, 20 years</td><td>34</td><td>58</td><td>92</td><td>114</td><td>14.8</td><td>13.1</td><td>11.4</td><td>10.8</td></tr>
+<tr><td>CUSUM, 200 years</td><td>55</td><td>48</td><td>29</td><td>15</td><td>28.8</td><td>20.3</td><td>8.1</td><td>0.8</td></tr>
+<tr><td>pick one</td><td>40</td><td>156</td><td>322</td><td>428</td><td>5.5</td><td>18.6</td><td>35.0</td><td>45.1</td></tr>
+</tbody></table>
+<!--fig mt-ol-4-life-->
+<p><strong>At which life-span does tracking pay?</strong> Compare hold all with fixed share at $\alpha=\frac1{2520}$, started at $\frac12$ as the bound assumes.</p>
+<table><thead><tr><th>speed</th><th>information of the living book, nats in ten years</th><th>break-even life by the bound</th><th>break-even life in the simulation</th></tr></thead><tbody>
+<tr><td>medium</td><td>555</td><td>115 years</td><td>about 190 years</td></tr>
+<tr><td>slow</td><td>60</td><td>never</td><td>about 35 years</td></tr>
+</tbody></table>
+<p><em>Third column.</em> For one pair ($N=2$, $\alpha=\frac1{2520}$) the bound (4) charges $9.5$ nats if the signal dies within the ten years and $1.7$ if it does not. Weight these by the probability of a death within ten years, add over the ten signals, and equate with the expected loss of hold all. For the slow book the charge lies between $17$ nats (nothing dies) and $95$ (everything dies), and at every mean life it is more than hold all loses on average. By the bound, tracking never pays there.</p>
+<p><em>Fourth column.</em> The expected loss of hold all is exact. The regret of fixed share was simulated at lives of 35, 70, 200 and 340 years (150 to 250 books each, standard errors $0.2$) and interpolated, so read the entries to about 10%. Two warnings about this comparison. The bound is for the density forecast of each pair, and the score is for the combined point forecast. For forecasts this weak the two agree: in the medium book at a life of five years the regrets are $30.9$ and $31.1$ nats. And the simulated regret per pair is far below the charge: $3.3$ nats for a medium signal that dies and $1.3$ for one that lives, $1.0$ and $0.7$ in the slow book.</p>
+<p>So the bound finds the break-even within a factor of two for the medium book. For the slow book it is useless: it says that tracking never pays, and in the simulation it pays for lives up to about 35 years. The regret cannot exceed what there was to lose, and a slow signal has only a few nats to lose.</p>
+<p><strong>The start matters as much as the tracking.</strong> Hold all knows on day one that every signal is alive. Fixed share from $\frac12$ does not, and in the slow book $6.4$ of its $8$ to $10$ nats are paid when no signal dies at all: the price of the doubt at the start and of never being sure. The version that starts at $0.95$ is the fairer rival of hold all. It pays $3.4$ nats without deaths, and against it hold all is better only for lives above about 65 years in the slow book and 300 years in the medium one (same simulations). The figure shows this version.</p>
+<p><strong>More to read from the table.</strong></p>
+<ul>
+<li>In the slow book all sensible policies differ by a few nats in ten years. The annual information ratio of the daily profit $\sum_jf_jr_j$, at a mean life of five years: oracle $2.25$, fixed share from $0.95$ $1.85$, fixed share from $\frac12$ $1.78$, CUSUM with 20 years $1.75$, Hedge $1.66$, hold all $1.52$. Each of the rules recovers between $0.15$ and $0.35$ of the $0.7$ that hold all gives up. The choice among them is worth at most $0.2$.</li>
+<li>The smallest $\alpha$ is the best of the three in every column, although for a life of one year signals die at the rate $\frac1{252}$ a day. The share step is symmetric: it also moves weight from "dead" back to "alive" at the rate $\alpha$, and here no signal is ever revived. Each pair has one switch at most in 2,520 days, and that is the frequency (5) asks for. A prior in which signals can only die is the subject of one of the problems of this module.</li>
+<li>CUSUM and fixed share fail differently. The CUSUM acts all at once and for ever. At 20 years to a false alarm about two in five healthy signals are killed within ten years, which costs $114$ nats in the medium book. A soft weight makes the same mistakes and takes them back. If a wrongly retired signal is reviewed and readmitted, as the rule of that lesson demands, the gap should narrow. We simulated retirement without review, so the table shows the CUSUM at its worst.</li>
+<li>If no signal dies, the CUSUM with 200 years to a false alarm is the cheapest of the rules that can drop a slow signal ($0.8$ against $3.4$ nats for fixed share from $0.95$). At a mean life of 40 years the two are level, at $4.8$. The CUSUM starts, like hold all, from full weight.</li>
+<li>Pick one is hopeless whenever several signals live. The theorem about it is true. It promises to be near the best <em>single</em> signal at each time, and this is not what a book needs.</li>
+</ul>
+<p>What the experiment leaves out makes tracking look better than it is: the ICs are known, signals and stocks are independent, a signal dies at once and for good, and trading is free. With an IC that comes from a selected backtest, "alive" is itself a wrong hypothesis.</p>
+
+<h3>Code</h3>
+<pre><code class="language-python">import numpy as np
+
+def fixed_share(L, alpha):
+    """L: T x N losses in nats, -log p_i(y_t). Returns the learner's losses and the weights used each day."""
+    T, N = L.shape
+    w, loss, W = np.full(N, 1 / N), np.empty(T), np.empty((T, N))
+    for t in range(T):
+        W[t] = w                                         # weights known before y_t
+        g = w * np.exp(-(L[t] - L[t].min()))
+        loss[t] = L[t].min() - np.log(g.sum())           # log loss of the mixture
+        v = g / g.sum()                                  # Bayes step
+        w = (1 - alpha) * v + alpha / (N - 1) * (1 - v)  # share step
+    return loss, W
+
+def tracking_bound(T, N, m, alpha):
+    return np.log(N) + m * np.log((N - 1) / alpha) - (T - 1 - m) * np.log(1 - alpha)
+
+rng = np.random.default_rng(0)
+T, sw, d = 2520, 1260, 0.2                               # expert B forecasts a mean of d, expert A of 0
+y = rng.normal(size=T) + d * (np.arange(T) &gt;= sw)
+L = np.c_[y ** 2 / 2, (y - d) ** 2 / 2]                  # the constant of the density cancels
+path = np.r_[L[:sw, 0], L[sw:, 1]].sum()
+for a in (0.0, 1 / 1000):
+    loss, W = fixed_share(L, a)
+    hit = np.flatnonzero(W[sw:, 1] &gt; 0.5)
+    print(a, round(loss.sum() - path, 1), hit[0] if len(hit) else "never")
+print(round(tracking_bound(T, 2, 1, 1 / 1000), 1))
+# 0.0 19.5 never
+# 0.001 4.6 60
+# 10.1
+</code></pre>
+<p>The first line of output is Hedge: $19.5$ nats behind the switching path, and it never prefers the new expert. All weights are causal: $w_t$ uses outcomes up to $t-1$. For an $h$-day forecast the loss arrives $h-1$ days later, and the share step has to wait for it as well.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Hedge weighs all days equally. After $n$ good days of the old expert it needs about $n$ days to change its mind.</li>
+<li>Fixed share: a Bayes step, then give away the fraction $\alpha$. It is the exact mixture over all paths under a Markov prior, and the forward filter of a hidden Markov model.</li>
+<li>Regret against any path with $m$ switches: $\ln N+m\ln\frac{N-1}\alpha+(T-1-m)\ln\frac1{1-\alpha}$. The best $\alpha$ is the switch frequency. This holds for log loss; divide by $\eta$ for exp-concave losses.</li>
+<li>Fifty experts, ten years: 10 to 13 nats per switch in the worst case, which is more than 20,000 bets at an IC of $0.03$.</li>
+<li>The simulated price is much smaller when experts are similar: $2.0$ nats in place of $10.1$ at $\delta=0.1$. The delay is nearer to $\ln(I/\alpha)/I$ than to $\ln(1/\alpha)/I$.</li>
+<li>Ask one question per signal, alive or dead. Tracking one winner among many signals loses the diversification.</li>
+<li>In the simulated slow book, tracking from a weight of $\frac12$ beats holding everything if signals live less than about 35 years (65 years from a weight of $0.95$), and the method matters little. The bound does not predict this. For the medium book it is right within a factor of two.</li>
+</ul>

@@ -1,0 +1,156 @@
+<p>This lesson applies the module to portfolios: a rule that uses no model of returns and still comes with a guarantee, and what the guarantee is worth. Sources: Blum &amp; Kalai, <a href="https://www.cs.cmu.edu/~avrim/Papers/portfolio.pdf"><em>Universal Portfolios With and Without Transaction Costs</em></a> (BK), §2.1, §3, §4 and §6; Orabona, <a href="https://arxiv.org/abs/1912.13213"><em>Online Learning</em></a> (O), §10.1 to §10.3; Hazan, <a href="https://arxiv.org/abs/1909.05207"><em>Introduction to Online Convex Optimization</em></a>, §4.1, §4.3 and §4.4; Helmbold, Schapire, Singer &amp; Warmuth, <a href="https://mwarmuth.bitbucket.io/pubs/C41.pdf"><em>On-Line Portfolio Selection Using Multiplicative Updates</em></a> (HSSW). The universal portfolio is due to Cover (1991), whose paper we did not open. The prices in years, the bound by the average mix, the experiment and the remarks marked as ours are our own. Link only: <a href="#/m/mt-info/learn/2">growth rates, and the universal portfolio with a Dirichlet prior</a>; <a href="#/m/mt-info/problems">volatility pumping worked out</a>; the <a href="#/m/cvx-functions/problems">diversification return, and whether it is alpha</a>; a <a href="#/m/cvx-first-order/questions">critique of a pitch for exponentiated gradient</a>.</p>
+<p><strong>Notation.</strong> $m$ assets, $T$ periods. The price relative $x_{t,j}\ge0$ is the value after period $t$ of one dollar put in asset $j$; not all are zero. A portfolio $b$ lies in the simplex $\Delta$: $b_j\ge0$, $\sum_jb_j=1$. A <strong>constant rebalanced portfolio</strong> (CRP) returns to the same $b$ at the start of each period. Its wealth is $S_T(b)=\prod_tb^Tx_t$. The best one in hindsight has $S_T^*=\max_bS_T(b)$, attained at $b^*$. All logarithms are natural, so a loss of $0.01$ nats is about 1% of wealth.</p>
+
+<h3>The problem, and the comparator</h3>
+<p>Each day you choose $b_t$, then $x_t$ is shown. The loss is $-\ln(b_t^Tx_t)$, and the regret is $\ln S_T^*-\ln S_T$, where $S_T$ is your wealth: the logarithm of a ratio of wealths. The corners of the simplex are CRPs, so the best CRP is at least as good as the best single asset. It can be better than all of them, because rebalancing sells what has risen and buys what has fallen.</p>
+<p>The best CRP is a <strong>retrospective</strong> quantity. It is computed from the whole sample and nobody could have held it by design. A small regret against it is a guarantee relative to a number you learn only at the end, and that number may be bad.</p>
+
+<h3>A mixture over a continuum of experts (BK §3, O §10.3)</h3>
+<p>The loss is special. $e^{-\ell_t(b)}=b^Tx_t$ is <em>linear</em> in $b$, so $\ell_t$ is exp-concave with $\eta=1$, with equality in Jensen's inequality. In the <a href="#/m/mt-ol/learn/2">lesson on combining forecasts</a> the mixture of $N$ experts had regret $\ln N$. Here every $b\in\Delta$ is an expert, and the prior is a density.</p>
+<p>The <strong>universal portfolio</strong> divides the initial money among all CRPs according to a prior $\mu$ on $\Delta$, and leaves it there. What it holds at the start of day $t$ is the average mix, weighted by the wealth so far:</p>
+$$b_t=\frac{\int_\Delta b\,S_{t-1}(b)\,d\mu(b)}{\int_\Delta S_{t-1}(b)\,d\mu(b)}.\tag{1}$$
+<div class="thm"><p><strong>Theorem (wealth is an average).</strong> The portfolio (1) has wealth $\hat S_T=\int_\Delta S_T(b)\,d\mu(b)$.</p></div>
+<p><em>Proof.</em> By (1), $b_t^Tx_t=\frac{\int b^Tx_t\,S_{t-1}(b)\,d\mu}{\int S_{t-1}(b)\,d\mu}=\frac{\int S_t(b)\,d\mu}{\int S_{t-1}(b)\,d\mu}$. The product over $t$ telescopes, and $S_0(b)=1$. $\blacksquare$</p>
+<p>The rule is causal. An average is dominated by its large members, so one needs to know how much of the simplex does nearly as well as $b^*$.</p>
+<div class="thm"><p><strong>Theorem (BK Theorem 1).</strong> With $\mu$ uniform on $\Delta$, for every sequence of price relatives,</p>
+$$\frac{\hat S_T}{S_T^*}\ \ge\ \binom{T+m-1}{m-1}^{-1}\ \ge\ \frac1{(T+1)^{m-1}}.\tag{2}$$</div>
+<p><em>Proof.</em> <em>Step 1, near portfolios do nearly as well.</em> Let $b=(1-a)b^*+az$ with $z\in\Delta$ and $0\le a\le1$. Then $b^Tx_t\ge(1-a)\,b^{*T}x_t$, because $z^Tx_t\ge0$. So $S_T(b)\ge(1-a)^TS_T^*$.</p>
+<p><em>Step 2, how many there are.</em> For each $b$ let $A(b)$ be the smallest $a$ for which such a $z$ exists. The set $\{A\le a\}=\{(1-a)b^*+az:z\in\Delta\}$ is the simplex shrunk by the factor $a$ and moved; it lies inside $\Delta$ and grows with $a$. It has dimension $m-1$, so its volume is $a^{m-1}$ times that of $\Delta$, and under the uniform prior $\Pr(A\le a)=a^{m-1}$.</p>
+<p><em>Step 3, average.</em> $A$ has density $(m-1)a^{m-2}$. By the first theorem and step 1,</p>
+$$\frac{\hat S_T}{S_T^*}\ge\mathbb E(1-A)^T=(m-1)\int_0^1(1-a)^Ta^{m-2}\,da=\frac{(m-1)!\,T!}{(T+m-1)!}.\tag{3}$$
+<p>The integral is a Beta function, and the result is the inverse of the binomial. Finally $\binom{T+m-1}{m-1}=\prod_{k=1}^{m-1}\frac{T+k}k\le(T+1)^{m-1}$. $\blacksquare$</p>
+<p>A shorter version without the integral: the portfolios with $A\le\frac1{T+1}$ are a share $(T+1)^{-(m-1)}$ of the simplex, and each has at least $(1-\frac1{T+1})^T\ge\frac1e$ of the best wealth. This gives (2) up to a factor $e$, and it shows where the exponent $m-1$ comes from. It is the dimension of the set of experts. <strong>The price of a continuum is the logarithm of a volume.</strong></p>
+<p><strong>It cannot be improved for this prior.</strong> Let asset 1 pay $x=1$ on every day and all others $0$. The best CRP is the corner, $S_T^*=1$, and $\hat S_T=\mathbb E\,b_1^T$. Here $1-b_1$ has the law of $A$, so (3) holds with equality. In words: the worst case for the universal portfolio is a market where all assets but one become worthless on every single day.</p>
+<p>With the Dirichlet$(\frac12,\dots,\frac12)$ prior, which puts more money near the edges, the cost falls to about $\frac{m-1}2\ln T$, half as much, and this is optimal up to a constant (S; O Theorem 10.1 and the remark after it).</p>
+<div class="ex"><p><strong>Two days by hand.</strong> Cash and a stock that doubles and then halves: $x_1=(1,2)$, $x_2=(1,\frac12)$. Let $b$ be the share of the stock. $S_2(b)=(1+b)(1-\frac b2)=1+\frac b2-\frac{b^2}2$. The best is $b^*=\frac12$ with $S_2^*=\frac98$.</p>
+<ul>
+<li>Day 1: $b_1=\int_0^1b\,db=\frac12$, wealth $1.5$.</li>
+<li>Day 2: $b_2=\frac{\int b(1+b)\,db}{\int(1+b)\,db}=\frac{5/6}{3/2}=\frac59$. The stock did well, so mixes with more stock are richer. Wealth $1.5\big(1-\frac5{18}\big)=\frac{13}{12}$.</li>
+<li>Check: $\int_0^1S_2(b)\,db=1+\frac14-\frac16=\frac{13}{12}$.</li>
+</ul>
+<p>The regret is $\ln\frac{9/8}{13/12}=0.038$. The guarantee is $\ln\binom31=\ln3=1.10$.</p></div>
+
+<h3>The price in years</h3>
+<table><thead><tr><th>assets $m$</th><th>guaranteed cost, uniform prior, $T=2520$</th><th>per year</th></tr></thead><tbody>
+<tr><td>2</td><td>7.83 nats</td><td>0.78</td></tr>
+<tr><td>5</td><td>28.2</td><td>2.8</td></tr>
+<tr><td>10</td><td>57.7</td><td>5.8</td></tr>
+<tr><td>49</td><td>236</td><td>24</td></tr>
+</tbody></table>
+<p>(The lesson on growth rates quotes $4.15$ and $188$ nats for 2 and 49 assets. Those are for the best strategy and the Dirichlet order of magnitude.)</p>
+<div class="ex"><p><strong>When is the guarantee worth more than what it protects?</strong> Take cash and a stock with volatility $\sigma=20\%$ and zero growth rate. Zero growth means that the stock's mean return is $\frac{\sigma^2}2$. The mix of half each has mean return $\frac{\sigma^2}4$ and volatility $\frac\sigma2$, so it grows by $\frac{\sigma^2}4-\frac12\cdot\frac{\sigma^2}4=\frac{\sigma^2}8=0.5\%$ a year, although neither asset grows. The guaranteed cost per year is $\frac{\ln(252Y+1)}Y$ after $Y$ years. It falls below $0.005$ at $Y\approx2{,}700$. Until then the bound allows the universal portfolio to end below cash, even if the best mix earned the whole premium.</p></div>
+<!--fig mt-ol-5-price-->
+<p>A cost of 78% a year is no forecast of a loss. It says that the theorem has nothing to say at horizons of interest. For the realised cost one needs an estimate that sees the data.</p>
+
+<h3>The realised price: how curved is the log wealth?</h3>
+<div class="thm"><p><strong>Result (average mix).</strong> For every prior and every sequence, the regret of the universal portfolio is at most $\ln S_T^*-\int_\Delta\ln S_T(b)\,d\mu(b)$: the shortfall in log wealth of the <em>average</em> CRP.</p></div>
+<p><em>Proof.</em> $\ln\hat S_T=\ln\int S_T(b)\,d\mu\ge\int\ln S_T(b)\,d\mu$, by Jensen's inequality for the concave logarithm. $\blacksquare$</p>
+<p>For two assets let $b$ be the share of the first. If $b^*$ lies inside $(0,1)$, a second-order expansion gives $\ln S_T(b)\approx\ln S_T^*-\frac v2(b-b^*)^2$ with $v=\sum_t\big(\frac{x_{t,1}-x_{t,2}}{b^{*T}x_t}\big)^2$. This $v$ is essentially the variance of the difference of the two returns, added up over the sample. Insert the expansion in the result. Under the uniform prior the mean of $(b-b^*)^2$ is $(b^*-\frac12)^2+\frac1{12}$, so</p>
+$$\text{regret}\ \lesssim\ \frac v2\Big[\big(b^*-\tfrac12\big)^2+\tfrac1{12}\Big].\tag{4}$$
+<p>The sign $\lesssim$ marks the one approximation: the parabola is used on the whole interval, not only near $b^*$. Jensen's step is a true inequality and loses little when the curve is flat ($v$ of order one). When $v$ is large the wealth is concentrated near $b^*$, (4) is far too large, and the regret is logarithmic in $v$ (worked out in the problems of this module).</p>
+<div class="ex"><p><strong>Two industries, 100 years.</strong> For the technology and health portfolios of the experiment below, $v=2.28$ and $b^*=0.154$. A mix that is $0.66$ away from the best one loses half a nat in a century. (4) gives $1.14\,(0.1197+0.0833)=0.23$ nats, and so does the result without the expansion ($0.231$). The realised regret is $0.20$, the guarantee $\ln26{,}361=10.2$.</p></div>
+<!--fig mt-ol-5-peak-->
+<p>This is good and bad news in one number. The realised cost is small because <strong>a hundred years of daily data hardly distinguish one constant mix from another</strong>. The same flatness means that nothing is learned: the universal portfolio stays close to the average of its prior, which is equal weights.</p>
+
+<h3>Costs (BK §2.1 and §4)</h3>
+<p>Let a purchase of one dollar cost $c\in[0,1]$, paid by selling, and let sales be free. (With costs on both sides take $c=c_{\text{buy}}+c_{\text{sell}}$; BK note that moving a dollar then costs at most this.) Each CRP rebalances in the cheapest way, and $S^c_T(b)$ is its net wealth. The universal portfolio weights the mixes by net wealth. The comparator is the best CRP <em>net of the same costs</em>.</p>
+<div class="thm"><p><strong>Theorem (BK Theorem 2).</strong> For every sequence, with the uniform prior,</p>
+$$\frac{\hat S^c_T}{\max_bS^c_T(b)}\ \ge\ \binom{(1+c)T+m-1}{m-1}^{-1}\ \ge\ \frac1{\big((1+c)T+1\big)^{m-1}}.$$
+<p>(For non-integer $(1+c)T$ read the binomial with Gamma functions.)</p></div>
+<p><em>Proof.</em> The proof uses three properties of cheapest rebalancing (BK §2.1): going from one mix to another directly costs no more than going through a third; moving the fraction $a$ of a portfolio costs at most $ca$ per dollar; and a fund split into accounts that are run separately ends with at least the sum of the accounts. By the third, with one account per CRP, $\hat S_T^c\ge\int S^c_T(b)\,d\mu$: trading for all accounts together can only save costs. So the first theorem holds as an inequality, in the direction we need.</p>
+<p>Only step 1 of the earlier proof changes. Let $b^*$ now be the best CRP net of costs and $b=(1-a)b^*+az$. At the start of a period one dollar in $b$ contains $1-a$ dollars held as $b^*$ and something more. Consider an investor who throws the rest away. Over the period his $1-a$ dollars earn what the best CRP earns per dollar. At the end he returns to $b^*$ at the cost the best CRP pays, and then moves from $b^*$ to $b$, which moves at most the fraction $a$ of his money and costs at most $ca$ per dollar (second property). The CRP with target $b$ goes to $b$ directly (first property) and has more of every asset to start with, so it ends the period with at least as much. Hence its wealth per period is at least $(1-a)(1-ca)$ times that of the best CRP, in every period.</p>
+<p>For $0\le c\le1$ the function $a\mapsto(1-a)^c$ is concave with slope $-c$ at zero, so it lies below its tangent: $(1-a)^c\le1-ca$. The factor per period is at least $(1-a)^{1+c}$, and over the sample $(1-a)^{(1+c)T}$. Steps 2 and 3 go through with $(1+c)T$ for $T$: the Beta integral in (3) holds for real exponents and gives $\Gamma(m)\,\Gamma((1+c)T+1)/\Gamma((1+c)T+m)$, and the product bound is unchanged. $\blacksquare$</p>
+<p>At 10 basis points the guarantee for two assets moves from $7.832$ to $7.833$ nats. This does not say that costs are harmless. <strong>They hurt through the comparator.</strong> The best net CRP trades less, and in the limit it is a single asset that is never traded. We checked the theorem by exact rebalancing on 60 short random markets with two assets and $c$ up to $1$. It held in all.</p>
+
+<h3>Cheap algorithms (O §10.2, Hazan §4.4)</h3>
+<p>(1) is an integral in $m-1$ dimensions. BK approximate it by sampling (§3.1): draw portfolios from the prior and hold them all. If $R=S^*_T/\hat S_T$, about $\frac{R-1}{\epsilon^2\delta}$ samples give relative error $\epsilon$ with probability $1-\delta$. That is fine for the $R$ of real data and hopeless in the worst case. Two rules avoid the integral.</p>
+<p><strong>Exponentiated gradient</strong> (EG) is Hedge on the linearised loss: $b_{t+1,j}\propto b_{t,j}\exp\big(\eta\,\frac{x_{t,j}}{b_t^Tx_t}\big)$, starting from equal weights.</p>
+<div class="thm"><p><strong>Theorem (EG).</strong> Suppose that on every day each price relative is at least $r\gt0$ times the largest one. Then with $\eta=r\sqrt{8\ln m/T}$ the regret against the best CRP is at most $\frac1r\sqrt{\frac{T\ln m}2}$.</p></div>
+<p>This is Theorem 1 of HSSW. A proof with the tools of this module: by $\ln u\le u-1$, $\ln\frac{b^{*T}x_t}{b_t^Tx_t}\le\frac{b^{*T}x_t}{b_t^Tx_t}-1=(b^*-b_t)^Tg_t$ with $g_{t,j}=\frac{x_{t,j}}{b_t^Tx_t}$. So the regret is at most that of Hedge with the linear losses $-g_{t,j}$, whose best expert is at least as good as $b^*$. As $b_t^Tx_t\ge r\max_jx_{t,j}$, all $g_{t,j}$ lie in $[0,\frac1r]$ and the spread of a day is at most $\frac1r$. The theorem on Hedge in the <a href="#/m/mt-ol/learn/0">first lesson of this module</a> holds for losses that depend on the learner's past weights, as these do, and gives $\frac{\ln m}\eta+\frac{\eta T}{8r^2}$. Insert $\eta$. $\blacksquare$</p>
+<p>The rate $\sqrt T$ is worse than $\ln T$, but the dimension enters only as $\ln m$, and a step costs $O(m)$. The assumption on $r$ is about the worst day of the sample, and is not known in advance.</p>
+<p><strong>Online Newton step</strong> (S; Hazan Theorem 4.5) uses the curvature: a gradient step in the metric $\sum_{s\le t}\nabla_s\nabla_s^T$. For exp-concave losses with $\eta=1$ its regret is at most $2(1+GD)\,m\ln T$, with $G$ a bound on the gradients and $D$ the diameter. For this loss $D=\sqrt2$ and $G\le\frac{\sqrt m}r$. The rate is logarithmic and a step costs a polynomial in $m$, but the constant is large: with $m=10$, $T=26{,}360$ and the $r=0.83$ of our daily sample the bound is about $1{,}300$ nats, against $79$ for the universal portfolio.</p>
+
+<h3>Experiment: industries, 1926 to 2026</h3>
+<p>Value-weighted returns of 5 and of 10 US industry portfolios from the Kenneth French library, 1 July 1926 to 30 October 2026, 26,360 days or 1,204 months (downloaded 31 December 2026). The industries are baskets, so trading inside them is not counted. The universal portfolio uses 10,000 mixes drawn uniformly. The best CRP is computed by convex optimisation and is retrospective, as is the best single industry. Costs are $c$ per dollar bought, as in the theorem. Growth of log wealth, per cent a year, daily rebalancing:</p>
+<table><thead><tr><th rowspan="2">rule</th><th colspan="3">5 industries</th><th colspan="3">10 industries</th></tr>
+<tr><th>gross</th><th>$c$ = 10 bp</th><th>50 bp</th><th>gross</th><th>10 bp</th><th>50 bp</th></tr></thead><tbody>
+<tr><td>equal weights, rebalanced</td><td>10.36</td><td>10.31</td><td>10.15</td><td>10.43</td><td>10.38</td><td>10.15</td></tr>
+<tr><td>buy and hold from equal weights</td><td>10.33</td><td>10.33</td><td>10.33</td><td>10.19</td><td>10.19</td><td>10.19</td></tr>
+<tr><td>EG, $\eta=0.05$</td><td>10.36</td><td>10.32</td><td>10.16</td><td>10.43</td><td>10.38</td><td>10.16</td></tr>
+<tr><td>EG, $\eta$ of the theorem ($0.019$, $0.022$)</td><td>10.36</td><td>10.32</td><td>10.16</td><td>10.43</td><td>10.38</td><td>10.15</td></tr>
+<tr><td>universal, uniform prior</td><td>10.36</td><td>10.33</td><td>10.19</td><td>10.43</td><td>10.37</td><td>10.17</td></tr>
+<tr><td><em>best industry in hindsight (health)</em></td><td>11.07</td><td>11.07</td><td>11.07</td><td>11.07</td><td>11.07</td><td>11.07</td></tr>
+<tr><td><em>best CRP in hindsight, net of the same cost</em></td><td>11.10</td><td>11.08</td><td>11.07</td><td>11.45</td><td>11.39</td><td>11.18</td></tr>
+</tbody></table>
+<p>(The $\eta$ "of the theorem" uses $r$ of the full sample, $0.85$ and $0.83$, and is therefore not causal.) Monthly rebalancing changes the gross numbers by at most $0.06$ and reduces the cost of 50 basis points from $0.2$ to $0.3$ per cent a year to $0.05$ to $0.07$.</p>
+<table><thead><tr><th></th><th>realised regret of the universal portfolio</th><th>guarantee</th><th>share</th><th>guarantee of EG</th></tr></thead><tbody>
+<tr><td>5 industries, daily</td><td>0.74 nats</td><td>37.5</td><td>2.0%</td><td>171</td></tr>
+<tr><td>10 industries, daily</td><td>1.02</td><td>78.8</td><td>1.3%</td><td>211</td></tr>
+<tr><td>5 industries, monthly</td><td>0.72</td><td>25.2</td><td>2.8%</td><td>40</td></tr>
+<tr><td>10 industries, monthly</td><td>1.00</td><td>51.1</td><td>2.0%</td><td>59</td></tr>
+</tbody></table>
+<p><strong>How much of the guarantee was used?</strong> One to three per cent. The guarantee holds and says nothing about the outcome.</p>
+<p><strong>Does anything beat equal weights net of costs?</strong> No causal rule does. At 10 basis points the universal portfolio is ahead by about $0.015\%$ a year for 5 industries (90% interval from $-0.06$ to $0.09$, bootstrap with blocks of a year) and level for 10 (behind by less than $0.005\%$; the last digit depends on the sampled mixes). EG is closer still. After a century the universal weights lie between $16\%$ and $24\%$ for 5 industries. These rules <em>are</em> equal weights with a slow tilt, as Hedge was in the combination of forecasts.</p>
+<p><strong>And the best CRP?</strong> At 10 basis points it is ahead of equal weights by $0.8\%$ and $1.0\%$ a year, with 90% intervals from $-0.7$ to $2.2$ and from $-0.05$ to $2.0$ (which do not even correct for the selection). The best mix of 1926 to 1975 was, for 5 industries, health alone. From 1976 on it beat equal weights by $0.03\%$ a year. For 10 industries the same exercise gives $0.13\%$. The comparator is a description of the past.</p>
+<p>Checks: for two industries sampling and a fine grid give $10.930$ and $10.931$ nats of log wealth. For 5 and 10 industries the sampling error is about $0.003$ nats, small because $R=S_T^*/\hat S_T$ is only $2.1$ and $2.8$.</p>
+
+<h3>How to read the published record</h3>
+<p>The literature on "online portfolio selection" reports large gains. Three facts from sources we opened help to place them.</p>
+<ul>
+<li>The classical example, repeated in HSSW, is a pair of stocks "chosen for their volatility". Over 22 years to 1985 they rose by factors of $8.9$ and $4.1$, the best CRP by $73.7$, the universal portfolio by $40.0$ and EG by $70.9$. HSSW state that they ignored trading costs. Our remark, not theirs: a rule that rebalances two volatile stocks every day buys after a fall and sells after a rise, so in closing prices it is also credited with the bounce between bid and ask, which a trader cannot earn. We did not measure this.</li>
+<li>BK charged 2% on each purchase and sale and rebalanced monthly. They report that the striking gains of the case without costs did not appear, although in one of two sets of stocks the rule still did better than the average.</li>
+<li>The survey of Li &amp; Hoi, <a href="https://arxiv.org/abs/1212.2129"><em>Online Portfolio Selection</em></a>, works in a model with no transaction costs, unlimited liquidity at the closing price and no market impact, and names costs as an open problem. Several of its "follow the loser" rules bet on reversal over one period. The survey says that a meaningful regret bound is hard to obtain for them, and that they fail on one data set where this reversal is absent.</li>
+</ul>
+<p>So for any such result ask: which stocks and who chose them, costs, prices at which the trades were possible, and whether the gain is more than short-term reversal. The regret theorem supports none of the empirical claims.</p>
+<p>The idea survives in places where the units are better. Mixing predictive models under log loss is the same mathematics, with likelihoods in the place of price relatives. There $\ln T$ nats are small compared with what the data provide.</p>
+
+<h3>Code</h3>
+<pre><code class="language-python">import numpy as np
+
+def crp_log_wealth(X, B, c=0.0):
+    """X: T x m price relatives, B: n x m constant portfolios, c: cost of moving one unit. Net log wealth of each."""
+    lw = np.zeros(len(B))
+    for t, x in enumerate(X):
+        r = B @ x
+        lw += np.log(r)
+        if c and t &lt; len(X) - 1:                         # rebalance back to b, except on the last day
+            held = B * x / r[:, None]
+            lw += np.log(1 - c * np.maximum(B - held, 0).sum(1))
+    return lw
+
+def exponentiated_gradient(X, eta):
+    g, lw = np.zeros(X.shape[1]), 0.0
+    for x in X:
+        b = np.exp(eta * (g - g.max())); b /= b.sum()    # uses past days only
+        r = b @ x; lw += np.log(r); g += x / r
+    return lw
+
+def log_mean_exp(a):
+    return a.max() + np.log(np.exp(a - a.max()).mean())
+
+rng = np.random.default_rng(0)
+T, m = 2520, 3                                           # ten years, 20% volatility each, correlation 0.6
+C = 0.0126 ** 2 * (0.4 * np.eye(m) + 0.6)
+X = np.exp(rng.multivariate_normal([0.0003, 0.0002, 0.0001], C, T))
+B = np.r_[np.eye(m), rng.dirichlet(np.ones(m), 5000)]    # three corners, then uniform samples
+gross, net = crp_log_wealth(X, B), crp_log_wealth(X, B, 0.001)
+print("best sampled mix", gross.max().round(3), " universal", log_mean_exp(gross[m:]).round(3),
+      " EG", exponentiated_gradient(X, 0.05).round(3), " equal weight", np.log(X.mean(1)).sum().round(3))
+print("net of 10 bp: best", net.max().round(3), " universal", log_mean_exp(net[m:]).round(3))
+print("guarantee", round(sum(np.log((T + k) / k) for k in range(1, m)), 1))
+# best sampled mix 1.841  universal 1.329  EG 1.32  equal weight 1.318
+# net of 10 bp: best 1.841  universal 1.323
+# guarantee 15.0
+</code></pre>
+<p>All portfolios are set before the day's prices. "Best" is the best among the sampled mixes and is known only at the end.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>With loss $-\ln(b^Tx_t)$, $e^{-\ell}$ is linear. The universal portfolio is the Bayesian mixture over all CRPs, and its wealth is their average wealth.</li>
+<li>Uniform prior: $\hat S_T/S^*_T\ge\binom{T+m-1}{m-1}^{-1}\ge(T+1)^{-(m-1)}$. Portfolios within $a$ of the best keep $(1-a)^T$ of its wealth and fill $a^{m-1}$ of the simplex. Equality holds when a single asset survives.</li>
+<li>Proportional costs replace $T$ by $(1+c)T$. The guarantee hardly moves, and the comparator does.</li>
+<li>EG: regret $\frac1r\sqrt{T\ln m/2}$, by Hedge on the linearised loss.</li>
+<li>The price in years: for two assets the guarantee is below a premium of $0.5\%$ a year only after about 2,700 years.</li>
+<li>The realised regret is governed by the summed variance of the return differences, and was 1% to 3% of the guarantee on a century of industry returns. For the same reason the rules stayed at equal weights and did not beat them net of costs.</li>
+<li>The best CRP is retrospective. The best mix of the first half of the sample was no better than equal weights in the second.</li>
+</ul>

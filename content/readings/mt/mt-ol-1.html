@@ -1,0 +1,141 @@
+<p>This lesson follows de Rooij, van Erven, Grünwald &amp; Koolen, <a href="https://arxiv.org/abs/1301.0534"><em>Follow the Leader If You Can, Hedge If You Must</em></a> (RVGK), §2 (equations 2 to 13, Lemmas 1 to 5, Theorem 6) and §4, with the setting of Hazan, <a href="https://arxiv.org/abs/1909.05207"><em>Introduction to Online Convex Optimization</em></a> (H), §1.3, and the unknown horizon of Orabona, <a href="https://arxiv.org/abs/1912.13213"><em>Online Learning</em></a> (O), §7.5–7.6. The version with a different spread every day, the anytime constant, the prices and the experiment on industries are our own. A second proof of the Hedge bound, by relative entropy, is in the <a href="#/m/rlt-npg/learn/1">lesson on natural policy gradient</a>. What regret means for general convex losses is in the <a href="#/m/cvx-first-order/learn/3">lesson on adaptive methods</a>.</p>
+<p><strong>Notation.</strong> $N$ experts, $T$ rounds (days). At the start of day $t$ you choose weights $w_t$ on the experts, $w_{t,i}\ge0$, $\sum_iw_{t,i}=1$. Then the losses $\ell_{t,1},\dots,\ell_{t,N}$ of the day are shown, and you lose $h_t=w_t\cdot\ell_t$. Cumulative losses are $L_{t,i}=\sum_{s\le t}\ell_{s,i}$ and $H_T=\sum_{t\le T}h_t$. The <strong>regret</strong> is</p>
+$$R_T=H_T-\min_iL_{T,i}.$$
+<p>$\ln$ is the natural logarithm. An expert may be a signal, a model or a strategy. If the loss is minus the day's return, $R_T$ is the return you missed against the strategy that turned out to be best.</p>
+
+<h3>What is promised, and against whom</h3>
+<p>There is no probability in this definition. The losses may come from a market, from a malicious opponent, or from a file. A theorem of the form $R_T\le B$ then holds for <em>every</em> sequence. This is its strength, since no stationarity or independence has to be believed. It is also the reason why its numbers are large: it covers the worst sequence as well.</p>
+<p>Two features of the comparator should be kept in mind. It is <em>one</em> expert for the whole period, so a small regret says nothing about following changes. A later lesson, <a href="#/m/mt-ol/learn/3">on tracking</a>, repairs that. And it is the best one <em>in hindsight</em>, a selected number. If fifty worthless strategies are run for ten years, the best of them looks good. A positive regret against it is no fault of yours.</p>
+
+<h3>Two rules that fail</h3>
+<p>The obvious rule is to put everything on the expert with the smallest loss so far. It is called <strong>follow the leader</strong> (FTL); ties are split evenly.</p>
+<div class="thm"><p><strong>Theorem (follow the leader can lose half a unit per day).</strong> Take two experts. On day 1 the losses are $(\frac12,0)$, afterwards alternately $(0,1)$ and $(1,0)$. Then FTL has $R_T\ge\frac{T-1}2$.</p></div>
+<p><em>Proof.</em> On day 1 the weights are equal and FTL loses $\frac14$. After day 1 the totals are $(\frac12,0)$ and expert 2 leads. On day 2 the leader loses $1$, and the totals become $(\frac12,1)$. Now expert 1 leads, and it loses $1$ on day 3. After every day the lead changes, because the difference of the totals switches between $+\frac12$ and $-\frac12$, and the next loss of $1$ always hits the leader. So $H_T=\frac14+(T-1)$. The two totals add up to $\frac12+(T-1)$, so the smaller is at most half of that. Hence $R_T\ge T-\frac34-\frac12\big(T-\frac12\big)=\frac{T-1}2$. $\blacksquare$</p>
+<p>The example is extreme, but its mechanism is familiar. It is a pair of styles that take turns, and an allocator who always buys last period's winner. For $T=1000$ the regret is $499.75$.</p>
+<p>The fault is not in the way the leader is chosen.</p>
+<div class="thm"><p><strong>Theorem (you must diversify or randomise).</strong> Take any rule that puts all weight on one expert each day and whose choice is a function of the past losses. There is a sequence of losses in $\{0,1\}$ with $R_T\ge T\big(1-\frac1N\big)$.</p></div>
+<p><em>Proof.</em> The rule is known, so its choice for day $t$ can be computed from the losses before $t$. Give loss $1$ to that expert and $0$ to the others. The rule loses $T$ in total. The losses of all experts together are $T$, so the best expert has at most $T/N$. $\blacksquare$</p>
+<p>The proof uses only that the opponent can foresee the choice. A weight vector with $N$ positive entries can be foreseen as well. But a loss that hits all of it hits every expert, the best one included, and that costs no regret.</p>
+
+<h3>Hedge, and a proof in two parts (RVGK §2.1)</h3>
+<p><strong>Hedge</strong>, or exponential weights, with learning rate $\eta\gt0$ plays</p>
+$$w_{t,i}=\frac{e^{-\eta L_{t-1,i}}}{\sum_je^{-\eta L_{t-1,j}}}.\tag{1}$$
+<p>For $\eta\to0$ these are equal weights, for $\eta\to\infty$ follow the leader. The analysis compares the loss $h_t$ with a second quantity, the <strong>mix loss</strong></p>
+$$m_t=-\frac1\eta\ln\Big(\sum_iw_{t,i}e^{-\eta\ell_{t,i}}\Big),\qquad M_T=\sum_{t\le T}m_t,\qquad\delta_t=h_t-m_t.$$
+<p>$\delta_t$ is called the <strong>mixability gap</strong>. The regret splits:</p>
+$$R_T=\underbrace{\big(M_T-\min_iL_{T,i}\big)}_{\text{price of not knowing the best}}+\underbrace{\sum_{t\le T}\delta_t}_{\text{price of playing the average}}.\tag{2}$$
+<div class="thm"><p><strong>Lemma (first part).</strong> For fixed $\eta$, $M_T=-\frac1\eta\ln\big(\frac1N\sum_ie^{-\eta L_{T,i}}\big)$. Therefore $\min_iL_{T,i}\le M_T\le\min_iL_{T,i}+\frac{\ln N}\eta$. For given totals $L_T$ this expression does not increase in $\eta$.</p></div>
+<p><em>Proof.</em> Let $Z_t=\frac1N\sum_ie^{-\eta L_{t,i}}$, $Z_0=1$. By (1), $\sum_iw_{t,i}e^{-\eta\ell_{t,i}}=Z_t/Z_{t-1}$. So $m_t=-\frac1\eta(\ln Z_t-\ln Z_{t-1})$, and the sum telescopes. An average of $N$ positive numbers is at most the largest and at least $\frac1N$ of it, which gives the two inequalities. For the last claim write $Z_T^{1/\eta}=\big(\frac1N\sum_i(e^{-L_{T,i}})^\eta\big)^{1/\eta}$. This is a power mean, and by Jensen's inequality power means do not decrease in the exponent. $\blacksquare$</p>
+<div class="thm"><p><strong>Lemma (second part).</strong> Let $s_t=\max_i\ell_{t,i}-\min_i\ell_{t,i}$ be the spread of day $t$. Then $0\le\delta_t\le\frac{\eta s_t^2}8$.</p></div>
+<p><em>Proof.</em> Let $X$ be the random variable that takes the value $\ell_{t,i}$ with probability $w_{t,i}$. Then $h_t=\mathbb EX$ and $\delta_t=\frac1\eta\ln\mathbb Ee^{-\eta(X-\mathbb EX)}$. Jensen's inequality gives $\delta_t\ge0$. $X$ lies in an interval of length $s_t$, so by <a href="#/m/rlt-sample/learn/0">Hoeffding's lemma</a> $\ln\mathbb Ee^{-\eta(X-\mathbb EX)}\le\frac{\eta^2s_t^2}8$. $\blacksquare$</p>
+<div class="thm"><p><strong>Theorem (regret of Hedge).</strong> For every sequence of losses and every fixed $\eta\gt0$</p>
+$$R_T\le\frac{\ln N}\eta+\frac\eta8\sum_{t\le T}s_t^2.\tag{3}$$
+<p>With all spreads at most $1$ and $\eta=\sqrt{8\ln N/T}$ this is $R_T\le\sqrt{\frac{T\ln N}2}$.</p></div>
+<p><em>Proof.</em> Insert the lemmas into (2). The two terms are equal at the stated $\eta$. $\blacksquare$</p>
+<p>Three things are hidden in this short proof.</p>
+<ul>
+<li><strong>Only the spread between experts on one day matters.</strong> Add a number $\tau_t$ to all losses of day $t$. The weights (1), the regret and $s_t$ do not change. If all your strategies lose 5% on the same day, that day costs no regret and does not enter the bound.</li>
+<li><strong>No assumption on time.</strong> The losses of day $t$ may depend on your weights of day $t$ and on all that happened before.</li>
+<li><strong>The losses must be linear in the weights.</strong> You earn the average return of the experts. Costs of changing the weights are not in $h_t$.</li>
+</ul>
+<div class="ex"><p><strong>Three days by hand.</strong> Two experts, $\eta=\ln2$, so that a loss of $1$ halves a weight. Losses $(0,1)$, $(0,1)$, $(1,0)$.</p>
+<table><thead><tr><th>day</th><th>totals before</th><th>weights</th><th>$h_t$</th></tr></thead><tbody>
+<tr><td>1</td><td>$(0,0)$</td><td>$(\frac12,\frac12)$</td><td>$0.500$</td></tr>
+<tr><td>2</td><td>$(0,1)$</td><td>$(\frac23,\frac13)$</td><td>$0.333$</td></tr>
+<tr><td>3</td><td>$(0,2)$</td><td>$(\frac45,\frac15)$</td><td>$0.800$</td></tr>
+</tbody></table>
+<p>$H_3=1.633$, the best total is $1$, the regret is $0.633$. The mix loss is $M_3=-\log_2\frac{2^{-1}+2^{-2}}2=1.415$. So the first part of (2) is $0.415$, below its bound $\frac{\ln2}{\ln2}=1$, and the gaps add up to $0.218$, below $3\cdot\frac{\ln2}8=0.260$.</p></div>
+
+<h3>When the horizon is not known</h3>
+<p>The best $\eta$ in (3) contains $T$. A rate that falls with time removes it. The weights are again (1), with $\eta_t$ in place of $\eta$ and the full totals $L_{t-1}$.</p>
+<div class="thm"><p><strong>Theorem (anytime Hedge).</strong> Let the spreads be at most $1$ and $\eta_t=2\sqrt{\ln N/t}$. Then $R_T\le\sqrt{T\ln N}$ for every $T$ at once.</p></div>
+<p><em>Proof.</em> Let $M^{(\eta)}_t=-\frac1\eta\ln\big(\frac1N\sum_ie^{-\eta L_{t,i}}\big)$. The mix loss of day $t$ is $M^{(\eta_t)}_t-M^{(\eta_t)}_{t-1}$. The rates do not increase, so by the last claim of the first lemma $M^{(\eta_t)}_{t-1}\ge M^{(\eta_{t-1})}_{t-1}$. Hence the sum of the mix losses is at most $\sum_t\big(M^{(\eta_t)}_t-M^{(\eta_{t-1})}_{t-1}\big)=M^{(\eta_T)}_T\le\min_iL_{T,i}+\frac{\ln N}{\eta_T}$. The first term of the regret is therefore at most $\frac{\ln N}{\eta_T}=\frac12\sqrt{T\ln N}$. The gaps are at most $\sum_t\frac{\eta_t}8=\frac{\sqrt{\ln N}}4\sum_t\frac1{\sqrt t}\le\frac{\sqrt{\ln N}}4\cdot2\sqrt T$, again $\frac12\sqrt{T\ln N}$. $\blacksquare$</p>
+<p>So not knowing $T$ costs a factor $\sqrt2=1.41$. The older device, to guess a horizon, restart when it is reached and double the guess, costs $\frac{\sqrt2}{\sqrt2-1}=3.41$ and forgets all it has learned at each restart. Do not use it.</p>
+
+<h3>The bound cannot be improved much</h3>
+<div class="thm"><p><strong>Result (lower bound, statement).</strong> Let every loss be an independent fair coin, $0$ or $1$. Then every learner, whatever it does, has expected regret</p>
+$$\mathbb ER_T=\frac T2-\mathbb E\min_iL_{T,i}\approx\sqrt{\frac T4}\;\mathbb E\max(Z_1,\dots,Z_N),\qquad Z_i\sim N(0,1)\text{ independent}.$$
+<p>As $T$ and then $N$ grow, this approaches $\sqrt{T\ln N/2}$.</p></div>
+<p><em>Idea.</em> Tomorrow's losses are independent of today's weights, so the learner loses $\frac12$ a day in expectation. The best expert's total is a minimum of $N$ sums with variance $T/4$. By the central limit theorem it lies $\sqrt{T/4}$ times the expected maximum of $N$ normal variables below $T/2$, and that maximum grows like $\sqrt{2\ln N}$. The asymptotic statement is quoted by RVGK from the textbook of Cesa-Bianchi and Lugosi, which we did not open.</p>
+<p>The expected maximum of $N$ worthless trials is the number that deflates a Sharpe ratio in the <a href="#/m/fml-backtest-overfitting/learn/1">lesson on selection bias</a>. It is the same object. In this example nobody has any skill, and the entire regret is the luck of the best backtest. For $N=50$ and $T=2520$ a simulation gives $56.5$ (20,000 runs, seed 1, standard error below $0.1$); the upper bound (3) is $70.2$. Hedge itself with the tuned rate, played on such coins, had a mean regret of about $56$ to $57$ in 100 runs and never more than $63$. The theorem is within 25% of the truth here, and no cleverer algorithm exists for this case.</p>
+
+<h3>A rate that needs no tuning: AdaHedge (RVGK §2.2)</h3>
+<p>Formula (3) balances two terms, but the second is a worst case. The gaps $\delta_t$ can be observed. AdaHedge uses what was observed in place of the bound:</p>
+$$\eta_t=\frac{\ln N}{\Delta_{t-1}},\qquad\Delta_{t-1}=\delta_1+\dots+\delta_{t-1},\qquad\eta_1=\infty.\tag{4}$$
+<p>It starts as follow the leader and slows down only when playing the average has cost something.</p>
+<div class="thm"><p><strong>Theorem 6 of RVGK (statement).</strong> Let $s=\max_ts_t$ and let $V_T=\sum_t\operatorname{Var}_{w_t}(\ell_t)$ be the cumulated variance of the day's losses across experts, under the weights AdaHedge played. Then</p>
+$$R_T\le2\sqrt{V_T\ln N}+s\big(\tfrac43\ln N+2\big).\tag{5}$$</div>
+<p><em>Idea.</em> The rates do not increase, so the argument of the anytime theorem gives a first part of at most $\frac{\ln N}{\eta_T}=\Delta_{T-1}$. Hence $R_T\le2\Delta_T$. By Bernstein's inequality a gap is at most about $\frac{\eta_t}2$ times the variance, not only $\frac{\eta_t}8s_t^2$. Put (4) in: $\delta_t\Delta_{t-1}$ is at most about $\frac12\ln N\operatorname{Var}_{w_t}(\ell_t)$. Summing, $\Delta_T^2$ is about $V_T\ln N$, plus smaller terms. The paper states the theorem for losses in $[0,1]$; the factor $s$ follows from its §4, where the weights are shown to be unchanged when all losses are multiplied by a constant or a number is added to all losses of one day.</p>
+<p>What fails without the assumptions? A finite largest spread $s$ is needed, and with returns the second term is not small, as we shall see. And the bound depends on $V_T$, which depends on the weights played. When one expert is clearly best, the weight collects there, the variance goes to zero and the regret stays bounded.</p>
+<!--fig mt-ol-1-regret-->
+<p>On the alternating losses the tuned rate ends at $9.5$, AdaHedge at $13.2$, the rate $\eta=1$ at $122.6$ and FTL at $499.75$. The tuned rate knew $T$. Data can also be built on which AdaHedge is slower than FTL without need; RVGK's third experiment is of this kind, and the <a href="#/m/mt-ol/projects">project of this module</a> repeats all four.</p>
+
+<h3>The price list</h3>
+<p>Fifty strategies, ten years of days: (3) with unit spread is $\sqrt{2520\cdot3.912/2}=70.2$ spreads, or $0.028$ of a spread per day. What is a spread?</p>
+<ul>
+<li>It is <em>not</em> the range of daily returns. Inserting a range of 10% would give $0.28\%$ a day and 70% a year, a number that is correct arithmetic and the wrong question.</li>
+<li>If your fifty strategies are variants of each other, and on each day the best and the worst are at most $1\%$ apart, the bound is $0.028\%$ a day, that is $7.0\%$ a year.</li>
+<li>If the cross-sectional standard deviation on those days is $0.22\%$, which is about right for fifty roughly normal numbers with a range of $1\%$, and the weights stay close to equal, the main term of (5) is $2\sqrt{2520\cdot0.0022^2\cdot3.912}=0.44$, or $4.4\%$ a year. The second term adds $0.01\cdot(\frac43\cdot3.912+2)=0.07$, or $0.7\%$ a year.</li>
+</ul>
+<p>These are worst-case numbers. They say that no sequence can hurt you more. They are still larger than the difference between most pairs of strategies one would consider, and so they are not a reason to expect anything.</p>
+<div class="ex"><p><strong>Forty-nine industries as experts.</strong> Kenneth French's 49 value-weighted industry portfolios, daily, the 2,520 trading days from 23 December 2015 to 31 December 2025 (file downloaded 31 December 2026). The loss is minus the day's return, so totals are sums of simple returns. No costs. The best industry (Chips, $29.9\%$ a year as a sum of returns) is known only in retrospect; equal weights made $14.5\%$.</p>
+<p>The spread between the best and the worst industry of a day is $6.0\%$ on average, its root mean square is $6.7\%$ and its maximum $30.7\%$ (13 March 2020).</p>
+<table><thead><tr><th></th><th>regret, % of capital per year</th></tr></thead><tbody>
+<tr><td>worst-case bound (3), every spread set to the largest</td><td>214.9</td></tr>
+<tr><td>worst-case bound (3), the actual spreads, best $\eta$ for them (hindsight)</td><td>47.2</td></tr>
+<tr><td>bound (5) for AdaHedge, with the $V_T$ and the largest spread that were realised (hindsight)</td><td>52.6 (30.5 + 22.1)</td></tr>
+<tr><td>realised: follow the leader</td><td>24.7</td></tr>
+<tr><td>realised: AdaHedge</td><td>17.8</td></tr>
+<tr><td>realised: equal weights, no learning at all</td><td>15.4</td></tr>
+<tr><td>realised: Hedge with $\eta=1.65$ (the rate of the second row)</td><td>15.1</td></tr>
+</tbody></table>
+<p>The rate must have the unit $1/\text{return}$: after a year in which one industry is ahead by 20%, a rate of $1.65$ multiplies its weight by $e^{0.33}=1.39$. At the end the largest weight is 13%.</p></div>
+<!--fig mt-ol-1-industries-->
+<p>Read the table from the bottom. Doing nothing had a regret of $15\%$ a year, and every guarantee was above $47\%$. So the guarantees could not have told you in advance that learning would not hurt, let alone that it would help. It did not help here, on this one sample. Hedge ended $0.3\%$ a year ahead of equal weights, and its rate was chosen with hindsight. AdaHedge was $2.4\%$ a year behind and follow the leader $9.3\%$. The table also shows that the second term of (5), the one that is usually called lower-order, is $22\%$ a year. It is $s$ times $\frac43\ln N+2$, so one violent day sets it. Recent work on heavy-tailed losses is about removing this term; see the frontier tab.</p>
+<p><strong>When is Hedge useful, then?</strong> When the spread is small relative to the lasting difference between experts, and rounds are many: execution algorithms compared on thousands of orders, data sources, forecasting models judged by a bounded score. With the daily returns of strategies the regret of the worst case is larger than what there is to win. The next two lessons look for losses with a better price.</p>
+
+<h3>Code</h3>
+<pre><code>import numpy as np
+
+def hedge(X, eta):
+    """X[t, i] = loss of expert i on day t. eta = a number, or None for AdaHedge. Returns the learner's losses."""
+    T, N = X.shape
+    L, gap, h = np.zeros(N), 0.0, np.zeros(T)              # gap = cumulated mixability gap
+    for t, l in enumerate(X):
+        e = eta if eta is not None else (np.log(N) / gap if gap &gt; 0 else np.inf)
+        a = L - L.min()                                    # only losses up to yesterday
+        w = (a == 0) * 1.0 if np.isinf(e) else np.exp(-e * a)
+        w /= w.sum()
+        h[t] = w @ l
+        c = l - l.min()                                    # shift the day's losses: no effect on w
+        mix = c[w &gt; 0].min() if np.isinf(e) else -np.log(w @ np.exp(-e * c)) / e
+        gap += max(0.0, w @ c - mix)
+        L = L + l
+    return h
+
+regret = lambda h, X: h.sum() - X.sum(0).min()
+
+T = 1000
+X = np.zeros((T, 2)); X[0] = 0.5, 0; X[1::2] = 0, 1; X[2::2] = 1, 0
+for name, eta in [("FTL", np.inf), ("eta = 1", 1.0), ("tuned", np.sqrt(8 * np.log(2) / T)), ("AdaHedge", None)]:
+    print(name, round(regret(hedge(X, eta), X), 2))
+# FTL 499.75, eta = 1 122.59, tuned 9.55, AdaHedge 13.17
+
+rng = np.random.default_rng(1)
+T, N = 2520, 50
+best = rng.binomial(T, 0.5, (20000, N)).min(1)             # fair-coin losses: best of 50 totals
+print(round(T / 2 - best.mean(), 1), round(np.sqrt(T * np.log(N) / 2), 1))
+# 56.5 70.2
+</code></pre>
+<p>The rule is causal: the weights of day $t$ use losses up to $t-1$. The tuned rate uses $T$, and in the industry table also the realised spreads.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Regret is your cumulative loss minus that of the best single expert in hindsight. A bound holds for every sequence, without a model.</li>
+<li>Any rule that bets on one expert and can be foreseen may lose $T(1-\frac1N)$ against the best. Follow the leader loses half a unit a day on alternating losses.</li>
+<li>Regret of Hedge = (mix loss − best) + sum of mixability gaps $\le\frac{\ln N}\eta+\frac\eta8\sum_ts_t^2$. With unit spreads, $\sqrt{T\ln N/2}$; with unknown $T$, $\sqrt{T\ln N}$.</li>
+<li>Only the spread between experts within a day counts. A common move costs nothing.</li>
+<li>Coin-toss losses show that the bound is nearly the best possible, and that its size is the luck of the best of $N$ backtests.</li>
+<li>AdaHedge learns its rate from the observed gaps. Its bound uses the variance across experts and a term set by the largest single spread.</li>
+<li>For 50 strategies at most 1% apart each day the worst case is 7% a year. For 49 industries it is above 47%, while the realised regret was 15% to 25%, and no learner did better than equal weights by more than 0.3% a year.</li>
+</ul>

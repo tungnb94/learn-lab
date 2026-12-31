@@ -1,0 +1,142 @@
+<p>This lesson follows Orabona, <a href="https://arxiv.org/abs/1912.13213"><em>Online Learning</em></a> (O), §7.10.1 (Theorem 7.35, Example 7.36), §11.2 (Theorem 11.3, Example 11.4), §11.3 (Definition 11.7), §12.2 and §6.12, Hazan, <a href="https://arxiv.org/abs/1909.05207"><em>Introduction to Online Convex Optimization</em></a>, §4.2, and for delays Joulani, György &amp; Szepesvári, <a href="https://arxiv.org/abs/1306.0686"><em>Online Learning under Delayed Feedback</em></a> (JGS), §3.1. The prices in bets and days, the proof for sleeping experts under log loss and the experiment are our own. By link only: the variance of averaged forecasts, the best weights and stacking, in the <a href="#/m/asd-modeling/learn/1">lesson on ensembles</a>.</p>
+<p><strong>Notation.</strong> $N$ experts, $T$ rounds, $y_t$ the outcome. Hedge, the mix loss and the split of the regret are those of the <a href="#/m/mt-ol/learn/0">first lesson of this module</a>. $\ln$ is natural and information is in nats. A <em>bet</em> is one independent forecast with information coefficient $\rho$. It carries $-\frac12\ln(1-\rho^2)\approx\frac{\rho^2}2$ nats (<a href="#/m/mt-info/learn/1">lesson on measuring dependence</a>), which is $0.00045$ for $\rho=0.03$.</p>
+
+<h3>Log loss: the Bayesian mixture</h3>
+<p>Each expert $i$ gives a probability density $p_{t,i}(\cdot)$ for the next outcome, based on the past. Its loss is $-\ln p_{t,i}(y_t)$. Start with prior weights $\pi_i\gt0$ that sum to one. Forecast with the mixture density and update by Bayes' rule:</p>
+$$\bar p_t=\sum_iw_{t,i}\,p_{t,i},\qquad w_{1,i}=\pi_i,\qquad w_{t+1,i}=\frac{w_{t,i}\,p_{t,i}(y_t)}{\bar p_t(y_t)}.\tag{1}$$
+<div class="thm"><p><strong>Theorem (regret of the mixture).</strong> For every sequence $y_1,\dots,y_T$ and every expert $i$,</p>
+$$\sum_{t\le T}-\ln\bar p_t(y_t)\ \le\ \sum_{t\le T}-\ln p_{t,i}(y_t)+\ln\frac1{\pi_i}.\tag{2}$$</div>
+<p><em>Proof.</em> By (1), $w_{t+1,i}\prod_{s\le t}\bar p_s(y_s)=\pi_i\prod_{s\le t}p_{s,i}(y_s)$, by induction on $t$. Sum over $i$ at $t=T$. The weights sum to one, so $\prod_t\bar p_t(y_t)=\sum_i\pi_i\prod_tp_{t,i}(y_t)$. A sum of non-negative terms is at least each single term. Take $-\ln$. $\blacksquare$</p>
+<p>With equal priors the price is $\ln N$, once, whatever $T$ is. No term $\sqrt T$ appears, and no bound on the outcomes is needed. The posterior does not have to be believed: nobody assumed that one of the experts is right.</p>
+<p>The first lesson explains why. The weights (1) are those of Hedge with $\eta=1$ on log loss, and the mix loss is $-\ln\sum_iw_{t,i}e^{-\ell_{t,i}}=-\ln\bar p_t(y_t)$. It <em>is</em> the loss of the mixture. The second term of the split, the price of playing the average, is zero on every day. This identity between Bayes and Hedge holds for log loss. For other losses one can only hope for an inequality.</p>
+<div class="ex"><p><strong>Three days by hand.</strong> Expert A says "up" with probability $0.6$ every day, expert B with $0.5$. The market goes up, up, down.</p>
+<table><thead><tr><th>day</th><th>weight of A</th><th>mixture, probability of up</th><th>probability given to the outcome</th></tr></thead><tbody>
+<tr><td>1</td><td>0.5000</td><td>0.5500</td><td>0.5500</td></tr>
+<tr><td>2</td><td>0.5455</td><td>0.5545</td><td>0.5545</td></tr>
+<tr><td>3</td><td>0.5902</td><td>0.5590</td><td>0.4410</td></tr>
+</tbody></table>
+<p>The mixture loses $-\ln(0.55\cdot0.5545\cdot0.4410)=2.006$ nats. A loses $-\ln(0.6\cdot0.6\cdot0.4)=1.938$, B $3\ln2=2.079$. The regret against A is $0.068$, far below $\ln2=0.693$. Check: the average of the likelihoods $0.144$ and $0.125$ is $0.1345=e^{-2.006}$.</p></div>
+
+<h3>Squared loss and exp-concavity (O §7.10.1, 11.2)</h3>
+<p>Now the experts give numbers $x_{t,i}$ and the loss is $(x-y)^2$. We play the weighted mean $\bar x_t=\sum_iw_{t,i}x_{t,i}$. It would be enough to have $\ell_t(\bar x_t)\le m_t$, the mix loss. Written out,</p>
+$$e^{-\eta\,\ell_t(\bar x_t)}\ \ge\ \sum_iw_{t,i}\,e^{-\eta\,\ell_t(x_{t,i})}.$$
+<p>This is Jensen's inequality for a concave function. A loss is called <strong>$\eta$-exp-concave</strong> on a set if $e^{-\eta\ell(x)}$ is concave there.</p>
+<div class="thm"><p><strong>Theorem.</strong> Let forecasts and outcomes lie in $[-B,B]$.</p>
+<ol>
+<li>$(x-y)^2$ is $\eta$-exp-concave in $x$, for every $y\in[-B,B]$, if and only if $\eta\le\frac1{8B^2}$.</li>
+<li>Hedge with $\eta=\frac1{8B^2}$, playing the weighted mean, has regret at most $8B^2\ln N$ for every sequence.</li>
+</ol></div>
+<p><em>Proof.</em> 1. Let $q(x)=e^{-\eta f(x)}$. Then $q''=\eta q\,(\eta f'^2-f'')$, so $q$ is concave exactly when $\eta f'^2\le f''$. Here $f''=2$ and $f'^2=4(x-y)^2$, which can be as large as $4(2B)^2=16B^2$. The condition is $16B^2\eta\le2$. 2. By concavity $\ell_t(\bar x_t)\le m_t$ on every day. So $\sum_t\ell_t(\bar x_t)\le M_T\le\min_iL_{T,i}+\frac{\ln N}\eta$ by the first lemma of the first lesson. $\blacksquare$</p>
+<!--fig mt-ol-3-concave-->
+<p>Regret is constant in $T$, as for log loss. Compared with the general Hedge bound the gaps have not only become small, they have the right sign.</p>
+<div class="thm"><p><strong>Result (mixability, statement).</strong> On the same set, for $\eta\le\frac1{2B^2}$, there is a number $x^*_t$, computed from the weights and forecasts before $y_t$ is known, whose loss is at most the mix loss for <em>every</em> $y\in[-B,B]$. For instance</p>
+$$x_t^*=\frac{g_t(-B)-g_t(B)}{4B},\qquad g_t(y)=-\frac1\eta\ln\sum_iw_{t,i}\,e^{-\eta(x_{t,i}-y)^2}.$$
+<p>The regret is then at most $2B^2\ln N$.</p></div>
+<p><em>Idea.</em> One asks for less than concavity: some forecast must do, not the mean. Such a loss is called mixable (O Definition 11.7) and $x^*$ a substitution function. The formula makes $(x^*+B)^2-(x^*-B)^2=g(-B)-g(B)$, so the two extreme outcomes are treated alike. We have no text at hand for the constant $\frac1{2B^2}$ and checked it by computation: in 200,000 random cases with three experts, and 21 outcomes each, no violation at $\eta=\frac1{2B^2}$. For two experts on a grid some forecast works for both extreme outcomes up to $\eta=\frac1{2B^2}$, and none in the worst case at $\eta=1.01\cdot\frac1{2B^2}$. The simple mean fails already just above $\frac1{8B^2}$. The assumption that cannot be dropped is $y\in[-B,B]$: a single outcome outside voids the guarantee.</p>
+
+<h3>The price list</h3>
+<p>Fifty forecasts of one asset, $\rho=0.03$, so that the best one explains $R^2=0.0009$ of the variance. Let daily returns stay inside $B=5\sigma$. How long must the best forecast work until its advantage over a zero forecast pays for the worst-case regret?</p>
+<table><thead><tr><th>loss and rule</th><th>worst-case price</th><th>gain per day</th><th>days to repay</th></tr></thead><tbody>
+<tr><td>log loss, mixture of densities</td><td>$\ln50=3.91$ nats</td><td>$0.00045$ nats</td><td>8,700</td></tr>
+<tr><td>squared loss, substitution function</td><td>$2B^2\ln50=196\,\sigma^2$</td><td>$0.0009\,\sigma^2$</td><td>217,000</td></tr>
+<tr><td>squared loss, weighted mean</td><td>$8B^2\ln50=782\,\sigma^2$</td><td>$0.0009\,\sigma^2$</td><td>869,000</td></tr>
+</tbody></table>
+<p>The first line is 35 years, for one asset with one bet a day. It is not cheap, but breadth divides it: with 100 independent stocks a day it is 87 days. The other two are hopeless even with breadth, and the reason is the unit. <strong>The price of log loss is a pure number. The price of squared loss is set by the largest outcome, not by the volatility.</strong></p>
+<p>One often meets the shortcut "for squared loss the price is $2\sigma^2\ln N$", which would again give 8,700 days. It comes from Gaussian densities $N(x_i,\sigma^2)$, whose log loss is $\frac{(x_i-y)^2}{2\sigma^2}$ plus a constant. As a statement on the <em>mixture density</em> it is (2) and correct. The mixture is not a normal density, however, and its score is not the squared loss of any point. For the point forecast $\bar x$ one needs exp-concavity with $\eta=\frac1{2\sigma^2}$, that is $\sigma\ge2B$: outcomes that never exceed half a standard deviation. Returns are not like that.</p>
+<p>A practical consequence: judge and combine signals by the density they imply, or by profit in log wealth, and not by squared error, if you want the cheap guarantee.</p>
+
+<h3>Why equal weights are hard to beat</h3>
+<p>The observation that a plain average of forecasts often does better than estimated weights is known as the forecast combination puzzle. The name is due to Stock and Watson (2004), according to <a href="https://arxiv.org/abs/1505.00475">Qian, Rolling, Cheng and Yang</a>. The usual explanation is the estimation error of the weights (see §2.6 of the review by <a href="https://arxiv.org/abs/2205.04216">Wang, Hyndman, Li and Kang</a>). The price list tells the same story from the side of worst cases.</p>
+<ul>
+<li>With $\eta=\frac1{8B^2}$ and $B=5\sigma$, an expert that is better by $0.0009\,\sigma^2$ a day has after ten years a weight $e^{0.0009\cdot2520/200}=1.011$ times that of the others. The rule with the guarantee <em>is</em> equal weights, with a tilt too slow to notice.</li>
+<li>With log loss, the same expert has $0.00045\cdot2520=1.13$ nats more, a factor of $3.1$. That is an opinion, not certainty, after ten years.</li>
+<li>A faster rate learns sooner and has no guarantee. Most of what it learns is noise.</li>
+</ul>
+<p>So for weak forecasts of similar quality little is lost by equal weights. It is different when some experts are much worse than others, or harmful. Then a few nats are earned quickly. The experiment below shows both cases.</p>
+
+<h3>Forecasts over longer horizons (JGS §3.1)</h3>
+<p>A forecast of the next $h$ days made every day has a problem of its own: its loss is known only $h$ days later. We say the <strong>delay</strong> is $\tau$ if the loss of round $t$ is seen at the end of round $t+\tau$. Here $\tau=h-1$. An update that uses the loss earlier looks into the future.</p>
+<div class="thm"><p><strong>Theorem (interleaving).</strong> Let a rule have regret at most $R(T)$ over $T$ rounds without delay. With delay $h-1$ run $h$ copies of it. Copy $j$ plays the rounds $j,j+h,j+2h,\dots$ If $T$ is a multiple of $h$, the total regret is at most $h\,R(T/h)$.</p></div>
+<p><em>Proof.</em> Copy $j$ plays round $t$ and next round $t+h$. The loss of round $t$ is seen at the end of round $t+h-1$, in time. So every copy runs without delay on $T/h$ rounds. Let $i$ be the best expert over all rounds. The regret of copy $j$ against its own best expert is at least its regret against $i$. Sum over $j$. $\blacksquare$</p>
+<p>JGS credit this bound to Weinberger and Ordentlich (2002), and extend it to delays that vary. For a $\sqrt T$ bound the factor is $\sqrt h$. For log loss it is $h$: with 50 experts and 21-day forecasts, $21\ln50=82$ nats.</p>
+<p>That sounds terrible, and needs care. The scores of overlapping forecasts count every return 21 times, so the gains are inflated in the same way. Divide everything by $h$. The price is again $\ln N$, to be earned from the $T/h$ non-overlapping bets of one copy. A longer horizon costs nothing extra in nats. It costs <em>bets</em>. Ten years have 120 separate months, and at $\rho=0.03$ per forecast these carry $0.054$ nats.</p>
+
+<h3>Experts that arrive late or stay silent</h3>
+<p>A signal starts in 2018, or covers only part of the calendar. Let $A_t$ be the set of experts awake on day $t$, never empty. For log loss a short argument solves it.</p>
+<div class="thm"><p><strong>Result (sleeping experts, log loss).</strong> Forecast with the awake experts only, $\bar p_t=\sum_{i\in A_t}w_{t,i}p_{t,i}\big/\sum_{i\in A_t}w_{t,i}$. Update awake experts by (1) and leave the weights of the others unchanged. Then for every expert $i$, summing over the days on which $i$ is awake,</p>
+$$\sum_{t:\,i\in A_t}\big(-\ln\bar p_t(y_t)+\ln p_{t,i}(y_t)\big)\le\ln\frac1{\pi_i}.$$</div>
+<p><em>Proof.</em> Pretend that a sleeping expert forecasts $\bar p_t$ itself. The mixture of all experts is then $\bar p_t$ as defined, and Bayes' rule leaves a sleeper's weight unchanged, since its likelihood equals that of the mixture. So (2) applies. On the days when $i$ sleeps both sides have the same term, and it cancels. $\blacksquare$</p>
+<p>A new signal therefore gets its price $\ln\frac1{\pi_i}$ and is judged from its first day on, not penalised for its youth. Prior weight has to be reserved for it, or taken from the others. For general losses the reduction is in O §12.2 (S): expert $i$ is compared on its own days only, and the learner is given modified losses that are zero for sleepers.</p>
+
+<h3>Experiment: five forecasters of the market, 1927 to 2026</h3>
+<p>Daily excess return of the US market from the Kenneth French library, July 1926 to October 2026 (downloaded 31 December 2026), 26,107 one-day forecasts after a warm-up of 252 days. All experts issue a normal density for the next $h$ days. The outcome is the sum of the next $h$ daily returns. All experts share one variance, $h$ times an exponential average of squared daily returns with factor $0.94$. It uses returns up to the close at which the forecast is made, as do the means, so every forecast is causal. They differ in the daily mean, with $\sigma_t$ the current volatility and $k=0.5/\sqrt{252}$, the daily size of an annual Sharpe ratio of $0.5$:</p>
+<ol>
+<li>zero;</li>
+<li>the mean of all past returns;</li>
+<li>12-month momentum: $k\sigma_t$ times the sign of the last 252 days' return;</li>
+<li>1-month reversal: $-k\sigma_t$ times the sign of the last 21 days' return;</li>
+<li>scaled mean: $+k\sigma_t$ always.</li>
+</ol>
+<p>The value $k$ was fixed before the first run and not changed. The score is the cumulative log density minus that of the zero forecast, in nats. For $h=21$ the forecasts overlap. Then 21 interleaved copies are used, so that no weight depends on a return that is not yet complete, and all scores are divided by 21, so that every daily return counts once. Hedge with $\eta\le1$ has the guarantee $\frac{\ln N}\eta$ here, because the mix loss does not increase in $\eta$ and at $\eta=1$ it is the loss of the mixture: $16.1$, $5.4$ and $1.6$ nats per copy.</p><p>The brackets are 95% ranges from a circular block bootstrap: 1,000 resamples in blocks of 252 days, all five score series together, with the combiner run again on each resample (seed 7). A block is 12 times 21 days, so a copy still sees returns that do not overlap within a block. Two kinds of range are shown. The one beside equal weights is for its level against the zero forecast. It is wide, because it contains the noise of the market, which all rows share. The comparison between two rules must be made on the same resample: the column &ldquo;minus equal weights&rdquo; gives the range of that difference. A learner depends on the order of the years, and so these ranges are not centred on the realised value.</p>
+<table><thead><tr><th></th><th>$h=1$</th><th>minus equal weights</th><th>$h=21$</th><th>minus equal weights</th></tr></thead><tbody>
+<tr><td>past mean</td><td>13.7</td><td></td><td>13.7</td><td></td></tr>
+<tr><td>12-month momentum</td><td>15.2</td><td></td><td>12.4</td><td></td></tr>
+<tr><td>1-month reversal</td><td>−55.6</td><td></td><td>−25.4</td><td></td></tr>
+<tr><td>scaled mean (best, in retrospect)</td><td>17.9</td><td></td><td>17.8</td><td></td></tr>
+<tr><td>equal weights</td><td>8.8 [0.6, 16.8]</td><td></td><td>20.2 [12.0, 28.1]</td><td></td></tr>
+<tr><td>Hedge, $\eta=0.1$</td><td>18.0</td><td>9.2 [5.7, 14.9]</td><td>22.2</td><td>2.0 [−1.4, 8.5]</td></tr>
+<tr><td>Hedge, $\eta=0.3$</td><td>18.9</td><td>10.1 [5.8, 17.2]</td><td>20.9</td><td>0.7 [−4.3, 9.3]</td></tr>
+<tr><td>Bayesian mixture, $\eta=1$</td><td>16.4</td><td>7.6 [4.1, 16.9]</td><td>16.3</td><td>−3.9 [−8.8, 7.1]</td></tr>
+<tr><td>Hedge, $\eta=3$ (no guarantee)</td><td>14.3</td><td>5.5 [2.2, 16.8]</td><td>13.5</td><td>−6.7 [−11.5, 5.8]</td></tr>
+</tbody></table>
+<!--fig mt-ol-3-nats-->
+<p><strong>Is any combiner different from equal weights beyond the noise?</strong> Judge by the paired differences. For one-day forecasts, yes: all four ranges exclude zero. For 21 days, none does. The level of a combiner is no test. The mixture's $16.4$ lies inside the range $[0.6,16.8]$ of equal weights, and yet its difference is clear, since most of that range is common noise.</p>
+<p>Look at the reason for the first answer before celebrating. One expert is bad: the market continued its last month a little more often than it reversed it, and betting against that lost 56 nats. Equal weights keep it for a century. The Bayesian mixture had its weight on this expert below 1% for the first time in April 1928. We repeated the experiment without this expert (400 resamples, seed 8). At $h=1$ equal weights then have $19.1$ nats, more than any single expert, and the differences are $+0.7$ $[-0.4,4.1]$ for $\eta=0.1$, $+0.4$ $[-1.6,5.7]$ for $\eta=0.3$ and $-2.5$ $[-4.1,6.1]$ for the mixture. At $h=21$ equal weights have $22.8$ nats, and the differences are $+0.1$ $[-1.7,4.3]$, $-1.5$ $[-4.5,4.3]$ and $-6.3$ $[-9.0,4.1]$. <strong>No difference is distinguishable from zero once the harmful expert is gone</strong>, and the faster learners tend to be behind. In this sample learning removes the bad and does not rank the good.</p>
+<p>Further points.</p>
+<ul>
+<li><strong>The bound is nearly used up.</strong> The mixture ends $1.53$ nats below the best expert, and the guarantee is $\ln5=1.61$. This is no accident. By the proof of (2) the regret against expert $i$ is exactly $\ln\frac1{\pi_i}+\ln w_{T+1,i}$, and the best expert ends with a weight of $0.925$. A mixture that has made up its mind has paid nearly the full price. For $h=21$ the regret is $32.4$ nats before division, against $21\ln5=33.8$.</li>
+<li><strong>Equal weights can beat every expert.</strong> At $h=21$ they do. A mixture of densities is a density in its own right, and it is wider where the experts disagree. The normal density at the average of the five means scores only $13.0$ at this horizon ($7.6$ at $h=1$). The regret against the best <em>single</em> expert can therefore be negative.</li>
+<li><strong>The amounts are small.</strong> The best expert gained 18 nats in a hundred years. The interval of equal weights is 16 nats wide, ten times $\ln5$. Nothing here identifies the best among the three positive forecasts.</li>
+<li><strong>Limits.</strong> The experts were written down by people who know that the market went up. The normal density with a fast variance is a poor description of 37 days beyond five standard deviations. All forecasts share it, and the comparison between them suffers less than the level. No trading costs.</li>
+</ul>
+
+<h3>Code</h3>
+<pre><code>import numpy as np
+
+def combine(S, eta, h=1):
+    """S[t, i] = log density of expert i at outcome t (any common constant removed).
+    Hedge on log loss with h interleaved copies; copy j plays rounds j, j + h, ... Returns the log score of the mixture."""
+    out = np.empty(len(S))
+    for j in range(h):
+        A = S[j::h]
+        C = eta * np.vstack([np.zeros(A.shape[1]), np.cumsum(A, 0)[:-1]])    # scores already known
+        w = np.exp(C - C.max(1, keepdims=True))
+        w /= w.sum(1, keepdims=True)
+        out[j::h] = np.log((w * np.exp(A)).sum(1))
+    return out
+
+# five forecasters of a unit normal outcome; the third one has an information coefficient of about 0.05
+rng = np.random.default_rng(2)
+T = 5040
+mu = 0.05 * np.sign(rng.standard_normal((T, 5)))
+y = mu[:, 2] + rng.standard_normal(T)
+S = mu * y[:, None] - mu ** 2 / 2                           # log score minus that of the zero forecast
+for eta in (0.0, 0.1, 1.0):
+    print(eta, round(combine(S, eta).sum(), 2), end="  ")
+print("best", round(S.sum(0).max(), 2), "ln 5 =", round(np.log(5), 2))
+print("21 copies:", round(S.sum(0).max() - combine(S, 1.0, 21).sum(), 1), "&lt;= 21 ln 5 =", round(21 * np.log(5), 1))
+# 0.0 5.09  0.1 7.88  1.0 12.66  best 14.27 ln 5 = 1.61
+# 21 copies: 9.0 &lt;= 21 ln 5 = 33.8
+</code></pre>
+<p>Row $t$ of the array <code>S</code> must be a forecast made with data up to its day. The function then never uses a score before it is known, provided that $h$ is the full length of the forecast horizon.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Log loss: the Bayesian mixture of $N$ densities loses at most $\ln\frac1{\pi_i}$ nats against expert $i$, on every sequence. It is Hedge with $\eta=1$ and has no mixability gap.</li>
+<li>Squared loss on $[-B,B]$: exp-concave up to $\eta=\frac1{8B^2}$, so the weighted mean has regret at most $8B^2\ln N$. With a substitution function $2B^2\ln N$.</li>
+<li>For 50 forecasts at $\rho=0.03$ and $B=5\sigma$ these are 8,700, 869,000 and 217,000 days. The price of squared loss depends on the largest outcome.</li>
+<li>$2\sigma^2\ln N$ is a bound for mixture densities. For point forecasts it needs $\sigma\ge2B$.</li>
+<li>With delay $h-1$ run $h$ interleaved copies: regret at most $hR(T/h)$. In units of non-overlapping bets the price stays $\ln N$, but there are $h$ times fewer bets.</li>
+<li>Late or silent experts: renormalise over those awake, freeze the others.</li>
+<li>In a century of market data, with five forecasters chosen by us, combiners beat equal weights by removing one harmful forecaster, and not otherwise.</li>
+</ul>

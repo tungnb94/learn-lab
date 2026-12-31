@@ -1,0 +1,137 @@
+<p>This lesson follows Hazan, <a href="https://arxiv.org/abs/1909.05207"><em>Introduction to Online Convex Optimization</em></a> (H), §3.1 (Theorem 3.1), §3.2, §3.3 (Theorem 3.3) and §10.1 (Theorem 10.1), and Orabona, <a href="https://arxiv.org/abs/1912.13213"><em>Online Learning</em></a> (O), §7.11 (Theorem 7.44) and §14.1. The exact regret of the running mean, the constant in the dynamic bound, the reading of a half-life and the simulation are our own. By link only: Hedge and gradient descent as two cases of mirror descent, in the <a href="#/m/cvx-first-order/learn/2">lesson on mirror descent</a>; AdaGrad, Adam and the step from online to batch learning, in the <a href="#/m/cvx-first-order/learn/3">lesson on adaptive methods</a>.</p>
+<p><strong>Notation.</strong> $\mathcal K\subset\mathbb R^d$ is a closed convex set with diameter $D$. On day $t$ you choose $x_t\in\mathcal K$, then a convex loss $f_t$ is shown and you pay $f_t(x_t)$. $g_t$ is a (sub)gradient of $f_t$ at $x_t$ and $|g_t|\le G$. The regret is $R_T=\sum_tf_t(x_t)-\min_{x\in\mathcal K}\sum_tf_t(x)$. The squared loss is $(x-y)^2$, without a factor $\frac12$, throughout this module.</p>
+
+<h3>One inequality (H §3.1)</h3>
+<p><strong>Online gradient descent</strong> (OGD) moves against the gradient of the last loss and projects back: $x_{t+1}=\Pi_{\mathcal K}(x_t-\eta_tg_t)$. For any point $u\in\mathcal K$,</p>
+$$2\eta_t\,g_t\cdot(x_t-u)\le|x_t-u|^2-|x_{t+1}-u|^2+\eta_t^2G^2.\tag{1}$$
+<p><em>Proof.</em> Projection on a convex set does not increase the distance to its points, so $|x_{t+1}-u|^2\le|x_t-\eta_tg_t-u|^2=|x_t-u|^2-2\eta_tg_t\cdot(x_t-u)+\eta_t^2|g_t|^2$. $\blacksquare$</p>
+<p>All results of this lesson come from summing (1) in different ways. The left side bounds the loss difference, since $f_t(x_t)-f_t(u)\le g_t\cdot(x_t-u)$ by convexity.</p>
+<div class="thm"><p><strong>Theorem (OGD).</strong> For every sequence of convex losses with gradients bounded by $G$:</p>
+<ol>
+<li>a constant step $\eta$ gives $R_T\le\frac{D^2}{2\eta}+\frac{\eta G^2T}2$, which is $DG\sqrt T$ at $\eta=\frac D{G\sqrt T}$;</li>
+<li>the steps $\eta_t=\frac D{G\sqrt t}$ give $R_T\le\frac32DG\sqrt T$ for every $T$.</li>
+</ol></div>
+<p><em>Proof.</em> Let $u$ be the best fixed point and $a_t=|x_t-u|^2\le D^2$. Divide (1) by $2\eta_t$ and sum. The squared distances give $\sum_t\frac{a_t-a_{t+1}}{2\eta_t}\le\frac{a_1}{2\eta_1}+\sum_{t\ge2}a_t\Big(\frac1{2\eta_t}-\frac1{2\eta_{t-1}}\Big)\le\frac{D^2}{2\eta_T}$, because the brackets are non-negative for non-increasing steps. The rest is $\frac{G^2}2\sum_t\eta_t$. For a constant step this is claim 1. For claim 2 the first term is $\frac12DG\sqrt T$ and the second $\frac{DG}2\sum_t\frac1{\sqrt t}\le DG\sqrt T$. $\blacksquare$</p>
+<p>The rate cannot be improved for general convex losses (S, H Theorem 3.2). Take $\mathcal K=[-\frac D2,\frac D2]$ and $f_t(x)=G\varepsilon_tx$ with fair random signs. Every learner has expected loss zero. The best end point in hindsight has $-\frac{DG}2\big|\sum_t\varepsilon_t\big|$, and $\mathbb E\big|\sum_t\varepsilon_t\big|\approx\sqrt{2T/\pi}$. So the expected regret of any rule is about $0.40\,DG\sqrt T$. As in the previous lesson, the regret here is the luck of the comparator.</p>
+
+<h3>Curvature makes learning cheap (H §3.3)</h3>
+<p>$f$ is $\mu$-strongly convex if $f(x)-f(u)\le g\cdot(x-u)-\frac\mu2|x-u|^2$, with $g$ a gradient at $x$. A squared loss $(x-y)^2$ satisfies this with $\mu=2$ and equality.</p>
+<div class="thm"><p><strong>Theorem (logarithmic regret).</strong> If every $f_t$ is $\mu$-strongly convex, OGD with $\eta_t=\frac1{\mu t}$ has $R_T\le\frac{G^2}{2\mu}(1+\ln T)$.</p></div>
+<p><em>Proof.</em> By strong convexity and (1), $2\big(f_t(x_t)-f_t(u)\big)\le\frac{a_t-a_{t+1}}{\eta_t}+\eta_tG^2-\mu a_t$. With $\frac1{\eta_t}=\mu t$ the terms with $a$ are $\mu t(a_t-a_{t+1})-\mu a_t=\mu\big((t-1)a_t-ta_{t+1}\big)$. They telescope to $-\mu Ta_{T+1}\le0$. What remains is $G^2\sum_t\frac1{\mu t}\le\frac{G^2}\mu(1+\ln T)$. Divide by 2. $\blacksquare$</p>
+<p>The step $1/(\mu t)$ was not chosen for a balance of two terms. It is the one for which the curvature eats the distance term completely.</p>
+
+<h3>Two old friends</h3>
+<p>Let the task be to forecast a number $y_t\in[-B,B]$ before it is seen, with loss $(x_t-y_t)^2$. Then $g_t=2(x_t-y_t)$, $\mu=2$, $D=2B$, $G=4B$. The step reads</p>
+$$x_{t+1}=(1-2\eta_t)\,x_t+2\eta_t\,y_t.\tag{2}$$
+<p>As long as $2\eta_t\le1$ this is an average of points of $[-B,B]$, and the projection never acts.</p>
+<div class="thm"><p><strong>Theorem (what the two step rules are).</strong></p>
+<ol>
+<li>With $\eta_t=\frac1{2t}$, $x_{t+1}$ is the running mean of $y_1,\dots,y_t$. This is also follow the leader. Its regret is exactly $\sum_{t\le T}\frac{(x_t-y_t)^2}t\le4B^2(1+\ln T)$.</li>
+<li>With a constant $\eta$, $x_{t+1}$ is the exponential average with weight $2\eta$ on today, so its half-life is $\frac{\ln\frac12}{\ln(1-2\eta)}$ days.</li>
+</ol></div>
+<p><em>Proof.</em> 1. With $2\eta_t=\frac1t$, (2) is $tx_{t+1}=(t-1)x_t+y_t$, the recursion of the mean. The mean minimises $\sum_{s\le t}(x-y_s)^2$, so it is the leader. Let $L^*_t$ be that minimum. Adding $y_t$ to a sample of $t-1$ numbers with mean $x_t$ raises the sum of squares about the mean by $\frac{t-1}t(y_t-x_t)^2$. Hence $(x_t-y_t)^2-(L^*_t-L^*_{t-1})=\frac{(x_t-y_t)^2}t$, also for $t=1$. Sum over $t$; each square is at most $4B^2$. 2. is (2). $\blacksquare$</p>
+<p>So follow the leader, a disaster for linear losses, is excellent for squared losses. The curvature is what saves it. A single new observation moves the minimiser by $\frac1t$ only, and no opponent can make the leader jump back and forth.</p>
+<p>The exact formula also shows how far the bound is from ordinary data. If the $y_t$ are independent with variance $\sigma^2$, the expected regret is about $\sigma^2\sum_t\frac1t\approx8.4\,\sigma^2$ for $T=2520$. The worst case is $4B^2(1+\ln T)=35.3\,B^2$. If outcomes stay within $B=5\sigma$ that is $883\,\sigma^2$, a hundred times more. The factor is $4B^2/\sigma^2$: the bound pays for a possible error of $2B$ every day.</p>
+
+<h3>A half-life is a learning rate</h3>
+<p>Everybody who uses an exponential average has chosen a constant step of gradient descent. The table translates.</p>
+<table><thead><tr><th>half-life, days</th><th>5</th><th>10</th><th>21</th><th>63</th><th>126</th><th>252</th></tr></thead><tbody>
+<tr><td>weight on today, $2\eta$</td><td>0.129</td><td>0.067</td><td>0.032</td><td>0.011</td><td>0.0055</td><td>0.0027</td></tr>
+<tr><td>step $\eta$</td><td>0.065</td><td>0.033</td><td>0.016</td><td>0.0055</td><td>0.0027</td><td>0.0014</td></tr>
+</tbody></table>
+<p>Why would one choose a constant step at all, when the falling step $\frac1{2t}$ has a far smaller regret? Because that regret is measured against one fixed number. If the mean of the signal moves, the fixed number is a poor comparator.</p>
+<div class="thm"><p><strong>Theorem (dynamic regret).</strong> Let $u_1,\dots,u_T\in\mathcal K$ be any sequence, with path length $P=\sum_{t\ge2}|u_t-u_{t-1}|$. OGD with constant step $\eta$ satisfies</p>
+$$\sum_tf_t(x_t)-\sum_tf_t(u_t)\le\frac{D^2+2DP}{2\eta}+\frac{\eta G^2T}2.\tag{3}$$
+<p>The best step is $\eta=\sqrt{\frac{D^2+2DP}{G^2T}}$ and the bound is then $G\sqrt{T(D^2+2DP)}$.</p></div>
+<p><em>Proof.</em> Use (1) with $u=u_t$ and sum. The distance terms are</p>
+$$\sum_{t=1}^T\big(|x_t-u_t|^2-|x_{t+1}-u_t|^2\big)\le|x_1-u_1|^2+\sum_{t=2}^T\big(|x_t-u_t|^2-|x_t-u_{t-1}|^2\big).$$
+<p>A difference of squares is a product: $|x_t-u_t|^2-|x_t-u_{t-1}|^2=(u_{t-1}-u_t)\cdot(2x_t-u_t-u_{t-1})\le2D\,|u_t-u_{t-1}|$. So the sum is at most $D^2+2DP$. Add $\eta^2G^2T$ and divide by $2\eta$. Minimising over $\eta$ gives the rest. $\blacksquare$</p>
+<p>Hazan's Theorem 10.1 states the order $\sqrt{TP}$ only; the constant above is from this proof. For $P=0$ it is the static bound. The comparator may be anything, and (3) holds for all sequences at once. The step, however, has to be chosen for one $P$.</p>
+<div class="ex"><p><strong>The rule in days.</strong> For the squared loss on $[-B,B]$ insert $D=2B$, $G=4B$. The recommended weight on today is</p>
+$$2\eta=\sqrt{\frac{1+P/B}T},\qquad\text{with regret at most }8B^2\sqrt{T(1+P/B)}.\tag{4}$$
+<p>Ten years, $T=2520$. A target that does not move: weight $0.0199$, half-life 34 days. A target that travels ten times the half-range $B$ in total: weight $0.066$, half-life 10 days. Fifty times: 4.5 days.</p></div>
+<p>The statistical counterpart is the <a href="#/m/mt-spec/learn/4">Kalman filter of the local level model</a>. There the weight solves $\frac{K^2}{1-K}=q$, where $q$ is the variance of the level's daily step over the noise variance. Both say that a faster target justifies a shorter memory. The Kalman statement needs a model and gives the best weight for it. The bound needs nothing and gives a weight that is safe. The next section asks how good the safe weight is.</p>
+
+<h3>Simulation: does the best half-life follow $\sqrt{P/T}$?</h3>
+<p>For small $K$ the realised regret of an exponential average against the true mean $u_t$ can be computed by hand. With $y_t=u_t+\sigma\varepsilon_t$ and independent noise, the expected dynamic regret is $\sum_t\mathbb E(x_t-u_t)^2$. The noise contributes about $\frac K2\sigma^2$ a day. The lag contributes an amount that depends on <em>how</em> the target moves.</p>
+<div class="thm"><p><strong>Result (three kinds of movement; small $K$, long after the start).</strong></p>
+<ul>
+<li><strong>Steady drift</strong> of $s$ a day: the lag is $s/K$, its square costs $s^2/K^2$. The best weight is $K=(4s^2/\sigma^2)^{1/3}$, proportional to $(P/T)^{2/3}$.</li>
+<li><strong>Jumps</strong> of size $J$, $m$ of them, far apart: each costs $J^2\sum_k(1-K)^{2k}\approx\frac{J^2}{2K}$. The best weight is $K=\frac J\sigma\sqrt{\frac mT}$, proportional to $(P/T)^{1/2}$ for fixed $J$.</li>
+<li><strong>Random walk</strong> with daily step $s$: the lag costs $\frac{s^2}{2K}$ a day. The best weight is $K=s/\sigma$, proportional to $(P/T)^1$.</li>
+</ul></div>
+<p><em>Proof.</em> Minimise $\frac K2\sigma^2+\frac{s^2}{K^2}$, $\ \frac K2\sigma^2+\frac mT\frac{J^2}{2K}$ and $\frac K2\sigma^2+\frac{s^2}{2K}$ over $K$. The path length per day is $s$ for the drift, $\frac{mJ}T$ for the jumps and $s\sqrt{2/\pi}$ on average for the walk. $\blacksquare$</p>
+<p>So the square root of the bound is right for one kind of movement only. We checked this with 25,200 simulated days, noise $\sigma=1$ cut at five standard deviations and five sizes of movement per kind (30 paths each, seed 11). The means are kept inside $[-1,1]$: the drift turns round at the ends, the jumps go back and forth between $-\frac12$ and $\frac12$ at random dates, and the walk is reflected at $\pm1$. The fitted exponents are $0.63$ for a steady drift, $0.44$ for jumps and $0.89$ for a random walk. They are below $\frac23$, $\frac12$ and $1$. The reason is the confinement, which matters most at the fast end: two jumps that fall close together cancel, and a reflected walk or a drift that turns round comes back towards the average. Without it the exponents are as predicted. A walk that is not reflected gave $0.99$ and evenly spaced jumps $0.50$ in runs of the same size.</p>
+<!--fig mt-ol-2-scaling-->
+<p>For ten years of days (400 paths, all rules start at $0$; regret in units of $\sigma^2$):</p>
+<table><thead><tr><th>mean</th><th>$P$</th><th>best half-life</th><th>its regret</th><th>rule (4): half-life</th><th>regret</th><th>worst-case bound</th><th>running mean</th><th>step $\propto1/\sqrt t$</th></tr></thead><tbody>
+<tr><td>constant, at $0.5$</td><td>0</td><td>70 *</td><td>25 *</td><td>34</td><td>31</td><td>14,457</td><td>9</td><td>53</td></tr>
+<tr><td>drift 0.002 a day</td><td>5</td><td>26</td><td>53</td><td>25</td><td>53</td><td>19,607</td><td>820</td><td>65</td></tr>
+<tr><td>drift 0.016 a day</td><td>40</td><td>7.6</td><td>186</td><td>12</td><td>225</td><td>40,089</td><td>850</td><td>399</td></tr>
+<tr><td>1 jump</td><td>1</td><td>32</td><td>56</td><td>32</td><td>56</td><td>15,616</td><td>450</td><td>70</td></tr>
+<tr><td>8 jumps</td><td>8</td><td>14</td><td>142</td><td>22</td><td>156</td><td>22,084</td><td>566</td><td>168</td></tr>
+<tr><td>64 jumps</td><td>64</td><td>6.9</td><td>365</td><td>9.8</td><td>377</td><td>49,382</td><td>630</td><td>450</td></tr>
+<tr><td>random walk, 0.01 a day</td><td>20</td><td>47</td><td>38</td><td>16</td><td>61</td><td>30,121</td><td>92</td><td>58</td></tr>
+<tr><td>random walk, 0.04 a day</td><td>79</td><td>19</td><td>99</td><td>8.9</td><td>125</td><td>54,522</td><td>601</td><td>110</td></tr>
+</tbody></table>
+<p>* A constant step has to forget its start at $0$; without that a longer half-life would be better still.</p>
+<!--fig mt-ol-2-halflife-->
+<p>Four things to read off.</p>
+<ul>
+<li>The worst-case bound lies above the realised regret of its own step by a factor of 130 to 500. As a number it is useless here, as in the previous lesson.</li>
+<li>The <em>step</em> that the bound recommends is not useless. Its realised regret is within about 25% of the best in all rows with a drift or jumps, although it knows nothing about the kind of movement.</li>
+<li>For the random walk it is too fast, by up to 60% in regret. Path length adds up every small wiggle, also those that cancel, and a random walk is all wiggles. The Kalman weight uses the variance of the steps, and the variance is what matters there.</li>
+<li>The curve is flat around its minimum. A half-life wrong by a factor of two costs little (the exact cost for the random walk is in the <a href="#/m/mt-spec/learn/4">lesson on the local level model</a>). The running mean is the best rule for a constant target and the worst for any other.</li>
+</ul>
+<p>In practice $P$ is unknown, and it must be measured in units of $\sigma$ with care. The path of the <em>true</em> mean is not visible. The path of an estimate is much longer, since it contains the noise. The useful form of the rule is a question: how many moves of one $\sigma$ do I expect in the sample? For the mean of a daily return, moves are a few hundredths of $\sigma$, and (4) with $B=5\sigma$ would treat it as constant.</p>
+
+<h3>A regression that is refitted every day (O §7.11)</h3>
+<p>The most common online algorithm in research is the expanding-window ridge regression. Each day it is refitted on all past days and used for one forecast. A small change of it has a regret bound for every sequence. The <strong>Vovk–Azoury–Warmuth</strong> forecaster (VAW) puts today's predictors into the matrix as well: with $A_t=\lambda I+\sum_{s\le t}z_sz_s^T$,</p>
+$$\hat y_t=z_t^TA_t^{-1}\sum_{s\lt t}y_sz_s=\frac{z_t^T\hat\beta_{t-1}}{1+z_t^TA_{t-1}^{-1}z_t},\tag{5}$$
+<p>where $\hat\beta_{t-1}$ is the ridge coefficient from days before $t$. The second form follows from the Sherman–Morrison formula. VAW is the ridge forecast, shrunk by the leverage of today's predictors.</p>
+<div class="thm"><p><strong>Theorem (O Theorem 7.44, statement, for the loss without $\frac12$).</strong> Let $|y_t|\le Y$ and $|z_t|\le R$. For every coefficient vector $u$ and every sequence,</p>
+$$\sum_t(\hat y_t-y_t)^2-\sum_t(z_t^Tu-y_t)^2\le\lambda|u|^2+dY^2\ln\Big(1+\frac{R^2T}{\lambda d}\Big).$$</div>
+<p><em>Idea.</em> The sum of squares is a quadratic form in $u$ whose curvature grows with every $z_tz_t^T$. The part of the loss that is not absorbed by it is $\sum_ty_t^2\,z_t^TA_t^{-1}z_t$, and this sum is at most $Y^2\ln\frac{\det A_T}{\det(\lambda I)}$. Boundedness of $y$ enters there. The size of $z$ enters only inside the logarithm. The comparator pays $\lambda|u|^2$, and so a useful $u$ must not be large. The proof for one predictor is a problem of this module.</p>
+<div class="ex"><p><strong>The price.</strong> $d=10$ predictors, $T=2520$ days, $\lambda=R^2$. The second term, a worst-case number, is $10\ln(1+252)=55.3$ times $Y^2$. With daily returns inside $Y=5\sigma$ it is $1{,}383\,\sigma^2$. A regression that explains $R^2=0.0009$ of the variance gains $0.0009\,\sigma^2$ a day, or $2.3\,\sigma^2$ in ten years. The guarantee would be repaid after $1.5$ million days. The fault lies again with $Y^2$. For independent outcomes the expected cost has $\sigma^2$ in place of $Y^2$, that is 25 times less. This is the ordinary cost of estimating $d$ coefficients from a growing sample, about $d\sigma^2/t$ on day $t$. It is still 24 times the gain.</p></div>
+<p>So the bound does not promise that ten weak predictors can be combined online, and the statistical estimate does not either. What helps is fewer coefficients, a larger $\lambda$, or many stocks a day in place of one. The next lesson does the same accounting for a finite list of forecasts, where $d$ is replaced by $\ln N$.</p>
+
+<h3>Code</h3>
+<pre><code>import numpy as np
+from scipy.signal import lfilter
+
+rng = np.random.default_rng(11)
+T, M = 2520, 200
+half = np.exp(np.linspace(np.log(2), np.log(250), 34))      # half-lives tried, in days
+
+def regret(u, w):
+    """Mean over paths of sum (x_t - u_t)^2, the expected dynamic regret of an EWMA with weight w on today."""
+    y = u + np.clip(rng.standard_normal(u.shape), -5, 5)
+    x = np.c_[np.zeros(len(u)), lfilter([w], [1, w - 1], y, axis=1)[:, :-1]]   # x_t uses y up to t - 1
+    return ((x - u) ** 2).sum(1).mean()
+
+for m in (1, 8, 64):                                        # m jumps between -1/2 and +1/2
+    f = np.zeros((M, T))
+    for row in f:
+        row[rng.choice(np.arange(1, T), m, replace=False)] = 1
+    u = (np.cumsum(f, 1) + rng.integers(2, size=(M, 1))) % 2 - 0.5
+    R = [regret(u, 1 - 0.5 ** (1 / h)) for h in half]
+    B, P = 6.0, m * 1.0                                     # range of the data, path length
+    w = np.sqrt((1 + P / B) / T)                            # step that is best for the bound
+    print(m, "best half-life", round(half[int(np.argmin(R))], 1), "regret", round(min(R)),
+          "| rule", round(np.log(0.5) / np.log(1 - w), 1), "regret", round(regret(u, w)),
+          "bound", round(8 * B ** 2 * np.sqrt(T * (1 + P / B))))
+# 1 best half-life 32.2 regret 56 | rule 31.9 regret 56 bound 15616
+# 8 best half-life 13.4 regret 140 | rule 22.4 regret 154 bound 22084
+# 64 best half-life 6.4 regret 366 | rule 9.8 regret 379 bound 49382
+</code></pre>
+<p>Forecasts are causal: $x_t$ uses data up to $t-1$. The best half-life is found in hindsight and with the true mean, which no trader has. The code uses 200 paths and the table above 400, so the numbers differ in the last digits.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>One inequality, distance before minus distance after, gives every bound of the lesson.</li>
+<li>General convex losses: $DG\sqrt T$ for the tuned constant step, $\frac32DG\sqrt T$ for $\eta_t=\frac D{G\sqrt t}$. Strongly convex losses: $\frac{G^2}{2\mu}(1+\ln T)$ with $\eta_t=\frac1{\mu t}$.</li>
+<li>For the squared loss, the step $\frac1{2t}$ is the running mean, and a constant step is an exponential average with weight $2\eta$. A half-life is a learning rate.</li>
+<li>Against a moving target of path length $P$ the bound is $G\sqrt{T(D^2+2DP)}$. It recommends the weight $\sqrt{(1+P/B)/T}$.</li>
+<li>The best weight grows like $(P/T)^{1/2}$ for jumps, $(P/T)^{2/3}$ for a steady drift and $P/T$ for a random walk. The bound's number is hundreds of times too large, but its step is usable except when the target only wiggles.</li>
+<li>Expanding-window ridge, slightly shrunk, has regret $\lambda|u|^2+dY^2\ln(1+\frac{R^2T}{\lambda d})$. For ten weak daily predictors this is far more than they can earn.</li>
+</ul>
