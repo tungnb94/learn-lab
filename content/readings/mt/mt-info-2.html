@@ -1,0 +1,159 @@
+<p>This lesson covers Cover &amp; Thomas, <em>Elements of Information Theory</em>, 2nd edition (CT), §8.5; Paninski (2003), <a href="https://sites.stat.columbia.edu/liam/research/pubs/info_est-nc.pdf"><em>Estimation of entropy and mutual information</em></a>, §3–4; Kraskov, Stögbauer and Grassberger (KSG), <a href="https://arxiv.org/abs/cond-mat/0305641"><em>Estimating mutual information</em></a>, §I–III; and the metric in López de Prado, <em>Machine Learning for Asset Managers</em>, chapter "Distance Metrics". The simulations, the power comparison and the market example are our own.</p>
+<p><strong>Notation.</strong> Information is in nats. $\rho$ is the correlation of a standardised signal $X$ and the next return $Y$ (the IC). $n$ is the number of independent pairs. A table has $r$ rows and $c$ columns. $\varphi$ is the standard normal density.</p>
+
+<h3>From correlation to information (CT §8.5)</h3>
+<div class="thm"><p><strong>Theorem (Gaussian pair).</strong> If $(X,Y)$ is jointly normal with correlation $\rho$, then</p>
+$$I(X;Y)=-\tfrac12\log(1-\rho^2)=\tfrac12\rho^2+\tfrac14\rho^4+\dots\tag{1}$$</div>
+<p><em>Proof.</em> Information does not depend on units, so take means $0$ and variances $1$. Given $X=x$, $Y$ is normal with variance $1-\rho^2$ for every $x$. So $I=h(Y)-h(Y\mid X)=\frac12\log(2\pi e)-\frac12\log\big(2\pi e(1-\rho^2)\big)$. $\blacksquare$</p>
+<div class="ex"><p><strong>By hand.</strong> An IC of $0.03$ gives $\frac12\cdot0.0009=0.00045$ nats, or $0.00065$ bits, per bet. An IC of $0.10$ gives $0.0050$. Halving the IC divides the information by four.</p></div>
+<p>What if the pair is not jointly normal? Two one-line bounds, one for each direction, tell how far (1) can be trusted.</p>
+<div class="thm"><p><strong>Theorem (what correlation guarantees, and what a shape can carry).</strong></p>
+<ul>
+<li>(a) If $X$ is <em>normal</em> and $(X,Y)$ has correlation $\rho$, then $I(X;Y)\ge-\frac12\log(1-\rho^2)$, whatever the law of $Y$.</li>
+<li>(b) Let $Y=\rho\,g(X)+\sqrt{1-\rho^2}\,\varepsilon$ with $\mathbb Eg(X)=0$, $\mathbb Eg(X)^2=1$ and $\varepsilon\sim N(0,1)$ independent of $X$. Then $I(X;Y)\le-\frac12\log(1-\rho^2)$, whatever the shape $g$ and the law of $X$.</li>
+</ul></div>
+<p><em>Proof.</em> Take variances $1$ and means $0$. (a) $h(X\mid Y)=h(X-\rho Y\mid Y)\le h(X-\rho Y)\le\frac12\log\big(2\pi e(1-\rho^2)\big)$: a shift by a known amount does not change entropy, conditioning does not increase it, and the normal law has the largest entropy for the variance $\mathbb E(X-\rho Y)^2=1-\rho^2$. Since $X$ is normal, $h(X)=\frac12\log(2\pi e)$, and $I=h(X)-h(X\mid Y)$. (b) $h(Y\mid X)=\frac12\log(2\pi e(1-\rho^2))$ exactly, and $h(Y)\le\frac12\log(2\pi e)$ because $Y$ has variance $1$. $\blacksquare$</p>
+<ul>
+<li>In (a) normality of $X$ is needed. Two fair signs that agree with probability $0.55$ have correlation $0.1$ and $I=0.00501$, less than $0.00503$. For a signal turned into normal scores (a) applies.</li>
+<li>For small $\rho$ the bound in (b) is nearly attained for ordinary shapes, so <em>every shape with the same explained variance carries about the same information</em> $\rho^2/2$. For $g(x)=(x^2-1)/\sqrt2$, numerical integration gives $I=0.000450$ at $\rho=0.03$, the same as for a line to six decimals. This will be used to compare tests fairly.</li>
+</ul>
+
+<h3>What binning does to the signal</h3>
+<p>To estimate $I$ from data the usual first step is to cut both variables into bins. The data-processing inequality says that this loses information. For weak signals the loss is explicit.</p>
+<div class="thm"><p><strong>Result (information left after binning, first order in $\rho^2$).</strong> For a normal pair with small $\rho$, cut $X$ into bins with probabilities $p_i$ and bin means $m_i=\mathbb E[X\mid X\in\text{bin }i]$, and $Y$ likewise. The binned pair has information about $\frac{\rho^2}2\kappa_X\kappa_Y$, where $\kappa=\sum_ip_im_i^2$ is the share of the variance that lies between bins.</p></div>
+<p><em>Proof.</em> The joint density expands as $\varphi(x)\varphi(y)(1+\rho xy+O(\rho^2))$. Integrating over a cell, $p_{ij}=p_ip_j'(1+\delta_{ij})$ with $\delta_{ij}=\rho m_im_j'+O(\rho^2)$. The margins are exact, so $\sum_{ij}p_ip_j'\delta_{ij}=0$. With $(1+\delta)\log(1+\delta)=\delta+\frac12\delta^2+O(\delta^3)$ we get $I=\frac12\sum_{ij}p_ip_j'\delta_{ij}^2+O(\rho^3)=\frac{\rho^2}2\sum_ip_im_i^2\sum_jp_j'm_j'^2+O(\rho^3)$. $\blacksquare$</p>
+<p>For two equal bins $m=\pm\sqrt{2/\pi}$ and $\kappa=2/\pi$, so the signs keep $4/\pi^2=40.5\%$. For quintiles $\kappa=0.897$, and quintile against quintile keeps $80.4\%$. With $\rho=0.03$ the quintile table carries $0.000362$ nats.</p>
+
+<h3>The plug-in estimate and its bias (Paninski §3–4)</h3>
+<p>Count the $n$ pairs in an $r\times c$ table and insert the observed frequencies $\hat p_{ij}$ into the definition: $\hat I=\sum_{ij}\hat p_{ij}\log\frac{\hat p_{ij}}{\hat p_{i\cdot}\hat p_{\cdot j}}$. As $\hat I$ is a relative entropy, it is never negative, and it is zero only if the table is exactly proportional. Pure noise therefore gives a positive number. How large?</p>
+<div class="thm"><p><strong>Theorem (null law and bias; stated with the main step).</strong> Let the table be fixed, $n\to\infty$.</p>
+<ul>
+<li>If the variables are independent and all $rc$ cells have positive probability, $2n\hat I$ converges in law to $\chi^2$ with $(r-1)(c-1)$ degrees of freedom. So $\hat I$ has mean about $\frac{(r-1)(c-1)}{2n}$ and standard deviation about $\frac{\sqrt{2(r-1)(c-1)}}{2n}$.</li>
+<li>In general $\mathbb E\hat I-I=\frac{K-r-c+1}{2n}+o\big(\frac1n\big)$, where $K$ is the number of cells with positive probability.</li>
+</ul></div>
+<p><strong>Main step.</strong> For the entropy of a single law $p$ on $K$ points, adding and subtracting $\log p$ gives an identity: $\hat H=-\sum_i\hat p_i\log p_i-\mathrm{KL}(\hat p\,\|\,p)$. The first term has mean $H$, so $\mathbb E\hat H-H=-\mathbb E\,\mathrm{KL}(\hat p\,\|\,p)\le0$. The estimate of an entropy is too low for every $n$. Expanding $\log$ to second order, $\mathrm{KL}(\hat p\,\|\,p)\approx\frac12\sum_i\frac{(\hat p_i-p_i)^2}{p_i}$, whose mean is $\frac12\sum_i\frac{p_i(1-p_i)}{np_i}=\frac{K-1}{2n}$. Apply this to $\hat I=\hat H_X+\hat H_Y-\hat H_{XY}$: the bias is $\frac{-(r-1)-(c-1)+(K-1)}{2n}$. The same expansion turns $2n\hat I$ under independence into Pearson's chi-square statistic. ($2n\hat I$ is the likelihood-ratio statistic of independence, known as the G-test.)</p>
+<p><strong>What fails without the assumptions.</strong></p>
+<ul>
+<li><em>Many points in every cell.</em> The expansion needs $\hat p_i/p_i$ close to one. In simulations of a $5\times5$ table under independence, the mean is $0.00806$ at $n=1000$, against $0.008$ by the formula, and $0.0875$ at $n=100$, against $0.080$. With several features the number of cells explodes and the formula is useless.</li>
+<li><em>All cells possible.</em> The bias of $\hat I$ is not always upward. If $X=Y$ on five values, $K=5$ and the bias is $-\frac4{2n}$. Simulated at $n=1000$: $-0.0020$. (Paninski makes this point; his displayed count of terms has a sign slip in the last constant.)</li>
+<li><em>Independent observations.</em> With autocorrelated $X$ <em>and</em> $Y$, as with overlapping returns against a slow signal, the null law is wider than $\chi^2$.</li>
+</ul>
+<div class="ex"><p><strong>By hand: quintile bins and an IC of $0.03$.</strong> $(5-1)(5-1)=16$, so noise alone gives $\frac{16}{2n}=\frac8n$. The signal in the table is $0.000362$. Noise and signal have equal size at $n=8/0.000362\approx22{,}000$ pairs. At $n=5000$ the noise contributes $0.0016$ with standard deviation $\frac{\sqrt{32}}{10000}=0.00057$, and the signal adds $0.0004$. A reported "mutual information of $0.002$ nats" at this sample size is what an average useless signal produces, plus two thirds of a standard deviation.</p>
+<p>The correlation on the same data has expected $t$-statistic $0.03\sqrt{5000}=2.1$.</p></div>
+<div class="ex"><p><strong>By hand: the two-by-two case.</strong> The signal table of the previous lesson has $I=0.01288$ and correlation $0.160$. Suppose these are observed frequencies from $n=250$ days. The table has one degree of freedom. The noise mean is $\frac1{500}=0.002$, a sixth of the estimate. The G-statistic is $2n\hat I=500\cdot0.01288=6.44$, and $\chi^2_1$ exceeds it with probability $0.011$. The usual chi-square statistic is $n\hat\rho^2=250\cdot0.02564=6.41$, with p-value $0.011$ as well. With two bins for each variable, mutual information and the squared correlation of the indicators are the same test to first order (the two statistics differ by terms of third order in the deviations from independence). The two part company only when there are more bins, that is, more shapes to be tested at once.</p></div>
+<!--fig mt-info-2-null-->
+
+<h3>Removing the bias does not restore the power</h3>
+<p>One can subtract $\frac{(r-1)(c-1)}{2n}$ (the Miller-Madow correction) or the mean of $\hat I$ over random permutations of $Y$. The estimate is then centred. But detection depends on signal against <em>spread</em>, and subtraction leaves the spread unchanged. A <strong>permutation test</strong> gives an honest level: compare $\hat I$ with its values $\hat I_1,\dots,\hat I_B$ on permuted data and report $\frac{1+\#\{b:\hat I_b\ge\hat I\}}{B+1}$. A <a href="#/m/mt-dist/learn/0">later module</a> proves that this is valid for every $n$ if the pairs are exchangeable under the null. It repairs the size of the test, not its power.</p>
+<p>Under a weak dependence $2n\hat I$ is close to a non-central $\chi^2_{16}$ with non-centrality $2nI_{\text{bin}}$, while the squared rank-correlation statistic is close to a non-central $\chi^2_1$ with a similar non-centrality: $0.80\,n\rho^2$ for the quintile table and $0.91\,n\rho^2$ for the rank correlation of a normal pair (its rank correlation is about $\frac3\pi\rho$). The evidence is nearly the same. Spread over $16$ degrees of freedom it must beat the noise of $16$ squared normals instead of one.</p>
+<div class="ex"><p><strong>Lab: three tests, two shapes of equal information.</strong> $I=0.00045$ in both cases: a line, $Y=0.03X+\dots$, and a parabola, $Y=0.03\,\frac{X^2-1}{\sqrt2}+\dots$. All tests at the $5\%$ level with a null distribution simulated under independence, which for ranked data is the same as the permutation null. Power, that is the share of samples in which the dependence is found:</p>
+<table><thead><tr><th>$n$</th><th>shape</th><th>rank correlation of $X,Y$</th><th>binned $5\times5$</th><th>KSG, $k=3$</th><th>KSG, $k=200$</th><th>rank correlation of $X^2,Y$</th></tr></thead><tbody>
+<tr><td>1,000</td><td>line</td><td>0.17</td><td>0.05</td><td>0.04</td><td>0.08</td><td>0.06</td></tr>
+<tr><td>1,000</td><td>parabola</td><td>0.04</td><td>0.06</td><td>0.05</td><td>0.06</td><td>0.10</td></tr>
+<tr><td>5,000</td><td>line</td><td>0.55</td><td>0.21</td><td>0.06</td><td>0.17</td><td>0.05</td></tr>
+<tr><td>5,000</td><td>parabola</td><td>0.08</td><td>0.12</td><td>0.06</td><td>0.10</td><td>0.41</td></tr>
+<tr><td>20,000</td><td>line</td><td>0.98</td><td>0.58</td><td>0.05</td><td>0.15</td><td>0.07</td></tr>
+<tr><td>20,000</td><td>parabola</td><td>0.04</td><td>0.31</td><td>0.08</td><td>0.15</td><td>0.91</td></tr>
+</tbody></table>
+<p>Simulation of 1,000, 300 and 300 samples per row and as many for the null (seed 0 upwards), so the entries for the larger $n$ have a standard error of up to $0.03$, more when the simulated critical value is included. For the line the chi-square approximation gives a power of $0.53$ for the rank test and $0.16$ for the binned one at $n=5000$, and $0.98$ and $0.64$ at $n=20{,}000$. By the same formulas $80\%$ power needs $9{,}600$ pairs with the rank correlation and $26{,}600$ with the table.</p></div>
+<!--fig mt-info-2-power-->
+<p>Read the table by columns. The rank correlation is best if the shape is monotone and blind if it is symmetric. The information estimates see both shapes, and pay for this generality. The last column is the lesson: if you can <em>name</em> the shape, one degree of freedom is enough. Mutual information is the tool for dependence whose shape you cannot name, and only with a lot of data or a strong effect.</p>
+<p>A complete test in a few lines:</p>
+<pre><code class="language-python">import numpy as np
+
+def bins(v, k): return v.argsort().argsort() * k // len(v)
+
+def mi(a, b):                            # plug-in estimate from integer labels, nats
+    c = np.zeros((a.max() + 1, b.max() + 1)); np.add.at(c, (a, b), 1); c /= c.sum()
+    p = np.outer(c.sum(1), c.sum(0)); m = c &gt; 0
+    return (c[m] * np.log(c[m] / p[m])).sum()
+
+def perm_p(stat, x, y, B, rng):          # valid if the pairs are i.i.d.
+    s = stat(x, y)
+    null = np.array([stat(x[rng.permutation(len(x))], y) for _ in range(B)])
+    return s, null.mean(), (1 + (null &gt;= s).sum()) / (B + 1)
+
+rng = np.random.default_rng(7); n, ic = 20_000, 0.03
+x = rng.standard_normal(n); y = ic * x + (1 - ic**2)**.5 * rng.standard_normal(n)
+print(perm_p(mi, bins(x, 5), bins(y, 5), 999, rng))
+# estimate 0.000998, mean under permutation 0.000403, p-value 0.002; the truth is 0.000450
+</code></pre>
+<p>In this lucky sample the test succeeds, and the raw estimate is more than twice the truth. After subtraction of the permutation mean it is $0.000595$.</p>
+
+<h3>Nearest neighbours: the KSG estimator</h3>
+<p>Bins are too wide where data are dense and too narrow where they are sparse. KSG let the data choose the scale. For each point $i$ take the distance $\epsilon_i$ to its $k$-th neighbour in the plane, in the maximum norm. Count the points $n_x(i)$ whose $x$-distance to point $i$ is less than $\epsilon_i$, and $n_y(i)$ likewise. With the digamma function $\psi$ ($\psi(m)\approx\log m$),</p>
+$$\hat I_{\mathrm{KSG}}=\psi(k)+\psi(n)-\frac1n\sum_{i=1}^n\big[\psi(n_x(i)+1)+\psi(n_y(i)+1)\big].\tag{2}$$
+<p>(S) <strong>Idea.</strong> A local density is about $k/(n\,\epsilon^2)$ up to constants, and the margins are about $n_x/(n\epsilon)$ and $n_y/(n\epsilon)$. The ratio in the logarithm of the information is $kn/(n_xn_y)$, and (2) averages its logarithm. Entropy estimates from neighbour distances have an error that depends on the local scale. Using the <em>same</em> $\epsilon_i$ for the pair and for both margins makes these errors cancel to a large extent.</p>
+<ul>
+<li>KSG report that in their numerical tests the estimate has mean zero for independent variables, for all laws tried. They state this as a conjecture and give no proof. Our simulations agree: at $n=5000$ the null mean is within two standard errors of zero.</li>
+<li>For dependent variables the error is governed by $k/n$, and is large if the density varies strongly within a neighbourhood.</li>
+<li>No bias does not mean precision. At $n=5000$ the null standard deviation is $0.011$ for $k=3$ and $0.0013$ for $k=200$, against a signal of $0.00045$. The usual advice, $k$ between $2$ and $4$, is for estimating strong dependence. KSG make an exception for tests of independence, where a large $k$ is better.</li>
+<li>The strict inequality in the count matters on a computer. If the point that defines $\epsilon_i$ is counted itself because of rounding in $x_i\pm\epsilon_i$, the estimate is biased downward. In our first version this gave $-0.0033$ at $n=200$, $k=40$, which is $28$ standard errors from zero. Shrinking $\epsilon_i$ by a relative $10^{-10}$ removed it.</li>
+<li>Ties break the counting too. Tick-size prices, volumes and rounded returns need a little random noise first, as the authors say.</li>
+</ul>
+
+<h3>A model is also an estimator</h3>
+<p>The identity for log-loss from the previous lesson gives a third route.</p>
+<div class="thm"><p><strong>Result (information from a forecast).</strong> Let $q(y\mid x)$ be any conditional law fitted on <em>other</em> data and $p(y)$ the true marginal law. Then, on new data,</p>
+$$\mathbb E\log\frac{q(Y\mid X)}{p(Y)}=I(X;Y)-\mathbb E_X\,\mathrm{KL}\big(p(\cdot\mid X)\,\|\,q(\cdot\mid X)\big)\le I(X;Y).\tag{3}$$</div>
+<p><em>Proof.</em> $\log\frac{q(y\mid x)}{p(y)}=\log\frac{p(y\mid x)}{p(y)}-\log\frac{p(y\mid x)}{q(y\mid x)}$. Take expectations. $\blacksquare$</p>
+<p>The average improvement in out-of-sample log-loss over the base rate therefore estimates a <em>lower</em> bound, for features of any dimension. If the base rate is itself estimated by $q_0$, the average improvement gains $\mathrm{KL}(p_Y\,\|\,q_0)$, so use the same training data and a simple $q_0$, and keep that term small. Its standard error is that of an average (adjusted for dependence). There is a limit to all such claims: McAllester and Stratos (<a href="https://arxiv.org/abs/1811.04251">Formal limitations on the measurement of mutual information</a>) show that no method can give a high-confidence lower bound above order $\log n$ without assumptions on the law. For weak signals that ceiling is far away; for claims of a very large information it binds.</p>
+
+<h3>A distance between groupings: variation of information</h3>
+<p>Clusterings of stocks, or features, are partitions without a natural order of the labels. Entropy gives a distance between them.</p>
+<div class="thm"><p><strong>Theorem (variation of information).</strong> For variables with finitely many values let $\mathrm{VI}(X,Y)=H(X\mid Y)+H(Y\mid X)=H(X,Y)-I(X;Y)$. This is a metric if variables that are one-to-one functions of each other are identified.</p></div>
+<p><em>Proof.</em> Symmetry and $\mathrm{VI}\ge0$ are clear. $\mathrm{VI}=0$ means that both conditional entropies vanish, so given either variable the other is constant: each is a function of the other. For the triangle inequality,</p>
+$$H(X\mid Z)\le H(X,Y\mid Z)=H(Y\mid Z)+H(X\mid Y,Z)\le H(Y\mid Z)+H(X\mid Y).$$
+<p>The steps are: a joint entropy is at least that of a part, the chain rule, and conditioning does not increase entropy. Exchange $X$ and $Z$ and add. $\blacksquare$</p>
+<p>(S) The normalised version $\mathrm{VI}/H(X,Y)=1-I/H(X,Y)$ lies in $[0,1]$ and is again a metric (Kraskov, Stögbauer, Andrzejak and Grassberger, <a href="https://arxiv.org/abs/q-bio/0311039">Hierarchical clustering based on mutual information</a>, with a short proof). Mutual information itself is not a distance.</p>
+<div class="ex"><p><strong>For continuous variables the number is mostly the binning.</strong> Take a normal pair with $\rho=0.5$ and $b$ equally likely bins for each variable. Then $H(X)=H(Y)=\log b$, and $\mathrm{VI}/H(X,Y)=1-\frac I{2\log b-I}$.</p>
+<table><thead><tr><th>$b$</th><th>$I$ of the table</th><th>VI</th><th>normalised VI</th></tr></thead><tbody>
+<tr><td>5</td><td>0.114</td><td>2.99</td><td>0.963</td></tr>
+<tr><td>10</td><td>0.131</td><td>4.34</td><td>0.971</td></tr>
+<tr><td>20</td><td>0.139</td><td>5.71</td><td>0.976</td></tr>
+</tbody></table>
+<p>$I$ converges to $0.144$, while $\log b$ grows without limit. As $b\to\infty$ the normalised distance tends to $1$ for every pair with finite information. Two studies with different numbers of bins cannot be compared, and a correlation of $0.5$ looks like near-independence. Use VI for partitions. For returns use a correlation distance, or $I$ itself.</p></div>
+
+<h3>Information about what? The market and its own past</h3>
+<p>A significant mutual information is not yet a trading signal. Let $X$ be the quintile of today's US market excess return and $Y$ the return of the next day, coded by its sign $S$ and by the tercile $A$ of its absolute size within that sign. The chain rule of the previous lesson splits the information exactly, also for plug-in estimates:</p>
+$$I\big(X;(S,A)\big)=I(X;S)+I(X;A\mid S).\tag{4}$$
+<div class="ex"><p><strong>Result.</strong> Kenneth French's daily factors, 2 January 1990 to 31 December 2025, $9{,}066$ pairs (file downloaded 31 December 2026). A description of the full sample, with breakpoints taken from the same sample. Permutation null with 500 draws.</p>
+<table><thead><tr><th></th><th>estimate</th><th>null mean</th><th>null 95% point</th><th>p-value</th></tr></thead><tbody>
+<tr><td>total, $I(X;(S,A))$</td><td>0.01324</td><td>0.00113</td><td>0.00176</td><td>0.002</td></tr>
+<tr><td>direction, $I(X;S)$</td><td>0.00010</td><td>0.00023</td><td>0.00052</td><td>0.76</td></tr>
+<tr><td>size given direction, $I(X;A\mid S)$</td><td>0.01314</td><td colspan="3">by difference</td></tr>
+</tbody></table>
+<p>The total is highly significant and equals the information of an IC of $0.16$. More than $99\%$ of it is about the size of the next move. The estimate for the direction is below its own noise mean. If returns are first divided by a trailing volatility known the day before (exponential weights, half-life 20 days), the total falls to $0.0072$; the share about direction stays below $1\%$.</p>
+<p>The same split for the other daily factors in that library gives a direction share of $4\%$ for size (SMB, p-value $0.47$), $7\%$ for value (HML, $0.002$) and $19\%$ for momentum (MOM, $0.002$). For momentum the direction carries $0.0079$ nats, close to $\frac12\cdot0.127^2=0.0081$ from the rank correlation of successive days. This describes long-short portfolios measured at closing prices, before costs. It is not evidence that the persistence can be traded.</p></div>
+<p>The permutation destroys the order in time. Its null hypothesis is "the next return is independent of today's", and volatility clustering alone violates it. So the rejection is correct, and it does not say what a hasty reader hopes. Split the information before you interpret it.</p>
+<p>On the same data the ordinary correlation of the two returns is $-0.059$, but their rank correlation is $-0.006$; without the $20$ days with the largest products the correlation is $-0.018$. A few violent weeks produce it. Ranks and bins are robust against that, which is a good reason to look at them next to the correlation.</p>
+
+<h3>Dependent observations</h3>
+<p>All statements above count $n$ <em>independent</em> pairs. A panel of $500$ stocks over $1{,}000$ days has half a million rows and far fewer independent pairs, because returns on one day share common factors and slow signals repeat themselves. Three habits keep the count honest.</p>
+<ul>
+<li>Work with quantities neutral to the market and to industries, and compute one statistic per date. The time series of daily or monthly rank ICs then supplies the standard error, as for any IC.</li>
+<li>Permute in a way that keeps the dependence. Permuting signals <em>within a date</em> tests cross-sectional selection. Shifting the signal series as a block tests timing, and is valid only approximately, for long samples and weak dependence.</li>
+<li>Never convert a row count into a p-value through $\chi^2_{(r-1)(c-1)}$ on pooled panel data. With a common shock the null distribution can be many times wider than the formula says.</li>
+</ul>
+
+<h3>When mutual information is the wrong tool</h3>
+<ul>
+<li><strong>Weak, nearly monotone signals.</strong> This is most of equity research. The rank IC is several times cheaper in data.</li>
+<li><strong>Ranking many features one by one.</strong> Each score ignores redundancy and synergy. The expected maximum of many noisy positive numbers is large, as in every <a href="#/m/fml-backtest-overfitting/learn/1">selection problem</a>. For features used together, the <a href="#/m/fml-feature-importance/learn/0">importance measures based on a fitted model</a> ask a better question.</li>
+<li><strong>Anything about sign or money.</strong> Information has no sign and no size. A crash indicator and a rally indicator score the same.</li>
+<li><strong>Comparing across studies.</strong> The number depends on bins, $k$, sample size and correction. Always report the null mean and the null standard deviation next to it.</li>
+</ul>
+<p>It is the right tool for screening a small number of variables for dependence of unknown shape on long samples, for finding out whether a residual still depends on anything, for comparing partitions, and as the theoretical bound of the next lesson.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Normal pair: $I=-\frac12\log(1-\rho^2)\approx\rho^2/2$. An IC of $0.03$ is $0.00045$ nats per bet. This is a lower bound when only the signal is normal.</li>
+<li>For a given explained variance and normal noise, every shape carries at most this much, and for weak effects about this much.</li>
+<li>Binning keeps the share $\kappa_X\kappa_Y$: $40\%$ for signs, $80\%$ for quintiles.</li>
+<li>Plug-in estimates of independent variables have mean $\frac{(r-1)(c-1)}{2n}$ and $2n\hat I\approx\chi^2_{(r-1)(c-1)}$. With quintiles, bias and signal at IC $0.03$ are equal at $n\approx22{,}000$.</li>
+<li>A permutation null gives a valid level for i.i.d. pairs, not power: $80\%$ power needs $2.8$ times as many pairs with a $5\times5$ table as with the rank correlation.</li>
+<li>KSG is nearly unbiased under independence, by numerical evidence and not by proof, and very noisy for small $k$.</li>
+<li>Out-of-sample log-loss improvement over the base rate estimates a lower bound on $I$.</li>
+<li>VI is a metric on partitions. For continuous data it depends on the number of bins.</li>
+<li>For the daily US market, nearly all information in today's return about tomorrow's concerns the size of the move.</li>
+</ul>

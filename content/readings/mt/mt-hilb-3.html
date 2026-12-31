@@ -1,0 +1,166 @@
+<p>This lesson covers positive definite kernels, the function spaces they define, the representer theorem and kernel ridge regression. Sources: Gretton, <a href="https://www.gatsby.ucl.ac.uk/~gretton/coursefiles/lecture4_introToRKHS.pdf"><em>Introduction to RKHS, and some simple kernel algorithms</em></a>, sections 3, 4 and 7; Shalev-Shwartz &amp; Ben-David, <em>Understanding Machine Learning</em>, §16.2 and §16.3; Bach, <a href="https://www.di.ens.fr/~fbach/ltfp_book.pdf"><em>Learning Theory from First Principles</em></a>, §7.1–7.3. The hand calculations, the proof of the kernel ridge formula and the data example are our own.</p>
+<p><strong>Notation.</strong> $\mathcal X$ is any set of inputs (feature vectors, dates, documents). $k(x,y)$ is a kernel, $K$ the matrix with entries $k(x_i,x_j)$ for data $x_1,\dots,x_n$, and $H$ a Hilbert space of functions on $\mathcal X$ with norm $\|f\|$. The ridge penalty $\lambda$ multiplies $\|f\|^2$ next to a <em>sum</em> of squares.</p>
+
+<h3>Two things called kernel</h3>
+<p>In nonparametric statistics a kernel is a bump used for local averaging. The Nadaraya-Watson estimator is $\hat f(x)=\sum_iy_i\,w(x-x_i)/\sum_iw(x-x_i)$, with $w\ge0$ and no further condition. In this lesson a kernel is a similarity that behaves like an inner product. The two overlap, and neither contains the other.</p>
+<div class="thm"><p><strong>Definition (positive definite kernel).</strong> A symmetric function $k:\mathcal X\times\mathcal X\to\mathbf R$ such that for every $n$, all points $x_1,\dots,x_n$ and all numbers $a_1,\dots,a_n$</p>
+$$\sum_{i,j}a_ia_j\,k(x_i,x_j)=a^TKa\ge0.\tag{1}$$</div>
+<p>Every matrix $K$ must be positive semidefinite, like a covariance matrix. (Some books say "semidefinite" here and keep "definite" for a strict inequality at distinct points.)</p>
+<div class="ex"><p><strong>By hand: the box is not a kernel in this sense.</strong> Let $w(u)=1$ for $|u|\le1$ and $0$ otherwise, a legitimate smoothing kernel. At the points $0,1,2$:</p>
+$$K=\begin{pmatrix}1&1&0\\1&1&1\\0&1&1\end{pmatrix},\qquad\det K=1\cdot(1-1)-1\cdot(1-0)=-1.$$
+<p>A negative determinant means a negative eigenvalue ($1-\sqrt2$). In words: $1$ is identical to $0$, and $1$ is identical to $2$, but $0$ and $2$ have nothing in common. No set of vectors has these inner products. The Epanechnikov kernel $\max(1-u^2,0)$ fails too: on the grid $0,0.5,\dots,5.5$ the smallest eigenvalue is $-0.46$. The same defect appears in a correlation matrix whose entries were estimated or edited pair by pair.</p></div>
+
+<h3>Building kernels</h3>
+<div class="thm"><p><strong>Theorem (closure).</strong> Let $k,l$ be positive definite on $\mathcal X$, $c\ge0$ and $g:\mathcal X\to\mathbf R$. Then the following are positive definite: (i) $x^Ty$ on $\mathbf R^d$; (ii) $k+l$ and $ck$; (iii) $g(x)k(x,y)g(y)$; (iv) the product $k(x,y)\,l(x,y)$; (v) every pointwise limit of positive definite kernels.</p></div>
+<p><em>Proof.</em> (i) $\sum a_ia_jx_i^Tx_j=\|\sum a_ix_i\|^2$. (ii) Add the two sums, multiply by $c$. (iii) Use (1) for $k$ with the numbers $a_ig(x_i)$. (iv) The matrix $L$ of $l$ is positive semidefinite, so $L=\sum_mg_mg_m^T$ for some vectors $g_m\in\mathbf R^n$ (eigenvectors times the square root of the eigenvalue). Then</p>
+$$\sum_{i,j}a_ia_jK_{ij}L_{ij}=\sum_m\sum_{i,j}(a_ig_{mi})K_{ij}(a_jg_{mj})\ge0,\tag{2}$$
+<p>because each inner double sum is of the form (1). (v) For fixed points and numbers, the sum in (1) is a finite sum, and a limit of numbers $\ge0$ is $\ge0$. $\blacksquare$</p>
+<p>Statement (iv), for matrices, is Schur's product theorem. A difference of kernels need not be a kernel: $k-2k=-k$.</p>
+<div class="thm"><p><strong>Corollary (Gaussian kernel).</strong> For every $\ell\gt0$, $k(x,y)=\exp\!\big(-\|x-y\|^2/(2\ell^2)\big)$ is positive definite on $\mathbf R^d$.</p></div>
+<p><em>Proof.</em> Expand the square:</p>
+$$k(x,y)=e^{-\|x\|^2/(2\ell^2)}\;\exp\!\Big(\frac{x^Ty}{\ell^2}\Big)\;e^{-\|y\|^2/(2\ell^2)}.$$
+<p>The middle factor is $\lim_N\sum_{m\le N}\frac1{m!}(x^Ty/\ell^2)^m$: powers are products (iv), sums with positive coefficients are (ii), the limit is (v). The outer factors are (iii). $\blacksquare$</p>
+<p>The rules have a modelling use. Sums add effects, products build interactions. $x^Ty+k_{\text{Gauss}}(x,y)$ is "a linear model plus a smooth correction". A product of a kernel in the characteristics and a kernel in time is a similarity that asks for both.</p>
+
+<h3>From a kernel to a space of functions</h3>
+<p>If $\phi:\mathcal X\to H$ maps inputs into some inner product space, then $k(x,y)=\langle\phi(x),\phi(y)\rangle$ is positive definite, since $\sum a_ia_jk(x_i,x_j)=\|\sum a_i\phi(x_i)\|^2$. The map $\phi$ is a <em>feature map</em>. The surprise is the converse. Every positive definite kernel arises in this way, and there is a canonical choice in which the features are functions.</p>
+<div class="thm"><p><strong>Definition (reproducing kernel Hilbert space, RKHS).</strong> A Hilbert space $H$ of functions $f:\mathcal X\to\mathbf R$ with a kernel $k$ such that $k(\cdot,x)\in H$ for every $x$, and</p>
+$$f(x)=\langle f,k(\cdot,x)\rangle\qquad\text{for all }f\in H,\ x\in\mathcal X.\tag{3}$$</div>
+<p>(3) is the <em>reproducing property</em>: the value of $f$ at $x$ is an inner product with a fixed element of $H$. With $f=k(\cdot,y)$ it says $k(x,y)=\langle k(\cdot,x),k(\cdot,y)\rangle$, so $\phi(x)=k(\cdot,x)$ is a feature map and $k$ is positive definite.</p>
+<div class="thm"><p><strong>Theorem (evaluation is continuous).</strong> Let $H$ be a Hilbert space of functions on $\mathcal X$. $H$ has a reproducing kernel if and only if for every $x$ there is a $c_x$ with $|f(x)|\le c_x\|f\|$ for all $f\in H$. The kernel is then unique.</p></div>
+<p><em>Proof.</em> If (3) holds, Cauchy-Schwarz gives $|f(x)|\le\|f\|\,\|k(\cdot,x)\|=\sqrt{k(x,x)}\,\|f\|$. Conversely, $f\mapsto f(x)$ is a linear functional, bounded by assumption. By the Riesz theorem of an earlier lesson there is exactly one $r_x\in H$ with $f(x)=\langle f,r_x\rangle$. Put $k(y,x)=r_x(y)$. Then $k(\cdot,x)=r_x\in H$ and (3) holds; $k(y,x)=\langle r_x,r_y\rangle$ is symmetric. $\blacksquare$</p>
+<p>Not every space of functions qualifies. In the space of square-integrable functions on an interval, a narrow spike of height one has a norm close to zero. Its value at the spike cannot be bounded by its norm. In an RKHS, two functions that are close in norm are close at every point:</p>
+$$|f(x)-g(x)|\le\sqrt{k(x,x)}\;\|f-g\|,\qquad|f(x)-f(y)|\le\|f\|\;\|k(\cdot,x)-k(\cdot,y)\|.\tag{4}$$
+<p>The second inequality is (3) for two points and Cauchy-Schwarz. The last factor is a distance between inputs, $\sqrt{k(x,x)+k(y,y)-2k(x,y)}$. For the Gaussian kernel it is at most $\|x-y\|/\ell$, because $2-2e^{-u}\le2u$. So <strong>$\|f\|/\ell$ is a Lipschitz constant for $f$</strong>. For kernel models the norm that is penalised is itself a certificate of sensitivity.</p>
+<div class="thm"><p><strong>Theorem (Moore-Aronszajn, stated).</strong> For every positive definite kernel $k$ on any set $\mathcal X$ there is exactly one Hilbert space of functions with reproducing kernel $k$.</p></div>
+<p><em>Idea.</em> Take all finite sums $f=\sum_i\alpha_ik(\cdot,x_i)$ and define $\langle\sum_i\alpha_ik(\cdot,x_i),\sum_j\beta_jk(\cdot,y_j)\rangle=\sum_{i,j}\alpha_i\beta_jk(x_i,y_j)$. Positive definiteness makes this an inner product. Then add the limits of Cauchy sequences; by (4) these converge at every point, so they are again functions. In particular</p>
+$$\Big\|\sum_i\alpha_ik(\cdot,x_i)\Big\|^2=\alpha^TK\alpha.\tag{5}$$
+<div class="thm"><p><strong>Theorem (Mercer, stated).</strong> Let $\mathcal X$ be compact, $k$ continuous and $\mu$ a finite measure that gives positive mass to every nonempty open set. Then $k(x,y)=\sum_m\lambda_me_m(x)e_m(y)$ with $\lambda_m\ge0$ and functions $e_m$ that are orthonormal in $L^2(\mu)$, and the series converges uniformly. $H$ consists of the $f=\sum_mf_me_m$ with $\|f\|^2=\sum_mf_m^2/\lambda_m\lt\infty$ (sum over $\lambda_m\gt0$).</p></div>
+<p>This is principal components for functions. A component with small $\lambda_m$ is allowed, but it is expensive in the norm.</p>
+
+<h3>The norm as roughness</h3>
+<p>One space can be written down completely. It is also the most useful one for hand calculations.</p>
+<div class="thm"><p><strong>Result (the kernel $\min(s,t)$).</strong> On $[0,T]$ let $H$ be the functions with $f(0)=0$ that are integrals of a square-integrable derivative, with $\langle f,g\rangle=\int_0^Tf'(u)g'(u)\,du$. Its reproducing kernel is $k(s,t)=\min(s,t)$.</p></div>
+<p><em>Proof.</em> $f\mapsto f'$ maps $H$ one to one onto $L^2[0,T]$ and keeps inner products, so $H$ is complete. The function $k(\cdot,t)=\min(\cdot,t)$ starts at $0$ and has derivative $1$ on $[0,t)$ and $0$ after $t$. So it is in $H$, and $\langle f,k(\cdot,t)\rangle=\int_0^tf'(u)\,du=f(t)-f(0)=f(t)$. $\blacksquare$</p>
+<p>Here $\|f\|^2=\int f'(u)^2du$ is a plain measure of roughness, and $\min(s,t)$ is also the covariance of Brownian motion. That is no accident; the next lesson uses it.</p>
+<p><strong>Other kernels (stated).</strong> For a kernel $k(x-y)$ that depends only on the difference, the squared norm is a sum or an integral of $|\hat f(\omega)|^2/\hat k(\omega)$ over frequencies, up to a constant, where the hat is the Fourier transform (Gretton, section 4.1.2, does the periodic case). High frequencies cost $1/\hat k(\omega)$.</p>
+<ul>
+<li>The Laplace kernel $e^{-\|x-y\|/\ell}$ has a transform that falls like a power of $\omega$. The norm controls a finite number of derivatives. In one dimension it is a mix of $\int f^2$ and $\int f'^2$.</li>
+<li>The Gaussian kernel has a transform that falls like $e^{-\ell^2\omega^2/2}$ ($\omega$ in radians). The norm punishes all derivatives, and every $f\in H$ is infinitely smooth. A step function is not in $H$ for either kernel. It can only be approximated, with a norm that grows as the fit improves.</li>
+</ul>
+<p>Choosing a kernel is choosing what counts as a complicated function.</p>
+
+<h3>The representer theorem</h3>
+<p>$H$ is usually infinite-dimensional. Fitting nevertheless reduces to $n$ numbers.</p>
+<div class="thm"><p><strong>Theorem (representer).</strong> Let $H$ be an RKHS with kernel $k$, $x_1,\dots,x_n\in\mathcal X$, $R:\mathbf R^n\to(-\infty,\infty]$ any function and $\Omega:[0,\infty)\to\mathbf R$ strictly increasing. Every $f\in H$ that minimises</p>
+$$J(f)=R\big(f(x_1),\dots,f(x_n)\big)+\Omega(\|f\|)\tag{6}$$
+<p>with a finite value has the form $f=\sum_{i=1}^n\alpha_ik(\cdot,x_i)$.</p></div>
+<p><em>Proof.</em> Let $M=\mathrm{span}\{k(\cdot,x_1),\dots,k(\cdot,x_n)\}$. It has finite dimension and is therefore closed. By the projection theorem $f=g+h$ with $g=P_Mf$ and $h\perp M$. By the reproducing property $h(x_i)=\langle h,k(\cdot,x_i)\rangle=0$, so $f(x_i)=g(x_i)$ for all $i$ and the first term of $J$ is the same for $f$ and $g$. By Pythagoras $\|g\|^2=\|f\|^2-\|h\|^2$. If $h\ne0$ then $\Omega(\|g\|)\lt\Omega(\|f\|)$ and $J(g)\lt J(f)$, which contradicts minimality. So $h=0$. $\blacksquare$</p>
+<p>What the theorem needs and what it does not:</p>
+<ul>
+<li>$R$ is arbitrary: no convexity, no sum over observations, no smoothness. It may only look at the values $f(x_i)$.</li>
+<li>The penalty must be an increasing function of the Hilbert norm. For a penalty such as $\int|f'|$ the argument fails, because there is no Pythagoras.</li>
+<li>If $\Omega$ is only nondecreasing, a minimiser may have a part $h\ne0$, but dropping it does no harm: if there is a minimiser, there is one of the stated form.</li>
+<li>Existence is not claimed. For squared error plus $\lambda\|f\|^2$ it follows from the next theorem.</li>
+<li>Point values can be replaced by any bounded linear functionals $L_i(f)$. Then $k(\cdot,x_i)$ is replaced by the Riesz representer of $L_i$. A bond price is such a functional of the discount curve, which is how kernel ridge fits a curve to coupon bonds; one of the projects does this.</li>
+</ul>
+
+<h3>Kernel ridge regression</h3>
+<div class="thm"><p><strong>Theorem (kernel ridge).</strong> Let $\lambda\gt0$, $y\in\mathbf R^n$. The functional</p>
+$$J(f)=\sum_{i=1}^n\big(y_i-f(x_i)\big)^2+\lambda\|f\|^2\tag{7}$$
+<p>has exactly one minimiser on $H$:</p>
+$$\hat f(x)=\sum_{i=1}^n\alpha_ik(x,x_i),\qquad\alpha=(K+\lambda I)^{-1}y.\tag{8}$$</div>
+<p><em>Proof.</em> $K+\lambda I$ is invertible because $K$ has eigenvalues $\ge0$ and $\lambda\gt0$. Define $\hat f$ by (8). The vector of fitted values is $K\alpha$, and $(K+\lambda I)\alpha=y$ says that the residuals are $y-K\alpha=\lambda\alpha$. Take any $f=\hat f+g$ with $g\in H$. Then</p>
+$$J(\hat f+g)=J(\hat f)-2\sum_i\lambda\alpha_i\,g(x_i)+\sum_ig(x_i)^2+2\lambda\langle\hat f,g\rangle+\lambda\|g\|^2.$$
+<p>By the reproducing property $\langle\hat f,g\rangle=\sum_i\alpha_i\langle k(\cdot,x_i),g\rangle=\sum_i\alpha_ig(x_i)$. The two cross terms cancel, and</p>
+$$J(\hat f+g)=J(\hat f)+\sum_ig(x_i)^2+\lambda\|g\|^2\ \ge\ J(\hat f)+\lambda\|g\|^2.\tag{9}$$
+<p>So $\hat f$ is a minimiser and the only one. $\blacksquare$</p>
+<p>The proof finds the solution, proves existence and uniqueness, and works when $K$ is singular. The identity $y_i-\hat f(x_i)=\lambda\alpha_i$ is worth remembering: <strong>the coefficients are the residuals divided by $\lambda$.</strong></p>
+<p><strong>The other convention.</strong> Many texts, Bach among them, minimise $\frac1n\sum_i(y_i-f(x_i))^2+\lambda'\|f\|^2$. Multiply by $n$: it is (7) with $\lambda=n\lambda'$, so $\alpha=(K+n\lambda'I)^{-1}y$. When you copy a penalty from a paper or a package, check which form it uses. With $n=5000$ the difference is a factor of $5000$.</p>
+<p><strong>The linear kernel gives back ridge.</strong> For $k(x,y)=x^Ty$ and data matrix $X$, $K=XX^T$ and $\hat f(x)=x^T\beta$ with</p>
+$$\beta=X^T(XX^T+\lambda I)^{-1}y=(X^TX+\lambda I)^{-1}X^Ty.$$
+<p>The second equality follows from $(X^TX+\lambda I)X^T=X^T(XX^T+\lambda I)$. One form inverts an $n\times n$ matrix, the other a $p\times p$ matrix.</p>
+<div class="ex"><p><strong>By hand: three points.</strong> Use $k(s,t)=\min(s,t)$, $x=(1,2,3)$, $y=(2,0,3)$ and $\lambda=1$.</p>
+$$K+I=\begin{pmatrix}2&1&1\\1&3&2\\1&2&4\end{pmatrix},\qquad(K+I)^{-1}=\frac1{13}\begin{pmatrix}8&-2&-1\\-2&7&-3\\-1&-3&5\end{pmatrix},\qquad\alpha=\begin{pmatrix}1\\-1\\1\end{pmatrix}.$$
+<ul>
+<li>Fit: $\hat f(x)=\min(x,1)-\min(x,2)+\min(x,3)$, so $\hat f(1)=1$, $\hat f(2)=1$, $\hat f(3)=2$.</li>
+<li>Residuals: $(1,-1,1)=\lambda\alpha$, as they must be.</li>
+<li>Norm: $\alpha^TK\alpha=\sum_i\alpha_i\hat f(x_i)=1-1+2=2$. Directly: $\hat f$ has slopes $1,0,1$ on the three unit intervals and $\int\hat f'^2=1+0+1=2$.</li>
+<li>Objective: $3+1\cdot2=5=y^T\alpha$.</li>
+<li>Beyond the last point $\hat f$ stays at $2$: extending it flat costs nothing.</li>
+<li>In the $\frac1n$ form, "$\lambda'=1$" would mean $\lambda=3$ here, with fitted values $(0.67,0.90,1.42)$.</li>
+</ul>
+<p>As $\lambda\to0$ the fit goes through the points: $\alpha\to K^{-1}y=(4,-5,3)$, slopes $2,-2,3$ and squared norm $4+4+9=17$. This is the interpolant of smallest norm.</p>
+<!--fig mt-hilb-3-three-->
+</div>
+
+<h4>What the penalty does</h4>
+<p>Let $K=\sum_jd_ju_ju_j^T$ with eigenvalues $d_j\ge0$. The fitted values are</p>
+$$K(K+\lambda I)^{-1}y=\sum_j\frac{d_j}{d_j+\lambda}\,(u_j^Ty)\,u_j,\qquad\mathrm{df}(\lambda)=\operatorname{tr}K(K+\lambda I)^{-1}=\sum_j\frac{d_j}{d_j+\lambda}.\tag{10}$$
+<p>Each component of $y$ is shrunk; those with $d_j\gg\lambda$ are kept and those with $d_j\ll\lambda$ are dropped. The effective degrees of freedom $\mathrm{df}$ count the ones that are kept. In the example they are $1.46$ out of $3$. The fitted values are linear in $y$, so the shortcut for <a href="#/m/hds-ridge/learn/2">leave-one-out errors without refitting</a> holds with the matrix $K(K+\lambda I)^{-1}$. Two consequences are easy to miss.</p>
+<ul>
+<li>Replacing $k$ by $ck$ and $\lambda$ by $c\lambda$ changes nothing. Only the ratio of kernel scale to penalty matters.</li>
+<li>For a kernel that decays with distance, $\hat f(x)\to0$ far from the data. "No similar stock seen before" becomes a forecast of zero, or of the mean if $y$ was centred. The kernel $\min(s,t)$ extrapolates flat, the linear kernel linearly. The kernel decides this, not the data.</li>
+</ul>
+<!--fig mt-hilb-3-length-->
+<p>With the same $\lambda$ and the same data, the short length-scale chases noise and falls back to zero between points. Its squared norm is $11.1$ against $5.3$.</p>
+
+<h4>How wrong can the fit be at a new point?</h4>
+<p>The geometry also gives an error bound, without any probability.</p>
+<div class="thm"><p><strong>Result (error at a point).</strong> Let $y_i=f(x_i)+e_i$ with $f\in H$ and any numbers $e_i$. Let $k_x=(k(x,x_1),\dots,k(x,x_n))^T$ and let $\hat f$ be the kernel ridge fit. Then</p>
+$$\big(f(x)-\hat f(x)\big)^2\le\Big(\|f\|^2+\tfrac1\lambda\sum_ie_i^2\Big)\,v(x),\qquad v(x)=k(x,x)-k_x^T(K+\lambda I)^{-1}k_x.\tag{11}$$</div>
+<p><em>Proof.</em> Let $w=(K+\lambda I)^{-1}k_x$, so $\hat f(x)=w^Ty$. By the reproducing property</p>
+$$f(x)-\hat f(x)=\Big\langle f,\ k(\cdot,x)-\sum_iw_ik(\cdot,x_i)\Big\rangle-\sum_i\frac{e_i}{\sqrt\lambda}\,\sqrt\lambda\,w_i.$$
+<p>This is an inner product in the space of pairs (function, vector in $\mathbf R^n$). Cauchy-Schwarz bounds its square by the first factor in (11) times</p>
+$$\Big\|k(\cdot,x)-\sum_iw_ik(\cdot,x_i)\Big\|^2+\lambda\|w\|_2^2=k(x,x)-2w^Tk_x+w^T(K+\lambda I)w=v(x).\qquad\blacksquare$$
+<p>$v(x)$ depends on where the data are and not on $y$. In the three-point example $v(2)=\frac6{13}=0.46$ and $v(5)=\frac{34}{13}=2.62$: the possible error grows with the distance from the data. The bound needs $\|f\|$, which is unknown, so it is a statement about the design and not a confidence interval. The next lesson finds the same $v(x)$ as a variance.</p>
+
+<h4>Other losses: the support vector machine</h4>
+<p>The representer theorem allows any loss. With labels $y_i=\pm1$ and the hinge loss $\sum_i\max(0,1-y_if(x_i))+\lambda\|f\|^2$ one gets the soft-margin support vector machine (stated; Shalev-Shwartz &amp; Ben-David, §16.2 and §16.3). The hinge loss is flat where $y_if(x_i)\gt1$, and at the optimum such points have $\alpha_i=0$. Only the remaining points, the support vectors, enter the forecast. With squared loss every residual is nonzero in general, and by $\alpha_i=\text{residual}/\lambda$ every observation is kept. The hinge problem has no closed form; it is a quadratic program in $n$ variables.</p>
+
+<h3>A real data set, and an honest benchmark</h3>
+<p>We take the volatility task from an earlier lesson: forecast the log of the root mean squared market return over the next five days from 14 standardised features of past volatility and returns. Kenneth French daily factors (October 2026 file, downloaded 31 December 2026). Training: every fourth day of 1970-2004, 2,194 days. Test: February 2005 to December 2025. The penalty is chosen by cross-validation over ten contiguous blocks of the training sample, which matters because neighbouring targets overlap.</p>
+<table><thead><tr><th>kernel</th><th>$\lambda$</th><th>df</th><th>CV error</th><th>test $R^2$</th></tr></thead><tbody>
+<tr><td>linear</td><td>10</td><td>14</td><td>0.582</td><td>0.509</td></tr>
+<tr><td>Gaussian, $\ell=3$</td><td>1</td><td>197</td><td>0.620</td><td>0.378</td></tr>
+<tr><td>Gaussian, $\ell=6$</td><td>1</td><td>54</td><td>0.580</td><td>0.483</td></tr>
+<tr><td>Gaussian, $\ell=12$</td><td>0.32</td><td>29</td><td>0.570</td><td>0.513</td></tr>
+<tr><td>linear + Gaussian, $\ell=3$</td><td>32</td><td>32</td><td>0.573</td><td>0.514</td></tr>
+<tr><td>linear + Gaussian, $\ell=6$</td><td>10</td><td>24</td><td>0.571</td><td>0.514</td></tr>
+</tbody></table>
+<ul>
+<li>Fourteen standardised features are typically $\sqrt{2\cdot14}\approx5.3$ apart. With $\ell=3$ most training days look unlike most others, and the method has little to average.</li>
+<li>The best kernel models improve on the linear one by $0.005$ in $R^2$, on one test period. On this task the linear part is nearly everything.</li>
+<li>The sum of a linear and a Gaussian kernel is hardly sensitive to $\ell$. The linear part no longer has to be imitated by bumps. If you expect a mostly linear relation, put it into the kernel.</li>
+</ul>
+<pre><code class="language-python">import numpy as np
+
+def gauss(U, V, ell):
+    d2 = (U**2).sum(1)[:, None] + (V**2).sum(1) - 2 * U @ V.T
+    return np.exp(-np.maximum(d2, 0) / (2 * ell**2))
+
+def fit(K, y, lam):                      # sum of squares + lam * norm^2
+    return np.linalg.solve(K + lam * np.eye(len(y)), y)
+
+x, y = np.array([1., 2., 3.]), np.array([2., 0., 3.])
+K = np.minimum.outer(x, x)
+a = fit(K, y, 1.0)
+print(a, K @ a, a @ K @ a)               # [ 1 -1  1] [1 1 2] 2.0
+</code></pre>
+
+<h3>What it means in practice</h3>
+<p><strong>Cost.</strong> The kernel matrix has $n^2$ entries and solving (8) takes of the order of $n^3$ operations. Twenty thousand observations need 3.2 GB for $K$ in double precision; a panel of 500 stocks over 20 years of days has 2.5 million rows and is out of reach. A later module approximates $k$ by random features, which brings the problem back to ordinary ridge.</p>
+<p><strong>At the signal-to-noise ratio of returns the penalty is large.</strong> The volatility task has an $R^2$ near one half. For returns it is nearer to one percent, and few directions of $K$ survive the shrinkage in (10). The next lesson puts numbers on this.</p>
+<p><strong>A valid kernel is a constraint you can test.</strong> If you design a similarity between companies (shared customers, text, analysts), compute the smallest eigenvalue of its matrix. A clearly negative value means that no function space stands behind it: $\alpha^TK\alpha$ in (5) is then not a squared norm, and the results of this lesson do not apply. An inner product of features never has this problem.</p>
+<p><strong>The kernel is the prior.</strong> With enough data many kernels give similar answers. With little data the kernel decides: what it calls similar, how fast it forgets, what it says far away.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A positive definite kernel gives positive semidefinite matrices for all point sets. Sums, positive multiples, products and limits stay positive definite; the Gaussian kernel follows. Smoothing kernels such as the box need not qualify.</li>
+<li>An RKHS is a Hilbert space of functions in which evaluation at a point is continuous. By Riesz, $f(x)=\langle f,k(\cdot,x)\rangle$. Consequence: $|f(x)-f(y)|\le\|f\|\,\|k(\cdot,x)-k(\cdot,y)\|$.</li>
+<li>The norm measures roughness. For $\min(s,t)$ it is $\int f'^2$.</li>
+<li>Representer theorem: with any loss on the fitted values and an increasing penalty on $\|f\|$, the solution is a combination of the $n$ functions $k(\cdot,x_i)$. The proof is one projection.</li>
+<li>Kernel ridge, sum form: $\alpha=(K+\lambda I)^{-1}y$, residuals $=\lambda\alpha$. In the $\frac1n$ form replace $\lambda$ by $n\lambda'$.</li>
+<li>At a new point the error is at most $\sqrt{v(x)}$ times a quantity that does not depend on $x$, with $v(x)=k(x,x)-k_x^T(K+\lambda I)^{-1}k_x$.</li>
+<li>Shrinkage factors $d_j/(d_j+\lambda)$; effective degrees of freedom are their sum.</li>
+</ul>

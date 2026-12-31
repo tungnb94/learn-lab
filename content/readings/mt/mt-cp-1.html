@@ -1,0 +1,138 @@
+<p>This lesson covers the choice between two hypotheses when observations arrive one at a time. The fixed-sample results are in Cover &amp; Thomas, <em>Elements of Information Theory</em>, 2nd edition (CT), §11.7–11.8; the sequential test is Wald's, and it is the building block of the change detectors in Veeravalli &amp; Banerjee, <a href="https://arxiv.org/abs/1210.5552"><em>Quickest Change Detection</em></a>. The proofs of the sequential part are written out here and were checked by simulation. Link only: the one-sided version, which never accepts the null, is the likelihood-ratio e-process of the <a href="#/m/hds-mult/learn/3">lesson on e-values</a>; Wald's identities are proved in the <a href="stochastic-notes/ch06.html#sec-mart-ruin">stochastic notes</a>.</p>
+<p><strong>Notation.</strong> $X_1,X_2,\dots$ are independent with density $f_0$ under $H_0$ and $f_1$ under $H_1$. The two densities are positive on the same set and differ with positive probability. $\ell_t=\log\frac{f_1(X_t)}{f_0(X_t)}$ is the log-likelihood ratio of one observation and $\Lambda_n=\ell_1+\dots+\ell_n$. The drifts of $\Lambda$ are the relative entropies</p>
+$$\mathbb E_1\ell_t=\mathrm{KL}(f_1\|f_0)\gt0,\qquad\mathbb E_0\ell_t=-\mathrm{KL}(f_0\|f_1)\lt0,\tag{1}$$
+<p>both assumed finite. A type I error is accepting $H_1$ under $H_0$; a type II error is accepting $H_0$ under $H_1$.</p>
+
+<h3>The fixed sample: Neyman-Pearson and Stein (CT §11.7–11.8)</h3>
+<p>With $n$ fixed in advance the best test compares the likelihood ratio with a constant.</p>
+<div class="thm"><p><strong>Lemma (Neyman-Pearson, statement).</strong> Let $a$ and $b$ be the errors of the test that accepts $H_1$ when $\Lambda_n\gt c$. If another test of the same $n$ observations has type I error at most $a$, its type II error is at least $b$.</p></div>
+<p>The <a href="#/m/hds-sparse/learn/4">lesson on lower bounds</a> proves the version for the sum of the two errors. How fast can the errors fall?</p>
+<div class="thm"><p><strong>Theorem (Chernoff-Stein, statement; CT Theorem 11.8.3).</strong> Fix the bound on the type I error at any $a\in(0,1)$ and let $b_n$ be the smallest type II error with $n$ observations. If $\mathrm{KL}(f_0\|f_1)\lt\infty$, then $-\frac1n\log b_n\to\mathrm{KL}(f_0\|f_1)$.</p></div>
+<p><strong>Idea.</strong> Under $H_0$ the average $\Lambda_n/n$ settles at $-\mathrm{KL}(f_0\|f_1)$. A test must accept $H_0$ on most of these typical outcomes, and there the density under $H_1$ is smaller than the density under $H_0$ by the factor $e^{-n\mathrm{KL}}$. The limit does not depend on $a$. It needs independent observations and a finite divergence, and it describes very long samples only.</p>
+<div class="ex"><p><strong>A Sharpe ratio of 1 against 0.</strong> Let returns be normal with known volatility, annual Sharpe ratio $S$ under $H_1$ and $0$ under $H_0$. After $Y$ years the statistic $\sqrt Y\,\widehat{SR}$ is $N(0,1)$ or $N(S\sqrt Y,1)$. For errors $a$ and $b$ the fixed test needs $Y=(z_a+z_b)^2/S^2$ years, where $z_a$ is the upper $a$ quantile. With $a=b=5\%$ and $S=1$ this is $(1.645+1.645)^2=10.8$ years.</p>
+<p>The divergence is $S^2/2=0.5$ per year. The exact type II error at $a=5\%$, $b=\Phi(1.645-\sqrt Y)$, approaches that rate slowly:</p>
+<table><thead><tr><th>years $Y$</th><th>5</th><th>10</th><th>20</th><th>40</th><th>80</th></tr></thead><tbody>
+<tr><td>type II error</td><td>0.277</td><td>0.065</td><td>0.0023</td><td>$1.4\times10^{-6}$</td><td>$1.4\times10^{-13}$</td></tr>
+<tr><td>$-\log b/Y$ (limit 0.5)</td><td>0.257</td><td>0.274</td><td>0.303</td><td>0.336</td><td>0.370</td></tr>
+</tbody></table></div>
+<p>Two things in this example are wasteful. A good strategy that starts well must still wait the full 10.8 years, and so must a bad one that starts badly. Looking early at a fixed-sample test is not allowed: it inflates the type I error, as the lesson on e-values shows. The remedy is a test that is designed to be looked at.</p>
+
+<h3>The sequential probability ratio test</h3>
+<div class="thm"><p><strong>Definition (SPRT).</strong> Fix target errors $a,b\gt0$ with $a+b\lt1$ and set</p>
+$$A=\frac{1-b}a\gt1,\qquad B=\frac b{1-a}\lt1.\tag{2}$$
+<p>Observe until $N=\inf\{n:\Lambda_n\ge\log A\text{ or }\Lambda_n\le\log B\}$. Accept $H_1$ if the upper boundary was reached, $H_0$ if the lower one was.</p></div>
+<div class="ex"><p><strong>Normal mean, known variance.</strong> For $f_i=N(\mu_i,\sigma^2)$,</p>
+$$\ell(x)=\frac{(x-\mu_0)^2-(x-\mu_1)^2}{2\sigma^2}=\frac{\mu_1-\mu_0}{\sigma^2}\Big(x-\frac{\mu_0+\mu_1}2\Big).\tag{3}$$
+<p>It is linear in the data, because the squares cancel. This needs equal variances: with $\sigma_0\ne\sigma_1$ a quadratic term remains. With $\delta=(\mu_1-\mu_0)/\sigma$, $\ell$ is normal with variance $\delta^2$ and mean $\pm\delta^2/2$, so both divergences equal $\delta^2/2$.</p>
+<p>For a strategy with $H_0:SR=0$ and $H_1:SR=S$, let $R_Y$ be the cumulated return after $Y$ years in units of annual volatility. Summing (3) gives</p>
+$$\Lambda=S\,R_Y-\tfrac12S^2Y.\tag{4}$$
+<p>Two numbers are therefore enough to run the test: the return so far, scaled by volatility, and the time spent. The order of the returns does not matter, except through the moment of stopping.</p>
+<p>So the test is a chart of the cumulated return between two parallel lines. At 5% and 5%, $\log A=-\log B=\log19=2.944$. For $S=1$: accept the strategy when $R_Y\ge2.94+Y/2$, drop it when $R_Y\le-2.94+Y/2$, and otherwise wait.</p></div>
+<!--fig mt-cp-1-region-->
+<div class="ex"><p><strong>Five years by hand.</strong> The yearly returns of a strategy, divided by the volatility forecast at the start of the year, are $1.6,\ 0.4,\ 1.9,\ -0.3,\ 2.2$. With $S=1$ each year adds $x-0.5$ to $\Lambda$, so $\Lambda=1.1,\ 1.0,\ 2.4,\ 1.6,\ 3.3$. The upper boundary $2.94$ is crossed after the fifth year: accept. The likelihood ratio at that moment is $e^{3.3}=27$ to one in favour of a Sharpe ratio of 1 against 0. The average of the five returns is $1.16$, a high Sharpe ratio. After the third year, with an average of $1.3$, the test was not yet convinced.</p></div>
+<p>The definition is useful only if the test ends.</p>
+<div class="thm"><p><strong>Result (the test ends).</strong> Let the $\ell_t$ be independent with a common law for which $\Pr(\ell_t\ne0)\gt0$. Then $\Pr(N\gt n)$ decreases at least geometrically, and $\mathbb EN\lt\infty$.</p></div>
+<p><em>Proof.</em> There are $\varepsilon,p\gt0$ such that $\Pr(\ell_t\ge\varepsilon)\ge p$ or $\Pr(\ell_t\le-\varepsilon)\ge p$. Choose $m$ with $m\varepsilon\gt\log A-\log B$. In a block of $m$ consecutive observations all $\ell_t$ are on that side with probability at least $p^m$, by independence. Then $\Lambda$ moves by more than the distance between the boundaries, so the test has ended by the end of the block. Hence $\Pr(N\gt km)\le(1-p^m)^k$. $\blacksquare$</p>
+<p>This covers $H_0$, $H_1$ and also a third law that is neither of the two.</p>
+
+<h3>The errors</h3>
+<p>The thresholds (2) contain no distribution at all. That is the convenience of the method.</p>
+<div class="thm"><p><strong>Theorem (Wald's error bounds).</strong> Let $a'$ and $b'$ be the true errors of the SPRT with thresholds (2). Then</p>
+$$\frac{a'}{1-b'}\le\frac a{1-b},\qquad\frac{b'}{1-a'}\le\frac b{1-a},\tag{5}$$
+<p>and consequently $a'\le\frac a{1-b}$, $b'\le\frac b{1-a}$ and $a'+b'\le a+b$. If $\Lambda$ always stops exactly on a boundary, $a'=a$ and $b'=b$.</p></div>
+<p><em>Proof.</em> <strong>Change of measure.</strong> Let $G$ be an event decided by the observations up to $N$. The event $G\cap\{N=n\}$ depends on $X_1,\dots,X_n$ only, and the joint density under $H_1$ is $e^{\Lambda_n}$ times the one under $H_0$. So $\Pr_1(G,N=n)=\mathbb E_0[e^{\Lambda_n}\mathbf 1_{G\cap\{N=n\}}]$. Sum over $n$; as $N$ is finite with probability one under both hypotheses, nothing is lost:</p>
+$$\Pr\nolimits_1(G)=\mathbb E_0\big[e^{\Lambda_N}\mathbf 1_G\big].\tag{6}$$
+<p><strong>Upper boundary.</strong> Take $G=\{\Lambda_N\ge\log A\}$. There $e^{\Lambda_N}\ge A$, so $1-b'=\Pr_1(G)\ge A\Pr_0(G)=Aa'$. This is the first inequality.</p>
+<p><strong>Lower boundary.</strong> Take $G=\{\Lambda_N\le\log B\}$. There $e^{\Lambda_N}\le B$, so $b'\le B(1-a')$. This is the second.</p>
+<p>The separate bounds follow from $1-b'\le1$ and $1-a'\le1$. For the sum write (5) as $a'(1-b)\le a(1-b')$ and $b'(1-a)\le b(1-a')$ and add: the products $a'b$, $b'a$ cancel and $a'+b'\le a+b$ remains. Without overshoot both inequalities in the proof are equalities, and the two linear equations have the unique solution $a'=a$, $b'=b$. $\blacksquare$</p>
+<p>Independence was used only through "the joint density is a product". For dependent data the theorem holds with $\Lambda_n$ the log-ratio of the joint densities, provided the test ends under both hypotheses. What the proof does not forgive is a wrong density.</p>
+
+<h3>The expected sample size</h3>
+<div class="thm"><p><strong>Theorem (lower bound for every sequential test).</strong> Consider any stopping rule $N$ with $\mathbb E_1N\lt\infty$, ending with probability one under both hypotheses, and any decision with errors $a',b'\in(0,1)$. Then</p>
+$$\mathbb E_1N\ \ge\ \frac{(1-b')\log\frac{1-b'}{a'}+b'\log\frac{b'}{1-a'}}{\mathrm{KL}(f_1\|f_0)}.\tag{7}$$
+<p>The same holds under $H_0$ with the roles exchanged: $\mathbb E_0N\ge\big[(1-a')\log\frac{1-a'}{b'}+a'\log\frac{a'}{1-b'}\big]/\mathrm{KL}(f_0\|f_1)$ if $\mathbb E_0N\lt\infty$. The SPRT attains both bounds up to overshoot.</p></div>
+<p><em>Proof.</em> Wald's first identity applies, since $\mathbb E_1|\ell_t|\lt\infty$ and $\mathbb E_1N\lt\infty$: $\mathbb E_1\Lambda_N=\mathrm{KL}(f_1\|f_0)\,\mathbb E_1N$. It remains to bound $\mathbb E_1\Lambda_N$ from below. Let $G$ be the event that $H_1$ is accepted. By (6) with the roles exchanged, $\mathbb E_1[e^{-\Lambda_N}\mathbf 1_G]=\Pr_0(G)=a'$. The function $-\log$ is convex, so Jensen's inequality, conditionally on $G$, gives</p>
+$$\mathbb E_1[\Lambda_N\mid G]=\mathbb E_1\big[-\log e^{-\Lambda_N}\mid G\big]\ge-\log\mathbb E_1\big[e^{-\Lambda_N}\mid G\big]=\log\frac{1-b'}{a'}.$$
+<p>On the complement the same step gives $\log\frac{b'}{1-a'}$. Weight the two by $1-b'$ and $b'$. For the SPRT without overshoot $\Lambda_N$ is constant on each of the two events, and Jensen's inequality is an equality. $\blacksquare$</p>
+<p>The numerator of (7) is the divergence between two coins, one with success probability $1-b'$, the other with $a'$. The theorem is the <a href="#/m/mt-info/learn/0">data-processing inequality</a> in disguise: the final yes-or-no decision cannot contain more information about the hypothesis than the $N$ observations that were paid for.</p>
+<div class="thm"><p><strong>Theorem (Wald and Wolfowitz, statement).</strong> Among all tests, sequential or not, whose errors are at most $a'$ and $b'$ and whose expected sample sizes are finite, the SPRT with errors $a',b'$ minimises $\mathbb E_0N$ and $\mathbb E_1N$ at the same time.</p></div>
+<p>This is exact, overshoot included, for independent observations. We give it in its usual textbook form; VB use it in their §IV, and the original paper was not opened. It says nothing about a third law, and we will see that the third law is the practical problem.</p>
+<div class="ex"><p><strong>By hand: Sharpe 1 against 0, errors 5%.</strong> The numerator is $0.95\times2.944-0.05\times2.944=2.650$. The divergence is $0.5$ per year. So the test takes $2.650/0.5=5.3$ years on average under either hypothesis, against $10.8$ for the fixed sample. For $S=0.5$ divide by $0.125$: $21.2$ years. For $S=2$: $1.3$ years.</p>
+<p>Simulation with daily normal returns (20,000 paths) gives a mean of $5.4$ years, a median of $4.3$ and a 90% quantile of $10.5$, with errors $4.6\%$ and $5.0\%$. The gap between $5.3$ and $5.4$ is overshoot. The walk $\Lambda$ passes a boundary by $0.583\,\delta$ on average, where $\delta=1/\sqrt{252}$ is the standard deviation of a daily step. This adds $0.9\times0.583\times0.063/0.5=0.07$ years. (The constant $0.583$ is tested in the next lesson.)</p></div>
+<p>Half the time on average is a real gain. But the sample size is now random: one path in ten needs as long as the fixed test.</p>
+
+<h3>Between the hypotheses</h3>
+<p>What if the true Sharpe ratio is $0.5$, exactly in the middle? The drift of $\Lambda$ is then zero, and it reaches a boundary by luck alone.</p>
+<div class="thm"><p><strong>Result (zero drift).</strong> If $\mathbb E\ell_t=0$ and $\mathrm{Var}(\ell_t)=s^2\lt\infty$, then, neglecting overshoot, $\mathbb EN=\log A\cdot|\log B|/s^2$.</p></div>
+<p><em>Proof.</em> $\Lambda$ is a martingale and stays between the boundaries before $N$. Let $q$ be the probability of the upper one. Wald's first identity gives $q\log A+(1-q)\log B=0$, so $q=\frac{|\log B|}{\log A+|\log B|}$. The second gives $s^2\,\mathbb EN=\mathbb E\Lambda_N^2=q\log^2A+(1-q)\log^2B$. Insert $q$: the right side is $\log A\cdot|\log B|$. $\blacksquare$</p>
+<p>For any other true Sharpe ratio the same two tools, a martingale and optional stopping, give the whole operating curve.</p>
+<div class="thm"><p><strong>Result (operating characteristic).</strong> Test $SR=S$ against $0$ by (4) when the true Sharpe ratio is $S'\ne S/2$. Neglecting overshoot, with $\theta=1-2S'/S$,</p>
+$$\Pr(\text{accept }H_1)=q=\frac{1-B^\theta}{A^\theta-B^\theta},\qquad\mathbb EY=\frac{q\log A+(1-q)\log B}{SS'-S^2/2}.\tag{8}$$</div>
+<p><em>Proof.</em> Per year $\Lambda$ has drift $m=SS'-\frac{S^2}2$ and variance $S^2$. For normal increments $\mathbb Ee^{\theta\Lambda}$ over a time span $Y$ is $\exp\big(Y(\theta m+\frac12\theta^2S^2)\big)$, which is $1$ for $\theta=-2m/S^2=1-2S'/S$. So $e^{\theta\Lambda}$ is a positive martingale, bounded up to the exit apart from overshoot, and optional stopping gives $1=qA^\theta+(1-q)B^\theta$. Solve for $q$. The second formula is Wald's first identity. $\blacksquare$</p>
+<p>Check: $S'=0$ gives $\theta=1$ and $q=a$; $S'=S$ gives $\theta=-1$ and $q=1-b$. For $S'=2S$, $\theta=-3$ and $q=0.9999$, with a mean of $2.0$ years when $S=1$.</p>
+<p>In our example $s^2=1$ per year, so at $S'=0.5$ $\mathbb EN=2.944^2=8.7$ years, longer than under either hypothesis. The simulation shows the whole picture.</p>
+<table><thead><tr><th>true Sharpe ratio</th><th>P(accept)</th><th>mean years</th><th>median</th><th>90% quantile</th><th>95% quantile</th></tr></thead><tbody>
+<tr><td>0</td><td>0.050</td><td>5.4</td><td>4.3</td><td>10.4</td><td>13.3</td></tr>
+<tr><td>0.5</td><td>0.505</td><td>8.8</td><td>6.7</td><td>18.3</td><td>23.2</td></tr>
+<tr><td>1</td><td>0.954</td><td>5.4</td><td>4.3</td><td>10.5</td><td>12.9</td></tr>
+<tr><td>2</td><td>0.9998</td><td>2.0</td><td>1.8</td><td>3.2</td><td>3.7</td></tr>
+</tbody></table>
+<p>At 5% errors the mean in the middle, $8.7$ years, is still below the fixed $10.8$. With stricter errors this reverses. At $1\%$ the numbers are $21.1$ and $21.6$, at $0.1\%$ they are $47.7$ and $38.2$. The optimality theorem promises small samples at $f_0$ and $f_1$, not between them. In practice one adds a time limit: if no boundary was reached after $Y_{\max}$ years, decide by the sign of $\Lambda$. The price is paid in errors.</p>
+<table><thead><tr><th>time limit</th><th>type I error</th><th>type II error</th><th>mean years at Sharpe 0</th><th>mean years at Sharpe 0.5</th><th>decided by the limit (Sharpe 0)</th></tr></thead><tbody>
+<tr><td>5 years</td><td>13.1%</td><td>13.6%</td><td>3.8</td><td>4.3</td><td>41%</td></tr>
+<tr><td>8 years</td><td>9.0%</td><td>8.9%</td><td>4.7</td><td>5.9</td><td>19%</td></tr>
+<tr><td>10 years</td><td>7.1%</td><td>7.0%</td><td>4.9</td><td>6.6</td><td>11%</td></tr>
+<tr><td>none</td><td>5.0%</td><td>4.6%</td><td>5.4</td><td>8.8</td><td>0</td></tr>
+</tbody></table>
+<p>(Own simulation, 20,000 paths of daily normal returns per cell.) Few organisations wait ten years, or even five, before they decide on a strategy. The table says what the impatience costs: with five years and a Sharpe ratio of one, about one decision in seven is wrong, and no test can repair that. A fixed test of five years has errors of $\Phi(-\sqrt5/2)=13.2\%$ each, so the sequential version buys the same quality with $3.8$ instead of $5$ years.</p>
+<!--fig mt-cp-1-mean-->
+
+<h3>What breaks on returns</h3>
+<p><strong>Autocorrelation.</strong> Suppose the daily returns have autocorrelations, with long-run variance $D$ times the variance. The likelihood ratio (3) ignores this. Over long spans $\Lambda$ behaves like a Brownian motion with drift $\mp s^2/2$ and variance $Ds^2$ per unit of time instead of $s^2$. Then $e^{\theta\Lambda}$ is a martingale under $H_0$ for $\theta=1/D$, because $-\theta\frac{s^2}2+\frac{\theta^2Ds^2}2=0$. With symmetric boundaries $\pm c$, optional stopping gives $1=a'e^{\theta c}+(1-a')e^{-\theta c}$, that is $a'=1/(1+e^{c/D})$. For AR(1) returns $D=\frac{1+\rho}{1-\rho}$.</p>
+<table><thead><tr><th>autocorrelation $\rho$</th><th>$-0.1$</th><th>0</th><th>0.1</th><th>0.2</th></tr></thead><tbody>
+<tr><td>type I error, formula</td><td>2.7%</td><td>5%</td><td>8.2%</td><td>12.3%</td></tr>
+<tr><td>type I error, simulation</td><td>2.8%</td><td>5.0%</td><td>8.1%</td><td>11.8%</td></tr>
+</tbody></table>
+<p>A daily autocorrelation of $0.1$, which strategies in illiquid stocks can easily show, raises the error by more than half. The repair is simple: use the long-run standard deviation, for example from the <a href="stochastic-notes/ch01.html#sec-prob-hac">Newey-West estimator</a>, in place of $\sigma$ in (3).</p>
+<p><strong>Volatility is not known and not constant.</strong> We simulated daily returns with GARCH volatility, Student $t_5$ shocks and a constant <em>conditional</em> Sharpe ratio (10,000 paths), and applied the test in three ways.</p>
+<table><thead><tr><th>returns divided by</th><th>type I error</th><th>type II error</th><th>mean years at Sharpe 1</th></tr></thead><tbody>
+<tr><td>the long-run volatility (a constant)</td><td>4.4%</td><td>9.0%</td><td>7.6</td></tr>
+<tr><td>the true volatility of the day</td><td>4.6%</td><td>5.2%</td><td>5.5</td></tr>
+<tr><td>an exponential average of past squares, weight 0.03 on yesterday</td><td>5.4%</td><td>5.4%</td><td>5.3</td></tr>
+</tbody></table>
+<p>The fat tails do no harm over such spans. Dividing by a constant wastes information, because volatile days get too much weight. A trailing estimate, which uses data up to yesterday only and keeps the rule causal, is as good as the truth. An estimate from the full sample is retrospective and must not be used.</p>
+<p><strong>Compared with the e-process.</strong> Take away the lower boundary and use $A=1/a=20$. The test then never accepts $H_0$, and its type I error is at most 5% for an unlimited observation time. Under $H_1$ it needs $\log20/0.5=6.0$ years on average instead of $5.3$. Under $H_0$ it runs forever in 95% of cases. The lower boundary of the SPRT is what allows you to give up, and it costs a type II error of 5%.</p>
+<p><strong>More frequent data do not help.</strong> By (4) only years and Sharpe ratio enter. Daily and monthly observations of the same return stream give the same test, apart from overshoot. What helps is more independent bets, because they raise $S$.</p>
+<p><strong>The hypothesis came from the data.</strong> If $S=1$ is the best backtest out of many, the live value is probably lower. The likely truth is then between the hypotheses, where the test is slow and its answer close to a coin toss. Choose $H_1$ as the smallest Sharpe ratio worth trading, not as the backtest value.</p>
+<p><strong>It assumes that nothing changes.</strong> The whole history is on trial for one constant mean. A strategy that worked for three years and then died has a large positive $\Lambda$ to spend before the test notices. The next lesson removes this memory.</p>
+
+<h3>Code</h3>
+<pre><code>import numpy as np
+
+def sprt(x, S, a=0.05, b=0.05, per=252):
+    """x: returns divided by a volatility known before each return. H0: Sharpe 0, H1: Sharpe S (annual)."""
+    d = S / np.sqrt(per)
+    lam = np.cumsum(d * (x - d / 2))
+    up, lo = np.log((1 - b) / a), np.log(b / (1 - a))
+    hit = np.flatnonzero((lam &gt;= up) | (lam &lt;= lo))
+    if len(hit) == 0:
+        return "continue", len(x), lam
+    n = hit[0]
+    return ("accept H1" if lam[n] &gt;= up else "accept H0"), int(n) + 1, lam
+
+rng = np.random.default_rng(0)
+x = rng.standard_normal(252 * 40) + 1 / np.sqrt(252)      # true Sharpe ratio 1
+print(sprt(x, S=1.0)[:2])                                 # ('accept H1', 3802)
+</code></pre>
+<p>This path took 3,802 days, or 15 years, although the strategy is exactly as good as $H_1$ says. It lies beyond the 95% quantile. The average of 5.4 years is no promise for a single strategy.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>With a fixed sample the likelihood ratio is the best test (Neyman-Pearson), and the type II error falls like $e^{-n\mathrm{KL}(f_0\|f_1)}$ (Chernoff-Stein), a rate reached only for very long samples.</li>
+<li>SPRT: stop when $\Lambda_n$ leaves $(\log B,\log A)$ with $A=\frac{1-b}a$, $B=\frac b{1-a}$. The thresholds need no distribution. The true errors satisfy $a'\le\frac a{1-b}$, $b'\le\frac b{1-a}$, $a'+b'\le a+b$.</li>
+<li>Every sequential test needs $\mathbb E_1N\ge\mathrm{kl}(1-b',a')/\mathrm{KL}(f_1\|f_0)$. The SPRT attains this up to overshoot.</li>
+<li>Sharpe 1 against 0 at 5% errors: 5.3 years on average, 10.8 for a fixed sample. The time scales with $1/SR^2$, and one path in ten needs over ten years.</li>
+<li>For a true Sharpe ratio $S'$: $q=\frac{1-B^\theta}{A^\theta-B^\theta}$ with $\theta=1-2S'/S$. A time limit of five years raises both errors to about 13%.</li>
+<li>Between the hypotheses the test is slowest: $\mathbb EN=\log A\,|\log B|/s^2$.</li>
+<li>Positive autocorrelation raises the errors: $a'=1/(1+e^{c/D})$. Use the long-run variance.</li>
+</ul>

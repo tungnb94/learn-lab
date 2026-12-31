@@ -1,0 +1,185 @@
+<p>This lesson covers Shumway &amp; Stoffer, <em>Time Series Analysis and Its Applications</em>, 4th edition (SS), §6.2 (filter and smoother), §3.6 (Example 3.38, the exponentially weighted average) and §4.9 (signal extraction), and Durbin &amp; Koopman, <em>Time Series Analysis by State Space Methods</em>, 2nd edition (DK), chapter 2 (the local level model: §2.2, 2.4, 2.7, 2.10, 2.11). The Kalman recursion from Gaussian conditioning, the likelihood and a lab on four pairs are in <a href="stochastic-notes/ch07.html#sec-coint-kalman">the stochastic-process notes, section 7.6</a>, and are not repeated. The proofs below and the experiments are our own.</p>
+<p><strong>Notation.</strong> One observation per day. $\omega$ is frequency in cycles per observation. $\log$ is natural. "White" means mean zero, constant variance and no correlation over time; nothing is assumed Gaussian or independent unless we say so.</p>
+
+<h3>The question</h3>
+<p>An <a href="#/m/mt-spec/learn/2">earlier lesson</a> compared causal averages by their gain and delay. It did not say which one to use. That needs a model of what is signal and what is noise. The simplest one is the <em>local level model</em>:</p>
+$$y_t=\mu_t+\varepsilon_t,\qquad\mu_t=\mu_{t-1}+\eta_t,\qquad\operatorname{Var}\varepsilon_t=r,\quad\operatorname{Var}\eta_t=q\,r.\tag{1}$$
+<p>The noises $\varepsilon$ and $\eta$ are white and uncorrelated with each other and with the starting value. The number $q$ is the <strong>signal-to-noise ratio</strong>: how much the level moves in a day compared with how much one observation misses it. Read $y_t$ as a daily return, a monthly IC or a daily estimate of a beta, and $\mu_t$ as the thing you want to know.</p>
+<p>We look for the linear function of $y_t,y_{t-1},\dots$ with the smallest mean squared error for $\mu_t$.</p>
+
+<h3>The update is a projection (SS §6.2; DK §2.2)</h3>
+<p>Let $\mathcal H$ be the set of linear combinations of the constant and the past observations (with their limits in mean square if the past is infinite). The best linear predictor of a variable $x$ from $\mathcal H$ is its projection $P_{\mathcal H}x$. It is characterised by one condition: the error $x-P_{\mathcal H}x$ is uncorrelated with every element of $\mathcal H$ and has mean zero. (A later module proves existence and uniqueness in general, in <a href="#/m/mt-hilb/learn/0">the lesson on projection</a>. For a finite set of observations it is ordinary least squares in population.)</p>
+<div class="thm"><p><strong>Theorem (updating a projection).</strong> Let $x$ and $y$ have finite variance, let $v=y-P_{\mathcal H}y$ be the <em>innovation</em>, and suppose $\operatorname{Var}v\gt0$. Then the best linear predictor of $x$ from $\mathcal H$ and $y$ together is</p>
+$$P_{\mathcal H,y}\,x=P_{\mathcal H}x+K\,(y-P_{\mathcal H}y),\qquad K=\frac{\operatorname{Cov}(x-P_{\mathcal H}x,\;v)}{\operatorname{Var}v},\tag{2}$$
+<p>and the error variance falls by $K^2\operatorname{Var}v$. No distribution is assumed.</p></div>
+<p><em>Proof.</em> The candidate is a linear function of $\mathcal H$ and $y$. Its error is $e=(x-P_{\mathcal H}x)-Kv$. Both terms have mean zero and are uncorrelated with $\mathcal H$, so $e$ is too. By the choice of $K$, $\operatorname{Cov}(e,v)=\operatorname{Cov}(x-P_{\mathcal H}x,v)-K\operatorname{Var}v=0$. Since $y=P_{\mathcal H}y+v$, the error is uncorrelated with $y$ as well. That is the characterising condition. For the variance, $x-P_{\mathcal H}x=e+Kv$ with uncorrelated terms, so $\operatorname{Var}(x-P_{\mathcal H}x)=\operatorname{Var}e+K^2\operatorname{Var}v$. $\blacksquare$</p>
+<p>This is the whole Kalman filter: predict, compare, add a multiple of the surprise. If the noises are jointly Gaussian, the best linear predictor is also the conditional mean, and (2) is the best of <em>all</em> functions of the past. If they are not, a nonlinear filter may do better, but no linear one can.</p>
+<p><strong>The local level.</strong> Let $m_t$ be the estimate of $\mu_t$ from data to day $t$. Yesterday's estimate is also today's prediction, for $\mu_t$ and for $y_t$. Write $p_t\,r$ for the variance of $\mu_t-m_{t-1}$. The innovation $v_t=y_t-m_{t-1}=(\mu_t-m_{t-1})+\varepsilon_t$ has variance $(p_t+1)r$, and its covariance with $\mu_t-m_{t-1}$ is $p_tr$. So (2) reads</p>
+$$m_t=m_{t-1}+K_t(y_t-m_{t-1}),\qquad K_t=\frac{p_t}{p_t+1},\qquad p_{t+1}=\frac{p_t}{1+p_t}+q.\tag{3}$$
+<p>The last equation is the old variance $p_tr$ minus $K_t^2(p_t+1)r$, plus one more day of drift $qr$. The gains do not depend on the data. If nothing is known at the start, let $p_1\to\infty$: then $K_1=1$, $m_1=y_1$ and $p_2=1+q$.</p>
+<p><strong>What a changing noise does.</strong> The proof did not need a constant variance. If day $t$ has noise variance $s_tr$, replace $K_t$ by $p_t/(p_t+s_t)$. On an announcement day with four times the usual volatility, $s_t=16$ and the gain is cut by a factor of about 16 when $p_t$ is small. An exponential average with a fixed weight cannot do that. It is the simplest case where a Kalman filter is more than an average with a new name.</p>
+
+<h3>In steady state the filter is an EWMA (DK §2.11)</h3>
+<div class="thm"><p><strong>Theorem (steady state).</strong> Let $q\gt0$. From any start, $p_t$ converges to the positive root $p$ of $p^2-qp-q=0$, and the gain converges to</p>
+$$K=\frac{\sqrt{q^2+4q}-q}2,\qquad\text{equivalently}\qquad\frac{K^2}{1-K}=q.\tag{4}$$
+<p>With the constant gain $K$ the filter is $m_t=(1-K)m_{t-1}+Ky_t=K\sum_{k\ge0}(1-K)^ky_{t-k}$, an exponentially weighted average with weight $K$ on today. Its error variance is $\operatorname{Var}(\mu_t-m_t)=Kr$ and its one-step prediction variance for $y$ is $r/(1-K)$.</p></div>
+<p><em>Proof.</em> Let $g(p)=\frac p{1+p}+q$. A fixed point satisfies $p(1+p)=p+q(1+p)$, that is $p^2-qp-q=0$, which has one positive root. For any two values,</p>
+$$g(p')-g(p)=\frac{p'-p}{(1+p')(1+p)}.\tag{5}$$
+<p>With $p$ the fixed point, $\frac1{1+p}=1-K\lt1$ and $\frac1{1+p'}\le1$. So the distance to $p$ shrinks at every step by a factor of at most $1-K$, and $p_t\to p$. (Near the limit the factor is $(1-K)^2$.) From $K=\frac p{1+p}$ we get $p=\frac K{1-K}$ and $1+p=\frac1{1-K}$. Inserting both in $p^2=q(1+p)$ gives $\frac{K^2}{(1-K)^2}=\frac q{1-K}$, which is (4). The error variance after the update is $p_tr(1-K_t)\to p(1-K)r=Kr$, and the innovation variance is $(1+p)r=\frac r{1-K}$. $\blacksquare$</p>
+<p>So the claim "Kalman equals EWMA" is exact only after the start-up phase. At the start the filter behaves like a growing plain average: with $q=1/21^2$ the gains are $1,\ 0.501,\ 0.335,\dots$, $0.203$ on day 5 and $0.061$ on day 21. They come within 10% of the limit $0.0465$ after 33 days. Starting an EWMA at zero, or at the first value and then using the small weight $K$ at once, is a different and worse filter during the first two memories or so.</p>
+<p><strong>The memory in days.</strong> From $1/K=1+1/p$ and the positive root of the quadratic for $1/p$,</p>
+$$\frac1K=\frac12+\sqrt{\frac14+\frac1q}.\tag{6}$$
+<p>With $m=1/\sqrt q$ this is $m+\frac12$ up to a small error. So $q=1/m^2$ <em>is</em> a memory of $m$ days, and the mean lag $(1-K)/K$ of the EWMA from the earlier lesson is $m-\frac12$.</p>
+
+<div class="ex"><p><strong>By hand: $q=(1/21)^2$.</strong></p>
+<ul>
+<li>$q=0.0022676$, $\sqrt{q^2+4q}=0.095265$, so $K=\frac{0.095265-0.002268}2=0.04650$.</li>
+<li>$1/K=21.51$ days. Check with (6): $\frac12+\sqrt{0.25+441}=21.506$.</li>
+<li>Half-life of the weights: $\frac{\log2}{-\log(1-K)}=\frac{0.6931}{0.04761}=14.6$ days.</li>
+<li>Standard error of the filtered level: $\sqrt K=0.216$ of the noise standard deviation.</li>
+</ul>
+<p>A half-life of 14.6 days is therefore the statement "in one day the level moves by $1/21$ of the noise in one observation".</p></div>
+<!--fig mt-spec-5-weights-->
+
+<h3>When is the EWMA the best forecast? (SS Example 3.38)</h3>
+<p>The usual sentence is "the EWMA is optimal if and only if the series is a random walk plus noise". Half of it needs repair. What the data can show is only the correlation of the daily changes.</p>
+<div class="thm"><p><strong>Theorem (reduced form).</strong> Let $0\lt K\lt1$ and $\theta=1-K$.</p>
+<ol>
+<li>In the local level model with $q=K^2/(1-K)$, the changes $\Delta y_t=y_t-y_{t-1}$ have the autocovariances of a first-order moving average $e_t-\theta e_{t-1}$ with $e$ white and $\operatorname{Var}e=r/\theta$. In other words, $y$ is an ARIMA(0,1,1). Their only non-zero autocorrelation is</li>
+</ol>
+$$\rho(1)=-\frac{\theta}{1+\theta^2}=-\frac1{2+q}.\tag{7}$$
+<ol start="2">
+<li>Conversely, let $m_t$ be the EWMA with weight $K$ of any series over its past, with forecast errors $e_t=y_t-m_{t-1}$. Then $\Delta y_t=e_t-\theta e_{t-1}$ always. The EWMA is the best linear one-step forecast exactly when each $e_t$ has mean zero and is uncorrelated with all earlier observations. In that case the $e_t$ are uncorrelated, the changes are a first-order moving average with coefficient $\theta$ (in the strict sense if the variance of $e_t$ is constant), and $m_t$ is also the best linear forecast at every longer horizon. This is a statement about the steady state: for a series that starts at a finite date the best filter has the changing gains $K_t$ of (3), and the EWMA differs from it by terms that die out like $\theta^t$.</li>
+</ol></div>
+<p><em>Proof.</em> (1) $\Delta y_t=\eta_t+\varepsilon_t-\varepsilon_{t-1}$, so $\gamma(0)=(q+2)r$, $\gamma(1)=-r$ and $\gamma(k)=0$ beyond. For $e_t-\theta e_{t-1}$ with $\operatorname{Var}e=s$ the values are $(1+\theta^2)s$ and $-\theta s$. They agree if $s=r/\theta$ and $\frac{1+\theta^2}\theta=q+2$, that is $\frac{(1-\theta)^2}\theta=q$. By (4) this is $\theta=1-K$.</p>
+<p>(2) The recursion $m_t=m_{t-1}+Ke_t$ and $y_t=m_{t-1}+e_t$ give $\Delta y_t=(m_{t-1}-m_{t-2})+e_t-e_{t-1}=Ke_{t-1}+e_t-e_{t-1}=e_t-\theta e_{t-1}$. That $e_t$ has mean zero and is uncorrelated with the past is the characterising condition of the projection. Earlier errors are functions of the past, so the $e_t$ are then uncorrelated with each other. For horizon $h$, $y_{t+h}=m_t+K(e_{t+1}+\dots+e_{t+h-1})+e_{t+h}$, and all the later errors are uncorrelated with the data to day $t$, so the best forecast is $m_t$ again. $\blacksquare$</p>
+<p>Three remarks correct the slogan.</p>
+<ul>
+<li><strong>The split into level and noise is not identified.</strong> Take $m_t=m_{t-1}+Ke_t$, $y_t=m_{t-1}+e_t$ with one single source of noise. The level shock is now perfectly correlated with the observation noise, yet the correlations of $y$ and the best forecast are the same as before. The data can support an ARIMA(0,1,1). They cannot tell you that a "true level" exists apart from the noise.</li>
+<li><strong>Weights above one.</strong> An invertible ARIMA(0,1,1) with $-1\lt\theta\lt0$ has an EWMA with $1\lt K\lt2$ as best forecast: it overshoots. No model with uncorrelated level and noise produces it, because (7) with $q\ge0$ is never positive.</li>
+<li><strong>"Optimal" is always relative.</strong> If $y$ mean-reverts, has a drift or has a cycle, some other filter is better.</li>
+</ul>
+<p>SS state the ARIMA side as Example 3.38 and call the method "used, and abused". The result is usually credited to Muth (1960), which we did not open.</p>
+<p><strong>How visible is it?</strong> For a memory of 21 days, (7) gives $\rho(1)=-0.4994$, against $-0.5$ for a level that never moves. No correlogram will show the difference. The information about $q$ sits in many small correlations at once, and the likelihood collects them.</p>
+
+<h3>A memory is a claim about the world</h3>
+<p>Read $y_t$ as the daily return of a strategy with volatility $\sigma$, and use an EWMA with memory $m$ to estimate its mean. For which model is that the best linear filter? For a true mean that moves each day by $\sigma\sqrt q=\sigma/m$. After a year of 252 days the true daily mean has moved by $\sigma\sqrt{252}/m$ (one standard deviation). In units of the annual Sharpe ratio, multiply by $252$ and divide by $\sigma\sqrt{252}$:</p>
+$$\text{standard deviation of the one-year change in the true Sharpe ratio}=\frac{252}m.\tag{8}$$
+<table><thead><tr><th>memory $m$, days</th><th>21</th><th>63</th><th>126</th><th>252</th><th>840</th></tr></thead><tbody>
+<tr><td>implied yearly move of the true Sharpe ratio</td><td>12</td><td>4</td><td>2</td><td>1</td><td>0.3</td></tr>
+</tbody></table>
+<p>If you believe that the true Sharpe ratio of a factor moves by about $0.3$ in a year, the matching memory is more than three years. A 63-day average of returns can still be a useful <em>signal</em>, but not because it estimates a slowly drifting mean well. The justification must be another model, and the next one is the natural candidate.</p>
+
+<h4>Expected returns that revert</h4>
+<p>Replace the random walk by $\mu_t=\varphi\mu_{t-1}+\eta_t$ with $0\lt\varphi\lt1$. The projection argument is unchanged except that the prediction is $\varphi m_{t-1}$ and the drift step is $p_{t+1}=\varphi^2\frac{p_t}{1+p_t}+q$. In steady state</p>
+$$m_t=\varphi m_{t-1}+K(y_t-\varphi m_{t-1})=K\sum_{k\ge0}\big(\varphi(1-K)\big)^ky_{t-k},\qquad K=\frac p{1+p}.\tag{9}$$
+<p>The weights are still exponential, but two things change. They decay by the factor $\varphi(1-K)$ per day, faster than the signal's own $\varphi$. And they add up to $\frac K{1-\varphi(1-K)}\lt1$: the filter shrinks towards the long-run mean of zero.</p>
+<div class="ex"><p><strong>A daily expected return with a 21-day half-life.</strong> Let the true mean explain $1\%$ of the daily variance ($R^2$ if it were known). Solving the recursion numerically gives $K=0.0089$, weights with a half-life of $16.5$ days, and a sum of weights of $0.22$. The filtered value has correlation $0.35$ with the true mean and explains $0.12\%$ of the next day's variance. The noise in past returns costs about nine tenths of the $R^2$. A plain EWMA with the same half-life has the same shape but is $1/0.22=4.6$ times too large as a forecast. For a sign or a rank that does not matter; for position sizes it does.</p></div>
+
+<h3>What if the memory is wrong?</h3>
+<div class="thm"><p><strong>Result (cost of the wrong weight).</strong> In the local level model, the EWMA with any weight $0\lt a\lt1$ has error variance</p>
+$$V(a)=r\,\frac{a^2+(1-a)^2q}{1-(1-a)^2},\qquad V(cK)\approx\tfrac12\Big(c+\frac1c\Big)Kr\ \text{ for small }K\text{ and }cK.\tag{10}$$</div>
+<p><em>Proof.</em> The error $u_t=\mu_t-m_t$ satisfies $u_t=(1-a)(u_{t-1}+\eta_t)-a\varepsilon_t$. The three terms are uncorrelated, so in steady state $V=(1-a)^2(V+qr)+a^2r$. Solve for $V$. For small $a$ the ratio is close to $r\frac{a^2+q}{2a}$, and with $a=cK$, $q\approx K^2$ it becomes $\frac{Kr}2(c+\frac1c)$. $\blacksquare$</p>
+<p>A memory that is wrong by a factor of two, in either direction, raises the error variance of the level by about 25% (exactly 27% for $m=21$). Wrong by three: about 67% (70% and 75%). The one-step forecast hardly notices, since almost all its variance is the noise of the next observation: at a factor of two it loses 1.2%. Two consequences. A coarse grid of memories, each about double the last, is enough. And a search that ranks memories by forecast error on one series is ranking noise.</p>
+
+<h3>Missing observations (DK §2.7)</h3>
+<p>If $y_t$ is missing, the past does not grow, so the projection does not change: set $K_t=0$, keep $m_t=m_{t-1}$, and let $p_{t+1}=p_t+q$. That is the proof. After a gap of $g$ days the prior variance is $p+gq$, and the first new observation gets more weight. With $m=21$ and a gap of 10 days the gain is $0.0667$ instead of $0.0465$. The same line handles monthly data with a missing month, a halted stock and series of different frequencies. Filling the gap with the last value and running the EWMA on is wrong: it treats a copy as evidence.</p>
+
+<h3>The smoother uses the future (SS §6.2, Property 6.2; SS §4.9)</h3>
+<p>For a study of the past you may use all the data. The fixed-interval smoother is a backward pass over the filter output that turns $\mathbb E[\mu_t\mid y_1,\dots,y_t]$ into $\mathbb E[\mu_t\mid y_1,\dots,y_n]$; SS prove it as Property 6.2. Far from both ends it has a closed form.</p>
+<div class="thm"><p><strong>Theorem (two-sided local level).</strong> In model (1) with data on the whole time axis, the linear estimate of $\mu_t$ with the smallest error variance is</p>
+$$\hat\mu_t=\frac K{2-K}\sum_{k=-\infty}^\infty(1-K)^{|k|}\,y_{t-k},\qquad A(\omega)=\frac q{q+4\sin^2(\pi\omega)},\tag{11}$$
+<p>where $A$ is its frequency response. It is the EWMA (4) run forwards and then backwards over its own output. Its error variance is $\frac K{2-K}r$, a little more than half that of the filter.</p></div>
+<p><em>Proof.</em> <strong>The weights.</strong> With $\theta=1-K$ and $z=e^{-2\pi i\omega}$ the EWMA has response $\frac K{1-\theta z}$. Running it backwards gives the complex conjugate, so the product is $\frac{K^2}{|1-\theta z|^2}$. Now $|1-\theta z|^2=1+\theta^2-2\theta\cos(2\pi\omega)=(1-\theta)^2+4\theta\sin^2(\pi\omega)=K^2+4\theta\sin^2(\pi\omega)$. Divide by $\theta$ and use $K^2/\theta=q$ to get $A$. In time, the product of the two geometric sequences has coefficient $K^2\sum_{j\ge0}\theta^{j}\theta^{j+|k|}=\frac{K^2\theta^{|k|}}{1-\theta^2}=\frac K{2-K}\theta^{|k|}$ at lag $k$.</p>
+<p><strong>Optimality.</strong> The weights sum to $A(0)=1$. So the error $\mu_t-\hat\mu_t$ involves $\mu$ only through its changes $\eta$, and it is stationary. It is enough to show that it is uncorrelated with every change $\Delta y_s=\eta_s+\varepsilon_s-\varepsilon_{s-1}$: any other linear estimate with weights summing to one differs from $\hat\mu_t$ by a combination of changes of $y$ (sum the difference of the two sets of weights from the left; we assume weights that decay fast enough for these partial sums to be summable), so its error variance is that of $\hat\mu_t$ plus the variance of the difference. An estimate with a different sum has an unbounded error, because the level is a random walk with no fixed size. Let $D=1-z$, so that $|D|^2=4\sin^2(\pi\omega)$ and $\mu=\eta/D$. The error has response $\frac{1-A}D=\frac{\bar D}{q+|D|^2}$ to $\eta$ and $-A$ to $\varepsilon$. Its cross-spectrum with $\Delta y$, whose responses are $1$ and $D$, is</p>
+$$\frac{\bar D}{q+|D|^2}\cdot qr-A\,\bar D\,r=\bar D\,r\Big(\frac q{q+|D|^2}-A\Big)=0.$$
+<p>All cross-covariances are therefore zero.</p>
+<p><strong>Error variance.</strong> Its spectrum is $\frac{|D|^2qr}{(q+|D|^2)^2}+A^2r=\frac{qr\,(|D|^2+q)}{(q+|D|^2)^2}=rA(\omega)$. The integral of $A$ over one period of $\omega$ is the weight at lag zero, $\frac K{2-K}$. $\blacksquare$</p>
+<p><strong>Reading it by frequency.</strong> $A(\omega)=\frac{S}{1+S}$, where $S(\omega)=q/(4\sin^2\pi\omega)$ is the signal-to-noise ratio at frequency $\omega$. This is the rule of SS §4.9 (their equation 4.133): keep each frequency in proportion to its share of signal. The gain is one half where $4\sin^2(\pi\omega)=q$, at about $\omega=\sqrt q/(2\pi)$, a period of $2\pi m$. A memory of 21 days separates signal from noise at a period of 132 days, not at 21.</p>
+<p><strong>Not in a backtest.</strong> A share $\frac{1-K}{2-K}$ of the smoother's weight, just under one half, sits on days after $t$. Smooth a series of pure white-noise returns with (11) at $m=21$, hold a position proportional to $\hat\mu_t$ and earn $y_{t+1}$: the expected annual Sharpe ratio is $3.2$. In our simulation (300 series of ten years) the mean was $3.25$, and $0.00$ for the one-sided filter. The code differs by one backward pass. The same warning for regime probabilities is in <a href="stochastic-notes/ch05.html#sec-hmm-lookahead">the notes on filtered and smoothed states</a>. A second, quieter leak: estimating $q$ on the full sample and then running the causal filter with it.</p>
+
+<h3>How well do the data determine $q$? (DK §2.10)</h3>
+<p>The likelihood is built from the innovations and their variances. For the local level, $r$ can be solved out, and one number is left to search over: $q$, or the memory $m$. A large-sample guide comes from the moving average form. For an invertible first-order moving average $\operatorname{Var}\hat\theta\approx(1-\theta^2)/n$ (SS §3.5, Property 3.10 and equation 3.136). As $K=1-\theta$ and $1-\theta^2=K(2-K)$,</p>
+$$\frac{\text{standard error of }\hat K}K\approx\sqrt{\frac{2-K}{Kn}}\approx\sqrt{\frac{2m}n}.\tag{12}$$
+<p>So $n$ days contain $n/(2m)$ units of evidence on the memory. With $m=21$: a relative error of 41% after one year, 20% after four, 13% after ten. For a memory of a year, ten years of data give 45%.</p>
+<div class="ex"><p><strong>Simulation.</strong> Gaussian local level with true $m=21$, 2,000 paths (1,000 for the longest), likelihood maximised over a grid of memories from 3 to 3,000 days plus "the level never moves" ($q=0$).</p>
+<table><thead><tr><th>days</th><th>median $\hat m$</th><th>5% to 95% of $\hat m$</th><th>paths with $\hat m\ge3000$ or $\hat q=0$</th><th>$m=63$ not rejected at 5%</th></tr></thead><tbody>
+<tr><td>250</td><td>24</td><td>12 to $\infty$</td><td>10%</td><td>57%</td></tr>
+<tr><td>1,000</td><td>21</td><td>15 to 34</td><td>0%</td><td>6%</td></tr>
+<tr><td>2,500</td><td>21</td><td>17 to 27</td><td>0%</td><td>0%</td></tr>
+</tbody></table>
+<p>With one year of data, one path in ten says that the level is constant although it is not. Formula (12) fails there, because $\theta=1$ is the edge of the parameter space.</p></div>
+<!--fig mt-spec-5-profile-->
+<p>These are the good conditions: the model is true and Gaussian. On real returns the noise variance changes, and one crisis can decide $\hat q$. The likelihood also rewards one thing only, the next observation. The notes show a case where that is the wrong goal: <a href="stochastic-notes/ch07.html#sec-coint-kalman-mle">maximum likelihood gives a pair spread a memory of one day</a> and absorbs the mean reversion you wanted to trade.</p>
+
+<h3>Lab: hedging 49 industries with a moving beta</h3>
+<p>The filter extends to a regression coefficient. With $y_t=\beta_tx_t+\varepsilon_t$ and $\beta_t=\beta_{t-1}+\eta_t$, theorem (2) gives $\beta$ the gain $K_t=\frac{p_tx_t}{p_tx_t^2+1}$ on the hedging error. Now the gain does depend on the data: a day with a large market move is informative about beta, a quiet day is not. This is a different question from the pair lab of the notes. There the spread was traded; here we only ask whether the hedge removes more variance.</p>
+<p><strong>Setup.</strong> Kenneth French data library, 49 industry portfolios (value-weighted) minus the risk-free rate against the market factor, daily, 2 January 1990 to 30 October 2026, downloaded on 31 December 2026. For each industry the memory is chosen by likelihood on data to the end of 1999, from a grid of 13 values between 21 days and infinity ("days" at the average market variance of that period). From January 2000 (6,748 days) every beta uses data to the previous day. The score is the volatility of $y_t-\hat\beta_{t-1}x_t$ relative to a rolling regression over 252 days.</p>
+<table><thead><tr><th>beta</th><th>hedged volatility, ratio to rolling 252 (mean of 49)</th><th>industries improved</th><th>mean daily $|\Delta\hat\beta|$</th></tr></thead><tbody>
+<tr><td>fixed at the 1990-1999 estimate</td><td>1.080</td><td>0</td><td>0</td></tr>
+<tr><td>rolling, 252 days</td><td>1.000</td><td>-</td><td>0.0039</td></tr>
+<tr><td>rolling, 63 days</td><td>0.997</td><td>39</td><td>0.0161</td></tr>
+<tr><td>exponentially weighted regression, memory 126</td><td>0.996</td><td>49</td><td>0.0042</td></tr>
+<tr><td>exponentially weighted regression, memory 63</td><td>0.993</td><td>49</td><td>0.0087</td></tr>
+<tr><td>Kalman, memory 126 for all</td><td>0.993</td><td>49</td><td>0.0054</td></tr>
+<tr><td>Kalman, memory by likelihood</td><td>0.993</td><td>42</td><td>0.0158</td></tr>
+</tbody></table>
+<p>What to read off it.</p>
+<ul>
+<li>Betas move. A beta frozen in 1999 costs 8% in hedged volatility.</li>
+<li>How you let them move hardly matters. All adaptive methods lie within 1% of each other. This is (10) at work: the optimum is flat.</li>
+<li>Likelihood is sure of itself and buys nothing. Its median choice is 45 days, and for most industries it rejects 126 days in the training sample. Out of sample a common 126 days is as good, with a third of the changes in beta to trade.</li>
+<li>Scaling the noise variance by a recent market volatility (the $s_t$ above) raised the likelihood, on average by 16 log points, and did not improve the hedge: ratio 0.997.</li>
+</ul>
+<p>The comparison covers one sample and one kind of asset. The improvement in "industries" is not 49 independent wins, since they share the same crises.</p>
+
+<h3>In code</h3>
+<pre><code class="language-python">import numpy as np
+
+def local_level(y, q, noise=None):
+    """Kalman filter of y = level + noise; q = var(level shock)/var(noise). noise: relative noise variance per day."""
+    noise = np.ones(len(y)) if noise is None else noise
+    m, p, level, gain = 0.0, np.inf, [], []
+    for x, s in zip(y, noise):
+        p = p + q                                   # one more day of drift
+        if np.isfinite(x):                          # a missing value skips the update
+            k = 1.0 if np.isinf(p) else p / (p + s)
+            m = m + k * (x - m)
+            p = s if np.isinf(p) else p * (1 - k)
+        else:
+            k = 0.0
+        level.append(m); gain.append(k)
+    return np.array(level), np.array(gain)
+
+q = 1 / 21**2
+K = (np.sqrt(q * q + 4 * q) - q) / 2
+rng = np.random.default_rng(0)
+y = np.sqrt(q) * rng.standard_normal(500).cumsum() + rng.standard_normal(500)
+level, gain = local_level(y, q)
+ewma = 0.0
+for x in y:
+    ewma += K * (x - ewma)
+print(round(K, 4), round(gain[-1], 4), abs(level[-1] - ewma) &lt; 1e-6)   # 0.0465 0.0465 True
+print(gain[[0, 1, 4, 20]].round(3))                                    # 1, 0.501, 0.203, 0.061
+y[300:310] = np.nan
+print(local_level(y, q)[1][[299, 305, 310, 340]].round(4))             # 0.0465, 0, 0.0667, 0.0475</code></pre>
+<p>Everything here is causal. The smoother (11) and any $q$ fitted on the full sample are retrospective.</p>
+
+<h3>What it means in practice</h3>
+<ul>
+<li><strong>Choose the memory from a belief, then test it.</strong> Translate it with (8) or (9) and ask whether you would sign the sentence. The data will correct only gross errors.</li>
+<li><strong>Use the Kalman form when the noise is uneven:</strong> missing days, announcement days, names with different volatility, a start-up phase, a regression with an uneven regressor. With constant noise and a long history, an EWMA is the same thing.</li>
+<li><strong>Do not expect the filter to find alpha.</strong> It estimates a level with the least error that a linear rule can reach. If the level is worth nothing, so is the estimate.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>A Kalman update adds $K\times$ innovation; it is a projection and needs second moments only. Gaussian data make it the best of all filters, otherwise it is the best linear one.</li>
+<li>Local level in steady state: EWMA with $K^2/(1-K)=q$, $1/K=\frac12+\sqrt{\frac14+\frac1q}$. Memory $m$ means $q=1/m^2$.</li>
+<li>The EWMA is the best linear forecast exactly when changes are a first-order moving average with $\theta=1-K$. A random walk plus noise is one story for that, not the only one.</li>
+<li>Memory $m$ for a mean return claims that the true Sharpe ratio moves by $252/m$ a year. Mean reversion gives exponential weights that sum to less than one.</li>
+<li>Memory wrong by a factor of two: about 25% more error variance in the level, about 1% in the forecast.</li>
+<li>A missing value: skip the update, let the variance grow.</li>
+<li>The smoother is the EWMA run forwards and backwards. It halves the error variance and uses the future; on pure noise it makes a Sharpe ratio of about 3.</li>
+<li>Relative error of an estimated memory: about $\sqrt{2m/n}$, and worse near $q=0$.</li>
+</ul>

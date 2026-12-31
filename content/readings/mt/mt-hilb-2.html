@@ -1,0 +1,158 @@
+<p>This lesson covers norms, dual norms, the operator norm and what it says about neural networks. Sources: Deisenroth, Faisal &amp; Ong, <a href="https://mml-book.github.io/"><em>Mathematics for Machine Learning</em></a> (MML), §4.5 and §4.6; Gutmann, <a href="https://arxiv.org/abs/2206.13446"><em>Pen and Paper Exercises in Machine Learning</em></a>, §1.6 (power method); Miyato, Kataoka, Koyama &amp; Yoshida, <a href="https://arxiv.org/abs/1802.05957"><em>Spectral Normalization for Generative Adversarial Networks</em></a>, §2.1–2.3 and Appendix A. The rate for power iteration, the examples and the lab are our own.</p>
+<p><strong>Notation.</strong> $\|x\|_1=\sum_i|x_i|$, $\|x\|_2=\sqrt{\sum_ix_i^2}$, $\|x\|_\infty=\max_i|x_i|$, and $\|x\|_p=(\sum_i|x_i|^p)^{1/p}$ for $1\le p\lt\infty$. For a matrix, $\sigma_1(A)\ge\sigma_2(A)\ge\dots\ge0$ are the singular values and $\|A\|$ without index is the operator norm from $\ell_2$ to $\ell_2$, defined below.</p>
+
+<h3>Hölder's inequality</h3>
+<p>A norm measures size: $\|x\|\ge0$ with equality only at $0$, $\|cx\|=|c|\,\|x\|$, and $\|x+y\|\le\|x\|+\|y\|$. Different norms ask different questions of the same vector. For a portfolio $w$, $\|w\|_1$ is gross exposure and $\|w\|_\infty$ is the largest position. The inequality that connects a norm with its partner is Hölder's.</p>
+<div class="thm"><p><strong>Theorem (Hölder).</strong> Let $1\le p,q\le\infty$ with $\frac1p+\frac1q=1$ (where $\frac1\infty=0$). For all $x,y\in\mathbf R^n$,</p>
+$$|x^Ty|\le\sum_i|x_iy_i|\le\|x\|_p\,\|y\|_q.\tag{1}$$</div>
+<p><em>Proof.</em> For $p=1$, $q=\infty$: $\sum_i|x_i||y_i|\le\max_j|y_j|\sum_i|x_i|$. Now let $1\lt p\lt\infty$. For $a,b\gt0$ the concavity of the logarithm gives</p>
+$$\log\Big(\frac{a^p}p+\frac{b^q}q\Big)\ge\frac1p\log a^p+\frac1q\log b^q=\log(ab),\qquad\text{so}\qquad ab\le\frac{a^p}p+\frac{b^q}q,\tag{2}$$
+<p>which also holds if $a$ or $b$ is $0$. If $x$ or $y$ is zero there is nothing to prove. Otherwise use (2) with $a=|x_i|/\|x\|_p$ and $b=|y_i|/\|y\|_q$ and sum over $i$:</p>
+$$\sum_i\frac{|x_iy_i|}{\|x\|_p\|y\|_q}\le\frac1p\sum_i\frac{|x_i|^p}{\|x\|_p^p}+\frac1q\sum_i\frac{|y_i|^q}{\|y\|_q^q}=\frac1p+\frac1q=1.\qquad\blacksquare$$
+<p>The step $\frac1p+\frac1q=1$ is where the pairing of the exponents is used. For $p=q=2$ this is Cauchy-Schwarz.</p>
+
+<h3>Dual norms</h3>
+<div class="thm"><p><strong>Definition (dual norm).</strong> For a norm $\|\cdot\|$ on $\mathbf R^n$, $\|y\|_*=\max\{y^Tx:\|x\|\le1\}$.</p></div>
+<p>The maximum exists because the unit ball is compact. By definition $y^Tx\le\|y\|_*\|x\|$ for all $x$, and this is the best constant. Read it as an optimisation: $\alpha$ is a vector of forecasts, $\|w\|\le1$ the risk or exposure limit, and $\|\alpha\|_*$ the best expected return under that limit.</p>
+<div class="thm"><p><strong>Result (three dual norms).</strong> The dual of $\|\cdot\|_1$ is $\|\cdot\|_\infty$, the dual of $\|\cdot\|_\infty$ is $\|\cdot\|_1$, and $\|\cdot\|_2$ is its own dual. In general the dual of $\|\cdot\|_p$ is $\|\cdot\|_q$ with $\frac1p+\frac1q=1$.</p></div>
+<p><em>Proof.</em> Hölder gives $y^Tx\le\|y\|_q$ whenever $\|x\|_p\le1$. It remains to find an $x$ that reaches this, for $y\ne0$.</p>
+<ul>
+<li>$p=1$: let $j$ be an index with $|y_j|=\|y\|_\infty$ and take $x=\mathrm{sign}(y_j)e_j$. Then $\|x\|_1=1$ and $y^Tx=\|y\|_\infty$.</li>
+<li>$p=\infty$: take $x_i=\mathrm{sign}(y_i)$. Then $\|x\|_\infty=1$ and $y^Tx=\|y\|_1$.</li>
+<li>$1\lt p\lt\infty$: take $x_i=\mathrm{sign}(y_i)|y_i|^{q-1}/\|y\|_q^{q-1}$. Since $(q-1)p=q$, $\|x\|_p^p=\sum_i|y_i|^q/\|y\|_q^q=1$, and $y^Tx=\|y\|_q^q/\|y\|_q^{q-1}=\|y\|_q$. For $p=2$ this is $x=y/\|y\|_2$. $\blacksquare$</li>
+</ul>
+<div class="ex"><p><strong>By hand: one forecast, three limits.</strong> Let $\alpha=(2,1)$, in percent per year.</p>
+<ul>
+<li>Gross exposure at most one: $\|\alpha\|_\infty=2$, everything in the first stock.</li>
+<li>Euclidean norm at most one (risk, if the stocks have equal volatility and no correlation): $\|\alpha\|_2=\sqrt5=2.24$, weights proportional to the forecasts.</li>
+<li>Each position at most one: $\|\alpha\|_1=3$, every position at its limit.</li>
+</ul>
+<!--fig mt-hilb-2-balls-->
+<p>The shape of the limit decides how the forecast is used. A cap on gross exposure uses only the ranking at the top, position caps use only signs, and a risk limit uses the sizes.</p></div>
+<p><strong>The dual norm as a price of error.</strong> Suppose the true forecast is $\alpha+\delta$ with an unknown error of size $\|\delta\|\le\epsilon$. The worst expected return of a portfolio $w$ is</p>
+$$\min_{\|\delta\|\le\epsilon}(\alpha+\delta)^Tw=\alpha^Tw-\epsilon\,\|w\|_*,\tag{3}$$
+<p>directly from the definition. An error bounded in each entry ($\ell_\infty$) becomes a penalty on gross exposure ($\ell_1$). A <a href="#/m/mt-dist/learn/1">later module</a> finds the same penalty when the uncertainty concerns the whole distribution. The dual of a general norm, its role as a conjugate and the dual cone are in the <a href="#/m/cvx-functions/learn/3">lesson on conjugates</a> and the <a href="#/m/cvx-sets/learn/4">lesson on separating hyperplanes</a>.</p>
+
+<h4>Is there always a functional that sees the full norm?</h4>
+<p>The dual norm is a maximum over $x$. Turn it around: given $x$, is there a $y$ with $\|y\|_*=1$ and $y^Tx=\|x\|$? If so, a norm can be computed by testing linear functionals.</p>
+<div class="thm"><p><strong>Theorem (Hahn-Banach, stated).</strong> Let $X$ be a normed space, $M$ a subspace and $f:M\to\mathbf R$ linear with $|f(x)|\le c\|x\|$ on $M$. Then $f$ extends to a linear functional on all of $X$ with the same bound $c$. In particular, for every $x\ne0$ there is a bounded linear functional $f$ with $\|f\|=1$ and $f(x)=\|x\|$, so</p>
+$$\|x\|=\max_{\|f\|\le1}f(x).\tag{4}$$</div>
+<p><em>Idea.</em> The second claim follows from the first with $M=\mathrm{span}\{x\}$ and $f(tx)=t\|x\|$. The first is proved by extending one dimension at a time and, in infinite dimension, by an argument from the axiom of choice. In two cases there is a short proof.</p>
+<ul>
+<li><em>In $\mathbf R^n$.</em> Let $\|x_0\|=1$. The unit ball $B$ is convex and $x_0$ is on its boundary, so there is a <a href="#/m/cvx-sets/learn/4">supporting hyperplane</a>: a $y\ne0$ with $y^Tx\le y^Tx_0$ for all $x\in B$. The left side has maximum $\|y\|_*$, so $y^Tx_0=\|y\|_*$. Divide $y$ by $\|y\|_*$. This proves (4), and it says that the dual of the dual norm is the original norm.</li>
+<li><em>In a Hilbert space.</em> A bounded functional on a subspace extends by continuity to its closure $\bar M$, a closed subspace, and $f\circ P_{\bar M}$ is an extension to the whole space with the same bound, because $\|P_{\bar M}x\|\le\|x\|$. For (4) take $f(z)=\langle z,x\rangle/\|x\|$.</li>
+</ul>
+<p>What fails without it: in a general normed space one could not be sure that enough linear functionals exist to tell points apart. The next module uses (4) in the form "the norm of a difference of two means is the largest difference over test functions of norm one". There the space is a Hilbert space, and the easy case is enough.</p>
+
+<h3>The size of a matrix</h3>
+<div class="thm"><p><strong>Definition (operator norm).</strong> For $A\in\mathbf R^{m\times n}$, $\|A\|=\max_{\|x\|_2\le1}\|Ax\|_2$.</p></div>
+<p>So $\|Ax\|_2\le\|A\|\,\|x\|_2$ with the best constant, and for a product $\|ABx\|_2\le\|A\|\|Bx\|_2\le\|A\|\|B\|\|x\|_2$, hence</p>
+$$\|AB\|\le\|A\|\,\|B\|.\tag{5}$$
+<div class="thm"><p><strong>Theorem (operator norm = largest singular value).</strong> $\|A\|=\sigma_1(A)$, the square root of the largest eigenvalue of $A^TA$ (MML, Theorem 4.24).</p></div>
+<p><em>Proof.</em> $A^TA$ is symmetric and positive semidefinite, so it has an orthonormal basis of eigenvectors $v_1,\dots,v_n$ with eigenvalues $\sigma_1^2\ge\dots\ge\sigma_n^2\ge0$. Write $x=\sum_ic_iv_i$ with $\sum_ic_i^2=\|x\|_2^2\le1$. Then</p>
+$$\|Ax\|_2^2=x^TA^TAx=\sum_i\sigma_i^2c_i^2\le\sigma_1^2,\tag{6}$$
+<p>with equality at $x=v_1$. $\blacksquare$</p>
+<div class="ex"><p><strong>By hand.</strong> Let $A=\begin{pmatrix}1&2\\2&-2\end{pmatrix}$. Then $A^TA=\begin{pmatrix}5&-2\\-2&8\end{pmatrix}$ has trace $13$ and determinant $36$, so its eigenvalues are $9$ and $4$, and $\sigma_1=3$, $\sigma_2=2$. For the eigenvalue $9$: $-4x_1-2x_2=0$, so $v_1=(1,-2)/\sqrt5$. Check: $Av_1=(-3,6)/\sqrt5$ has length $\sqrt{45/5}=3$.</p>
+<!--fig mt-hilb-2-map-->
+<p>For any $2\times2$ matrix, with $F^2=\sum_{ij}A_{ij}^2$ and $D=\det A$, the same steps give $\sigma_1^2=\frac12\big(F^2+\sqrt{F^4-4D^2}\big)$. Here $F^2=13$, $D=-6$.</p></div>
+<p><strong>Two bounds without eigenvalues.</strong> The Frobenius norm satisfies $\|A\|\le\|A\|_F$, since $\sigma_1^2\le\sum_i\sigma_i^2$. Also $\|A\|^2\le c\,r$, where $c$ is the largest column sum and $r$ the largest row sum of $|A_{ij}|$.</p>
+<p><em>Proof of the second.</em> $\|Ax\|_1\le c\|x\|_1$ by the triangle inequality, and $\|A^Tz\|_1\le r\|z\|_1$ likewise. Hence $\sigma_1^2\|v_1\|_1=\|A^TAv_1\|_1\le rc\,\|v_1\|_1$. $\blacksquare$ For the matrix above the bounds are $3.61$ and $4$; the value is $3$.</p>
+<p><strong>Why not look at the entries?</strong> For a covariance matrix, $\|\Sigma\|$ is the largest variance of a portfolio with $\|w\|_2=1$. For an error matrix $\hat\Sigma-\Sigma$ it is the largest error of a variance forecast over such portfolios. A $500\times500$ error matrix with every entry equal to $0.02$ looks harmless and has operator norm $500\times0.02=10$, because all errors line up in one direction. An <a href="#/m/hds-cov/learn/0">earlier lesson</a> bounds this norm for random errors.</p>
+
+<h4>The best approximation of low rank</h4>
+<div class="thm"><p><strong>Theorem (Eckart-Young, operator norm; MML, Theorem 4.25).</strong> Let $A=\sum_i\sigma_iu_iv_i^T$ be the singular value decomposition and $A_k=\sum_{i\le k}\sigma_iu_iv_i^T$. For every $B$ of rank at most $k$, $\|A-B\|\ge\sigma_{k+1}=\|A-A_k\|$.</p></div>
+<p><em>Proof.</em> Let $k\lt n$, with $\sigma_{k+1}=0$ if $k$ is at least the rank. The kernel of $B$ has dimension at least $n-k$. The span of $v_1,\dots,v_{k+1}$ has dimension $k+1$. The dimensions add to more than $n$, so the two subspaces share a unit vector $x$. It satisfies $Bx=0$ and $x=\sum_{i\le k+1}c_iv_i$. By (6)</p>
+$$\|A-B\|^2\ge\|(A-B)x\|_2^2=\|Ax\|_2^2=\sum_{i\le k+1}\sigma_i^2c_i^2\ge\sigma_{k+1}^2.$$
+<p>The matrix $A-A_k=\sum_{i\gt k}\sigma_iu_iv_i^T$ has largest singular value $\sigma_{k+1}$. $\blacksquare$</p>
+<p>The same $A_k$ is best in the Frobenius norm, by a different argument (<a href="#/m/agt-finetune/learn/3">proof in the lesson on LoRA</a>). There the minimiser is unique if $\sigma_k\gt\sigma_{k+1}$. In the operator norm it is not: for $A=\mathrm{diag}(2,1)$ every $\mathrm{diag}(b,0)$ with $1\le b\le3$ has error exactly $1$. The operator norm sees only the worst direction and does not care how well the others are fitted.</p>
+
+<h4>The dual of the operator norm</h4>
+<p>Matrices form a vector space with the inner product $\langle X,Y\rangle=\operatorname{tr}(X^TY)=\sum_{ij}X_{ij}Y_{ij}$, so the operator norm has a dual norm as well.</p>
+<div class="thm"><p><strong>Result (nuclear norm).</strong> $\max\{\operatorname{tr}(X^TY):\|X\|\le1\}=\sum_i\sigma_i(Y)$. This sum is called the nuclear or trace norm of $Y$. The maximum is attained at $X=\sum_iu_iv_i^T$ over the singular vectors of $Y$.</p></div>
+<p><em>Proof.</em> With $Y=\sum_i\sigma_iu_iv_i^T$, $\operatorname{tr}(X^TY)=\sum_i\sigma_i\,u_i^TXv_i$. If $\|X\|\le1$, then $u_i^TXv_i\le\|Xv_i\|_2\le1$. For $X=\sum_iu_iv_i^T$ every $u_i^TXv_i$ equals $1$, and $\|X\|=1$ because its nonzero singular values are all $1$. $\blacksquare$</p>
+<p>The pair is the matrix version of $\ell_\infty$ and $\ell_1$, applied to singular values. It appears in two places. A penalty on the nuclear norm makes singular values exactly zero, as the lasso does with coefficients; some recent factor models choose the number of factors in this way. And if $Y$ is the gradient of a loss with respect to a weight matrix, $-\sum_iu_iv_i^T$ is the step of operator norm one that lowers the loss fastest to first order. It moves all singular directions by the same amount, while a plain gradient step moves mainly the largest. Bernstein &amp; Newhouse (<a href="https://arxiv.org/abs/2409.20325">2024</a>) read several training algorithms in this way, as steepest descent in different norms.</p>
+
+<h3>How far can a network move?</h3>
+<p>A model reads features $x$ and returns a forecast $f(x)$. How much can the forecast change when the features change a little? The answer is a Lipschitz constant.</p>
+<div class="thm"><p><strong>Definition.</strong> $f$ is $L$-Lipschitz (in $\ell_2$) if $\|f(x)-f(x')\|_2\le L\|x-x'\|_2$ for all $x,x'$. The smallest such $L$ is $\mathrm{Lip}(f)$.</p></div>
+<div class="thm"><p><strong>Theorem (product bound).</strong> Let $f(x)=W_m\phi(W_{m-1}\phi(\cdots\phi(W_1x+b_1)\cdots)+b_{m-1})+b_m$, where $\phi$ acts on each coordinate and $|\phi(s)-\phi(t)|\le|s-t|$. Then</p>
+$$\mathrm{Lip}(f)\le\prod_{l=1}^m\|W_l\|.\tag{7}$$</div>
+<p><em>Proof.</em> For a composition, $\|g(h(x))-g(h(x'))\|\le\mathrm{Lip}(g)\|h(x)-h(x')\|\le\mathrm{Lip}(g)\mathrm{Lip}(h)\|x-x'\|$. So constants multiply. The layer $z\mapsto Wz+b$ has constant $\|W\|$, as the shift cancels in the difference. For the activation, $\|\phi(u)-\phi(v)\|_2^2=\sum_i(\phi(u_i)-\phi(v_i))^2\le\sum_i(u_i-v_i)^2$, so its constant is at most $1$. $\blacksquare$</p>
+<p>ReLU, leaky ReLU (slope at most one), $\tanh$ and the sigmoid satisfy the assumption. GELU does not: its slope reaches $1.13$ at $x=\sqrt2$, so each GELU layer adds a factor $1.13$ to the bound.</p>
+<h4>Why the bound is loose</h4>
+<p>A ReLU network is linear on each region where the set of active units is fixed, with gradient matrix $W_mD_{m-1}W_{m-1}\cdots D_1W_1$, where the $D_l$ are diagonal with entries $0$ and $1$. Its Lipschitz constant is the largest norm of these matrices over the regions that occur (integrate the gradient along the segment from $x$ to $x'$). Compared with (7), two things are lost.</p>
+<ul>
+<li><strong>Directions do not line up.</strong> Take $W_1=\mathrm{diag}(10,0.1)$ and $W_2=\mathrm{diag}(0.1,10)$. The product bound is $100$, and $W_2W_1$ is the identity with norm $1$. Equality in (5) needs the output direction in which one layer is strongest to be the input direction in which the next one is strongest.</li>
+<li><strong>Units switch off.</strong> Let $f(x)=\max(x,0)-\max(x-1,0)$ on the line. Here $W_1=(1,1)^T$ and $W_2=(1,-1)$, each with norm $\sqrt2$, so the bound is $2$. The function rises with slope $1$ on $[0,1]$ and is flat elsewhere: the constant is $1$.</li>
+</ul>
+<p>The exact constant is hard to compute. Scaman &amp; Virmaux (<a href="https://arxiv.org/abs/1805.10965">2018</a>) show that it is NP-hard already for two layers. In practice one has an upper bound such as (7) and a lower bound, the largest gradient found by a search, and the truth is in between.</p>
+<h4>What the bound does not cover</h4>
+<ul>
+<li><strong>Residual blocks.</strong> For $x\mapsto x+g(x)$ the triangle inequality gives $1+\mathrm{Lip}(g)$. The product over many blocks grows even if every $g$ is small.</li>
+<li><strong>Normalisation layers.</strong> $x\mapsto(x-\bar x)/\mathrm{sd}(x)$ is not Lipschitz: near a vector with equal entries a tiny change flips the output. A constant added in the denominator makes it Lipschitz with a large constant. A feature pipeline that standardises across stocks has the same property on days with little dispersion.</li>
+<li><strong>Attention.</strong> Dot-product self-attention multiplies the input with itself. Kim, Papamakarios &amp; Mnih (<a href="https://arxiv.org/abs/2006.04710">2020</a>) prove that it is not Lipschitz on an unbounded domain.</li>
+<li><strong>Units.</strong> The constant refers to the features as fed to the model. If a feature is divided by a small standard deviation, the sensitivity to the raw feature is larger by that factor.</li>
+</ul>
+
+<h3>Computing the norm: power iteration</h3>
+<p>A full decomposition of every weight matrix at every training step is expensive. Power iteration needs only products with $A$ and $A^T$: start from $x_0$ and repeat $x_{k+1}=A^TAx_k/\|A^TAx_k\|_2$.</p>
+<div class="thm"><p><strong>Theorem (convergence).</strong> Let $\sigma_1\gt\sigma_2$, let $\theta_k\in[0,\frac\pi2]$ be the angle between $x_k$ and the line of $v_1$, and let $\theta_0\lt\frac\pi2$. Then</p>
+$$\tan\theta_k\le\Big(\frac{\sigma_2}{\sigma_1}\Big)^{2k}\tan\theta_0,\qquad\sigma_1\cos\theta_k\le\|Ax_k\|_2\le\sigma_1.\tag{8}$$</div>
+<p><em>Proof.</em> Let $x_0=\sum_ic_iv_i$, with $c_1\ne0$ because $x_0$ is not orthogonal to $v_1$. Scaling does not change angles, and $(A^TA)^kx_0=\sum_i\sigma_i^{2k}c_iv_i$. The tangent of the angle to $v_1$ is the length of the part orthogonal to $v_1$ over the length of the part along $v_1$:</p>
+$$\tan\theta_k=\frac{\sqrt{\sum_{i\ge2}\sigma_i^{4k}c_i^2}}{\sigma_1^{2k}|c_1|}\le\frac{\sigma_2^{2k}}{\sigma_1^{2k}}\cdot\frac{\sqrt{\sum_{i\ge2}c_i^2}}{|c_1|}.$$
+<p>For the second claim, $x_k$ is a unit vector whose coefficient on $v_1$ is $\pm\cos\theta_k$. By (6), $\|Ax_k\|_2^2\ge\sigma_1^2\cos^2\theta_k$. $\blacksquare$</p>
+<p>Three remarks. The angle error falls by $(\sigma_2/\sigma_1)^2$ per step, and the error of the norm is of second order, since $1-\cos\theta\approx\theta^2/2$. Without a gap the limit of the vector depends on the start, but the norm estimate still converges as long as the start has a component in the top eigenspace. And $\|Ax_k\|$ is always a <em>lower</em> bound for $\|A\|$: a product of power-iteration estimates is not a certified upper bound in (7). A certificate needs a full decomposition or one of the bounds above.</p>
+<div class="ex"><p><strong>By hand.</strong> For $A$ as above and $x_0=(1,0)$: $\cos\theta_0=1/\sqrt5$, so $\tan\theta_0=2$. In two dimensions (8) is an equality with factor $(2/3)^2=\frac49$.</p>
+<table><thead><tr><th>$k$</th><th>0</th><th>1</th><th>2</th><th>3</th><th>5</th></tr></thead><tbody>
+<tr><td>$\tan\theta_k$</td><td>2</td><td>0.889</td><td>0.395</td><td>0.176</td><td>0.035</td></tr>
+<tr><td>$\|Ax_k\|_2$</td><td>2.236</td><td>2.606</td><td>2.885</td><td>2.975</td><td>2.999</td></tr>
+</tbody></table></div>
+<p>The gap decides the speed. In the daily covariance matrix of the 49 industry portfolios for 2021-2025 (Kenneth French library, downloaded 31 December 2026) the first two eigenvalues are $62.9$ and $10.4$. For a symmetric matrix one multiplies by $\Sigma$ itself, so the factor is $10.4/62.9=0.17$ per step. Starting from equal weights, $20°$ away from the first eigenvector, two steps bring the angle to $0.2°$. The second and third eigenvalues, $10.4$ and $7.4$, are much closer, so the second factor would take longer, and by the <a href="#/m/hds-pca/learn/0">perturbation bounds</a> it is also less stable.</p>
+<pre><code class="language-python">import numpy as np
+
+def top_singular(A, steps=50, seed=0):
+    v = np.random.default_rng(seed).normal(size=A.shape[1])
+    for _ in range(steps):
+        v = A.T @ (A @ v)
+        v /= np.linalg.norm(v)
+    return np.linalg.norm(A @ v), v      # a lower bound for the norm
+
+def lipschitz_bound(weights):            # certified: uses the full SVD
+    return np.prod([np.linalg.norm(W, 2) for W in weights])
+
+A = np.array([[1., 2.], [2., -2.]])
+print(top_singular(A)[0])                # 3.0000
+</code></pre>
+
+<h3>Spectral normalisation</h3>
+<p>Miyato and co-authors replace every weight matrix by $W/\sigma_1(W)$ during training. By (7) the network is then $1$-Lipschitz. They run <em>one</em> step of power iteration per training step and start it from the vector of the previous step. This works because the weights, and hence $v_1$, move little between steps. Dividing by the operator norm limits only the strongest direction and leaves the others free. A Frobenius normalisation fixes the sum of all squared singular values. The authors argue (§2.3) that this creates a conflict: under that constraint a layer passes most of the size of an input only if its singular values are concentrated in few directions, so sensitivity is paid for with rank. This is their argument for the design, not a theorem about trained networks.</p>
+<p>A softer version caps the norm: $W\leftarrow W\cdot\min(1,c/\sigma_1(W))$ after each step. With $m$ layers the bound is $c^m$.</p>
+<div class="ex"><p><strong>Lab: bound against measured sensitivity.</strong> The task is tabular and has a real signal: forecast the log of the root mean squared daily market return over the next five days (returns in percent, with $0.05$ added before the log so that it stays finite). The 14 features are the same quantity over the last 1, 5, 21 and 63 days for the market, SMB and HML, plus the last daily and five-day market return, standardised on the training sample and clipped at $\pm5$. Kenneth French daily factors (October 2026 file, downloaded 31 December 2026), training 1970-2004 (8,776 days), test from February 2005 to December 2025 (5,258 days). The network has layers 14-64-64-1 with ReLU, 30 epochs of Adam. Averages over five seeds:</p>
+<table><thead><tr><th></th><th>product bound (7)</th><th>largest gradient found</th><th>largest on test days</th><th>median on test days</th><th>test $R^2$</th></tr></thead><tbody>
+<tr><td>no limit</td><td>16.1</td><td>2.55</td><td>1.80</td><td>0.82</td><td>0.465</td></tr>
+<tr><td>each norm at most 2</td><td>6.8</td><td>1.72</td><td>1.36</td><td>0.66</td><td>0.478</td></tr>
+<tr><td>each norm at most 1</td><td>1.0</td><td>0.80</td><td>0.72</td><td>0.48</td><td>0.511</td></tr>
+<tr><td>least squares</td><td>0.50</td><td>0.50</td><td>0.50</td><td>0.50</td><td>0.507</td></tr>
+</tbody></table>
+<p>"Largest gradient found" is a random search over the box $[-5,5]^{14}$, a lower bound for the Lipschitz constant on the box.</p>
+<ul>
+<li>Without a limit the product bound is about six times the largest gradient we could find, and twenty times the typical one.</li>
+<li>With the cap at one, the bound and the search are close ($1.0$ against $0.8$). The constraint is active in every layer, so the strong directions of successive layers must nearly line up somewhere in the box.</li>
+<li>The capped network was better out of sample than the free one, and about as good as a regression with 14 coefficients. This is one task and one split. It is an example of regularisation by a norm, not evidence that networks beat regressions on volatility.</li>
+</ul></div>
+
+<h3>What it means in practice</h3>
+<p><strong>Sensitivity is turnover.</strong> If forecasts are scaled to weights, the change of the weights from day to day is at most $\mathrm{Lip}(f)$ times the change of the features. A model with a smaller constant trades less for the same feature noise. The bound is one-sided: a large product of norms does not prove that a model is unstable. Measure the gradients on the days you trade.</p>
+<p><strong>Look at the operator norm of what you invert.</strong> The map from $\alpha$ to $\Sigma^{-1}\alpha$ has norm $1/\lambda_{\min}(\Sigma)$. That single number is the largest amplification of a forecast error, and it is why shrinking a covariance matrix stabilises weights.</p>
+<p><strong>Choose the norm by the question.</strong> The dual pair tells you what a limit protects against. A gross limit protects against errors bounded stock by stock. A risk limit protects against errors bounded in Euclidean length. Dimension matters too: an error of size $\epsilon$ in each of $n$ entries can have Euclidean length $\epsilon\sqrt n$.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Hölder: $|x^Ty|\le\|x\|_p\|y\|_q$ for $\frac1p+\frac1q=1$. The dual of $\ell_1$ is $\ell_\infty$ and conversely; $\ell_2$ is self-dual.</li>
+<li>$\|\alpha\|_*$ is the best return under $\|w\|\le1$, and $\epsilon\|w\|_*$ is the cost of a worst-case error of size $\epsilon$ in $\alpha$.</li>
+<li>Hahn-Banach: some functional of norm one sees the full norm of $x$. In $\mathbf R^n$ it is a supporting hyperplane of the unit ball, in a Hilbert space it is $x/\|x\|$.</li>
+<li>$\|A\|=\sigma_1(A)$. The error of the best rank-$k$ approximation is $\sigma_{k+1}$, by a dimension count.</li>
+<li>The dual of the operator norm is the nuclear norm, the sum of the singular values.</li>
+<li>A feed-forward network with $1$-Lipschitz activations has Lipschitz constant at most $\prod\|W_l\|$. The bound ignores inactive units and misaligned directions. It does not cover attention, normalisation layers or residual sums as they stand.</li>
+<li>Power iteration: $\tan\theta_k\le(\sigma_2/\sigma_1)^{2k}\tan\theta_0$, given a gap and a start not orthogonal to $v_1$. It approaches the norm from below.</li>
+</ul>

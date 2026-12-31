@@ -1,0 +1,144 @@
+<p>This lesson is about the properties of Page's CUSUM: how long until a false alarm, how long until a true one, and what happens when it is tuned to the wrong change. The source is Veeravalli &amp; Banerjee, <a href="https://arxiv.org/abs/1210.5552"><em>Quickest Change Detection</em></a> (VB), §IV, equations (42) to (62) and Corollary 3. The Brownian formulas, the drawdown result and all tables are our own. Link only: where the statistic comes from and its symmetric version in the <a href="#/m/fml-data-structures/learn/3">lesson on the CUSUM filter</a>; a real strategy monitored with it in the <a href="intraday-book/ch25.html#sec-prod-decay">intraday book</a>.</p>
+<p><strong>Notation.</strong> Observations are independent, with density $f_0$ before the change and $f_1$ from observation $\nu$ on; $\nu$ is unknown and not random. $\ell_t=\log\frac{f_1(X_t)}{f_0(X_t)}$. $\mathbb E_\infty$ and $\Pr_\infty$ mean that no change ever happens, $\mathbb E_\nu$ that it happens at $\nu$. For a normal mean shift of $\delta$ standard deviations, with $z_t$ the standardised observation and the sign chosen so that the change is upward,</p>
+$$\ell_t=\delta\Big(z_t-\frac\delta2\Big),\qquad I:=\mathrm{KL}(f_1\|f_0)=\frac{\delta^2}2.$$
+<p>To monitor a strategy for decay take $z_t=(\mu_0-x_t)/\sigma$, the shortfall against the expected mean.</p>
+
+<h3>The recursion (VB eq. 44–48)</h3>
+<p>If the change happened at $k\le n$, the evidence for it is $\sum_{t=k}^n\ell_t$. As $k$ is unknown, take the best one, and allow "no change yet" with evidence zero:</p>
+$$S_n=\max\Big(0,\ \max_{1\le k\le n}\sum_{t=k}^n\ell_t\Big),\qquad\tau=\inf\{n:S_n\ge h\}.\tag{1}$$
+<div class="thm"><p><strong>Theorem (Page's recursion).</strong> $S_n=\max(0,S_{n-1}+\ell_n)$ with $S_0=0$. If $S_n\gt0$ and $m$ is the last time before $n$ with $S_m=0$, the maximum in (1) is attained at $k=m+1$.</p></div>
+<p><em>Proof.</em> By induction. For $n=1$, (1) reads $\max(0,\ell_1)$. Let the formula hold for $n-1$. Split off the last term of each sum; the sum for $k=n$ is $\ell_n$ alone:</p>
+$$\max_{1\le k\le n}\sum_{t=k}^n\ell_t=\ell_n+\max\Big(0,\max_{1\le k\le n-1}\sum_{t=k}^{n-1}\ell_t\Big)=\ell_n+S_{n-1}.$$
+<p>Taking the maximum with zero gives the recursion. For the second claim, the statistic was positive at $m+1,\dots,n$, so the maximum with zero was never active there and $S_n=S_m+\sum_{t=m+1}^n\ell_t=\sum_{t=m+1}^n\ell_t$. This is the sum with $k=m+1$, and it equals the maximum. $\blacksquare$</p>
+<p>The theorem gives two things for the price of one number in memory: the evidence, and the most likely date of the change, which is the observation after the last zero.</p>
+<div class="ex"><p><strong>Eight observations by hand.</strong> Watch for a drop of $\delta=1$ standard deviation with $h=2$. The increment is $\ell_t=z_t-0.5$, where $z_t$ is the shortfall.</p>
+<table><thead><tr><th>$t$</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th></tr></thead><tbody>
+<tr><td>$z_t$</td><td>0.4</td><td>−1.2</td><td>1.5</td><td>0.3</td><td>0.9</td><td>−0.2</td><td>1.8</td><td>1.1</td></tr>
+<tr><td>$\ell_t$</td><td>−0.1</td><td>−1.7</td><td>1.0</td><td>−0.2</td><td>0.4</td><td>−0.7</td><td>1.3</td><td>0.6</td></tr>
+<tr><td>$S_t$</td><td>0</td><td>0</td><td>1.0</td><td>0.8</td><td>1.2</td><td>0.5</td><td>1.8</td><td>2.4</td></tr>
+</tbody></table>
+<p>The alarm comes at $t=8$. The last zero is at $t=2$, so the estimated change is at observation 3. Check: the sums ending at 8 and starting at $k=1,\dots,8$ are $0.6,\ 0.7,\ 2.4,\ 1.4,\ 1.6,\ 1.2,\ 1.9,\ 0.6$, and the largest is $2.4$ at $k=3$.</p>
+<p>How surprising is this alarm? With $\delta=1$ and $h=2$ a false alarm comes every 39 observations on average, and a true change of this size is found after 4.4. The threshold was chosen for a short example, not for use.</p></div>
+
+<h3>A chain of sequential tests</h3>
+<p>Follow $S$ from zero until it first returns to zero (or goes below, and is cut) or reaches $h$. This piece is a sequential probability ratio test with boundaries $0$ and $h$. If it ends at $0$, the next one starts afresh. So the CUSUM is an SPRT that is repeated until it rejects.</p>
+<div class="thm"><p><strong>Theorem (average run length).</strong> Let $N$ be the length of one cycle and $p=\Pr_\infty(\text{the cycle ends at }h)\gt0$. Then</p>
+$$\mathrm{ARL}_0:=\mathbb E_\infty\tau=\frac{\mathbb E_\infty N}p,\qquad p\le e^{-h},\qquad\text{so}\quad\mathrm{ARL}_0\ge e^h.\tag{2}$$</div>
+<p><em>Proof.</em> The cycles are independent and have the same law, because each starts from $S=0$ and uses new observations. Let $K$ be the number of cycles up to and including the first that ends at $h$. $K$ is geometric with mean $1/p$, and it is a stopping time for the sequence of cycles. The cycle lengths have finite mean by the result "the test ends" of the previous lesson. Wald's identity for the sum of $K$ cycle lengths gives $\mathbb E_\infty\tau=\mathbb E_\infty N\cdot\mathbb EK$. For the bound, the change of measure of the previous lesson gives $\Pr_1(\text{end at }h)=\mathbb E_\infty[e^{\Lambda_N}\mathbf 1(\text{end at }h)]\ge e^hp$, and the left side is at most $1$. Finally $N\ge1$. $\blacksquare$</p>
+<p>The same identity under $f_1$ gives the delay when the statistic starts at zero: $\mathbb E_1\tau=\mathbb E_1N/\Pr_1(\text{end at }h)$.</p>
+<p>The bound $\mathrm{ARL}_0\ge e^h$ is correct and safe: it holds for every pair of densities. For the small shifts of trading it is also useless. For $\delta=0.1$ the threshold with $\mathrm{ARL}_0=1000$ is $h=1.97$, and $e^h=7.2$. A simulation of single cycles shows where the factor of 140 goes. The mean length of a cycle under no change is $10.3$ observations, not $1$; and $p=0.0102$, not $e^{-h}=0.139$, because most cycles start with a tiny step above zero and die at once, below zero and not at it. Then $10.28/0.01024=1004$.</p>
+
+<h3>Formulas that can be used</h3>
+<p>For small $\delta$ the statistic moves in small steps and looks like a Brownian motion with drift, held at zero from below. For that process the mean time to reach $h$ is a two-line calculation.</p>
+<div class="thm"><p><strong>Theorem (reflected Brownian motion).</strong> Let $S$ have drift $m\ne0$ and variance $s^2$ per unit of time, with reflection at $0$. Started at $0$ it reaches $h$ after a mean time of</p>
+$$T(h)=\frac{2}{\theta^2s^2}\big(e^{\theta h}-1-\theta h\big),\qquad\theta=-\frac{2m}{s^2}.\tag{3}$$</div>
+<p><em>Proof.</em> Let $u(x)=\frac2{\theta^2s^2}\big(e^{\theta h}-e^{\theta x}-\theta(h-x)\big)$. Then $u(h)=0$, $u'(x)=\frac2{\theta s^2}(1-e^{\theta x})$, so $u'(0)=0$, and $u''(x)=-\frac2{s^2}e^{\theta x}$. With $m=-\theta s^2/2$, $\ mu'+\frac{s^2}2u''=-(1-e^{\theta x})-e^{\theta x}=-1$. By Itô's formula $u(S_t)+t$ is a martingale up to the hitting time $\tau$: the reflection term is multiplied by $u'(0)=0$, and $u'$ is bounded on $[0,h]$. So $\mathbb E\,u(S_{t\wedge\tau})+\mathbb E(t\wedge\tau)=u(0)$. As $u$ is bounded, $\mathbb E\tau\lt\infty$ by monotone convergence, and letting $t\to\infty$ gives $\mathbb E\tau=u(0)=T(h)$. $\blacksquare$</p>
+<p>For the CUSUM $s^2=\delta^2$. Without a change $m=-\delta^2/2$ and $\theta=1$; after it $m=+\delta^2/2$ and $\theta=-1$. In discrete time the statistic jumps over $h$ and is cut below $0$. Siegmund's correction accounts for both by moving the barrier: replace $h$ by $h'=h+2(0.583)\delta$, where $0.583$ is the mean overshoot of a normal random walk, in units of its step.</p>
+<div class="thm"><p><strong>Siegmund's approximation (statement).</strong> With $h'=h+1.166\,\delta$ and $I=\delta^2/2$,</p>
+$$\mathrm{ARL}_0\approx\frac{e^{h'}-h'-1}I,\qquad\mathbb E_1\tau\approx\frac{h'+e^{-h'}-1}I.\tag{4}$$</div>
+<p>We did not take this on trust. The run length can be computed by cutting $[0,h]$ into cells and solving the linear equations of a Markov chain (code below). Thresholds are set for the stated $\mathrm{ARL}_0$ with the chain (for the table the number of cells was raised and the result extrapolated; with the 400 cells of the code below the two rows for 10,000 change in the fourth digit).</p>
+<table><thead><tr><th>$\delta$</th><th>$\mathrm{ARL}_0$</th><th>$h$</th><th>$e^h$</th><th>(4) for $\mathrm{ARL}_0$</th><th>delay, chain</th><th>delay, (4)</th><th>$\log(\mathrm{ARL}_0)/I$</th></tr></thead><tbody>
+<tr><td>0.05</td><td>1,000</td><td>1.196</td><td>3.3</td><td>1,000</td><td>431.5</td><td>431.5</td><td>5,526</td></tr>
+<tr><td>0.1</td><td>1,000</td><td>1.974</td><td>7.2</td><td>1,000</td><td>242.9</td><td>242.9</td><td>1,382</td></tr>
+<tr><td>0.2</td><td>1,000</td><td>2.953</td><td>19</td><td>1,000</td><td>111.4</td><td>111.4</td><td>345</td></tr>
+<tr><td>0.5</td><td>1,000</td><td>4.293</td><td>73</td><td>1,001</td><td>31.1</td><td>31.1</td><td>55</td></tr>
+<tr><td>1</td><td>1,000</td><td>5.071</td><td>159</td><td>1,008</td><td>10.5</td><td>10.5</td><td>14</td></tr>
+<tr><td>0.1</td><td>10,000</td><td>3.890</td><td>49</td><td>9,995</td><td>605.0</td><td>605.0</td><td>1,842</td></tr>
+<tr><td>0.5</td><td>10,000</td><td>6.556</td><td>704</td><td>10,011</td><td>49.1</td><td>49.1</td><td>74</td></tr>
+</tbody></table>
+<p>The approximation is accurate to better than 1% over the whole range that matters for returns. A direct simulation at $\delta=0.1$ (20,000 paths) gave $986\pm6$ and $242$.</p>
+<p><strong>The mean is not the whole law.</strong> In the same simulation the median time to a false alarm was 713 observations, not 1,000. 17% of the paths gave a false alarm within the first 250 observations and 64% within the first 1,000. The delays after a change had a mean of 242 and a median of 196; one in ten was shorter than 83 and one in ten longer than 465. The time to a false alarm is close to exponential, apart from a short initial period in which the statistic must first climb. So "one false alarm in four years" does not mean four quiet years.</p>
+<p><strong>The textbook statement.</strong> For large $h$, (4) says that $\mathrm{ARL}_0$ grows like $e^h$ and the delay like $h/I$, so the delay is about $\log(\mathrm{ARL}_0)/I$. This is VB's Corollary 3. The logarithm is the reason why change detection works at all: a hundred times fewer false alarms cost only a constant extra delay. But the last column shows that the limit is far away. The formula overstates the delay by a factor of 13 at $\delta=0.05$ and still by 1.8 at $\delta=0.5$. Two terms are missing from it: $\log(1/I)$ in the threshold and the $-1$ in the delay. Use (4).</p>
+<!--fig mt-cp-2-tradeoff-->
+
+<h3>In what sense it is the best rule</h3>
+<div class="thm"><p><strong>Result (the worst case is a start from zero).</strong> Among all change times and all histories before the change, the mean delay of the CUSUM is largest when $S_{\nu-1}=0$.</p></div>
+<p><em>Proof.</em> The observations from $\nu$ on are independent of the history, which enters only through $S_{\nu-1}$. Compare two copies with $S_{\nu-1}=s\ge0$ and $S'_{\nu-1}=0$ that see the same later observations. The map $s\mapsto\max(0,s+\ell)$ is non-decreasing, so $S_n\ge S'_n$ for all $n\ge\nu$, and the first copy alarms no later. $\blacksquare$</p>
+<p>Lorden proposed to judge a rule by exactly this worst case, the supremum over $\nu$ and over the history of the mean delay, under the constraint $\mathbb E_\infty\tau\ge\gamma$.</p>
+<div class="thm"><p><strong>Theorem (Lorden; Moustakides; statement).</strong> For independent observations with known $f_0$ and $f_1$: as $\gamma\to\infty$ the smallest possible worst-case delay is $\frac{\log\gamma}{I}(1+o(1))$ (Lorden). For every $\gamma$, the CUSUM with $\mathbb E_\infty\tau=\gamma$ attains the smallest worst-case delay exactly (Moustakides).</p></div>
+<p>We state this as VB report it (their problem (53) and the paragraph after it); the original papers were not opened.</p>
+<p>What the theorem does not say is as important. The densities are known. The criterion is a mean, and a worst case. If the change comes long after the start, $S$ is usually above zero: at $\delta=0.1$ and $\mathrm{ARL}_0=1000$ the mean delay is then $205$ instead of $243$. Another rule may have a smaller delay there, or a higher chance of an alarm within one year.</p>
+
+<h3>The wrong size: how much does tuning matter?</h3>
+<p>In practice $\delta$ is a guess. Write the statistic in units of the observations, $S_n=\max(0,S_{n-1}+x_n-k)$ with alarm at $H$. The constant $k$ is the reference value or allowance. For the likelihood ratio $k$ is half of the shift.</p>
+<div class="thm"><p><strong>Result (any allowance).</strong> Let $x\sim N(0,\sigma^2)$ before the change and $k\gt0$. Then $\mathbb E_\infty e^{\theta(x-k)}=1$ has the single non-zero root $\theta=2k/\sigma^2$, and $\mathrm{ARL}_0\ge e^{2kH/\sigma^2}$.</p></div>
+<p><em>Proof.</em> $\mathbb Ee^{\theta(x-k)}=\exp(\frac12\theta^2\sigma^2-\theta k)$, which is one for $\theta=0$ and $\theta=2k/\sigma^2$. With the second value $M_n=e^{\theta\sum_{t\le n}(x_t-k)}$ is a positive martingale with mean one. In a cycle that ends at the top $M_N\ge e^{\theta H}$, so optional stopping (Fatou's lemma suffices) gives $p\,e^{\theta H}\le1$. The rest is as in (2). $\blacksquare$</p>
+<p>So a CUSUM with allowance $k$ is the optimal one for a shift of $2k$, whatever the true shift is. The Markov chain gives the cost of a wrong guess. All rules have $\mathrm{ARL}_0=1000$:</p>
+<table><thead><tr><th>rule</th><th>delay, true shift 0.05</th><th>true shift 0.1</th><th>true shift 0.2</th></tr></thead><tbody>
+<tr><td>tuned for 0.05</td><td>431</td><td>248</td><td>127</td></tr>
+<tr><td>tuned for 0.1</td><td>437</td><td>243</td><td>117</td></tr>
+<tr><td>tuned for 0.2</td><td>465</td><td>254</td><td>111</td></tr>
+</tbody></table>
+<p>A guess that is wrong by a factor of two costs at most 5%, by a factor of four at most 14%. The false-alarm rate deserves the attention; the tuning does not.</p>
+<p><strong>Unknown size.</strong> One can also maximise the likelihood ratio over the size: $G_n=\max_{k}\frac{(\sum_{t\ge k}z_t)^2}{2(n-k+1)}$ with only positive sums counted. This generalised likelihood ratio has no short recursion, and one restricts $k$ to a window. We computed it over window lengths $1,2,3,4,6,\dots,512$, again with $\mathrm{ARL}_0=1000$ (simulation, 2,000 to 3,000 paths):</p>
+<table><thead><tr><th>true shift</th><th>0.05</th><th>0.1</th><th>0.2</th><th>0.5</th><th>1</th></tr></thead><tbody>
+<tr><td>generalised likelihood ratio</td><td>661</td><td>417</td><td>168</td><td>39</td><td>12</td></tr>
+<tr><td>CUSUM tuned for 0.2</td><td>465</td><td>254</td><td>111</td><td>37</td><td>17</td></tr>
+<tr><td>CUSUM tuned to the truth</td><td>431</td><td>243</td><td>111</td><td>31</td><td>10.5</td></tr>
+</tbody></table>
+<p>Flexibility is paid for with a higher threshold. If you know that only small shifts are plausible, as with the mean of a strategy, a single CUSUM is better than the flexible statistic. The latter is worth its price for data errors and broken feeds, where the shift may be one or ten standard deviations.</p>
+
+<h3>A drawdown is a CUSUM</h3>
+<div class="thm"><p><strong>Theorem.</strong> Let $C_n=x_1+\dots+x_n$ be the cumulated P&amp;L and $D_n=\max_{0\le j\le n}C_j-C_n$ its drawdown. Then $D_n=\max(0,D_{n-1}-x_n)$. If $x\sim N(\mu,\sigma^2)$ with $\mu\gt0$ before the change, $\frac{2\mu}{\sigma^2}D_n$ is the CUSUM statistic for a change of the mean from $+\mu$ to $-\mu$. For a change from $+\mu$ to $0$ the CUSUM is $\max(0,S_{n-1}+\frac\mu2-x_n)$ up to scale.</p></div>
+<p><em>Proof.</em> $\max_{j\le n}C_j=\max(\max_{j\le n-1}C_j,\,C_n)$. Subtract $C_n=C_{n-1}+x_n$: $D_n=\max(D_{n-1}-x_n,0)$. The log-likelihood ratio of $N(\mu_1,\sigma^2)$ to $N(\mu,\sigma^2)$ is $\frac{\mu-\mu_1}{\sigma^2}\big(\frac{\mu+\mu_1}2-x\big)$. For $\mu_1=-\mu$ it is $-\frac{2\mu}{\sigma^2}x$; for $\mu_1=0$ it is $\frac\mu{\sigma^2}(\frac\mu2-x)$. $\blacksquare$</p>
+<p>A maximum-drawdown stop is therefore a respectable detector, the best one for a strategy that turns from a winner into an equally strong loser. For a strategy that merely dies it has the wrong allowance: after the change the drawdown has no drift at all and must reach the limit by diffusion. How bad is that? For daily P&amp;L, false alarms once in 20 years:</p>
+<table><thead><tr><th>Sharpe ratio before</th><th>rule</th><th>delay if it falls to half</th><th>to zero</th><th>to the negative</th></tr></thead><tbody>
+<tr><td rowspan="2">1</td><td>CUSUM for a fall to zero</td><td>6.8 years</td><td>3.4</td><td>1.5</td></tr>
+<tr><td>drawdown limit, 1.83 annual volatilities</td><td>7.6</td><td>3.6</td><td>1.4</td></tr>
+</tbody></table>
+<p>The loss is 7% for a complete death and 11% for a half one. The popular rule is not foolish. It is usually set too tight. By the chain, a drawdown limit of a given multiple of annual volatility stops a <em>healthy</em> strategy on average every</p>
+<table><thead><tr><th>limit, in annual volatilities</th><th>true Sharpe 0.5</th><th>true Sharpe 1</th><th>true Sharpe 2</th></tr></thead><tbody>
+<tr><td>1</td><td>1.7 years</td><td>2.7</td><td>8.5</td></tr>
+<tr><td>1.5</td><td>4.5</td><td>9.6</td><td>67</td></tr>
+<tr><td>2</td><td>9.8</td><td>29</td><td>498</td></tr>
+</tbody></table>
+<p>So a strategy with 10% volatility and a Sharpe ratio of one that is stopped at a 10% drawdown will be stopped within three years on average although nothing is wrong with it. The law of the drawdown itself is in the <a href="stochastic-notes/ch10.html#sec-bm-drawdown">stochastic notes</a>.</p>
+
+<h3>When the data are not independent normal</h3>
+<p>The threshold for $\delta=0.1$ and a nominal $\mathrm{ARL}_0$ of 1,000 was applied to standardised data of other kinds (8,000 paths; standard errors about 1%). The second row repeats it for $\delta=0.5$.</p>
+<table><thead><tr><th>true $\mathrm{ARL}_0$</th><th>normal</th><th>Student $t_5$</th><th>Student $t_3$</th><th>AR(1), 0.1</th><th>AR(1), 0.3</th><th>AR(1), −0.1</th><th>GARCH, $t_6$</th></tr></thead><tbody>
+<tr><td>$\delta=0.1$</td><td>1,018</td><td>1,029</td><td>1,213</td><td>723</td><td>422</td><td>1,455</td><td>1,166</td></tr>
+<tr><td>$\delta=0.5$</td><td>1,020</td><td>917</td><td>937</td><td>565</td><td>238</td><td>2,048</td><td>735</td></tr>
+</tbody></table>
+<ul>
+<li><strong>Fat tails</strong> hardly matter for small $\delta$: the statistic then adds up hundreds of observations before an alarm, and sums are nearly normal. For large $\delta$ a single observation can fire. At $\delta=1$ the run length falls from 1,000 to about 500 with $t_3$ data. Clipping observations at four standard deviations brings it back above 1,000 (about 1,250 in our run, since clipping also removes variance).</li>
+<li><strong>Autocorrelation</strong> matters at every size and is easy to overlook. A value of $0.1$ costs 29% of the run length at $\delta=0.1$ and 45% at $\delta=0.5$. Monthly ICs and factor returns often have more.</li>
+<li><strong>A wrong volatility</strong> is worse. If the true volatility is 25% above the assumed one, the run length at $\delta=0.1$ falls from 1,000 to 477; at 50% above, to 290.</li>
+</ul>
+<p>The general repair is to set the threshold by simulation from the strategy's own in-control history, resampled in blocks so that the autocorrelation survives (<a href="#/m/hds-boot/learn/1">block bootstrap</a>). The last lesson of this module does this on factor returns.</p>
+
+<h3>Code</h3>
+<pre><code>import numpy as np
+from scipy import optimize, stats
+
+def arl(h, delta, shift=0.0, k=None, m=400):
+    """Mean run length from S=0 of S = max(0, S + delta*(z - k)), z ~ N(shift, 1), alarm at S &gt;= h."""
+    k = delta / 2 if k is None else k
+    w = 2 * h / (2 * m - 1)                            # cell width; the first cell is centred at 0
+    x, up = np.arange(m) * w, (np.arange(m) + 0.5) * w
+    F = stats.norm.cdf((up[None, :] - x[:, None] - delta * (shift - k)) / delta)
+    P = np.diff(np.c_[np.zeros(m), F], axis=1)         # moves between cells; the missing mass is an alarm
+    return np.linalg.solve(np.eye(m) - P, np.ones(m))[0]
+
+def threshold(arl0, delta, k=None):
+    return optimize.brentq(lambda h: np.log(arl(h, delta, k=k) / arl0), 1e-3, np.log(arl0) + 5)
+
+def siegmund(h, delta):
+    g, I = h + 1.166 * delta, delta ** 2 / 2
+    return (np.exp(g) - g - 1) / I, (g + np.exp(-g) - 1) / I
+
+h = threshold(1000, 0.1)
+print(round(h, 3), round(arl(h, 0.1, 0.1), 1), [round(float(v), 1) for v in siegmund(h, 0.1)])
+# 1.974 242.9 [1000.5, 242.9]
+</code></pre>
+<p>The rule itself is causal: $S_n$ uses data up to $n$. The in-control mean and volatility must also come from data before the monitoring starts.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>$S_n=\max(0,S_{n-1}+\ell_n)$ is the log-likelihood ratio maximised over the change time. The estimated change is just after the last zero.</li>
+<li>It is an SPRT with boundaries $0$ and $h$, repeated. $\mathrm{ARL}_0=\mathbb E_\infty N/p\ge e^h$; the bound is always valid and very loose for small shifts.</li>
+<li>Usable: $\mathrm{ARL}_0\approx(e^{h'}-h'-1)/I$ and delay $\approx(h'+e^{-h'}-1)/I$ with $h'=h+1.166\delta$. The textbook $\log(\mathrm{ARL}_0)/I$ overstates the delay, by a factor of 6 at $\delta=0.1$ and $\mathrm{ARL}_0=1000$.</li>
+<li>The CUSUM minimises the worst-case mean delay for a given $\mathrm{ARL}_0$ when both densities are known. An error of a factor two in the assumed shift costs at most 5% in the cases computed.</li>
+<li>A drawdown is a CUSUM with zero allowance, optimal for a change of sign. For decay to zero it is about 7% slower at a Sharpe ratio of one, if its limit is set for the same false-alarm rate.</li>
+<li>Autocorrelation and a wrong volatility spoil the false-alarm rate. Fat tails matter only for large shifts. Bootstrap the threshold in blocks.</li>
+</ul>

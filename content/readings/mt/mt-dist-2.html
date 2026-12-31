@@ -1,0 +1,154 @@
+<p>This lesson covers Peyré and Cuturi, <a href="https://arxiv.org/abs/1803.00567"><em>Computational Optimal Transport</em></a>, Remarks 2.28 to 2.32 (one dimension, Gaussian laws) and the start of chapter 6 ($W_1$); and Kuhn, Mohajerin Esfahani, Nguyen and Shafieezadeh-Abadeh (2019), <a href="https://arxiv.org/abs/1908.08729">“Wasserstein Distributionally Robust Optimization”</a>, §1 (duality), Theorems 4, 5, 18 and Proposition 3. The proofs for the linear loss, the standard deviation and the long-only weights are written out here; the experiments are our own.</p>
+<p><strong>Notation.</strong> $P,Q$ are laws on $\mathbf R^d$, $\|\cdot\|$ is any norm on $\mathbf R^d$ (the <strong>transport cost</strong>), and $\|w\|_*=\max_{\|v\|\le1}w^Tv$ is its <a href="#/m/cvx-sets/learn/4">dual norm</a>. A <strong>coupling</strong> of $P$ and $Q$ is a pair $(X,Y)$ on one probability space with $X\sim P$ and $Y\sim Q$.</p>
+
+<h3>Moving mass</h3>
+<p>The distance of the previous lesson has no unit, and it saturates: two narrow laws $5\%$ apart and two narrow laws $50\%$ apart are equally “different” for a kernel of width $1\%$. The Kullback-Leibler divergence has the same problem, and is infinite when the supports do not match. The Wasserstein distance measures how far probability has to travel.</p>
+<div class="thm"><p><strong>Definition (Wasserstein distance).</strong> For $p\ge1$ and laws with finite $p$-th moments,</p>
+$$W_p(P,Q)=\inf_{(X,Y)}\big(\mathbb E\|X-Y\|^p\big)^{1/p},\tag{1}$$
+<p>the infimum over all couplings of $P$ and $Q$.</p></div>
+<p>A coupling is a plan: it says where each bit of mass of $P$ is sent. $W_p$ has the unit of $X$. It is a distance, and by Jensen's inequality $W_1\le W_p$. For discrete laws (1) is a linear program over the joint probabilities.</p>
+
+<h3>On the line (Peyré and Cuturi, Remarks 2.28 and 2.30)</h3>
+<div class="thm"><p><strong>Theorem ($W_1$ is the area between the distribution functions).</strong> Let $P,Q$ be laws on $\mathbf R$ with finite means and distribution functions $F,G$. Then</p>
+$$W_1(P,Q)=\int_{-\infty}^\infty|F(t)-G(t)|\,dt,\tag{2}$$
+<p>and the infimum in (1) is attained by $X=F^{-1}(U)$, $Y=G^{-1}(U)$ with one uniform $U$, where $F^{-1}(u)=\min\{t:F(t)\ge u\}$.</p></div>
+<p><em>Proof.</em> Take any coupling. For two numbers, $|x-y|$ is the length of the set of $t$ that lie between them: $|x-y|=\int\big(\mathbf 1[x\le t\lt y]+\mathbf 1[y\le t\lt x]\big)dt$. Take expectations (all terms are non-negative, so the order of integration may be changed):</p>
+$$\mathbb E|X-Y|=\int\big(\Pr(X\le t\lt Y)+\Pr(Y\le t\lt X)\big)\,dt.$$
+<p>The two probabilities have the difference $\Pr(X\le t)-\Pr(Y\le t)=F(t)-G(t)$, because the event $\{X\le t,Y\le t\}$ cancels. A sum of two non-negative numbers is at least the absolute value of their difference. So $\mathbb E|X-Y|\ge\int|F-G|\,dt$ for every coupling.</p>
+<p>For the coupling by one uniform $U$, $X\le t$ if and only if $U\le F(t)$, and $Y\le t$ if and only if $U\le G(t)$. One of these events contains the other, so for each $t$ one of the two probabilities is zero, and the inequality is an equality. The integral is finite because the means are. $\blacksquare$</p>
+<p>For two samples of equal size the best plan sends the smallest value to the smallest, the second to the second, and so on: $W_1=\frac1n\sum_i|x_{(i)}-y_{(i)}|$. The quantile coupling is optimal for every $p\ge1$ (stated): $W_p^p=\int_0^1|F^{-1}(u)-G^{-1}(u)|^p\,du$. Compare: KS takes the <em>largest</em> gap between $F$ and $G$, $W_1$ takes the <em>area</em>. KS does not change when the axis is stretched; $W_1$ does.</p>
+<div class="ex"><p><strong>By hand: two laws on three points.</strong> Daily returns of $-2\%$, $0$, $+1\%$ with probabilities $P=(0.2,0.5,0.3)$ and $Q=(0.3,0.3,0.4)$.</p>
+<ul>
+<li>$F$ takes the values $0.2,\,0.7,\,1$ and $G$ the values $0.3,\,0.6,\,1$. On $[-2,0)$ the gap is $0.1$, on $[0,1)$ it is $0.1$.</li>
+<li>$W_1=0.1\times2+0.1\times1=0.3$ percentage points.</li>
+<li>The plan: move $0.1$ of mass from $0$ to $-2$ (cost $0.2$) and $0.1$ from $0$ to $+1$ (cost $0.1$).</li>
+</ul>
+<p>The total variation distance is $0.2$, the mass that has to move. It would still be $0.2$ if the first point were $-20\%$, while $W_1$ would be $2.1$.</p></div>
+<!--fig mt-dist-2-cdf-->
+
+<h4>Splitting the distance into location, scale and shape</h4>
+<div class="thm"><p><strong>Result.</strong> Let $P,Q$ on the line have means $m_1,m_2$ and positive standard deviations $s_1,s_2$, and let $\rho$ be the correlation of $F^{-1}(U)$ and $G^{-1}(U)$. Then</p>
+$$W_2^2(P,Q)=(m_1-m_2)^2+(s_1-s_2)^2+2s_1s_2(1-\rho).\tag{3}$$</div>
+<p><em>Proof.</em> For the quantile coupling, $\mathbb E(X-Y)^2=(m_1-m_2)^2+\mathrm{Var}(X-Y)$ and $\mathrm{Var}(X-Y)=s_1^2+s_2^2-2\rho s_1s_2$. $\blacksquare$</p>
+<p>The last term is zero exactly when the two quantile functions are linear functions of each other, that is, when the laws have the same shape. For the four-year blocks of US market returns from the previous lesson (raw daily returns in %):</p>
+<table><thead><tr><th>Blocks</th><th>$W_1$</th><th>$W_2$</th><th>location</th><th>scale</th><th>shape</th></tr></thead><tbody>
+<tr><td>1999-02, 2003-06</td><td>0.49</td><td>0.63</td><td>1%</td><td>98%</td><td>1%</td></tr>
+<tr><td>2003-06, 2007-10</td><td>0.52</td><td>0.93</td><td>0%</td><td>92%</td><td>8%</td></tr>
+<tr><td>2007-10, 2011-14</td><td>0.42</td><td>0.70</td><td>0%</td><td>96%</td><td>3%</td></tr>
+<tr><td>2011-14, 2015-18</td><td>0.11</td><td>0.17</td><td>4%</td><td>59%</td><td>37%</td></tr>
+<tr><td>2015-18, 2019-22</td><td>0.37</td><td>0.61</td><td>0%</td><td>89%</td><td>11%</td></tr>
+<tr><td>2019-22, 2023-26</td><td>0.29</td><td>0.55</td><td>0%</td><td>87%</td><td>13%</td></tr>
+</tbody></table>
+<p>The shares are of $W_2^2$. This says in numbers what the test of the previous lesson could only suggest: between these periods the market law was mostly stretched, hardly moved. </p>
+<p><strong>How large is $W_1$ without any change?</strong> Two samples of 1,000 independent normal draws with standard deviation $s$ have an average distance of $0.057s$ (simulated, 4,000 repetitions), and the distance falls like $n^{-1/2}$. With $s=1\%$ a day that is $0.06\%$. The value $0.11\%$ for 2011-14 against 2015-18 is only twice as large, and clustered volatility raises the noise further. This fits the block test of the previous lesson, which did not reject for that pair ($p=0.31$). The other five distances are five to nine times the noise level. So report three things: the distance, its split, and the distance you would expect from sampling alone. A permutation or block-permutation test delivers the third number for any statistic.</p>
+
+<h3>The dual view: Lipschitz test functions</h3>
+<div class="thm"><p><strong>Theorem (Kantorovich-Rubinstein).</strong> For laws with finite first moments,</p>
+$$W_1(P,Q)=\sup\big\{\mathbb E_P\phi-\mathbb E_Q\phi:\ |\phi(x)-\phi(y)|\le\|x-y\|\text{ for all }x,y\big\}.\tag{4}$$</div>
+<p><em>Proof of “$\ge$” (all dimensions).</em> For any coupling and any such $\phi$, $\mathbb E_P\phi-\mathbb E_Q\phi=\mathbb E[\phi(X)-\phi(Y)]\le\mathbb E\|X-Y\|$. Take the infimum over couplings on the right and the supremum over $\phi$ on the left.</p>
+<p><em>Proof of “$\le$” on the line.</em> Let $\phi$ be the function with $\phi(0)=0$ and slope $\phi'(t)=-\operatorname{sign}(F(t)-G(t))$. It is 1-Lipschitz. For a Lipschitz $\phi$ and laws with finite means, integration by parts gives $\mathbb E_P\phi-\mathbb E_Q\phi=-\int\phi'(t)\,(F(t)-G(t))\,dt$, which here is $\int|F-G|\,dt=W_1$. $\blacksquare$</p>
+<p>In general dimension “$\le$” is strong duality of the transport linear program (stated; the finite case is the <a href="#/m/cvx-duality/learn/1">duality of linear programs</a>, and the constraint $\phi(x)-\psi(y)\le\|x-y\|$ on the dual prices reduces to one Lipschitz function).</p>
+<p><strong>Use.</strong> If a quantity $\ell(\xi)$ has Lipschitz constant $L$, its expected value under two laws differs by at most $L\,W_1$. An unlevered book with payoff $w^T\xi$ is Lipschitz with constant $\|w\|_*$. A bound of this kind fails for a quantity that is not Lipschitz, such as a squared return: $W_1$ can be tiny while the variances are far apart. For the mean itself take $\phi(x)=x$: on the line $|\mathbb EX-\mathbb EY|\le W_1$, with equality when one quantile function lies above the other everywhere.</p>
+<p>Note the family resemblance with MMD: both are the largest difference of means over a class of functions, a unit ball in $H$ there and the 1-Lipschitz functions here.</p>
+
+<h3>Two normal laws (Peyré and Cuturi, Remark 2.31; Kuhn et al., Theorem 4)</h3>
+<div class="thm"><p><strong>Theorem.</strong> $W_2^2\big(N(m_1,s_1^2),N(m_2,s_2^2)\big)=(m_1-m_2)^2+(s_1-s_2)^2$. For any two laws with these means and standard deviations, the right side is a lower bound.</p></div>
+<p><em>Proof.</em> For any coupling $\mathbb E(X-Y)^2=(m_1-m_2)^2+s_1^2+s_2^2-2\,\mathrm{Cov}(X,Y)$, and Cauchy-Schwarz gives $\mathrm{Cov}(X,Y)\le s_1s_2$. This proves the lower bound, and only two moments were used. For normal laws and $s_1\gt0$, let $X\sim N(m_1,s_1^2)$ and $Y=m_2+\frac{s_2}{s_1}(X-m_1)$. Then $Y\sim N(m_2,s_2^2)$ and $\mathrm{Cov}(X,Y)=s_1s_2$, so the bound is attained. For $s_1=0$ any coupling does it. $\blacksquare$</p>
+<p>In $\mathbf R^d$ with the Euclidean norm (stated): $W_2^2=\|m_1-m_2\|^2+\operatorname{tr}\big(\Sigma_1+\Sigma_2-2(\Sigma_1^{1/2}\Sigma_2\Sigma_1^{1/2})^{1/2}\big)$ for normal laws, and this is again a lower bound for all laws with these moments (Gelbrich).</p>
+
+<h3>Robust portfolios: the worst law in a ball</h3>
+<p>Now the distance becomes a tool for decisions. $\hat P=\frac1n\sum_i\delta_{\xi_i}$ is the empirical law of $n$ return vectors. You do not trust it, so you evaluate a portfolio $w$ under the worst law within distance $\varepsilon$. This is <strong>distributionally robust optimisation</strong>.</p>
+<div class="thm"><p><strong>Theorem (linear loss).</strong> Let $1\le p\lt\infty$, $\varepsilon\ge0$, and let $\hat P$ have a finite $p$-th moment. If laws on all of $\mathbf R^d$ are allowed,</p>
+$$\sup_{W_p(Q,\hat P)\le\varepsilon}\mathbb E_Q[-w^T\xi]=\mathbb E_{\hat P}[-w^T\xi]+\varepsilon\,\|w\|_*.\tag{5}$$</div>
+<p><em>Proof.</em> Upper bound: for any coupling $(\xi,\hat\xi)$ of $Q$ and $\hat P$,</p>
+$$\mathbb E[-w^T\xi]-\mathbb E[-w^T\hat\xi]=\mathbb E[-w^T(\xi-\hat\xi)]\le\|w\|_*\,\mathbb E\|\xi-\hat\xi\|\le\|w\|_*\big(\mathbb E\|\xi-\hat\xi\|^p\big)^{1/p}.$$
+<p>The first step is the definition of the dual norm, the second Jensen's (or Hölder's) inequality. The infimum over couplings gives $\|w\|_*W_p(Q,\hat P)\le\varepsilon\|w\|_*$.</p>
+<p>Attained: the unit ball is compact, so there is $v$ with $\|v\|\le1$ and $-w^Tv=\|w\|_*$. Let $Q$ be the law of $\hat\xi+\varepsilon v$: every scenario is shifted by the same vector. This coupling costs at most $\varepsilon$, so $Q$ is in the ball, and $\mathbb E_Q[-w^T\xi]=\mathbb E_{\hat P}[-w^T\xi]+\varepsilon\|w\|_*$. $\blacksquare$</p>
+<p>Read the result with care.</p>
+<ul>
+<li><strong>The penalty is the norm, not its square.</strong> Euclidean transport gives $\varepsilon\|w\|_2$. That is not the ridge penalty $\lambda\|w\|_2^2$.</li>
+<li><strong>The norm is dual to the transport cost.</strong> Euclidean cost gives $\|w\|_2$; the maximum norm (all stocks may be wrong by $\varepsilon$ at once) gives $\varepsilon\|w\|_1$, a charge on gross exposure; the sum norm gives $\varepsilon\|w\|_\infty$, a charge on the largest position.</li>
+<li><strong>For a linear loss nothing distributional is left.</strong> The loss sees $Q$ only through its mean, and the means of the laws in the ball are exactly the vectors within $\varepsilon$ of $\hat\mu$. Formula (5) is the old <a href="#/m/cvx-portfolio/learn/2">robust optimisation over an uncertain mean</a>.</li>
+<li><strong>Unbounded support was used</strong> for the shift. If returns cannot fall below $-100\%$, the shifted law may be forbidden, and the left side can be smaller.</li>
+</ul>
+
+<h4>Risk terms and squared losses</h4>
+<p>Formula (5) does not touch the variance. For $p=2$ there is a companion result with the same proof idea.</p>
+<div class="thm"><p><strong>Theorem ($W_2$ ball).</strong> Write $\mathrm{sd}_Q$ for the standard deviation of $w^T\xi$ under $Q$. If $\mathrm{sd}_{\hat P}\gt0$, then</p>
+$$\sup_{W_2(Q,\hat P)\le\varepsilon}\mathrm{sd}_Q(w^T\xi)=\mathrm{sd}_{\hat P}(w^T\xi)+\varepsilon\|w\|_*.\tag{6}$$
+<p>Laws on all of $\mathbf R^d$ are allowed, as in (5). The same holds with the root mean square $\big(\mathbb E(w^T\xi)^2\big)^{1/2}$ in place of the standard deviation.</p></div>
+<p><em>Proof.</em> For a coupling let $u=w^T\xi$, $\hat u=w^T\hat\xi$. The standard deviation is a seminorm, so $\mathrm{sd}(u)\le\mathrm{sd}(\hat u)+\mathrm{sd}(u-\hat u)$, and $\mathrm{sd}(u-\hat u)\le(\mathbb E(w^T(\xi-\hat\xi))^2)^{1/2}\le\|w\|_*(\mathbb E\|\xi-\hat\xi\|^2)^{1/2}$. Take the infimum over couplings. Attained: with $z=(\hat u-\mathbb E\hat u)/\mathrm{sd}(\hat u)$ and a unit vector $v$ with $w^Tv=\|w\|_*$, let $\xi=\hat\xi+\varepsilon zv$. The cost is at most $\varepsilon(\mathbb Ez^2)^{1/2}=\varepsilon$, and $w^T\xi=\hat u+\varepsilon\|w\|_*z$ has standard deviation $\mathrm{sd}(\hat u)+\varepsilon\|w\|_*$. For the root mean square use $z=\hat u/(\mathbb E\hat u^2)^{1/2}$. $\blacksquare$</p>
+<p>So the worst variance is $(\mathrm{sd}+\varepsilon\|w\|_*)^2$. This is the form that Blanchet, Chen and Zhou (<a href="https://arxiv.org/abs/1802.04885">2018</a>) obtain for mean-variance selection. For regression, let only the predictors be uncertain. The residual $y-\beta^Tx$ changes by $-\beta^T(x-\hat x)$, and the root-mean-square version gives the worst mean squared error</p>
+$$\Big(\sqrt{\mathrm{MSE}(\beta)}+\varepsilon\|\beta\|_*\Big)^2$$
+<p>(Blanchet, Kang and Murthy, <a href="https://arxiv.org/abs/1610.05627">Theorem 1</a>; Kuhn et al., Proposition 3). With the maximum norm as transport cost this is the <strong>square-root lasso</strong>. With Euclidean cost, setting the gradient of $\sqrt{\mathrm{MSE}}+\varepsilon\|\beta\|_2$ to zero at a point with $\beta\ne0$ and $\mathrm{MSE}(\beta)\gt0$ gives the equation of ridge regression, $\nabla\mathrm{MSE}(\beta)+2\lambda\beta=0$, with $\lambda=\varepsilon\sqrt{\mathrm{MSE}(\beta)}/\|\beta\|_2$. So the solutions lie on the ridge path, but the implied $\lambda$ depends on the data and on the fit.</p>
+
+<h4>With a risk model: shrinkage towards the identity</h4>
+<p>Suppose the objective is $-\hat\mu^Tw+\kappa\sqrt{w^T\hat\Sigma w}$ and the transport cost is Euclidean. By (5) and (6) the robust version adds $c\|w\|_2$ for some $c$ proportional to $\varepsilon$ (a problem of this module finds $c$ exactly). For $w\ne0$ the gradient of the two risk terms is</p>
+$$\kappa\frac{\hat\Sigma w}{\sqrt{w^T\hat\Sigma w}}+c\frac w{\|w\|_2}=\frac{\kappa}{\sqrt{w^T\hat\Sigma w}}\big(\hat\Sigma+\gamma I\big)w,\qquad\gamma=\frac{c\sqrt{w^T\hat\Sigma w}}{\kappa\|w\|_2}.$$
+<p>The objective is homogeneous of degree one, so it needs a constraint such as $\mathbf 1^Tw=1$; the first-order condition then sets this gradient equal to $\hat\mu-\nu\mathbf 1$ for a multiplier $\nu$. So the robust solution satisfies the first-order condition of a mean-variance problem with $\hat\Sigma+\gamma I$ in the place of $\hat\Sigma$ and risk aversion $\kappa/\sqrt{w^T\hat\Sigma w}$: $w\propto(\hat\Sigma+\gamma I)^{-1}(\hat\mu-\nu\mathbf 1)$. That is the covariance shrinkage most desks use already, with an intensity that depends on the solution and is therefore not known in advance. If your covariance matrix is already shrunk, a Euclidean ball around the empirical law largely repeats what you have. A cost that knows which stocks are hard to forecast or to measure, such as $\|D^{-1}(\xi-\hat\xi)\|_2$ with a diagonal matrix $D$ of error sizes, gives the penalty $\varepsilon\|Dw\|_2$ and does add information.</p>
+
+<h4>Long-only: the radius buys breadth</h4>
+<div class="thm"><p><strong>Result.</strong> For $\varepsilon\gt0$ the solution of</p>
+$$\begin{array}{ll}\text{minimize}&-\hat\mu^Tw+\varepsilon\|w\|_2\\\text{subject to}&\mathbf 1^Tw=1,\ w\ge0\end{array}$$
+<p>is $w_i=(\hat\mu_i-\nu)_+\big/\sum_j(\hat\mu_j-\nu)_+$, where $\nu$ is the unique number with $\big(\sum_j(\hat\mu_j-\nu)_+^2\big)^{1/2}=\varepsilon$.</p></div>
+<p><em>Proof.</em> The left side of the equation for $\nu$ is continuous, strictly decreasing below $\max_j\hat\mu_j$, zero at $\max_j\hat\mu_j$ and unbounded as $\nu\to-\infty$, so $\nu$ exists and is unique, and $\nu\lt\max_j\hat\mu_j$. The problem is convex, and the objective is differentiable on the feasible set since $w\ne0$, so the <a href="#/m/cvx-duality/learn/3">KKT conditions</a> are sufficient: for some number $\nu$, $-\hat\mu_i+\varepsilon w_i/\|w\|_2+\nu=0$ if $w_i\gt0$ and $\ge0$ if $w_i=0$. For the stated $w$, $w_i/\|w\|_2=(\hat\mu_i-\nu)_+/\varepsilon$. If $w_i\gt0$ the condition reads $-\hat\mu_i+(\hat\mu_i-\nu)+\nu=0$. If $w_i=0$ it reads $\nu-\hat\mu_i\ge0$. Both are true. The solution is unique, because $\|w\|_2$ is strictly convex along any segment between two different points of the simplex. $\blacksquare$</p>
+<div class="ex"><p><strong>By hand.</strong> $\hat\mu=(6,4,0)$ in % a year. For $\varepsilon=\sqrt{20}=4.47$ try $\nu=2$: excesses $(4,2,0)$, norm $\sqrt{16+4}=\sqrt{20}$. So $w=(\frac23,\frac13,0)$. The third stock enters when $\nu\lt0$, that is for $\varepsilon\gt\sqrt{36+16}=7.2$. For $\varepsilon\le2$ only the first stock is held.</p></div>
+<p>Without any risk model the book widens from one name to equal weights as $\varepsilon$ grows. For fully invested long-only books $\|w\|_2=1/\sqrt{N_{\text{eff}}}$ with the effective number of holdings $N_{\text{eff}}=1/\sum w_i^2$. The penalty is a price on concentration. And with the maximum norm as cost the penalty is $\varepsilon\|w\|_1=\varepsilon$ for <em>every</em> such book: this choice of transport cost does nothing at all.</p>
+<!--fig mt-dist-2-breadth-->
+
+<h3>How large a radius? (Kuhn et al., Theorem 18 and Remark 5)</h3>
+<p>The tempting argument: choose $\varepsilon$ so that the ball contains the true law with probability 95%; then the worst case is an upper bound for the truth. The trouble is the size of such a ball.</p>
+<div class="thm"><p><strong>Theorem (rate of the empirical law, stated).</strong> Let $d\ge3$. If $P$ has enough finite moments, $\mathbb EW_1(\hat P_n,P)\le C\,n^{-1/d}$ (Fournier and Guillin, <a href="https://arxiv.org/abs/1312.2128">Theorem 1</a>). If $P$ has a density, no better rate is possible (Dudley, quoted in Weed and Bach, <a href="https://arxiv.org/abs/1707.00087">2017</a>). In one dimension the rate is $n^{-1/2}$.</p></div>
+<p><em>Idea.</em> $n$ points in $d$ dimensions leave gaps of size $n^{-1/d}$, and the mass that $P$ puts in a gap must travel that far. Halving the distance takes $2^d$ times as much data. What matters is the dimension on which $P$ really lives; this is the subject of Weed and Bach.</p>
+<div class="ex"><p><strong>Simulated: distance between two samples of the same standard normal law</strong> (Euclidean cost, exact matching, average of 5 to 10 runs, seed 3).</p>
+<table><thead><tr><th>$d$</th><th>$n=100$</th><th>$200$</th><th>$400$</th><th>$800$</th></tr></thead><tbody>
+<tr><td>1</td><td>0.17</td><td>0.14</td><td>0.10</td><td>0.07</td></tr>
+<tr><td>5</td><td>1.29</td><td>1.13</td><td>0.99</td><td>0.86</td></tr>
+<tr><td>10</td><td>2.59</td><td>2.40</td><td>2.21</td><td>2.05</td></tr>
+</tbody></table></div>
+<p><strong>Lab: 49 US industries.</strong> Daily returns 2017 to 2024 from the Kenneth French library (2,012 days, value-weighted, downloaded 31 December 2026). Split the days at random into two groups of $n$ and compute $W_1$ between them. Any difference is pure sampling noise.</p>
+<table><thead><tr><th>$n$ per group</th><th>125</th><th>250</th><th>500</th><th>1,000</th></tr></thead><tbody>
+<tr><td>$W_1$, % a day</td><td>8.5</td><td>8.2</td><td>7.8</td><td>7.5</td></tr>
+</tbody></table>
+<p>If the days were independent draws from one law, the two groups would be two independent samples from it. By the triangle inequality the expected distance of <em>one</em> sample from the truth is at least half of the distance between two independent ones, about $3.7\%$ a day at $n=1{,}000$. For equal weights $\|w\|_2=\frac17$, so a ball that covers the truth charges at least $0.53\%$ a day, while the mean industry return in this sample was $0.054\%$ a day. The worst case says: never invest.</p>
+<p>In the figure (sample 2015 to 2024) all the action happens at radii of $0.01$ to $0.5\%$ a day, and the worst-case mean of the equal-weighted book is zero at $\varepsilon=0.049\times7=0.34\%$. The radii at which there is still something to choose are about a tenth of the covering radius or less.</p>
+<p><strong>So treat $\varepsilon$ as a tuning constant.</strong> Covering the whole law is sufficient for a guarantee, not necessary (Kuhn et al., Remark 5): the decision uses only a few features of the law. For a fixed $w$ and a linear loss the error of the sample mean is of order $n^{-1/2}$. In their simulated market Mohajerin Esfahani and Kuhn (<a href="https://arxiv.org/abs/1505.05116">2015</a>, §7.2) find that the best radius falls at about this rate, and they choose it by holdout, cross-validation or bootstrap. The project of this module repeats their experiment.</p>
+<pre><code class="language-python">import numpy as np
+from scipy.optimize import brentq
+
+def w1(x, y):                               # samples of equal size
+    return np.abs(np.sort(x) - np.sort(y)).mean()
+
+def robust_long_only(mu, eps):              # Euclidean transport cost
+    mu = np.asarray(mu, float)
+    gap = lambda nu: np.linalg.norm(np.maximum(mu - nu, 0)) - eps
+    nu = brentq(gap, mu.min() - 10 * eps - 1, mu.max())
+    a = np.maximum(mu - nu, 0)
+    return a / a.sum()
+
+print(robust_long_only([6, 4, 0], 20 ** 0.5))       # [2/3, 1/3, 0]
+rng = np.random.default_rng(0)
+xi = rng.normal([6, 4, 0], 15, (500, 3)); w = np.array([0.5, 0.3, 0.2]); eps = 2.0
+v = -w / np.linalg.norm(w)                          # worst direction
+print(-(xi + eps * v).dot(w).mean(), -xi.dot(w).mean() + eps * np.linalg.norm(w))
+z = xi @ w; z = (z - z.mean()) / z.std()
+print(((xi - eps * np.outer(z, v)) @ w).std(), (xi @ w).std() + eps * np.linalg.norm(w))</code></pre>
+<p>Both checks print the same number twice. We also solved the worst case for three scenarios in two dimensions as a linear program over a grid of $1{,}089$ target points, for the sum, Euclidean and maximum norms; the values agree with (5).</p>
+
+<h3>What it means in practice</h3>
+<ul>
+<li><strong>Drift report.</strong> Give $W_1$ in units of return, and the split (3). “The law moved by $0.4\%$ a day, and nearly all of it is scale” is a sentence a portfolio manager can use.</li>
+<li><strong>Robustness is regularisation with a dictionary.</strong> The transport norm says which error you fear, the dual norm which penalty you get. Check on paper that the penalty is not constant on your feasible set.</li>
+<li><strong>The guarantee is about samples from one law.</strong> If tomorrow's law differs from the past, a radius tuned on the past covers it only by luck.</li>
+<li><strong>Everything here is retrospective</strong> when the two periods are complete samples. For a live monitor compare a fixed reference window with a trailing one.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>$W_p$ is the cheapest plan that turns one law into the other, in the unit of the data. On the line $W_1=\int|F-G|$, attained by matching quantiles.</li>
+<li>$W_1$ is also the largest difference of means over 1-Lipschitz functions. The inequality “$\ge$” takes one line.</li>
+<li>Between normal laws $W_2^2=(m_1-m_2)^2+(s_1-s_2)^2$; in general there is an extra term for shape.</li>
+<li>Worst case over a Wasserstein ball: a linear loss gains $\varepsilon\|w\|_*$, and the standard deviation gains the same in a $W_2$ ball. Never the square, always the dual norm.</li>
+<li>For a linear loss this is a robust mean and nothing more. For long-only books Euclidean cost is a price on concentration.</li>
+<li>A ball that contains the truth has radius of order $n^{-1/d}$ and is useless for a cross-section of returns. Tune the radius.</li>
+</ul>

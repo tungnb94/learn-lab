@@ -1,0 +1,164 @@
+<p>This lesson is about looking back: did the relation break at some date in the sample, when, and how many times? Sources: Hansen (2001), <a href="https://users.ssc.wisc.edu/~bhansen/papers/jep_01.pdf"><em>The New Econometrics of Structural Change</em></a>; Hansen (1997), <a href="https://users.ssc.wisc.edu/~bhansen/papers/jbes_97.pdf"><em>Approximate Asymptotic P Values for Structural-Change Tests</em></a>, for the limit law; Zeileis and co-authors, <a href="https://cran.r-project.org/web/packages/strucchange/vignettes/strucchange-intro.pdf"><em>strucchange</em></a>, for the fluctuation tests; Killick, Fearnhead &amp; Eckley, <a href="https://arxiv.org/abs/1101.1438"><em>Optimal detection of changepoints with a linear computational cost</em></a> (KFE). Everything here uses the full sample. It is <strong>retrospective</strong>: good for research and for risk-model design, never a trading signal at the dates it finds.</p>
+<p><strong>Notation.</strong> $y_t=x_t'\beta_t+u_t$, $t=1,\dots,T$, with $m$ regressors, the first one a constant. The null hypothesis is $\beta_t=\beta$ for all $t$. For a break after observation $k$, $\hat\beta_1$ and $\hat\beta_2$ are the least-squares estimates on $1,\dots,k$ and $k+1,\dots,T$; $\mathrm{SSR}_0$ is the sum of squared residuals without a break and $\mathrm{SSR}(k)$ the sum over the two pieces. $\lambda=k/T$.</p>
+
+<h3>A known date: the Chow test</h3>
+<p>If $k$ is given in advance, for example by a change of rules, this is an ordinary test of $m$ restrictions:</p>
+$$F(k)=\frac{\mathrm{SSR}_0-\mathrm{SSR}(k)}{\mathrm{SSR}(k)/(T-2m)}.\tag{1}$$
+<p>With normal errors of constant variance and fixed regressors, $F(k)/m$ has the $F_{m,T-2m}$ law; for large $T$, $F(k)$ is approximately $\chi^2_m$. The robust version is the Wald statistic</p>
+$$W(k)=(\hat\beta_1-\hat\beta_2)'\big(\hat V_1+\hat V_2\big)^{-1}(\hat\beta_1-\hat\beta_2),\tag{2}$$
+<p>with heteroskedasticity-robust covariance estimates $\hat V_i$ from the two pieces. For $m=1$ this is a two-sample $t$-test, squared.</p>
+<p>The trouble starts with the words "given in advance". Somebody looked at the chart of the cumulated returns, saw a kink in 2007 and asked for a Chow test at 2007.</p>
+
+<h3>Searching for the date</h3>
+<p>Take the largest statistic over all dates and compare it with the usual table. How often does this reject when nothing changed? Independent normal data, change in the mean only ($m=1$), dates from 15% to 85% of the sample, 20,000 samples:</p>
+<table><thead><tr><th>$T$</th><th>test at the middle, 5% level</th><th>best date, same table</th><th>true 95% quantile of the best $F$</th><th>best date, nearly no trimming: rejections</th><th>its 95% quantile</th></tr></thead><tbody>
+<tr><td>120</td><td>5.2%</td><td>35%</td><td>8.5</td><td>55%</td><td>9.9</td></tr>
+<tr><td>240</td><td>5.1%</td><td>38%</td><td>8.6</td><td>62%</td><td>10.2</td></tr>
+<tr><td>600</td><td>5.2%</td><td>40%</td><td>8.7</td><td>71%</td><td>10.6</td></tr>
+</tbody></table>
+<p>More than one chart in three will show a "significant" break. The table value is $3.9$; the honest one is about $8.7$.</p>
+<div class="thm"><p><strong>Theorem (sup-F, statement; Hansen 1997, eq. 2 and 5, after Andrews).</strong> Under the null and regularity conditions, with the search restricted to $\lambda\in[\pi,1-\pi]$, $0\lt\pi\lt\frac12$,</p>
+$$\sup_kF(k)\ \to_d\ \sup_{\pi\le\lambda\le1-\pi}\frac{B(\lambda)'B(\lambda)}{\lambda(1-\lambda)},\qquad B(\lambda)=W(\lambda)-\lambda W(1),\tag{3}$$
+<p>where $W$ is an $m$-dimensional Brownian motion. The law depends on $m$ and $\pi$ only.</p></div>
+<p>$B$ is a Brownian bridge. For the mean one sees directly where it comes from. Let $C_k=\sum_{t\le k}y_t$. Then $\bar y_1-\bar y_2=\frac{T}{k(T-k)}\big(C_k-\frac kTC_T\big)$, and the homoskedastic statistic is</p>
+$$F(k)=\frac{(\bar y_1-\bar y_2)^2}{\hat\sigma^2\big(\frac1k+\frac1{T-k}\big)}=\frac{\big(C_k-\frac kTC_T\big)^2/(T\hat\sigma^2)}{\lambda(1-\lambda)}.\tag{4}$$
+<p>By <a href="stochastic-notes/ch10.html#thm-bm-donsker">Donsker's theorem</a> $(C_k-\frac kTC_T)/(\hat\sigma\sqrt T)$ converges to $B(\lambda)$, and the supremum over $[\pi,1-\pi]$ is a continuous function of the path. At each fixed $\lambda$ the limit is $\chi^2_1$; the supremum is taken over a path of such variables.</p>
+<p><strong>Why the ends are cut off.</strong> On the full interval the supremum in (3) is infinite: near zero, $B(\lambda)^2/\lambda$ behaves like $W(\lambda)^2/\lambda$, which exceeds every bound on the way to $0$ by the law of the iterated logarithm. In a sample this shows as a quantile that keeps growing with $T$ (last column above). The reason in words: near the ends a "regime" consists of a few observations, and there are always a few odd ones. Hansen reports trimming between 5% and 15% as usual practice. A break in the last 15% of the sample cannot be found this way. That is the period you care about most, and one reason to have the online methods of the other lessons.</p>
+<p><strong>Critical values.</strong> Simulating (3) with 4,000 steps and 20,000 paths gives</p>
+<table><thead><tr><th></th><th>$\chi^2$, 95%</th><th>90%</th><th>95%</th><th>99%</th></tr></thead><tbody>
+<tr><td>$m=1$, 15% trimmed</td><td>3.84</td><td>7.2</td><td>8.8</td><td>12.4</td></tr>
+<tr><td>$m=2$, 15% trimmed</td><td>5.99</td><td>10.0</td><td>11.8</td><td>15.7</td></tr>
+<tr><td>$m=2$, 5% trimmed</td><td>5.99</td><td>11.1</td><td>12.9</td><td>16.6</td></tr>
+</tbody></table>
+<p>(Repeated runs differ by about 0.1 at the 95% level and 0.3 at the 99% level.) Hansen (2001) quotes 12.9 for the last case from Andrews's table, which agrees. A supremum over a grid misses the peaks between grid points, so simulated values are slightly too small, if anything. Hansen (1997) gives a fitted function for p-values. A simulation for your own $T$, regressors and trimming is as easy and more accurate.</p>
+
+<h3>The estimate of the date and its error</h3>
+<div class="thm"><p><strong>Result.</strong> With the homoskedastic statistic (1), the date with the largest $F(k)$ is the date with the smallest $\mathrm{SSR}(k)$.</p></div>
+<p><em>Proof.</em> $F(k)=(T-2m)\big(\mathrm{SSR}_0/\mathrm{SSR}(k)-1\big)$ is a decreasing function of $\mathrm{SSR}(k)$. $\blacksquare$</p>
+<p>So $\hat k=\arg\min_k\mathrm{SSR}(k)$ is the least-squares estimate of the date. For the robust statistic (2) the two dates can differ. Hansen's advice, and ours: use the robust statistic to test and least squares to date.</p>
+<p>How precise is the date? Let the mean shift by $d$ and the noise have variance $\sigma^2$. Moving the split by $j$ observations away from the truth puts $j$ observations into the wrong regime. This raises the sum of squares by about $jd^2$, and random noise of size $2d\sigma\sqrt j$ competes with it. The two are equal at $j\approx4\sigma^2/d^2$. The scale $\sigma^2/d^2$ contains no $T$.</p>
+<div class="thm"><p><strong>Theorem (law of the date, statement).</strong> For a shift that gets small as $T$ grows, but slowly enough that the break is still found, with independent errors and the same error variance (and, with regressors, the same regressor moments) on both sides,</p>
+$$\frac{d^2}{\sigma^2}(\hat k-k_0)\ \to_d\ \arg\max_{s\in\mathbf R}\Big(W(s)-\frac{|s|}2\Big),\tag{5}$$
+<p>$W$ a two-sided Brownian motion. 90% of this law lies in $\pm7.7$ and 95% in $\pm11.0$.</p></div>
+<p>Hansen (2001) attributes the intervals to Bai; we did not have the original papers and checked (5) by simulation: 40,000 paths gave $\pm7.7$ and $\pm11.3$, and with $T=600$ and $d=\sigma$ the interval $\pm11.0\,\sigma^2/d^2$ contained the true date in 95% of samples. For $d=0.5\sigma$ and $0.3\sigma$ the coverage was 93% and 92%. With regressors, $d^2/\sigma^2$ is replaced by $d'Qd/\sigma^2$, where $d$ is the change in the coefficients and $Q=\mathbb E[x_tx_t']$. This too was checked by simulation only: for a slope that changes by $0.5$ on a regressor of unit variance, $T=600$, the intervals for 90% and 95% contained the true date in 87% and 93% of samples, much like a shift of the mean of the same size. The intervals are a little too short when the unit $\sigma^2/d^2$ is more than a few observations.</p>
+<!--fig mt-cp-3-datelaw-->
+<div class="ex"><p><strong>By hand: when did the alpha die?</strong> A strategy with Sharpe ratio 1 loses its mean. In monthly data $d/\sigma=1/\sqrt{12}=0.289$ and $\sigma^2/d^2=12$. The 90% interval is $\pm7.7\times12=\pm92$ months, or $\pm7.7$ years; the 95% interval is $\pm11$ years. In daily data $\sigma^2/d^2=252$ days, which is again one year. Finer data do not help. In general the 90% interval is $\pm7.7/(\Delta SR)^2$ years.</p>
+<p>With 20 years of monthly data and the change in the middle, the sup-F test at 5% finds this break in 44% of samples (4,000 simulated). A researcher who dates the death of a signal to "March 2018" is reading noise.</p></div>
+<p>Changes in a beta are a different matter, because the regressor adds signal: the market has a standard deviation of about 4.5% per month, so a change of $0.5$ in beta moves the dependent variable by more than 2% in a typical month, in a direction that is known.</p>
+
+<p>A simulation shows the size of the difference. $T=240$ months, one market regressor with a standard deviation of 4.5%, residual standard deviation 3%, one change in the middle, robust sup-Wald test of both coefficients at the asymptotic 5% value (400 samples per case). A loss of the whole alpha of an information ratio of 1 is found in about 40% of samples, a change of beta by $0.25$ in about 60%, by $0.5$ in practically all. The same change of $0.5$ after 90% of the sample, outside the search range, is found in a little under half, and then with a wrong date. (Two runs; each share is uncertain by some three points.) Without a break the test rejected in 7%, a little more than it should at this sample size.</p>
+
+<h3>Several breaks: dynamic programming</h3>
+<p>With $K$ breaks at $0=k_0\lt k_1\lt\dots\lt k_K\lt k_{K+1}=T$ one minimises the total cost $\sum_{i=0}^K\mathcal C(k_i,k_{i+1})$, where $\mathcal C(s,t)$ is the sum of squared residuals of the regression on observations $s+1,\dots,t$. There are $\binom{T-1}K$ choices, about $2\times10^{12}$ for $T=760$ and $K=5$.</p>
+<div class="thm"><p><strong>Theorem (exact minimisation).</strong> Let $F_0(t)=\mathcal C(0,t)$ and</p>
+$$F_j(t)=\min_{s\lt t}\big[F_{j-1}(s)+\mathcal C(s,t)\big].\tag{6}$$
+<p>(Every segment must contain at least one observation, so $s\ge j$ in the minimum; put $F_{j-1}(s)=\infty$ for $s\lt j$.) Then $F_K(T)$ is the minimal cost with $K$ breaks, and following the minimising $s$ backwards from $T$ gives the dates. The work is one table of at most $T(T+1)/2$ segment costs and $O(KT^2)$ additions.</p></div>
+<p><em>Proof.</em> Claim: $F_j(t)$ is the minimal cost of splitting $1,\dots,t$ into $j+1$ segments. For $j=0$ this is the definition. Let it hold for $j-1$. A split of $1,\dots,t$ into $j+1$ segments consists of its last break $s$, the last segment with cost $\mathcal C(s,t)$, and a split of $1,\dots,s$ into $j$ segments. The total is a sum, and the first part does not influence the cost of the last segment. So for given $s$ the best first part has cost $F_{j-1}(s)$, and minimising over $s$ gives (6). $\blacksquare$</p>
+<div class="ex"><p><strong>By hand.</strong> $y=(1,2,1,5,6,3)$, breaks in the mean, $\mathcal C$ is the sum of squares around the segment mean. The first row is $F_0(t)=\mathcal C(0,t)=0,\ 0.5,\ 0.67,\ 10.75,\ 22,\ 22$ for $t=1,\dots,6$.</p>
+<ul>
+<li>One break: $F_1(6)=\min_sF_0(s)+\mathcal C(s,6)$ has the values $17.2,\ 15.25,\ 5.33,\ 15.25,\ 22$ for $s=1,\dots,5$. The best is $s=3$ with $0.67+4.67=5.33$.</li>
+<li>Two breaks: $F_2(6)=\min_sF_1(s)+\mathcal C(s,6)$. For $s=5$, $\mathcal C(5,6)=0$ and $F_1(5)=F_0(3)+\mathcal C(3,5)=0.67+0.5=1.17$. No other $s$ is better, so the breaks are after observations 3 and 5.</li>
+</ul>
+<p>The sum of squares falls from $22$ to $5.33$ to $1.17$, and to $0$ with five breaks. It always falls, which is why the number of breaks needs a separate decision.</p></div>
+<p>The proof uses only that the cost is additive over segments. It works for likelihoods, for variances and with a minimal segment length (set $\mathcal C=\infty$ for short segments). It fails if a parameter is shared between segments, such as a common variance estimate or a common beta with breaks in alpha only. The segment costs do not need separate regressions: cumulated sums of $x_tx_t'$, $x_ty_t$ and $y_t^2$ give each one by solving an $m\times m$ system.</p>
+<p>Splitting greedily, first the best single break, then the best break in each half, is faster and is not exact. The first break found may be a compromise between two true ones that belongs to neither.</p>
+<h4>How many breaks?</h4>
+<p>$F_K(T)$ always falls with $K$. One route is sequential testing: test for one break, split, test each part with the sup-F critical value, until nothing is rejected. Bai and Perron worked out the tests of $K$ breaks against none and of $K+1$ against $K$; Hansen describes the idea. The other route is a penalty: choose $K$ to minimise $T\log(F_K(T)/T)+p_K\log T$, where $p_K=m(K+1)+K$ counts the coefficients and the dates.</p>
+<h4>Pruning (KFE §3)</h4>
+<p>With a penalty $\beta$ per break, one recursion replaces the $K+1$ tables: $F(t)=\min_{s\lt t}[F(s)+\mathcal C(s,t)+\beta]$, $F(0)=-\beta$. It still looks at all $s$. PELT drops those that can never win again.</p>
+<div class="thm"><p><strong>Theorem (PELT; KFE Theorem 3.1 with constant zero).</strong> Suppose that splitting a segment never raises the cost: $\mathcal C(s,t)+\mathcal C(t,u)\le\mathcal C(s,u)$ for $s\lt t\lt u$. If $F(s)+\mathcal C(s,t)\ge F(t)$ at some $t$, then $s$ is not needed as the last break at any later time $u$.</p></div>
+<p><em>Proof.</em> For $u\gt t$, $F(s)+\mathcal C(s,u)+\beta\ge F(s)+\mathcal C(s,t)+\mathcal C(t,u)+\beta\ge F(t)+\mathcal C(t,u)+\beta$. The last expression is the value of the candidate $t$ at time $u$. So $t$ is at least as good as $s$. $\blacksquare$</p>
+<p>Sums of squared residuals satisfy the assumption, because fitting two pieces separately cannot be worse than one common fit. The answer is exact; only the time changes, and how much depends on the data. In our run with 2,000 observations and 19 breaks PELT evaluated 124,000 costs instead of 2,001,000, with the identical segmentation. With no break at all it still needed 1,370,000. The "linear cost" in the title requires that the number of breaks grows with the sample.</p>
+
+<h3>Tests that do not name an alternative</h3>
+<p>Sup-F is aimed at one sharp break. A second family watches cumulated residuals. Under a constant $\beta$ the scaled sum $\frac1{\hat\sigma\sqrt T}\sum_{t\le\lambda T}\hat u_t$ of ordinary least-squares residuals converges to a Brownian bridge. Its largest absolute value has the Kolmogorov law, with 95% quantile $1.36$. The older version of Brown, Durbin and Evans cumulates recursive one-step forecast errors, and its limit is a Brownian motion. For a change in the mean, (4) shows that this test looks at the same path as sup-F without the weight $1/(\lambda(1-\lambda))$. It has more power for a break in the middle and less near the ends. Since residuals with a constant in the regression sum to zero over the sample, a change in slope whose regressor has mean near zero moves the path little: such tests are weak against changes in beta alone.</p>
+
+<h3>Two impostors</h3>
+<p><strong>A volatility break looks like a coefficient break.</strong> The volatility triples at some date and the mean never changes; $T=600$, nominal 5%, 20,000 samples.</p>
+<table><thead><tr><th>volatility rises after</th><th>20% of the sample</th><th>50%</th><th>80%</th></tr></thead><tbody>
+<tr><td>sup-F (1), rejections</td><td>5.2%</td><td>10.5%</td><td>19.2%</td></tr>
+<tr><td>sup-Wald (2), robust</td><td>5.7%</td><td>4.3%</td><td>3.1%</td></tr>
+</tbody></table>
+<p>The pooled variance is wrong for both halves. If the short piece is the volatile one, its mean is much less certain than (1) believes. Always use (2). Even the robust sup test does not have the limit law (3) if the distribution of the regressors changes during the sample (Hansen 2001, note 6), and a bootstrap that keeps the actual $x_t$ and the actual size of each residual is the safest p-value. Autocorrelated errors need a long-run variance as well.</p>
+<p><strong>Breaks look like long memory, and long memory looks like breaks.</strong> Simulated, $T=1000$:</p>
+<ul>
+<li>White noise plus four shifts of the mean at random dates (sizes $N(0,0.7^2)$): the <a href="#/m/fml-fracdiff/learn/2">log-periodogram estimate</a> of the memory parameter averages $\hat d=0.56$, although the memory of the noise is zero. For the noise alone it averages $0.01$.</li>
+<li>Fractional noise with $d=0.3$ and no break at all: the penalty criterion with up to five breaks and segments of at least 100 found one or more breaks in 40 of 40 samples, and in 38 of them two or more.</li>
+</ul>
+<p>Absolute returns and volume are the standard case. The two models fit the past equally well and disagree about tomorrow: after a break only the new regime counts, with long memory all of the past does. Judge them by forecasts, not by fit.</p>
+
+<h3>Lab: value and momentum since 1963</h3>
+<p>Monthly HML, momentum and SMB from Kenneth French's library, July 1963 to October 2026, 760 months, downloaded on 31 December 2026. Test: robust sup-Wald, 15% trimming; p-values from 199 wild-bootstrap samples (residual times an independent normal variable, regressors kept); they move by a few hundredths from run to run. Full sample, hence retrospective.</p>
+<table><thead><tr><th>series</th><th>model</th><th>sup-Wald</th><th>p-value</th><th>least-squares date</th><th>before → after</th></tr></thead><tbody>
+<tr><td rowspan="2">HML</td><td>mean</td><td>5.5</td><td>0.2 to 0.3</td><td>2006-07</td><td>0.48% → −0.09% per month</td></tr>
+<tr><td>alpha, beta to the market</td><td>25.6</td><td>below 0.01</td><td>2008-09</td><td>beta −0.25 → 0.11</td></tr>
+<tr><td rowspan="2">Momentum</td><td>mean</td><td>8.6</td><td>0.05</td><td>2002-09</td><td>0.95% → 0.01%</td></tr>
+<tr><td>alpha, beta</td><td>28.8</td><td>below 0.01</td><td>2000-12</td><td>beta 0.05 → −0.45</td></tr>
+<tr><td rowspan="2">SMB</td><td>mean</td><td>5.8</td><td>0.18</td><td>1983-07</td><td>0.53% → −0.04%</td></tr>
+<tr><td>alpha, beta</td><td>17.4</td><td>below 0.01</td><td>1980-10</td><td>beta 0.35 → 0.14</td></tr>
+</tbody></table>
+<!--fig mt-cp-3-chow-->
+<p><strong>What to read from it.</strong> The value premium went from 5.8% per year to about −1%, and the test does not reject a constant mean. That is not evidence that value is alive. It says that 63 years of monthly returns cannot tell. With $d=0.57$ and $\sigma=2.95$ the 90% interval of the date is $\pm7.7\times27=\pm208$ months. The betas, in contrast, have clearly changed.</p>
+<p><strong>Several breaks.</strong> For HML on the market, segments of at least 60 months, the penalty criterion chooses two breaks:</p>
+<table><thead><tr><th>regime</th><th>to 2008-09</th><th>to 2020-03</th><th>to 2026-10</th></tr></thead><tbody>
+<tr><td>alpha, % per month</td><td>0.55</td><td>−0.65</td><td>0.77</td></tr>
+<tr><td>beta</td><td>−0.25</td><td>0.27</td><td>−0.18</td></tr>
+</tbody></table>
+<p>On 60 wild-bootstrap samples without a break the criterion chose no break 53 times and one break 7 times. For the means of all three factors it chooses no break. The formula $\pm7.7\,\sigma^2/(d'Qd)$ gives $\pm22$ months for the single break in the HML regression. That interval assumes one clean step, and the figure above shows why it is too optimistic here: the robust statistic stays between 22 and 26 for every date from 2001 to 2008, with its own maximum in May 2002, six years before the least-squares date. Two more warnings. Both dates are crisis months with extreme returns, and least squares likes to put a border next to an outlier. And for momentum the criterion finds four breaks in beta, with values between $-0.86$ and $0.19$. Momentum holds last year's winners, so its beta is high after a rising market and negative after a falling one. It moves all the time by construction, and "regimes" are the wrong model. A break test tells you that a constant is wrong. It does not tell you that steps are right; a time-varying beta from a Kalman filter may describe the same data better.</p>
+
+<h3>Code</h3>
+<pre><code>import numpy as np
+
+def sup_wald(y, X, trim=0.15):
+    """Robust Chow statistics over all interior dates. Returns (dates k, W(k), SSR(k))."""
+    T, m = X.shape
+    ks = np.arange(int(trim * T), T - int(trim * T) + 1)
+    W, S = np.zeros(len(ks)), np.zeros(len(ks))
+    for i, k in enumerate(ks):
+        b, V = [], np.zeros((m, m))
+        for s in (slice(0, k), slice(k, T)):
+            Q = np.linalg.inv(X[s].T @ X[s])
+            beta = Q @ X[s].T @ y[s]; e = y[s] - X[s] @ beta
+            V += Q @ (X[s].T * e ** 2) @ X[s] @ Q
+            S[i] += e @ e; b.append(beta)
+        d = b[0] - b[1]
+        W[i] = d @ np.linalg.solve(V, d)
+    return ks, W, S
+
+def segment_costs(y, X, h):
+    T, m = X.shape
+    Z = np.c_[X, y]
+    G = np.zeros((T + 1, m + 1, m + 1)); G[1:] = np.cumsum(Z[:, :, None] * Z[:, None, :], 0)
+    C = np.full((T + 1, T + 1), np.inf)
+    for s in range(T - h + 1):
+        A = G[s + h:] - G[s]
+        b = np.linalg.solve(A[:, :m, :m], A[:, :m, m:])[..., 0]
+        C[s, s + h:] = A[:, m, m] - (b * A[:, :m, m]).sum(1)
+    return C
+
+def best_breaks(C, K):
+    T = len(C) - 1
+    F, last = C[0], []
+    for _ in range(K):
+        V = F[:, None] + C
+        last.append(V.argmin(0)); F = V.min(0)
+    t, out = T, []
+    for a in reversed(last):
+        t = int(a[t]); out.append(t)
+    return F[T], out[::-1]
+
+rng = np.random.default_rng(1)
+y = rng.standard_normal(300); y[100:200] += 1.0
+X = np.ones((300, 1))
+print(best_breaks(segment_costs(y, X, 20), 2)[1], round(sup_wald(y, X)[1].max(), 1))
+</code></pre>
+
+<h3>Summary</h3>
+<ul>
+<li>A Chow test is valid for a date fixed in advance. The best date out of many needs the sup-F law: about 8.8 instead of 3.84 for one coefficient, 11.8 instead of 5.99 for two (5% level, 15% trimming).</li>
+<li>The ends must be trimmed, since the statistic is unbounded there. Recent breaks are therefore invisible to it.</li>
+<li>The date is known up to $\pm7.7\,\sigma^2/d^2$ observations (90%), whatever the sample size. For a change in Sharpe ratio of one this is $\pm7.7$ years.</li>
+<li>Dynamic programming finds the exact best $K$ breaks in $O(KT^2)$ because the cost is a sum over segments. PELT prunes it without losing exactness.</li>
+<li>Volatility breaks inflate the plain F statistic; use the robust one. Breaks and long memory imitate each other.</li>
+<li>In factor returns, changes in beta are found easily and changes in the mean hardly at all.</li>
+</ul>

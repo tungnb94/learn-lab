@@ -1,0 +1,160 @@
+<p>This lesson covers Gretton, Borgwardt, Rasch, Schölkopf and Smola (2012), <a href="https://jmlr.org/papers/v13/gretton12a.html">“A Kernel Two-Sample Test”</a>, §2.2 and §2.3 and the bandwidth remarks of §8; the definition of the statistic also appears in Gretton's <a href="https://www.gatsby.ucl.ac.uk/~gretton/coursefiles/lecture4_introToRKHS.pdf">lecture notes</a>, §4 there. The statement for dependent data is from Chwialkowski, Sejdinovic and Gretton (2014), <a href="https://arxiv.org/abs/1408.5404">“A Wild Bootstrap for Degenerate Kernel Tests”</a>. The proof for the permutation test is a standard argument, written out here. All experiments are our own.</p>
+<p><strong>Notation.</strong> $P$ and $Q$ are two laws, $x_1,\dots,x_m$ a sample from $P$ and $y_1,\dots,y_n$ a sample from $Q$. $k(x,y)$ is a positive definite kernel, $H$ its function space with inner product $\langle\cdot,\cdot\rangle$, and $\langle f,k(x,\cdot)\rangle=f(x)$ for every $f\in H$ (the reproducing property, from the <a href="#/m/mt-hilb/learn/2">lesson on kernels</a>). The Gaussian kernel is $k(x,y)=e^{-\|x-y\|^2/(2h^2)}$ with bandwidth $h$ (the length scale $\ell$ of the lesson on kernels).</p>
+
+<h3>The question</h3>
+<p>A model was fitted on 2015 to 2018 and trades in 2019. Has the distribution of its inputs moved? Comparing means misses a change of volatility. Comparing means and variances misses a change of tails. The <strong>Kolmogorov-Smirnov</strong> (KS) statistic $\sup_t|F_m(t)-G_n(t)|$ sees every change, but it orders the observations and so works for one variable at a time.</p>
+<p>The idea of this lesson is to compare the averages of <em>all</em> functions in a rich set at once, and to choose the set so that the largest gap has a closed form. The unit ball of a kernel space is such a set. The variable may then be a number, a vector of 49 industry returns or a text, as long as there is a kernel.</p>
+
+<h3>A distribution as one point in $H$ (§2.2, Lemma 3)</h3>
+<div class="thm"><p><strong>Theorem (mean embedding).</strong> Let $k$ be measurable with $\mathbb E_P\sqrt{k(X,X)}\lt\infty$; a bounded kernel satisfies this for every $P$. Then there is exactly one $\mu_P\in H$ with</p>
+$$\mathbb E_Pf(X)=\langle f,\mu_P\rangle\quad\text{for all }f\in H,\tag{1}$$
+<p>and as a function it is $\mu_P(t)=\mathbb E_Pk(X,t)$.</p></div>
+<p><em>Proof.</em> Consider the map $T:f\mapsto\mathbb E_Pf(X)$. It is linear. It is bounded: by the reproducing property and Cauchy-Schwarz $|f(x)|=|\langle f,k(x,\cdot)\rangle|\le\|f\|\sqrt{k(x,x)}$, so $|Tf|\le\|f\|\,\mathbb E_P\sqrt{k(X,X)}$. This is where the moment condition is used; it also shows that the expectation exists. A bounded linear map on a Hilbert space is an inner product with one fixed element (Riesz, proved in the <a href="#/m/mt-hilb/learn/0">lesson on projection</a>). Call it $\mu_P$. Putting $f=k(t,\cdot)$ in (1) gives $\mu_P(t)=\langle k(t,\cdot),\mu_P\rangle=\mathbb E_Pk(X,t)$. $\blacksquare$</p>
+<p>With a Gaussian kernel, $\mu_P$ is the density of $P$ blurred with a bell of width $h$, up to a constant factor. For a sample, $\mu_P$ is replaced by $\frac1m\sum_ik(x_i,\cdot)$, a kernel density estimate that is not normalised.</p>
+
+<h3>The largest gap over the unit ball (§2.2, Lemmas 4 and 6)</h3>
+<div class="thm"><p><strong>Definition (maximum mean discrepancy).</strong> $\displaystyle\mathrm{MMD}(P,Q)=\sup_{\|f\|\le1}\big(\mathbb E_Pf(X)-\mathbb E_Qf(Y)\big)$, the supremum over $f\in H$.</p></div>
+<div class="thm"><p><strong>Theorem (MMD is a distance between means).</strong> If both embeddings exist, then $\mathrm{MMD}(P,Q)=\|\mu_P-\mu_Q\|$. If $\mu_P\ne\mu_Q$, the supremum is attained at $f^*=(\mu_P-\mu_Q)/\|\mu_P-\mu_Q\|$. Moreover, with $X,X'\sim P$ and $Y,Y'\sim Q$ all independent,</p>
+$$\mathrm{MMD}^2(P,Q)=\mathbb Ek(X,X')+\mathbb Ek(Y,Y')-2\,\mathbb Ek(X,Y).\tag{2}$$</div>
+<p><em>Proof.</em> By (1) the gap for $f$ is $\langle f,\mu_P-\mu_Q\rangle$. By Cauchy-Schwarz it is at most $\|\mu_P-\mu_Q\|$ when $\|f\|\le1$, with equality for the unit vector $f^*$. For (2) expand $\|\mu_P-\mu_Q\|^2=\langle\mu_P,\mu_P\rangle+\langle\mu_Q,\mu_Q\rangle-2\langle\mu_P,\mu_Q\rangle$. By (1) with $f=\mu_Q$, $\langle\mu_Q,\mu_P\rangle=\mathbb E_P\mu_Q(X)=\mathbb E_P\mathbb E_Qk(Y,X)$, and in the same way for the other two terms. $\blacksquare$</p>
+<p>The maximiser is called the <strong>witness function</strong> (§2.3). It is positive where $P$ has more mass than $Q$ and negative where it has less. After a rejection, plot it: it says <em>where</em> the laws differ.</p>
+<!--fig mt-dist-1-witness-->
+<div class="thm"><p><strong>Result (unbiased estimate).</strong> Let $x_1,\dots,x_m$ be i.i.d. from $P$, $y_1,\dots,y_n$ i.i.d. from $Q$, the two samples independent, $m,n\ge2$, and $\mathbb Ek(X,X),\mathbb Ek(Y,Y)\lt\infty$. Then</p>
+$$\widehat{\mathrm{MMD}}{}^2_u=\frac1{m(m-1)}\sum_{i\ne j}k(x_i,x_j)+\frac1{n(n-1)}\sum_{i\ne j}k(y_i,y_j)-\frac2{mn}\sum_{i,j}k(x_i,y_j)\tag{3}$$
+<p>has expectation $\mathrm{MMD}^2(P,Q)$.</p></div>
+<p><em>Proof.</em> For $i\ne j$ the points $x_i,x_j$ are independent, so $\mathbb Ek(x_i,x_j)=\mathbb Ek(X,X')$. There are $m(m-1)$ such pairs. The same holds for the second sum, and $\mathbb Ek(x_i,y_j)=\mathbb Ek(X,Y)$ because the samples are independent. All expectations are finite since $|k(x,y)|\le\sqrt{k(x,x)k(y,y)}$. Compare with (2). $\blacksquare$</p>
+<p>The terms $i=j$ are left out on purpose. For the Gaussian kernel $k(x_i,x_i)=1$ is the largest possible value; including it adds a positive bias of order $\frac1m+\frac1n$. The version with these terms, $\|\hat\mu_P-\hat\mu_Q\|^2$, is never negative. When $P=Q$ the unbiased version is centred at zero and therefore often negative. Independence <em>within</em> each sample was used. With autocorrelated or volatility-clustered data (3) is no longer exactly unbiased.</p>
+<div class="ex"><p><strong>By hand: two samples of size two.</strong> $h=1$, $x=(0,1)$, $y=(1,2)$. The kernel depends on the distance only: $k=1$, $e^{-1/2}=0.607$, $e^{-2}=0.135$ for distances $0,1,2$.</p>
+<ul>
+<li>Within the samples: $k(0,1)=0.607$ and $k(1,2)=0.607$.</li>
+<li>Across: distances $1,2,0,1$, average $\frac14(0.607+0.135+1+0.607)=0.587$.</li>
+<li>Unbiased: $0.607+0.607-2\times0.587=0.039$. With the terms $i=j$: $0.803+0.803-1.174=0.432$.</li>
+</ul>
+<p>Most of $0.432$ is bias. For two <em>identical</em> samples $x=y=(0,1)$ the unbiased value is $1.213-1.607=-0.393$.</p>
+<p>Now the permutation test, complete. The pooled values are $0,1,1,2$ and there are $\binom42=6$ ways to name two of them “$x$”. Four of the ways give $\{0,1\}$ against $\{1,2\}$ and the value $0.039$. The other two give $\{0,2\}$ against $\{1,1\}$ and $0.135+1-2\times0.607=-0.078$. The observed split is among the largest four of six, so $p=\frac46=0.67$. Nothing follows from two observations, as it should be.</p></div>
+
+<h3>What the kernel can and cannot see</h3>
+<p>A kernel is called <strong>characteristic</strong> if $\mu_P=\mu_Q$ implies $P=Q$, so that $\mathrm{MMD}=0$ only for equal laws. The linear kernel $k(x,y)=xy$ is not: its MMD is $|\mathbb EX-\mathbb EY|$. Gaussian and Laplace kernels on $\mathbf R^d$ are characteristic (stated in the paper; Theorem 5 there proves it on compact sets for kernels whose $H$ is dense in the continuous functions). For kernels of the form $k(x-y)$ the reason is short.</p>
+<div class="thm"><p><strong>Result (MMD in frequencies).</strong> Let $k(x,y)=\mathbb E\cos\big(w^T(x-y)\big)$ for a random vector $w$ with a symmetric law $\Lambda$; the Gaussian kernel has $w\sim N(0,h^{-2}I)$. Then, with characteristic functions $\varphi_P(w)=\mathbb E_Pe^{iw^TX}$,</p>
+$$\mathrm{MMD}^2(P,Q)=\int|\varphi_P(w)-\varphi_Q(w)|^2\,\Lambda(dw).\tag{4}$$</div>
+<p><em>Proof.</em> As $\Lambda$ is symmetric, $k(x,y)=\int e^{iw^T(x-y)}\Lambda(dw)$. Everything is bounded by one, so Fubini applies: $\mathbb Ek(X,X')=\int\varphi_P\overline{\varphi_P}\,d\Lambda$, $\mathbb Ek(X,Y)=\int\varphi_P\overline{\varphi_Q}\,d\Lambda$, and so on. Insert in (2). The result is real, so the cross terms combine to $|\varphi_P-\varphi_Q|^2$. $\blacksquare$</p>
+<p>If $\Lambda$ has a positive density everywhere, as for the Gaussian kernel, $\mathrm{MMD}=0$ forces $\varphi_P=\varphi_Q$ (both are continuous), and characteristic functions determine a law. So the Gaussian kernel is characteristic. (That every shift-invariant kernel has such a $\Lambda$ is Bochner's theorem, used again in the lesson on approximation.)</p>
+<p><strong>Bandwidth.</strong> Formula (4) shows what $h$ does. It weights frequencies up to about $1/h$.</p>
+<ul>
+<li>$h$ very large: only $w\approx0$ counts, where $\varphi_P(w)-\varphi_Q(w)\approx iw^T(\mathbb EX-\mathbb EY)$. For finite second moments $h^2\,\mathrm{MMD}^2\to\|\mathbb EX-\mathbb EY\|^2$. The test has become a comparison of means.</li>
+<li>$h$ very small: the kernel matrix is nearly the identity, and the test only counts near-coincidences.</li>
+</ul>
+<p>The usual choice is the <strong>median rule</strong>: $h$ is the median distance between points of the pooled sample. The authors present it as a heuristic between these two extremes, not as an optimal choice. It fits the overall scale of the data. A difference on a finer scale is missed.</p>
+<div class="ex"><p><strong>Power against bandwidth.</strong> $m=n=250$, $P=N(0,1)$, permutation test at 5%, bandwidth a multiple of the pooled median distance, 200 repetitions with one seed (standard error at most 3.5 points).</p>
+<table><thead><tr><th>$Q$</th><th>$h=0.05\times$ median</th><th>$0.2\times$</th><th>$1\times$ (median rule)</th><th>$5\times$</th></tr></thead><tbody>
+<tr><td>mean shifted by $0.25$</td><td>6%</td><td>30%</td><td>64%</td><td>75%</td></tr>
+<tr><td>Student $t_3$ with variance one</td><td>16%</td><td>91%</td><td>97%</td><td>7%</td></tr>
+<tr><td>normal density times $1+\cos8x$</td><td>69%</td><td>100%</td><td>6%</td><td>5%</td></tr>
+</tbody></table>
+<p>No bandwidth wins in all rows. In the last row the median rule has no power at all, although the density of $Q$ swings between zero and twice the density of $P$.</p></div>
+<p>If you try several bandwidths and keep the smallest $p$-value, you have a multiple-testing problem. A valid way is to take the maximum of the statistics over bandwidths <em>inside</em> the permutation loop, or to choose $h$ on a separate part of the data.</p>
+
+<h3>How large is MMD for changes that matter?</h3>
+<p>For normal laws (2) has a closed form, since $\mathbb Ee^{-D^2/(2h^2)}=\frac h{\sqrt{h^2+v}}e^{-m^2/(2(h^2+v))}$ for $D\sim N(m,v)$. Take $P=N(0,1)$ and $h=1$, close to the median rule.</p>
+<table><thead><tr><th>Change</th><th>$\mathrm{MMD}^2$</th></tr></thead><tbody>
+<tr><td>daily mean from $0$ to $0.063$ standard deviations (Sharpe ratio $0\to1$)</td><td>$0.0008$</td></tr>
+<tr><td>daily mean from $0$ to $0.2$ (Sharpe ratio about $3.2$)</td><td>$0.0077$</td></tr>
+<tr><td>volatility up by 20%</td><td>$0.0067$</td></tr>
+<tr><td>volatility up by 50%</td><td>$0.0336$</td></tr>
+</tbody></table>
+<p>With 500 independent normal days in each sample the statistic under “no change” has standard deviation $0.0014$ and 95% quantile $0.0032$ (200 simulations). So two years of data on each side reveal a volatility change of 50% without doubt and say nothing about a Sharpe ratio that went from one to zero. <strong>A distribution test on returns is a volatility test.</strong> For a decaying mean use the tools of an <a href="#/m/mt-cp/learn/1">earlier module</a>, which look only at the mean.</p>
+
+<h3>The permutation test</h3>
+<p>Under $P=Q$ the law of (3) depends on the unknown $P$. Permutation avoids the problem: it compares the observed labelling with random labellings of the <em>same</em> values.</p>
+<div class="thm"><p><strong>Theorem (validity for every sample size).</strong> Let $Z=(Z_1,\dots,Z_N)$ be the pooled sample, the first $m$ entries from $P$. Assume that under the null hypothesis $Z$ is <strong>exchangeable</strong>: $(Z_{\pi(1)},\dots,Z_{\pi(N)})$ has the same law as $Z$ for every permutation $\pi$. Let $\pi_1,\dots,\pi_B$ be independent uniform permutations, independent of $Z$, $T_0=T(Z)$ and $T_b=T(Z_{\pi_b})$ for any statistic $T$. Then, under the null hypothesis,</p>
+$$p=\frac{1+\#\{b:T_b\ge T_0\}}{B+1}\quad\text{satisfies}\quad\Pr(p\le\alpha)\le\alpha\ \text{ for all }\alpha\in[0,1].\tag{5}$$</div>
+<p><em>Proof.</em> Let $\sigma$ be one more uniform permutation, independent of everything. By exchangeability $Z_\sigma$ has the law of $Z$ and is independent of $(\pi_b)$, so $(T_0,T_1,\dots,T_B)$ has the same law as the values of $T$ at $Z$ permuted by $\sigma,\ \sigma\pi_1,\dots,\sigma\pi_B$ (composition). These $B+1$ permutations are independent and uniform: whatever the value of $\sigma$, the $\sigma\pi_b$ are independent, and each is uniform because multiplying by a fixed $\sigma$ maps the uniform law to itself; so they are also independent of $\sigma$. All of them are independent of $Z$. Given $Z$, the $B+1$ values of $T$ are therefore independent with one common law, and $(T_0,\dots,T_B)$ is an exchangeable vector.</p>
+<p>Let $R_j=\#\{i\in\{0,\dots,B\}:T_i\ge T_j\}$, which counts $j$ itself. Then $p=R_0/(B+1)$. By exchangeability all $R_j$ have the same law, so $\Pr(p\le\alpha)=\mathbb E\,\frac1{B+1}\#\{j:R_j\le\alpha(B+1)\}$. Let $r=\lfloor\alpha(B+1)\rfloor$. At most $r$ indices can have $R_j\le r$: take among them the one with the smallest $T_j$; all the others in the group have values at least as large, so the size of the group is at most its $R_j\le r$. Therefore $\Pr(p\le\alpha)\le\frac r{B+1}\le\alpha$. $\blacksquare$</p>
+<p>Three remarks. Ties are harmless. The “$1+$” counts the observed labelling itself; without it $p=0$ would occur with positive probability under the null. And the bandwidth may depend on the data if it does not depend on the labels: the median of the <em>pooled</em> distances is the same for every permutation, so it is part of the statistic $T$.</p>
+
+<h3>Returns are not exchangeable</h3>
+<p>The theorem has one assumption, and daily returns violate it. If $P=Q$ but volatility is persistent, days inside one half of the sample resemble each other more than days of different halves. A random permutation mixes calm and wild days evenly, reality does not, and the observed statistic looks extreme. The same defect was found for clustered rows in the <a href="#/m/asd-deploy-monitor/learn/3">lesson on why deployed models fail</a>. It has nothing to do with MMD: the usual $p$-value of KS assumes independent observations too.</p>
+<div class="ex"><p><strong>False alarms without any change.</strong> 1,000 paths of a stationary <a href="stochastic-notes/ch03.html#sec-vol-garch">GARCH(1,1)</a> with $\alpha=0.10$, $\beta=0.88$ and normal shocks, 1,000 days each (seed 1). First half against second half, median bandwidth, 199 permutations, level 5%. Standard error at most 1.6 points.</p>
+<table><thead><tr><th>Test</th><th>rejects</th></tr></thead><tbody>
+<tr><td>independent normal data: KS / MMD with permuted days</td><td>4.1% / 4.5%</td></tr>
+<tr><td>GARCH: KS, usual $p$-value</td><td>27.5%</td></tr>
+<tr><td>GARCH: MMD, single days permuted</td><td>49.0%</td></tr>
+<tr><td>GARCH: MMD, blocks of 20 / 50 / 100 days permuted</td><td>30.8% / 17.3% / 8.3%</td></tr>
+<tr><td>GARCH: MMD, wild bootstrap with memory 20 / 50 days</td><td>26.8% / 21.2%</td></tr>
+<tr><td>GARCH, each return divided by its volatility estimated from earlier days: KS / MMD with permuted days</td><td>5.6% / 4.9%</td></tr>
+</tbody></table></div>
+<!--fig mt-dist-1-size-->
+<p>MMD is worse than KS here because it is better at its job: it has more power against differences in volatility, and the two halves do differ in <em>realised</em> volatility. Only the conclusion “the law has changed” is wrong.</p>
+<p><strong>Repairs for dependent data (stated).</strong></p>
+<ul>
+<li><em>Block permutation.</em> Cut the pooled series into blocks of length $b$ and permute the blocks. For a stationary series with fading memory, blocks far apart are nearly independent, so one expects the size to approach the level as $b\to\infty$ and $N/b\to\infty$. This is the usual heuristic for block methods; we give no theorem for this exact scheme and judge it by the simulation above. It is not exact for any finite sample, since neighbouring blocks are dependent.</li>
+<li><em>Wild bootstrap</em> (Chwialkowski et al., Proposition 1). Multiply the terms of the statistic (the version that keeps the terms $i=j$) by a slowly varying random series with memory $\ell_n$, centred in each sample. The resulting law approaches the null law of the statistic if $k$ is bounded and Lipschitz, both series are stationary with dependence coefficients $O(r^{-6-\epsilon})$ and <em>independent of each other</em>, $\ell_n\to\infty$ and $\ell_n=o(n)$. Two adjacent halves of one series meet the last condition only approximately.</li>
+</ul>
+<p>The table shows what “asymptotically” costs. The GARCH volatility has a half-life of $\log2/(-\log0.98)=34$ days. Blocks of 20 days are shorter than that, and the test is hardly repaired. Blocks of 100 days are long enough but only ten of them fit, and the size is still 8%. For choosing a block length see the <a href="#/m/hds-boot/learn/1">lesson on the block bootstrap</a>.</p>
+<p><strong>The better repair is to change the question.</strong> Divide each return by a volatility estimate that uses only earlier days, here an exponentially weighted average of squared returns with weight $0.94$. The result is close to independent, permuted days are nearly valid, and the test now asks about the <em>shape</em> of the standardised distribution. Volatility itself changes all the time and has its own models. The rescaling is causal; the test as a whole is retrospective, since it looks at two complete periods.</p>
+
+<h3>Lab: the US market in four-year blocks</h3>
+<p>Daily total return of the US market from the Kenneth French data library (market excess return plus the riskless rate, file downloaded on 31 December 2026, last day 30 October 2026). We compare all adjacent four-year blocks from 1999 on, fixed before looking at results. $B=999$, median bandwidth, volatility weight $0.94$.</p>
+<table><thead><tr><th>Blocks</th><th>volatility, % a day</th><th>raw: KS</th><th>raw: days</th><th>raw: 100-day blocks</th><th>scaled: KS</th><th>scaled: days</th></tr></thead><tbody>
+<tr><td>1999-02, 2003-06</td><td>1.42, 0.79</td><td>&lt;0.001</td><td>0.001</td><td>0.001</td><td>0.014</td><td>0.019</td></tr>
+<tr><td>2003-06, 2007-10</td><td>0.79, 1.71</td><td>&lt;0.001</td><td>0.001</td><td>0.016</td><td>0.654</td><td>0.380</td></tr>
+<tr><td>2007-10, 2011-14</td><td>1.71, 1.01</td><td>0.001</td><td>0.001</td><td>0.047</td><td>0.150</td><td>0.594</td></tr>
+<tr><td>2011-14, 2015-18</td><td>1.01, 0.88</td><td>0.005</td><td>0.008</td><td>0.314</td><td>0.202</td><td>0.314</td></tr>
+<tr><td>2015-18, 2019-22</td><td>0.88, 1.48</td><td>&lt;0.001</td><td>0.001</td><td>0.029</td><td>0.445</td><td>0.409</td></tr>
+<tr><td>2019-22, 2023-26</td><td>1.48, 0.96</td><td>0.006</td><td>0.001</td><td>0.076</td><td>0.958</td><td>0.980</td></tr>
+</tbody></table>
+<p>Read it by columns. The naive tests reject in all six comparisons, at any usual level. Read literally: “the distribution of market returns changes every four years”. True, and what changes is volatility. With 100-day blocks two of the six rejections go away, and a third sits on the 5% line ($0.047$; with 999 permutations such a $p$-value is uncertain by about $0.007$, and another seed gave $0.055$). After scaling, one of six remains, at about $0.02$; there the mean in volatility units moved from $-0.03$ to $0.07$ a day (the fall after 2000 against the recovery). With six tests, one $p$-value of that size is weak evidence. A different sample, market or block length can change these $p$-values; the pattern of the raw and scaled columns is what to remember.</p>
+<pre><code class="language-python">import numpy as np
+
+def gram(z, h):
+    return np.exp(-(z[:, None] - z[None]) ** 2 / (2 * h * h))
+
+def mmd2(K, a):                      # a: True for the first sample
+    a = a.astype(float); b = 1 - a; m, n = a.sum(), b.sum()
+    return ((a @ K @ a - m) / (m * (m - 1)) + (b @ K @ b - n) / (n * (n - 1))
+            - 2 * (a @ K @ b) / (m * n))
+
+def pvalue(x, y, B=199, block=1, seed=0):
+    z = np.r_[x, y]; N, m = len(z), len(x); rng = np.random.default_rng(seed)
+    d = np.abs(z[:, None] - z[None]); K = gram(z, np.median(d[np.triu_indices(N, 1)]))
+    parts = np.array_split(np.arange(N), round(N / block)); first = np.arange(N) &lt; m
+    t0, count = mmd2(K, first), 0
+    for _ in range(B):
+        order = np.concatenate([parts[i] for i in rng.permutation(len(parts))])
+        lab = np.zeros(N, bool); lab[order[:m]] = True
+        count += mmd2(K, lab) &gt;= t0
+    return t0, (1 + count) / (B + 1)
+
+def garch(n, rng, a=0.10, b=0.88, burn=500):
+    x, h = np.empty(n + burn), 1.0
+    for t, e in enumerate(rng.standard_normal(n + burn)):
+        x[t] = np.sqrt(h) * e; h = (1 - a - b) + a * x[t] ** 2 + b * h
+    return x[burn:]
+
+rng = np.random.default_rng(0); hits = np.zeros(2); R = 40
+for r in range(R):
+    x = garch(600, rng)
+    hits += [pvalue(x[:300], x[300:], block=b)[1] &lt;= 0.05 for b in (1, 60)]
+print(hits / R)                      # share of false alarms, target 0.05</code></pre>
+<p>This prints $0.45$ and $0.10$ (13 seconds here; only 40 paths, so the second number is uncertain by about $0.05$). The cost is quadratic in $N$ in time and memory. For the larger runs above we replaced the kernel matrix by a fine grid of frequencies in (4), which gives the same number to nine digits in one dimension.</p>
+
+<h3>More than one variable</h3>
+<p>Here MMD does something that KS on each column cannot do. Take pairs of standard normal variables whose correlation goes from $0.2$ to $0.6$. Each margin is unchanged. With 250 pairs per sample, MMD rejects in 47% of 200 runs, KS on the two margins (each at 2.5%) in 3.5%.</p>
+<p>The advantage fades with dimension. Reddi, Ramdas, Póczos, Singh and Wasserman (<a href="https://arxiv.org/abs/1406.2083">2014</a>) keep the Kullback-Leibler divergence between the two laws fixed while the dimension grows and find that the power of kernel tests falls polynomially with the dimension. Forty-nine features with one that moved are better served by one test per feature and a correction for multiplicity, or by a low-dimensional summary chosen in advance.</p>
+
+<h3>What it means in practice</h3>
+<ul>
+<li><strong>Drift alarms.</strong> A monitor that runs KS or MMD on raw returns, spreads or volumes with textbook $p$-values raises an alarm in every volatility regime. Scale first, use blocks for what dependence is left, and report the witness function with the $p$-value.</li>
+<li><strong>Significance is not importance.</strong> With enough rows every pair of periods differs. MMD has no unit. For “how far did it move” use the distance of the next lesson, which is in percent of return.</li>
+<li><strong>Input drift is not model decay.</strong> A test on inputs $x$ says nothing about the relation between $x$ and future returns.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>For a bounded kernel every law $P$ has an embedding $\mu_P\in H$ with $\mathbb E_Pf=\langle f,\mu_P\rangle$, by Riesz.</li>
+<li>$\mathrm{MMD}=\|\mu_P-\mu_Q\|$ is the largest difference of means over the unit ball, and its square needs only averages of $k$. Leaving out $i=j$ makes the estimate unbiased; it can be negative.</li>
+<li>In frequencies, MMD is a weighted $L^2$ distance of characteristic functions. The bandwidth sets the weights: large $h$ sees only means.</li>
+<li>The permutation $p$-value is valid for every sample size and statistic if the pooled sample is exchangeable.</li>
+<li>Returns are not. In our GARCH simulation the test rejected 49% of the time with no change. Blocks help only when they are longer than the memory and there are many of them. Scaling by past volatility helped most.</li>
+<li>On returns, MMD is mainly a volatility detector and is nearly blind to a change in the mean of realistic size.</li>
+</ul>

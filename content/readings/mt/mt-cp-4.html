@@ -1,0 +1,146 @@
+<p>This lesson covers Adams &amp; MacKay (2007), <a href="https://arxiv.org/abs/0710.3742"><em>Bayesian Online Changepoint Detection</em></a> (AM), §2 and the stock-market example of §3.2, which we repeat on public data. The proofs are ours. One consequence of their recursion surprises almost everyone who implements it, and it decides how the output has to be read. Link only: the same forward recursion for a finite set of regimes is the <a href="stochastic-notes/ch05.html#sec-hmm-filter">filter of a hidden Markov model</a>.</p>
+<p><strong>Notation.</strong> $x_{1:t}=(x_1,\dots,x_t)$. The data fall into runs. Within a run the observations are independent with a common parameter $\eta$; the parameters of different runs are independent draws from one prior. The <strong>run length</strong> $r_t\in\{0,1,\dots,t\}$ is the number of observations since the last change, counted after $x_t$ has been seen. So $r_t=0$ means that a change happens right after $x_t$, and $x_{t+1}$ will open a new run.</p>
+
+<h3>From thresholds to a distribution</h3>
+<p>The CUSUM needs the law after the change and returns an alarm. Often the new law is unknown, and what you want is not an alarm but a forecast that forgets the old regime at the right speed. The Bayesian answer keeps a probability for every possible starting date of the current regime, and averages.</p>
+<p>The prior on changes is a coin that is tossed after every observation. Its probability may depend on the age of the run:</p>
+$$\Pr(r_t=0\mid r_{t-1}=r)=H(r),\qquad\Pr(r_t=r+1\mid r_{t-1}=r)=1-H(r).\tag{1}$$
+<p>$H$ is the hazard. If it is a constant, run lengths are geometric with mean $1/H$, and old regimes are no more likely to end than young ones.</p>
+
+<h3>The recursion (AM §2, eq. 3 and Algorithm 1)</h3>
+<p>Two assumptions carry the whole method.</p>
+<ul>
+<li><strong>(A1)</strong> Given $r_{t-1}$, the coin (1) is independent of $x_{1:t}$.</li>
+<li><strong>(A2)</strong> Given $r_{t-1}=r$, the law of $x_t$ depends on the past only through the last $r$ observations $x_{t-r:t-1}$. Its density is the predictive density $\pi_t(r)=\int p(x_t\mid\eta)\,p(\eta\mid x_{t-r:t-1})\,d\eta$. For $r=0$ it is the prior predictive density.</li>
+</ul>
+<div class="thm"><p><strong>Theorem (run-length recursion).</strong> Let $J_t(r)$ be the joint probability (density) of $r_t=r$ and $x_{1:t}$, with $J_0(0)=1$. Then</p>
+$$J_t(r+1)=J_{t-1}(r)\,\pi_t(r)\,\big(1-H(r)\big),\qquad J_t(0)=\sum_{r=0}^{t-1}J_{t-1}(r)\,\pi_t(r)\,H(r),\tag{2}$$
+<p>$p(x_{1:t})=\sum_rJ_t(r)$, and $\Pr(r_t=r\mid x_{1:t})=J_t(r)/p(x_{1:t})$.</p></div>
+<p><em>Proof.</em> Sum over the previous run length and factor the joint density:</p>
+$$J_t(r')=\sum_{r}\Pr(r_t=r'\mid r_{t-1}=r,x_{1:t})\;p(x_t\mid r_{t-1}=r,x_{1:t-1})\;J_{t-1}(r).$$
+<p>By (A1) the first factor is (1). By (A2) the second is $\pi_t(r)$. From $r$ the run length can only go to $r+1$ or to $0$, which gives the two cases. The last statements are the definitions of a marginal and of a conditional probability. $\blacksquare$</p>
+<!--fig mt-cp-4-trellis-->
+<p>The forecast for tomorrow averages over the unknown age of the regime: $p(x_{t+1}\mid x_{1:t})=\sum_r\Pr(r_t=r\mid x_{1:t})\,\pi_{t+1}(r)$. The product of these one-step forecasts is $p(x_{1:T})$, so the hazard and the prior can be compared or fitted by their total log score, as with any other model.</p>
+<p><strong>Cost.</strong> At time $t$ there are $t$ run lengths, so a step costs $O(t)$ and a series $O(T^2)$. For daily data this is nothing. For long series, drop the run lengths whose probability is below, say, $10^{-4}$; the cost per step is then of the order of the typical run length (AM §2.4).</p>
+
+<h3>The probability of a change today never moves</h3>
+<p>The natural reading is: raise an alarm when $\Pr(r_t=0\mid x_{1:t})$ is large. It never is.</p>
+<div class="thm"><p><strong>Theorem.</strong> Under (A1) and (A2), $\ \Pr(r_t=0\mid x_{1:t})=\mathbb E\big[H(r_{t-1})\mid x_{1:t}\big]$. If the hazard is a constant $H$, then for every $t\ge1$ and every data set</p>
+$$\Pr(r_t=0\mid x_{1:t})=H.\tag{3}$$</div>
+<p><em>Proof.</em> By (2), $p(x_{1:t})=\sum_rJ_{t-1}(r)\pi_t(r)\big[(1-H(r))+H(r)\big]=\sum_rJ_{t-1}(r)\pi_t(r)$. Hence</p>
+$$\Pr(r_t=0\mid x_{1:t})=\sum_r\frac{J_{t-1}(r)\,\pi_t(r)}{\sum_sJ_{t-1}(s)\,\pi_t(s)}\,H(r).$$
+<p>The fractions are the posterior probabilities of $r_{t-1}=r$ given $x_{1:t}$. For a constant $H$ they sum to one and $H$ comes out. $\blacksquare$</p>
+<p>The reason is (A1). The event $r_t=0$ says that the regime ends <em>after</em> $x_t$. Nothing in $x_1,\dots,x_t$ speaks about that toss of the coin, so the posterior equals the prior. The evidence for a change just <em>before</em> $x_t$ sits in the next cell: $\Pr(r_t=1\mid x_{1:t})=(1-H)\Pr(r_{t-1}=0\mid x_{1:t})$, and this one does move.</p>
+<div class="ex"><p><strong>Two steps by hand.</strong> Known noise $\sigma=1$, the mean of each run has the prior $N(0,3)$, $H=0.1$, and $x_1=2$, $x_2=-1$. After $r$ observations with sum $S$ the mean of the run has posterior variance $v=\frac1{r+1/3}$ and mean $vS$, and the predictive law is $N(vS,1+v)$.</p>
+<ul>
+<li>$t=1$: only $r_0=0$ is possible. $\Pr(r_1=0)=0.1$, $\Pr(r_1=1)=0.9$, whatever $x_1$ is.</li>
+<li>$t=2$, if $r_1=0$: the prior predictive is $N(0,4)$ and $\pi_2(0)=0.1760$.</li>
+<li>$t=2$, if $r_1=1$: $v=\frac34$, mean $1.5$, variance $1.75$, and $\pi_2(1)=0.0506$. The value $-1$ is unlikely for a regime that has just produced $2$.</li>
+<li>Weights before the coin: $0.1\times0.1760=0.0176$ and $0.9\times0.0506=0.0455$, sum $0.0631$. So the probability of a change between $x_1$ and $x_2$ has gone from $0.1$ to $0.0176/0.0631=0.279$.</li>
+<li>After the coin: $\Pr(r_2=0)=0.1$, $\Pr(r_2=1)=0.9\times0.279=0.251$, $\Pr(r_2=2)=0.9\times0.721=0.649$.</li>
+</ul>
+<p>The data moved the second and the third number. The first is the hazard, as it must be.</p></div>
+<h4>A second version that behaves differently</h4>
+<p>Some programs let the coin be tossed <em>before</em> the observation: with probability $H$ the new $x_t$ opens a new run and is scored with the prior predictive density $\pi_t(0)$. In that version the smallest run length (now a run that contains $x_t$ as its first member) has posterior weight</p>
+$$\frac{H\,\pi_t(0)}{H\,\pi_t(0)+(1-H)\sum_r\Pr(r\mid x_{1:t-1})\,\pi_t(r)},$$
+<p>which depends on the data. Both versions describe the same model with a different label for the runs. On a series of 200 observations with a shift of three standard deviations after the first 100, $H=0.02$, and unknown mean and variance, the first form gave $0.02$ at every single step to 15 digits. The second moved between $0.002$ and a maximum that depended on the sample: $0.09$, $0.22$ and $0.37$ in three samples (prior $m=0$, $\kappa=\alpha=\beta=1$), twice at the first or second observation after the shift and once at an early outlier. Even at its maximum it was far from one: a single observation seldom proves a new regime.</p>
+<p>Before you use a package, feed it any data and print the first cell. If it is constant, you have the first version, and an alarm based on that cell will never ring or always ring.</p>
+<p><strong>What to read instead.</strong> Take the mass on short runs, $\Pr(r_t\le k\mid x_{1:t})$ for some $k$ such as 20 days; or the most likely run length, which falls from "old" to "young" when a change is accepted; or simply the forecast. In every case the false-alarm rate is unknown until you simulate it. A posterior probability of 90% means what it says only if the prior, including the hazard, is the way the world is.</p>
+
+<h3>The bridge to the other detectors</h3>
+<p>Suppose both laws are known, $f_0$ before and $f_1$ after, and only one change can happen. The run lengths then collapse to one number, the posterior odds $O_n$ that the change has happened before or at observation $n$.</p>
+<div class="thm"><p><strong>Result (Shiryaev's recursion and its limit).</strong> With a constant hazard $H$ and $L_n=f_1(x_n)/f_0(x_n)$,</p>
+$$O_n=\frac{O_{n-1}+H}{1-H}\,L_n,\qquad\text{and}\quad\frac{O_n}H\longrightarrow R_n=(1+R_{n-1})L_n\quad(H\to0,\ O_0=0).$$</div>
+<p><em>Proof.</em> Let $p$ be the posterior probability of a change up to $n-1$. Before $x_n$ is seen, the probability of a change up to $n$ is $p+(1-p)H$ and of no change $(1-p)(1-H)$. Their ratio is $\frac{O_{n-1}+H}{1-H}$. Bayes' rule multiplies the odds by $L_n$. Divide by $H$ and let $H\to0$ for fixed $n$ and data. $\blacksquare$</p>
+<p>$R_n$ is the Shiryaev-Roberts statistic. It adds up the likelihood ratios of all possible change times, where the CUSUM takes the largest. So the Bayesian method, the CUSUM and the e-detectors of the next lesson are one family. They differ in how they treat the unknown date (weighted sum, maximum, plain sum) and in whether the new law is known.</p>
+
+<h3>The predictive density: Normal-Gamma (AM §2.3)</h3>
+<p>For returns the mean and the variance of a regime are both unknown. Let $\tau$ be the precision (one over the variance) and take the prior</p>
+$$\tau\sim\mathrm{Gamma}(\alpha,\ \text{rate }\beta),\qquad\mu\mid\tau\sim N\Big(m,\frac1{\kappa\tau}\Big),\qquad x\mid\mu,\tau\sim N\Big(\mu,\frac1\tau\Big).\tag{4}$$
+<div class="thm"><p><strong>Theorem (predictive density and update).</strong> Under (4), $x$ has a Student $t$ law with $2\alpha$ degrees of freedom, location $m$ and squared scale $\frac{\beta(\kappa+1)}{\alpha\kappa}$. The posterior after $x$ is of the same form with</p>
+$$\kappa^+=\kappa+1,\quad m^+=\frac{\kappa m+x}{\kappa+1},\quad\alpha^+=\alpha+\tfrac12,\quad\beta^+=\beta+\frac{\kappa(x-m)^2}{2(\kappa+1)}.\tag{5}$$</div>
+<p><em>Proof.</em> <strong>Integrate out the mean.</strong> Given $\tau$, $x=\mu+$ noise is normal with mean $m$ and variance $\frac1{\kappa\tau}+\frac1\tau=\frac{\kappa+1}{\kappa\tau}$. Write $c=\frac\kappa{\kappa+1}$, so $x\mid\tau\sim N(m,\frac1{c\tau})$.</p>
+<p><strong>Integrate out the precision.</strong> With $q=\beta+\frac c2(x-m)^2$,</p>
+$$p(x)=\int_0^\infty\frac{\beta^\alpha}{\Gamma(\alpha)}\tau^{\alpha-1}e^{-\beta\tau}\sqrt{\frac{c\tau}{2\pi}}\,e^{-c\tau(x-m)^2/2}d\tau=\frac{\beta^\alpha}{\Gamma(\alpha)}\sqrt{\frac c{2\pi}}\;\frac{\Gamma(\alpha+\frac12)}{q^{\alpha+1/2}}.$$
+<p>As a function of $x$ this is proportional to $\big(1+\frac{c(x-m)^2}{2\beta}\big)^{-(2\alpha+1)/2}$. The $t$ density with $\nu$ degrees of freedom, location $m$ and scale $s$ is proportional to $\big(1+\frac{(x-m)^2}{\nu s^2}\big)^{-(\nu+1)/2}$. So $\nu=2\alpha$ and $\nu s^2=\frac{2\beta}c$, that is $s^2=\frac\beta{\alpha c}$.</p>
+<p><strong>Update.</strong> The integrand above shows that $\tau\mid x$ has density proportional to $\tau^{\alpha+1/2-1}e^{-q\tau}$, which gives $\alpha^+$ and $\beta^+=q$. Given $\tau$, the exponent in $\mu$ is $-\frac\tau2\big[\kappa(\mu-m)^2+(x-\mu)^2\big]$. Completing the square, this is $-\frac\tau2(\kappa+1)(\mu-m^+)^2$ plus terms without $\mu$. So $\mu\mid\tau,x\sim N\big(m^+,\frac1{(\kappa+1)\tau}\big)$. $\blacksquare$</p>
+<p>Each run length $r$ carries its own four numbers $(\kappa,m,\alpha,\beta)$, updated by (5) when the run grows. If the mean is taken as zero, as for daily returns, drop $\kappa$ and $m$: the predictive law is $t_{2\alpha}$ with squared scale $\beta/\alpha$, and $\beta^+=\beta+\frac{x^2}2$.</p>
+<p>Note where the fat tails are. The predictive $t$ expresses ignorance about the variance of a young regime. After fifty observations it is practically normal. The method therefore assumes that returns <em>within</em> a regime are normal, and that is the assumption that fails.</p>
+
+<h3>Lab: sensitivity</h3>
+<p>Simulated data with known noise standard deviation 1: 600 observations, once without a change and once with a shift of the mean by one standard deviation after 300. "False drops" counts how often the most likely run length falls by more than 20 in the sample without a change. "Delay" is the first time after the change at which the most likely run length points to the right date, up to five observations. 200 samples per row.</p>
+<table><thead><tr><th>hazard</th><th>prior sd of the mean</th><th>noise</th><th>false drops per 600</th><th>median delay</th><th>90% quantile</th></tr></thead><tbody>
+<tr><td>1/50</td><td>1</td><td>normal</td><td>23</td><td>5</td><td>16</td></tr>
+<tr><td>1/250</td><td>1</td><td>normal</td><td>0.61</td><td>14.5</td><td>31</td></tr>
+<tr><td>1/1000</td><td>1</td><td>normal</td><td>0.10</td><td>18</td><td>36</td></tr>
+<tr><td>1/100,000</td><td>1</td><td>normal</td><td>0</td><td>29</td><td>55</td></tr>
+<tr><td>1/250</td><td>0.2</td><td>normal</td><td>0.28</td><td>29</td><td>204</td></tr>
+<tr><td>1/250</td><td>3</td><td>normal</td><td>0.48</td><td>16</td><td>30</td></tr>
+<tr><td>1/250</td><td>1</td><td>$t_3$, normal model</td><td>3.1</td><td>13</td><td>31</td></tr>
+<tr><td>1/250</td><td>1</td><td>$t_3$, $t_3$ model</td><td>0.76</td><td>7</td><td>15</td></tr>
+</tbody></table>
+<ul>
+<li><strong>The hazard is a threshold.</strong> The evidence needed to accept a change is about $\log(1/H)$ in log-likelihood units. That is why the delay grows slowly, from 14.5 to 29, while the hazard falls by a factor of 400. Do not fit $H$ to "how often regimes change"; choose it for the false-alarm rate you can live with.</li>
+<li><strong>The prior scale is the size of change you expect.</strong> Too narrow is worse than too wide: with 0.2 the model hardly believes that a mean of one is possible.</li>
+<li><strong>Fat tails create regimes.</strong> With $t_3$ noise of the same variance the normal model has five times as many false changes. The extreme value is explained by a new regime, because the old one cannot produce it. Replacing the normal by a $t$ density for the observations repairs this and also halves the delay. The price is that no closed form exists; we used a grid of 41 values for the mean. A cheaper way out is to clip the data.</li>
+</ul>
+
+<h3>Lab: the market from 1972 to 1975</h3>
+<p>AM apply the method to daily returns of the Dow Jones index from 3 July 1972 to 30 June 1975, with mean zero, piecewise constant variance, a Gamma prior with $\alpha=1$, $\beta=10^{-4}$ and $H=1/250$. We used the same settings on the daily US market return from Kenneth French's library (754 days, downloaded 31 December 2026). The recursion is causal: every date in the second column uses data up to that day only.</p>
+<table><thead><tr><th>most likely start of the new regime</th><th>first day on which it is the most likely start</th><th>daily volatility before → after</th></tr></thead><tbody>
+<tr><td>9 February 1973</td><td>2 April 1973 (35 trading days later)</td><td>0.53% → 0.87%</td></tr>
+<tr><td>14 November 1973, soon revised to 5 November</td><td>19 November 1973 (3)</td><td>0.87% → 1.12%</td></tr>
+<tr><td>8 July 1974, soon revised to 2 July</td><td>12 July 1974 (4)</td><td>1.12% → 1.67%</td></tr>
+<tr><td>20 November 1974</td><td>6 March 1975 (72)</td><td>1.67% → 1.21%</td></tr>
+<tr><td>30 January 1975</td><td>11 June 1975 (91)</td><td>1.21% → 0.90%</td></tr>
+</tbody></table>
+<!--fig mt-cp-4-market-->
+<p>(The volatilities in the last column use the whole of each segment, with the revised dates, and are retrospective. The most likely start also jumped back and forth for some weeks, to 17 July 1973 in the autumn of 1973 and to 21 January 1974 in February 1974; we left this out. The date of a change is itself uncertain and is revised as data arrive.)</p>
+<p>The two jumps of volatility in November 1973 and July 1974 are seen within a week, the first increase after seven weeks, the decreases after three to four months. Increases are easier for a reason that has a formula. For two centred normal laws with variance ratio $q$, the information per day in favour of the new law is $\frac12(q-1-\log q)$. For $q=4$ this is $0.81$; for $q=\frac14$ it is $0.32$. One large return is strong evidence against a calm regime, while a quiet day happens in every regime. AM mark three events in their figure (January 1973, the oil embargo of October 1973, the resignation of August 1974). The nearest of our dates is eight trading days away. A story can be found for every break date; that is no confirmation.</p>
+<p>In this period the most likely run length falls 17 times with $H=1/250$, 47 times with $1/50$ and 16 times with $1/1000$; many of the falls are moves back and forth between the same dates. Is that many? We simulated 20 series of the same length with <em>constant</em> volatility. With normal returns the run length fell less than once on average (0.2 and 0.5 in two sets of 20), with Student $t_5$ returns 12 times. So the number of regimes that the normal model reports is no evidence for regimes. What cannot come from fat tails alone is the tripling of the volatility between 1972 and 1974 over segments of a hundred days.</p>
+
+<h3>What it is good for with equities</h3>
+<ul>
+<li><strong>Volatility and correlation, not alpha.</strong> When the daily variance triples, the information is $\frac12(2-\log3)=0.45$ per day, and the $\log250=5.5$ units needed at $H=1/250$ are collected in about two weeks. A fall of the annual Sharpe ratio from 1 to 0 is a shift of 0.063 standard deviations per day, with information $0.002$ per day. No prior changes that. The limits of the CUSUM lesson apply to every detector.</li>
+<li><strong>As an adaptive window.</strong> The mean of the current run, averaged over run lengths, is an estimate with a memory that shortens after a break and lengthens in calm times. This is the most useful output: it replaces the choice between a 60-day and a 250-day window.</li>
+<li><strong>Regimes do not return here.</strong> Each new run draws a fresh parameter. If the same two or three regimes come back, a hidden Markov model learns them and is the better tool.</li>
+<li><strong>Smoothing is not filtering.</strong> The date of a change becomes clear only later. Any chart in which regimes are coloured from their true beginning is retrospective.</li>
+</ul>
+
+<h3>Code</h3>
+<pre><code>import numpy as np
+from scipy.special import gammaln
+
+def bocpd_var(x, H=1 / 250, a0=1.0, b0=1e-4):
+    """Zero-mean normal data, variance changes. Returns P[t, r] = Pr(run length r | x up to t) and the log score."""
+    T = len(x)
+    P = np.zeros((T + 1, T + 1)); P[0, 0] = 1.0
+    a, b, score = np.array([a0]), np.array([b0]), 0.0
+    for t in range(1, T + 1):
+        v = x[t - 1]
+        logpi = (gammaln(a + 0.5) - gammaln(a) - 0.5 * np.log(2 * np.pi * b)
+                 - (a + 0.5) * np.log1p(v * v / (2 * b)))           # Student t predictive, one per run length
+        w = P[t - 1, :t] * np.exp(logpi)                              # weight of each old run length, before the coin
+        score += np.log(w.sum())
+        P[t, 0] = H * w.sum() / w.sum()                               # the constant cell
+        P[t, 1:t + 1] = (1 - H) * w / w.sum()
+        a, b = np.r_[a0, a + 0.5], np.r_[b0, b + v * v / 2]
+    return P, score
+
+rng = np.random.default_rng(3)
+x = np.r_[rng.normal(0, 0.005, 250), rng.normal(0, 0.015, 100)]       # volatility triples after 250 days
+P, score = bocpd_var(x)
+mode = P.argmax(1)
+print([int(mode[t]) for t in (250, 252, 254, 256, 260, 300)], round(float(P[1:, 0].max()), 4))
+# [250, 252, 2, 4, 8, 48] 0.004   (accepted on the fourth day of the new regime)
+</code></pre>
+
+<h3>Summary</h3>
+<ul>
+<li>The run length $r_t$ is the age of the current regime. Its posterior follows a forward recursion: weight times predictive density, then a coin with probability $H(r)$ to start again.</li>
+<li>In the original form a constant hazard gives $\Pr(r_t=0\mid x_{1:t})=H$ for every data set. In general it is the posterior mean of the hazard. Read the mass on short runs, the most likely run length or the forecast.</li>
+<li>Some implementations score $x_t$ under the prior when a run starts. Their first cell moves. Check which version you have.</li>
+<li>Normal-Gamma prior: predictive $t_{2\alpha}\big(m,\frac{\beta(\kappa+1)}{\alpha\kappa}\big)$, updates (5).</li>
+<li>$\log(1/H)$ acts as the threshold. A prior that is too narrow and fat tails within regimes are the two usual causes of bad results.</li>
+<li>Good for volatility and as an adaptive window; no faster than other methods for the mean of a strategy.</li>
+</ul>

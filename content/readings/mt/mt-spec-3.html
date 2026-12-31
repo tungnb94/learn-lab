@@ -1,0 +1,131 @@
+<p>This lesson builds on Shumway &amp; Stoffer, <em>Time Series Analysis and Its Applications</em>, 4th edition (SS), §4.7 (linear filters: amplitude and phase, Examples 4.22 and 4.23), and Downey, <a href="https://greenteapress.com/wp/think-dsp/"><em>Think DSP</em></a>, §8.1–8.5 (smoothing as a low-pass filter). The formulas for exponential averages, the bound that ties noise to lag, and the experiment with two-sided filters are our own derivations. We found no published source for the bound, so its proof is given in full.</p>
+<p><strong>Notation.</strong> Frequency $\omega$ in cycles per day, and $w=2\pi\omega$ in radians to keep formulas short. A filter has weights $a_k$ on the observation $k$ days ago and response $A(\omega)=\sum_ka_ke^{-iwk}$. It is <em>causal</em> if $a_k=0$ for $k\lt0$. EWMA with weight $a$: $y_t=ax_t+b\,y_{t-1}$, $b=1-a$, that is $a_k=ab^k$. SMA of length $N$: $a_k=\frac1N$ for $0\le k\lt N$.</p>
+
+<h3>Gain and two kinds of delay (SS §4.7)</h3>
+<p>Write $A(\omega)=|A(\omega)|e^{-i\theta(\omega)}$ with $\theta(0)=0$ and $\theta$ continuous. If the input is $\cos(wt)$, the output of a filter with real weights is</p>
+$$|A(\omega)|\cos\big(wt-\theta(\omega)\big)=|A(\omega)|\cos\big(w(t-\theta/w)\big).\tag{1}$$
+<p>So a filter does two things to a cycle: it scales it by the <strong>gain</strong> $|A|$ and shifts it by the <strong>phase delay</strong> $\theta(\omega)/w$ days. A second delay describes a slowly changing burst of oscillation: take two neighbouring frequencies $w$ and $w+\epsilon$. Their sum is a fast wave inside an envelope of frequency $\epsilon/2$, and the envelope is shifted by $\frac{\theta(w+\epsilon)-\theta(w)}\epsilon\approx\theta'(w)$. The derivative $\theta'(w)$ is the <strong>group delay</strong>. The two are equal when $\theta$ is proportional to $w$, as for a pure lag $D$, where both are $D$.</p>
+<p>The spectrum of the output, $|A|^2f_x$, contains the gain and not the delay. Every statement about lateness has to be read from $\theta$.</p>
+
+<h3>The exponential average</h3>
+<div class="thm"><p><strong>Result (EWMA response).</strong> For $0\lt a\le1$, $b=1-a$,</p>
+$$|A|=\frac a{\sqrt{1-2b\cos w+b^2}},\qquad\theta=\arctan\frac{b\sin w}{1-b\cos w},\qquad\theta'(w)=\frac{b(\cos w-b)}{1-2b\cos w+b^2}.\tag{2}$$</div>
+<p><em>Proof.</em> $A=a\sum_{k\ge0}(be^{-iw})^k=\frac a{1-be^{-iw}}$, since $|be^{-iw}|=b\lt1$. The denominator is $1-b\cos w+ib\sin w$. Its squared modulus is $1-2b\cos w+b^2$, and its angle is $\arctan\frac{b\sin w}{1-b\cos w}$, because the real part is positive. Division turns the angle into $-\theta$ with $\theta$ as stated. For the derivative put $u=b\sin w$, $v=1-b\cos w$. Then $\theta'=\frac{u'v-uv'}{u^2+v^2}$ with $u'v-uv'=b\cos w(1-b\cos w)-b^2\sin^2w=b\cos w-b^2$. $\blacksquare$</p>
+<table><thead><tr><th>$a=0.1$, cycle of</th><th>gain</th><th>phase delay</th><th>group delay</th></tr></thead><tbody>
+<tr><td>252 days</td><td>0.973</td><td>8.8 days</td><td>8.5 days</td></tr>
+<tr><td>63 days</td><td>0.727</td><td>7.1</td><td>4.5</td></tr>
+<tr><td>21 days</td><td>0.333</td><td>3.6</td><td>0.6</td></tr>
+<tr><td>5 days</td><td>0.089</td><td>0.7</td><td>$-0.4$</td></tr>
+</tbody></table>
+<p>"This average has a lag of nine days" is true for the slowest cycles only. The monthly cycle comes 3.6 days late and at a third of its size. The group delay is negative where $\cos w\lt b$, here for periods below $13.9$ days. That is not foresight: the envelope of a burst that is being almost entirely suppressed can have its maximum early, while the output is still computed from the past.</p>
+
+<h3>What "the lag" means</h3>
+<div class="thm"><p><strong>Theorem (mean lag).</strong> Let the filter be causal with real weights, $\sum_ka_k=1$ and $\sum_kk|a_k|\lt\infty$. Then as $w\to0$ the phase delay and the group delay both tend to</p>
+$$\tau=\sum_{k\ge0}k\,a_k.\tag{3}$$
+<p>On a linear trend the output is late by exactly $\tau$: if $x_t=c+st$, then $y_t=x_{t-\tau}=x_t-s\tau$.</p></div>
+<p><em>Proof.</em> By the summability of $k|a_k|$, $A$ is differentiable in $w$ with $A'(0)=-i\sum ka_k=-i\tau$, and $A(0)=1$. Near $0$ take the logarithm: $\log A=\log|A|-i\theta$. Its derivative at $0$ is $A'(0)/A(0)=-i\tau$. The imaginary part gives $\theta'(0)=\tau$. As $\theta(0)=0$, also $\theta(w)/w\to\theta'(0)$. For the trend, $\sum_ka_k(c+s(t-k))=c+st-s\tau$. $\blacksquare$</p>
+<p>The theorem does not need non-negative weights. If they are non-negative, $\tau$ is an average of true lags, a centre of mass, and cannot be zero unless all weight is on today. If some are negative, $\tau$ can be anything, including zero; that case comes below. For the EWMA, $\tau=\sum_kkab^k=\frac ba=\frac{1-a}a$, which is $9$ days for $a=0.1$.</p>
+
+<h3>The simple average</h3>
+<div class="thm"><p><strong>Result (SMA response).</strong></p>
+$$A(\omega)=\frac{\sin(Nw/2)}{N\sin(w/2)}\;e^{-iw(N-1)/2}.\tag{4}$$
+<p>The delay is $\frac{N-1}2$ days at every frequency up to $\frac1N$. The response is zero at $\omega=\frac1N,\frac2N,\dots$ up to $\frac12$. Between the first and the second zero the real factor is negative.</p></div>
+<p><em>Proof.</em> $\frac1N\sum_{k\lt N}e^{-iwk}=\frac1N\frac{1-e^{-iwN}}{1-e^{-iw}}$. Take $e^{-iwN/2}$ out of the numerator and $e^{-iw/2}$ out of the denominator; the differences left are $2i\sin(Nw/2)$ and $2i\sin(w/2)$. The angle is linear in $w$ as long as the real factor is positive, that is for $0\lt Nw/2\lt\pi$. $\blacksquare$</p>
+<p>Three practical readings.</p>
+<ul>
+<li><em>Exact zeros.</em> An SMA over $5$ days removes a five-day cycle completely, and with it every weekday pattern (whose frequencies are $\frac15$ and $\frac25$). An EWMA with the same mean lag of two days ($a=\frac13$) leaves $33\%$ of the amplitude at $\frac15$ and $21\%$ at $\frac25$.</li>
+<li><em>Constant delay.</em> Everything below the first zero is shifted by the same number of days, so the shape of slow movements is kept.</li>
+<li><em>Side lobes with the wrong sign.</em> For $N=19$ a ten-day cycle comes out with gain $0.053$ and <em>upside down</em>. That is small, but a crossing rule that watches the sign of a change is sensitive to it.</li>
+</ul>
+<!--fig mt-spec-3-response-->
+
+<h3>Smoothing against delay</h3>
+<p>Folklore says that more smoothing costs more delay. As a statement about two arbitrary filters it is false, even with positive weights. The filter with weight $\frac12$ on today and $\frac12$ on the value of $100$ days ago passes half of the noise with a mean lag of $50$; an EWMA with a mean lag of <em>one</em> day passes a third. What is true is a statement about the best possible filter.</p>
+<p>Measure noise by the share of white-noise variance that gets through, $\nu=\sum_ka_k^2$. (By the filtering theorem this is $\int|A|^2d\omega$.)</p>
+<div class="thm"><p><strong>Result (equal lag, equal noise).</strong> The EWMA and the SMA with the same mean lag $\tau$ pass the same share of white noise, $\nu=\frac1{2\tau+1}$.</p></div>
+<p><em>Proof.</em> SMA: $\nu=\frac1N$ and $N=2\tau+1$. EWMA: $\nu=\frac{a^2}{1-b^2}=\frac a{2-a}$, and $a=\frac1{1+\tau}$ gives $\frac1{2(1+\tau)-1}$. $\blacksquare$</p>
+<div class="thm"><p><strong>Theorem (lag bound).</strong> For every causal filter with <em>non-negative</em> weights that sum to one and have mean lag $\tau$,</p>
+$$\nu=\sum_ka_k^2\ \gt\ \frac89\cdot\frac1{2\tau+1}.\tag{5}$$
+<p>If $3\tau$ is an integer, the exact minimum is $\frac{2(2\tau+1)}{(3\tau+1)(3\tau+2)}$, attained only by linearly declining weights $a_k\propto(L-k)$, $0\le k\lt L$, with $L=3\tau+1$.</p></div>
+<p><em>Proof.</em> Let $L\gt\tau$ be any real number and $(u)_+=\max(u,0)$. Since $a_k\ge0$ and $L-k\le(L-k)_+$,</p>
+$$L-\tau=\sum_ka_k(L-k)\le\sum_ka_k(L-k)_+\le\sqrt\nu\,\sqrt{S(L)},\qquad S(L)=\sum_{0\le k\lt L}(L-k)^2.\tag{6}$$
+<p>The first inequality uses non-negativity, the second is Cauchy-Schwarz. So $\nu\ge(L-\tau)^2/S(L)$ for every $L\gt\tau$. Choose $L=3\tau+1$, so that $L-\tau=2\tau+1$.</p>
+<p><em>$L$ an integer.</em> $S(L)=\frac{L(L+1)(2L+1)}6=\frac{(3\tau+1)(3\tau+2)(2\tau+1)}2$, which gives the stated minimum as a lower bound. Equality in (6) needs $a_k=0$ for $k\gt L$ and $a_k\propto(L-k)_+$. These weights do have mean lag $\sum_{k\lt L}k(L-k)\big/\sum_{k\lt L}(L-k)=\frac{L(L^2-1)/6}{L(L+1)/2}=\frac{L-1}3=\tau$. So the bound is attained, and only by them.</p>
+<p><em>Any $\tau\ge0$.</em> Let $r\in[0,1)$ be the fractional part of $L$. Summing the squares $(r+j)^2$ gives $6S(L)=L(L+1)(2L+1)+r(1-r)(2r-1)$ if $r\gt0$, and the last term is below $0.1$. Now $L(L+1)(2L+1)=3(2\tau+1)(9\tau^2+9\tau+2)$. The claim (5) is $6(2\tau+1)^2/(6S)\gt\frac8{9(2\tau+1)}$, that is $54(2\tau+1)^3\gt8\cdot6S$. The left side is $(2\tau+1)(216\tau^2+216\tau+54)$ and the right side is at most $(2\tau+1)(216\tau^2+216\tau+48)+0.8$. The difference is at least $6(2\tau+1)-0.8\gt0$. $\blacksquare$</p>
+<div class="ex"><p><strong>Numbers.</strong> Mean lag $9$ days: EWMA with $a=0.1$ and SMA of $19$ days both pass $\frac1{19}=5.26\%$ of the noise variance. The best positive filter has $28$ linearly declining weights and passes $4.68\%$, which is $0.889$ of that. A direct numerical minimisation at $\tau=0.3,\,0.5,\,1,\,2,\,5,\,5.2,\,9,\,20$ and $50.1$ agrees with the theorem in every case.</p>
+<p>When $3\tau$ is not an integer, the closed formula is no longer the minimum, and it is not even a bound. The minimiser is still a clipped line $a_k\propto(L'-k)_+$, which is what the first-order conditions of this quadratic programme give, but with a non-integer $L'$ fixed by the mean lag. For $\tau=0.5$: $L'=\frac73$, weights $(\frac7{12},\frac4{12},\frac1{12})$, noise $0.4583$; the formula would give $0.4571$ and the bound (5) says $0.4444$. Only (5) is claimed for all $\tau$.</p></div>
+<p>So for positive weights the trade-off is real and nearly rigid. The whole choice among exponential, simple, triangular or any other positive average of the same lag is worth at most $11\%$ of the noise variance, about $6\%$ of its standard deviation. To halve the noise that an EWMA passes, <em>any</em> positive filter needs $2\tau'+1\gt\frac{16}9(2\tau+1)$: from nine days to more than $16.4$. With an EWMA it is $18.5$. Choose the lag carefully and the shape for other reasons, such as exact zeros, the cost of storing a window, or the jump in an SMA when an old outlier leaves it.</p>
+<!--fig mt-spec-3-tradeoff-->
+<p>What the bound does not say: it measures noise as white and delay on slow movements. For a given signal and noise the best weights depend on both spectra. The <a href="#/m/mt-spec/learn/4">lesson on the best causal filter</a> asks when the exponential average is optimal in that sense.</p>
+
+<h4>Removing the lag, and the bill</h4>
+<p>With negative weights the lag at frequency zero can be removed. If $E$ is the response of an EWMA, the "double" average has $A=2E-E^2$: twice the average minus the average of the average. Then $A(0)=1$ and $A'(0)=2E'(0)-2E(0)E'(0)=0$, so $\tau=0$ and a linear trend is followed without delay.</p>
+<div class="ex"><p><strong>DEMA with $a=0.1$.</strong> The mean lag falls from $9$ to $0$. Three bills arrive.</p>
+<ul>
+<li><em>Noise.</em> $\nu=0.126$ instead of $0.053$. An ordinary EWMA with that noise ($a=0.224$) has a mean lag of only $3.5$ days.</li>
+<li><em>Overshoot.</em> The gain exceeds one for all periods longer than $44$ days, with a maximum of $1.135$ at $87$ days. The weights are $ab^k(2-a(k+1))$: zero at lag $19$ and negative from lag $20$ on. After a turn the filter overshoots.</li>
+<li><em>The delay comes back where it matters.</em> The phase delay is $0.8$ days for a yearly cycle, but $3.9$ days for a $63$-day cycle. The EWMA with the same noise has $3.3$ days there.</li>
+</ul>
+<p>So "zero-lag" describes the behaviour on a straight line. For cycles of a quarter it is slower than the plain average that costs the same noise.</p></div>
+<p>Filters of this kind are extrapolations: they add an estimate of the slope times the lag. They help when trends are long and smooth compared with the noise, and hurt when they are not. The bound (5) does not apply to them, because its first step needs non-negative weights.</p>
+
+<h3>The difference of two averages</h3>
+<p>Take a fast and a slow EWMA, $a_1\gt a_2$, $b_i=1-a_i$, and subtract.</p>
+<div class="thm"><p><strong>Result (EWMA band-pass).</strong> The response of fast minus slow is</p>
+$$A(\omega)=\frac{(b_2-b_1)(1-z)}{(1-b_1z)(1-b_2z)},\qquad z=e^{-iw}.\tag{7}$$
+<p>It is zero at frequency zero. If $u^*=\frac{a_1a_2}{2\sqrt{b_1b_2}}\le2$, the gain is largest where $1-\cos w=u^*$, and there it equals $\frac{b_2-b_1}{a_1\sqrt{b_2}+a_2\sqrt{b_1}}$.</p></div>
+<p><em>Proof.</em> $\frac{a_1}{1-b_1z}-\frac{a_2}{1-b_2z}=\frac{(a_1-a_2)+(a_2b_1-a_1b_2)z}{(1-b_1z)(1-b_2z)}$, where $a_1-a_2=b_2-b_1$ and $a_2b_1-a_1b_2=(1-b_2)b_1-(1-b_1)b_2=b_1-b_2$. That is (7). With $u=1-\cos w\in[0,2]$ we have $|1-z|^2=2u$ and $|1-b_iz|^2=a_i^2+2b_iu$. So $|A|^2=\frac{2(b_2-b_1)^2u}{(a_1^2+2b_1u)(a_2^2+2b_2u)}=\frac{2(b_2-b_1)^2}{a_1^2a_2^2/u+4b_1b_2u+2(a_1^2b_2+a_2^2b_1)}$. The first two terms of the denominator have the constant product $4a_1^2a_2^2b_1b_2$, so their sum is smallest when they are equal, at $u^*$, with value $4a_1a_2\sqrt{b_1b_2}$. The denominator is then $2(a_1\sqrt{b_2}+a_2\sqrt{b_1})^2$. $\blacksquare$</p>
+<div class="ex"><p><strong>The 12/26 crossover.</strong> With $a=\frac2{S+1}$ for spans $12$ and $26$: $a_1=0.1538$, $a_2=0.0741$, $u^*=0.00644$, so $w=0.1135$ and the peak is at a period of $55$ days with gain $0.37$. The band where the power is at least half of the maximum runs from $22$ to $141$ days. Applied to independent noise the filter returns waves of about two to three months, which are easily taken for a cycle in the market.</p></div>
+<p><strong>On prices it is something else.</strong> Applied to a log price $p$ with returns $r=(1-B)p$, where $B$ is the lag operator, the factor $1-z$ in (7) turns the price into the return. What remains is $\frac{b_2-b_1}{(1-b_1z)(1-b_2z)}$, a weighted <em>average of returns</em> with weights $b_2^{k+1}-b_1^{k+1}$, all positive. Their mean lag is $\tau_1+\tau_2=5.5+12.5=18$ days, where $\tau_i=b_i/a_i$, and the largest weight is at lag $8$. So a moving-average crossover on prices is a hump-shaped momentum signal. It is low-pass on returns and has no preference for cycles of any length.</p>
+<p>The difference of two adjacent block averages (the Haar filter) is another band-pass of this type. Doing it at scales $1,2,4,\dots$ is the starting point of the <a href="#/m/mt-spec/learn/6">lesson on wavelets</a>.</p>
+
+<h3>Two-sided filters: no delay because they know the future</h3>
+<p>If $a_{-k}=a_k$, then $A(\omega)=a_0+2\sum_{k\ge1}a_k\cos(wk)$ is real, and the phase is zero wherever $A\gt0$. Centred averages, a forward and backward pass of an EWMA (<code>filtfilt</code>), the Hodrick-Prescott trend, kernel smoothers and any <a href="stochastic-notes/ch05.html#sec-hmm-lookahead">smoothed state</a> are of this kind. They look right on a chart since turning points sit in the right place. They sit there because the value at $t$ contains the returns after $t$. How much is that worth in a backtest?</p>
+<div class="thm"><p><strong>Result (Sharpe ratio of a centred average on noise).</strong> Let $r_t$ be independent $N(0,\sigma^2)$ returns, $N=2m+1$ with $m\ge1$, and hold on day $t+1$ the position $s_t=\frac1N\sum_{|k|\le m}r_{t+k}$. The profit $s_tr_{t+1}$ has the daily Sharpe ratio $\frac1{\sqrt{N+1}}$, so the annual one, with the usual factor $\sqrt{252}$, is $\sqrt{252/(N+1)}$.</p></div>
+<p><em>Proof.</em> Set $\sigma=1$. $Ns_t=r_{t+1}+R$ with $R$ the sum of the other $N-1$ returns, independent of $r_{t+1}$. $\mathbb E[Ns_tr_{t+1}]=1$. $\mathbb E[(Ns_tr_{t+1})^2]=\mathbb Er_{t+1}^4+2\,\mathbb Er_{t+1}^3\,\mathbb ER+\mathbb Er_{t+1}^2\,\mathbb ER^2=3+0+(N-1)=N+2$. The variance is $N+1$. $\blacksquare$</p>
+<table><thead><tr><th>half-window $m$</th><th>formula</th><th>simulated, centred</th><th>sign of the position only</th><th>causal, same length</th></tr></thead><tbody>
+<tr><td>2 days</td><td>6.48</td><td>6.47</td><td>6.05</td><td>$-0.02$</td></tr>
+<tr><td>5</td><td>4.58</td><td>4.57</td><td>3.92</td><td>$-0.00$</td></tr>
+<tr><td>10</td><td>3.38</td><td>3.39</td><td>2.81</td><td>$0.00$</td></tr>
+<tr><td>21</td><td>2.39</td><td>2.41</td><td>1.96</td><td>$-0.01$</td></tr>
+<tr><td>63</td><td>1.40</td><td>1.41</td><td>1.14</td><td>$-0.00$</td></tr>
+</tbody></table>
+<p>Simulation: $200$ paths of $20$ years of Gaussian white noise, seed 7, averages of the annualised Sharpe ratios; standard errors are below $0.02$. The same position arises when one smooths the <em>price</em> with a centred average and trades the slope, because the slope of the averaged price is the averaged return. Two relatives on the same paths, holding the sign of the slope of the smoothed log price: a forward-backward EWMA with $a=0.1$ gives $3.78$, and a Hodrick-Prescott trend with $\lambda=10^6$ (which halves cycles of about $200$ days) gives $1.55$ on the first $100$ paths. There is nothing to earn in these data.</p>
+<!--fig mt-spec-3-false-->
+<p>The wide windows are the dangerous ones. A Sharpe ratio of $6$ makes everyone look for the bug; $1.4$ from a "slow trend filter" is presented in a meeting. The future also enters by quieter doors: a seasonal adjustment fitted on the full sample, a series downloaded after it was revised or smoothed by the vendor, a missing-value fill that interpolates between neighbours, a standardisation by the mean and volatility of the whole sample.</p>
+
+<h3>In code</h3>
+<pre><code class="language-python">import numpy as np
+
+def describe(w, period):                              # causal weights w[0], w[1], ...
+    k = np.arange(len(w)); om = 2 * np.pi / period
+    A = np.sum(w * np.exp(-1j * om * k))
+    group = np.real(np.sum(k * w * np.exp(-1j * om * k)) / A)
+    return np.abs(A), -np.angle(A) / om, group        # gain, phase delay, group delay in days
+
+k = np.arange(1000); ew = lambda a: a * (1 - a) ** k
+dema = 2 * ew(0.1) - 0.01 * (k + 1) * 0.9 ** k
+for name, w in (("EWMA 0.1", ew(0.1)), ("SMA 19", np.ones(19) / 19), ("DEMA 0.1", dema)):
+    print(name, "noise %.4f mean lag %.2f" % (np.sum(w ** 2), np.sum(np.arange(len(w)) * w)))
+    for P in (252, 63, 21): print("  %4d days: gain %.3f, phase delay %5.2f, group delay %5.2f" % ((P,) + describe(w, P)))
+</code></pre>
+<p>The formula for the group delay is $\theta'=\operatorname{Re}\big(\sum ka_kz^k/A\big)$, from $\theta'=-\operatorname{Im}(A'/A)$ and $A'=-i\sum ka_kz^k$. The phase from <code>angle</code> is only known up to full turns, so the second number is valid while $\theta\lt\pi$. Feed the function the weights you actually use, after every step of a pipeline; if a step is not linear, feed the pipeline a unit impulse and a slow sine and look.</p>
+
+<h3>What it means in practice</h3>
+<ul>
+<li>State a smoother by three numbers: mean lag, share of noise variance passed, gain at the period you care about. "Half-life ten days" is one of them in disguise.</li>
+<li>Reported lag and lived lag differ. Trades are made on the smoothed signal, one day after the last input, so add the execution delay to $\tau$.</li>
+<li>A chain of smoothers adds up: mean lags add, because $\theta$ adds under multiplication of responses. A 5-day average of a 20-day average of a signal delivered with one day of delay has $2+9.5+1=12.5$ days.</li>
+<li>A deliberate weekday or month-end pattern is best removed by a zero in the right place (an SMA of that length), not by heavy exponential smoothing.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>A filter scales the cycle $\omega$ by $|A(\omega)|$ and delays it by $\theta(\omega)/w$ days. The spectrum shows only the first.</li>
+<li>EWMA: gain $a/\sqrt{1-2b\cos w+b^2}$. Its delay is $(1-a)/a$ for slow cycles and much less for fast ones. SMA: constant delay $\frac{N-1}2$ below the first zero, exact zeros at multiples of $\frac1N$, side lobes with reversed sign.</li>
+<li>At frequency zero, delay is the mean lag $\sum ka_k$, for any weights that sum to one.</li>
+<li>EWMA and SMA of equal lag pass the same noise, $\frac1{2\tau+1}$. No causal filter with non-negative weights passes less than $\frac89$ of that. The optimum has linearly declining weights.</li>
+<li>Negative weights remove the lag on straight lines at the price of noise, a gain above one and a delay at medium cycles.</li>
+<li>Fast minus slow EWMA is a band-pass with a peak at $1-\cos w=\frac{a_1a_2}{2\sqrt{b_1b_2}}$. On prices, a crossover is a positive average of past returns.</li>
+<li>A symmetric filter has no delay because it uses the future. On pure noise a centred average earns an annual Sharpe ratio of $\sqrt{252/(N+1)}$.</li>
+</ul>

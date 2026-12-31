@@ -1,0 +1,130 @@
+<p>This lesson covers Shumway &amp; Stoffer, <em>Time Series Analysis and Its Applications</em>, 4th edition (SS), §4.3 (distribution of the periodogram, Property 4.6) and §4.4 (smoothing, confidence intervals, tapering). Fisher's test is not in SS. We prove its exact law here and checked it against the formula used in the <a href="https://www.mathworks.com/help/signal/ug/significance-testing-for-periodic-component.html">MathWorks example on Fisher's g-statistic</a> and by simulation. The experiments on market returns are our own.</p>
+<p><strong>Notation.</strong> Data $x_0,\dots,x_{n-1}$, Fourier frequencies $\omega_j=\frac jn$, ordinates $I_j=\frac1n\big|\sum_tx_te^{-2\pi i\omega_jt}\big|^2$, spectrum $f$. We use only $0\lt j\lt\frac n2$; there are $m=\lfloor\frac{n-1}2\rfloor$ of them, and subtracting the sample mean does not change them.</p>
+
+<h3>The periodogram of noise (SS §4.3)</h3>
+<div class="thm"><p><strong>Theorem (Gaussian white noise, exact).</strong> Let $x_t$ be independent $N(\mu,\sigma^2)$. Then $I_1,\dots,I_m$ are independent, and each $I_j/\sigma^2$ has the exponential distribution with mean one.</p></div>
+<p><em>Proof.</em> For $0\lt j\lt\frac n2$ let $c_j$ and $s_j$ be the vectors with entries $\sqrt{2/n}\cos(2\pi\omega_jt)$ and $\sqrt{2/n}\sin(2\pi\omega_jt)$. The waves $e_j$ with entries $n^{-1/2}e^{2\pi i\omega_jt}$, $j=0,\dots,n-1$, are orthonormal (proved in an earlier lesson), and $c_j=\frac{e_j+e_{n-j}}{\sqrt2}$, $s_j=\frac{e_j-e_{n-j}}{i\sqrt2}$. For $0\lt j\lt\frac n2$ the indices $j$ and $n-j$ are all different from each other and from $0$. So the $2m$ real vectors $c_j,s_j$ are orthonormal, and orthogonal to the constant vector $e_0$, which removes $\mu$. For Gaussian data with covariance $\sigma^2I_n$, the coordinates $c_j^Tx,\,s_j^Tx$ in an orthonormal system are independent $N(0,\sigma^2)$. Finally $I_j=\frac12\big[(c_j^Tx)^2+(s_j^Tx)^2\big]$, so $2I_j/\sigma^2$ is $\chi^2_2$, and half of a $\chi^2_2$ variable is exponential with mean one. $\blacksquare$</p>
+<p>The excluded ordinates behave differently. At $j=\frac n2$ (even $n$) there is one real coordinate, and $I/\sigma^2$ is $\chi^2_1$; at $j=0$ the ordinate is $n\bar x^2$, which is zero after demeaning.</p>
+<div class="thm"><p><strong>Theorem (linear processes; stated, SS Property 4.6).</strong> Let $x_t=\sum_k\psi_k\varepsilon_{t-k}$ with $\sum|\psi_k|\lt\infty$, i.i.d. $\varepsilon_t$ of mean zero and finite variance, and $\sum|h||\gamma(h)|\lt\infty$. For fixed distinct frequencies in $(0,\frac12)$ with $f\gt0$, the ordinates at the nearest Fourier frequencies, divided by $f$, converge jointly to independent exponential variables with mean one.</p></div>
+<p>The idea: the filter multiplies the transform of the noise by its response, up to end effects of order $n^{-1/2}$; the transform of the noise is a weighted sum of many independent terms, and the central limit theorem replaces normality. Read the statement with care. It covers a fixed number of frequencies, and it needs a <em>linear</em> process. A GARCH series is not one.</p>
+
+<h4>Why the raw periodogram is useless as an estimate</h4>
+<p>An exponential variable has a standard deviation equal to its mean. So $I_j$ estimates $f(\omega_j)$ with an error of $100\%$, for <em>every</em> $n$. More data do not make the ordinates better; they make more of them. A $95\%$ interval for $f$ from one ordinate runs from $0.27\,I_j$ to $39.5\,I_j$. A raw periodogram of pure noise looks like a comb with a few high teeth, and the highest of $m$ teeth is about $\log m$ times the average: with ten years of daily data ($m=1259$), more than seven times. Every one of these teeth has a "period" that someone can name.</p>
+
+<h3>Averaging neighbours (SS §4.4)</h3>
+<p>The cure is that neighbours are nearly independent and estimate nearly the same thing. Average $L$ of them:</p>
+$$\hat f(\omega_j)=\frac1L\sum_{|k|\le(L-1)/2}I_{j+k},\qquad B=\frac Ln\ \text{(bandwidth)}.\tag{1}$$
+<p>For Gaussian white noise the sum of $L$ independent exponentials gives exactly $2L\hat f/\sigma^2\sim\chi^2_{2L}$. In general, if $f$ is nearly constant over the band, $2L\hat f/f$ is approximately $\chi^2_{2L}$, and</p>
+$$\Pr\Big(\frac{2L\hat f}{\chi^2_{2L}(0.975)}\le f\le\frac{2L\hat f}{\chi^2_{2L}(0.025)}\Big)\approx0.95.\tag{2}$$
+<div class="ex"><p><strong>By hand: $L=25$.</strong> With $50$ degrees of freedom the quantiles are $32.36$ and $71.42$. The interval is $[\frac{50}{71.42},\frac{50}{32.36}]\hat f=[0.70,1.55]\hat f$. For other $L$:</p>
+<table><thead><tr><th>$L$</th><th>1</th><th>5</th><th>11</th><th>25</th><th>41</th><th>101</th></tr></thead><tbody>
+<tr><td>lower factor</td><td>0.27</td><td>0.49</td><td>0.60</td><td>0.70</td><td>0.75</td><td>0.83</td></tr>
+<tr><td>upper factor</td><td>39.5</td><td>3.08</td><td>2.00</td><td>1.55</td><td>1.39</td><td>1.23</td></tr>
+</tbody></table>
+<p>The relative standard error is $1/\sqrt L$. The factors do not depend on the frequency, so on a logarithmic vertical axis the interval has the same height everywhere and one bar in the corner of the plot is enough.</p></div>
+<p><strong>The price is bias (stated).</strong> Averaging replaces $f(\omega)$ by its mean over a band of width $B$. For smooth $f$ the bias is about $\frac{f''B^2}{24}$: peaks are cut and valleys filled. Variance is about $\frac{f^2}{nB}$. Minimising the sum of squared bias and variance gives $B^5=\frac{144f^2}{n(f'')^2}$, so $B\sim n^{-1/5}$ and $L\sim n^{4/5}$. The unknown $f''$ makes this a guide, not a recipe. SS advise to try several bandwidths and to look; that is still good advice, provided that the choice is not made by looking for the peak one likes.</p>
+<p><strong>Weights and tapers (stated).</strong> With unequal weights $h_k$ that sum to one, replace $L$ by $1/\sum h_k^2$ in (2). A taper removes leakage from strong frequencies, see the lesson on sampled data. It also correlates neighbouring ordinates, so the degrees of freedom fall: for a full cosine bell the variance of $\hat f$ rises by a factor of about two if $L$ is unchanged.</p>
+<p><strong>The same thing in lag form.</strong> Weighting the sample autocovariances by a function that falls to zero at lag $M$ is another way to average the periodogram, with bandwidth of order $\frac1M$. The Newey-West estimate is the case of frequency zero and triangular weights.</p>
+
+<h3>Is the highest tooth real? Fisher's g</h3>
+<p>Let $E_j=I_j/\sigma^2$ and compare the largest ordinate with the total:</p>
+$$g=\frac{\max_{j\le m}I_j}{\sum_{j\le m}I_j}.$$
+<p>The unknown $\sigma^2$ cancels.</p>
+<div class="thm"><p><strong>Theorem (law of $g$).</strong> For Gaussian white noise, each share $U_j=I_j/\sum_iI_i$ has the Beta$(1,m-1)$ distribution, $\Pr(U_j\gt x)=(1-x)^{m-1}$, and for $0\lt x\lt1$</p>
+$$\Pr(g\gt x)=\sum_{k=1}^{\lfloor1/x\rfloor}(-1)^{k-1}\binom mk(1-kx)^{m-1}\ \le\ m(1-x)^{m-1}.\tag{3}$$</div>
+<p><em>Proof.</em> The joint density of independent $E_1,\dots,E_m$ is $e^{-(E_1+\dots+E_m)}$. It depends on the sum only, so given the sum the vector is uniform on the simplex $\{E_j\ge0,\ \sum E_j=S\}$. Dividing by $S$, the shares $U$ are uniform on $\Delta=\{u_j\ge0,\sum u_j=1\}$. Fix $k$ coordinates with $kx\lt1$. The set of $u\in\Delta$ with $u_1\gt x,\dots,u_k\gt x$ becomes, after subtracting $x$ from these coordinates, a simplex of the same shape with total $1-kx$. It is a copy of $\Delta$ scaled by $1-kx$ in $m-1$ dimensions. Hence</p>
+$$\Pr(U_1\gt x,\dots,U_k\gt x)=(1-kx)^{m-1},\tag{4}$$
+<p>and the probability is zero if $kx\ge1$, since the shares sum to one. The case $k=1$ is the Beta law. The event $g\gt x$ is the union of the $m$ events $U_j\gt x$. By symmetry every intersection of $k$ of them has probability (4), and inclusion-exclusion gives the sum in (3). The bound is the first term, which is the union bound. $\blacksquare$</p>
+<div class="ex"><p><strong>One year of daily data.</strong> $n=252$ gives $m=125$. The union bound at $5\%$: $x=1-(0.05/125)^{1/124}=0.0611$, that is $7.64$ times the average ordinate. The exact critical value is $0.0610$, or $7.63$ times the average. The second term of (3) hardly matters at small probabilities; at $x=0.05$ the bound gives $21.6\%$ and the exact law $20.0\%$, against $20.1\%$ in $20{,}000$ simulated years.</p></div>
+<p>So a tooth that is seven times the average is an ordinary event in a year of noise. In general the $5\%$ hurdle is about $\log m+3$ times the average.</p>
+<p>Three limits. The null hypothesis is a flat spectrum: for a series with autocorrelation the largest tooth will be where $f$ is large, and one must divide by an estimate of $f$ first. If the frequency was fixed <em>in advance</em>, as $\frac15$ for a weekday effect, use the Beta law of a single share, not the maximum. And $g$ has power against one sharp line, not against a broad hump.</p>
+
+<h3>Which null for returns?</h3>
+<p>Daily returns are neither Gaussian nor homoskedastic. Two ways to simulate a null that keeps their marginal size are in use.</p>
+<ul>
+<li><em>Permutation</em>: shuffle the days. Valid if days are exchangeable. It destroys the clustering of volatility.</li>
+<li><em>Random signs</em>: multiply each return by an independent $\pm1$. This keeps $|r_t|$, and so the whole path of volatility, and removes linear predictability. It is exact if, given all absolute values, the signs are independent and fair.</li>
+</ul>
+<p>Both have the same expected periodogram, a flat one. The difference is in the spread of averages. For independent signs the sample autocovariance at lag $h$ has variance $\frac1{n^2}\sum_tr_t^2r_{t-h}^2$, which is larger than under shuffling when large days come together. A smoothed ordinate is a combination of these autocovariances, and the wider the band, the more it consists of the short lags, where clustering is strongest. A single ordinate spreads its weight over all lags and hardly notices.</p>
+<div class="ex"><p><strong>Experiment.</strong> $400$ simulated GARCH(1,1) series with normal shocks, $\alpha=0.09$, $\beta=0.90$, ten years each ($n=2520$), no predictability at all. For each series the average ordinate in a band, relative to the overall average, is tested at the two-sided $5\%$ level against $199$ shuffles and against $199$ sign flips. Share of false alarms:</p>
+<table><thead><tr><th>band (period)</th><th>shuffles</th><th>random signs</th></tr></thead><tbody>
+<tr><td>longer than 63 days</td><td>11.8%</td><td>4.3%</td></tr>
+<tr><td>longer than 21 days</td><td>14.8%</td><td>5.3%</td></tr>
+<tr><td>2 to 3 days</td><td>17.3%</td><td>5.8%</td></tr>
+<tr><td>Fisher's $g$ (one-sided)</td><td>6.0%</td><td>6.0%</td></tr>
+</tbody></table>
+<p>The standard error of a $5\%$ rate with $400$ series is $1.1\%$. Shuffling makes bands too narrow; random signs are right, and Fisher's $g$ survives either way. It is the frequency version of a fact known for <a href="stochastic-notes/ch02.html#sec-arma-vr">variance ratios</a>: in the notes, the robust standard error of the five-day ratio for SPY is more than twice the one that assumes independent returns.</p></div>
+<p>Random signs are not a universal answer. They assume symmetry around zero, and they break the leverage effect (losses followed by higher volatility). For $|r_t|$ they do nothing at all.</p>
+
+<h3>A real spectrum: the market since 1953</h3>
+<p>Data: daily US market return (Mkt-RF plus RF, Kenneth French library, file downloaded on 31 December 2026), 2 January 1953 to 31 December 1992 ($10{,}066$ days) and 4 January 1993 to 30 October 2026 ($8{,}516$ days). Average ordinate per band divided by the overall average, so $1$ is flat; in brackets the pointwise $95\%$ range under $1{,}000$ random sign flips.</p>
+<table><thead><tr><th>period</th><th>1953–1992</th><th>1993–2026</th></tr></thead><tbody>
+<tr><td>longer than 63 days</td><td>1.49 [0.78, 1.31]</td><td>0.74 [0.74, 1.39]</td></tr>
+<tr><td>longer than 21 days</td><td>1.38 [0.86, 1.23]</td><td>0.77 [0.85, 1.22]</td></tr>
+<tr><td>5 to 21 days</td><td>1.22 [0.92, 1.08]</td><td>0.95 [0.91, 1.09]</td></tr>
+<tr><td>3 to 5 days</td><td>1.00 [0.90, 1.11]</td><td>1.01 [0.90, 1.12]</td></tr>
+<tr><td>2 to 3 days</td><td>0.69 [0.92, 1.08]</td><td>1.10 [0.91, 1.10]</td></tr>
+</tbody></table>
+<p>In the first period power rises towards slow cycles: positive short-lag autocorrelation. It is the pattern that Lo and MacKinlay reported for 1962–1985, with rejections of the random walk that came largely from small stocks (see the <a href="stochastic-notes/ch02.html#sec-arma-vr">notes</a>). Slow adjustment of the small stocks in a broad index is the usual reading; we did not test it here. In the second period power falls slightly: weak reversal. The two periods have opposite slopes, and in the spectrum of the whole sample they cancel: over 1953–2026 the band beyond $21$ days has $0.99$ and the band of $2$ to $3$ days $0.96$, which looks like noise. Stationarity is an assumption of every line of this lesson, and here it fails. The estimates describe their samples. They are not a forecast.</p>
+<p>In the band beyond $21$ days, shuffling would give the range $[0.92,1.08]$ for 1953–1992 and $[0.91,1.10]$ for 1993–2026, half as wide as random signs.</p>
+<!--fig mt-spec-4-eras-->
+
+<h4>The weekday line, and two clocks</h4>
+<p>A weekday effect is periodic with five days, so it sits at $\frac15$ and $\frac25$ exactly. From 1953 to 1992 the mean market return was $-11.3$ basis points on Mondays and between $4$ and $12.1$ on the other days. That should make a line. Index the array by trading day, as everybody does, and look. (We drop the last of the $10{,}066$ days, so that $n=10{,}065$ is a multiple of five and $\frac15$ is a Fourier frequency.) The ordinate at $\frac15$ is $3.7$ times the average, the one at $\frac25$ is $0.3$ times, and Fisher's test for the largest tooth, $11.2$ times the average, gives $6.4\%$. Nothing that a test would accept. The numbers are fragile as well: with all $10{,}066$ days the largest tooth is a different one, and Fisher's $p$-value is $25\%$.</p>
+<p>Now put the same returns on a complete Monday-to-Friday calendar, with zero on the $369$ holidays ($n=10{,}435$, a multiple of five). The ordinate at $\frac15$ is $29.7$ times the average and the one at $\frac25$ is $26.8$ times. Fisher's $p$-value for the first is $6\times10^{-10}$.</p>
+<p>The reason is the grid. When holidays are dropped, the weekday pattern slips by one position at each of them, about once every $28$ weekdays. After five holidays it has slipped a full cycle. The wave loses its phase, and its energy moves to frequencies around $\frac15\big(1+\frac{369}{10066}\big)=0.207$ (a period of $4.8$ days) and spreads there. The largest tooth of the trading-day periodogram above sits at a period of $4.86$ days: it is the weekday line, displaced and too diluted to pass the test. The effect is still in the data; only the clock is wrong.</p>
+<!--fig mt-spec-4-clocks-->
+<p>From 1993 to 2026, on the same calendar ($n=8{,}825$), the two ordinates are $0.5$ and $0.3$ times the average. The line is gone. A test at a frequency chosen in advance, in the right clock, on two samples: that is about as clean as spectral evidence gets, and it says the effect belonged to the first sample.</p>
+
+<h4>Absolute returns: compare with the neighbours</h4>
+<p>The spectrum of $|r_t|$ is far from flat. In 1993–2026 the smoothed estimate ($L=41$, trading days) is $11$ times the variance at a period of one year and about $0.6$ times at periods of $21$ and $10$ days. Volatility has long memory, and its spectrum rises steeply towards zero; how to measure the slope is in the <a href="#/m/fml-fracdiff/learn/2">lesson on long memory</a>. Neither a flat line nor a shuffled series is a sensible null here, as either would make everything slow "significant" and everything fast "too small".</p>
+<p>For a line at a known frequency, use a local null: divide the ordinate by the mean of $K$ neighbours. If $f$ is locally flat, the ratio $R$ satisfies $\Pr(R\gt x)\approx(1+\frac xK)^{-K}$ (an $F$ law with $2$ and $2K$ degrees of freedom). With $110$ neighbours, five on each side left out, on the full calendar: in 1953–1992 the ratio at $\frac15$ is $14.4$ ($p\approx10^{-6}$), so the <em>size</em> of returns also had a weekly rhythm, with Mondays largest. In 1993–2026 it is $0.01$. Volume and intraday bars have much stronger lines, at the day and its harmonics; public daily files contain no volume, and the intraday case is in the <a href="intraday-book/ch06.html#sec-ir-seasonality">intraday book</a>.</p>
+
+<h3>In code</h3>
+<pre><code class="language-python">import numpy as np
+from math import comb
+
+def ordinates(x):
+    x = np.asarray(x, float) - np.mean(x); n = len(x); m = (n - 1) // 2
+    return np.arange(1, m + 1) / n, np.abs(np.fft.rfft(x)[1:m + 1]) ** 2 / n
+
+def fisher_g(I):                                      # exact for m up to a few hundred, else the bound
+    m = len(I); g = I.max() / I.sum()
+    bound = m * (1 - g) ** (m - 1)
+    if m &gt; 300 or g &lt; 0.03: return g, min(1.0, bound)
+    return g, sum((-1) ** (k - 1) * comb(m, k) * (1 - k * g) ** (m - 1) for k in range(1, int(1 / g) + 1))
+
+def band_test(r, lo, hi, draws=999, seed=0):          # cycles with lo &lt;= period &lt;= hi, null: random signs
+    rng = np.random.default_rng(seed); r = np.asarray(r, float)
+    def stat(x):
+        w, I = ordinates(x); return I[(1 / hi &lt;= w) &amp; (w &lt;= 1 / lo)].mean() / I.mean()
+    null = np.array([stat(r * rng.choice([-1.0, 1.0], len(r))) for _ in range(draws)])
+    return stat(r), np.quantile(null, [0.025, 0.975])
+
+rng = np.random.default_rng(0); t = np.arange(252)
+print(fisher_g(ordinates(rng.normal(size=252))[1]))
+print(fisher_g(ordinates(rng.normal(size=252) + 0.5 * np.cos(2 * np.pi * t / 21))[1]))
+</code></pre>
+<p>For one year of noise the function returns $g=0.048$ with probability $0.26$. After a cosine of $21$ days with half the amplitude of the noise is added, it returns $g=0.159$ with probability $6\times10^{-8}$. A cycle whose variance is one eighth of the noise is easy to find if it is a perfect line for a whole year. Real cycles are not.</p>
+
+<h3>A protocol for looking at spectra</h3>
+<p><em>This section is not from the sources.</em></p>
+<ol>
+<li>Decide on the clock (trading days, calendar with holidays filled, time of day) before computing.</li>
+<li>Write down the frequencies you care about. Everything else is exploration and gets the penalty of the maximum.</li>
+<li>Remove mean and trend. Taper only if the spectrum has a large range.</li>
+<li>Choose $L$ from the resolution you need: two features $\Delta\omega$ apart need $B\lt\Delta\omega$. Show a second bandwidth.</li>
+<li>Take the band from random signs for returns, from neighbours for lines in a red spectrum.</li>
+<li>Split the sample. A line that is real in both halves is worth a paragraph, one that is real in the whole only is worth a question.</li>
+</ol>
+<p>All estimates here use the full sample. If a spectral quantity is to steer a live rule, it has to be estimated on a trailing window, and its error, $1/\sqrt L$ for the band of that window, is usually the end of the idea: one year of daily data has $12$ ordinates for all cycles longer than a month.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Gaussian white noise: the ordinates with $0\lt j\lt\frac n2$ are independent and exponential, mean $\sigma^2$. For linear processes the same holds asymptotically with mean $f(\omega_j)$.</li>
+<li>The periodogram is not consistent; its error equals its size for every $n$. Averaging $L$ neighbours gives about $\chi^2_{2L}$ and a relative error of $1/\sqrt L$, at the price of bias of order $B^2$.</li>
+<li>Fisher's $g$: $\Pr(g\gt x)=\sum(-1)^{k-1}\binom mk(1-kx)^{m-1}$, very close to $m(1-x)^{m-1}$ in the tail. The $5\%$ hurdle is about $\log m+3$ times the average ordinate.</li>
+<li>Shuffled returns are the wrong null for smoothed spectra when volatility clusters: $12$ to $17\%$ false alarms instead of $5\%$ in our experiment. Random signs keep the volatility path.</li>
+<li>A calendar line can only be seen on a calendar grid. The weekday line of the US market is strong in 1953–1992 and absent in 1993–2026.</li>
+<li>For $|r|$ and volume compare a peak with its neighbours, never with a flat line.</li>
+</ul>

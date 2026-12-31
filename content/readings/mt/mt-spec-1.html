@@ -1,0 +1,132 @@
+<p>This lesson covers Shumway &amp; Stoffer, <em>Time Series Analysis and Its Applications</em>, 4th edition (SS), §4.1, §4.3 (definition of the transform, spectral ANOVA) and the part of §4.4 on tapering, together with Downey, <a href="https://greenteapress.com/wp/think-dsp/"><em>Think DSP</em></a>, §2.3 (aliasing), §3.6–3.7 (leakage, windows), ch. 7 (the discrete Fourier transform) and §8.1–8.6 (convolution). The proofs and the market examples are our own.</p>
+<p><strong>Convention of the module.</strong> A frequency $\omega$ is measured in <em>cycles per observation</em>. A cycle of $P$ days in daily data has $\omega=1/P$. A bar or $^*$ means the complex conjugate. Observations are numbered $t=0,\dots,n-1$; SS start at $t=1$, which multiplies every transform by a factor of modulus one and changes no squared modulus.</p>
+
+<h3>Why sines and cosines at all</h3>
+<p>A moving average, a difference, a lag: every tool of daily signal work replaces $x_t$ by $y_t=\sum_ka_kx_{t-k}$ with fixed weights. Feed such a filter the complex wave $x_t=e^{2\pi i\omega t}$:</p>
+$$y_t=\sum_ka_k\,e^{2\pi i\omega(t-k)}=\Big(\sum_ka_ke^{-2\pi i\omega k}\Big)e^{2\pi i\omega t}=A(\omega)\,x_t.\tag{1}$$
+<p>The output is the same wave times one complex number. Among bounded sequences only these waves have this property for all filters at once: already for the plain lag $x_{t-1}=cx_t$ forces $x_t=x_0c^{-t}$, which is bounded for all $t$ only if $|c|=1$. In the language of linear algebra, the waves are eigenvectors of every filter and $A(\omega)$ is the eigenvalue. So if a series is written as a sum of waves, a filter acts on each wave separately, and the whole effect of the filter is the curve $A(\omega)$. This lesson builds that decomposition for a finite sample. A real cosine is two waves, $\cos(2\pi\omega t)=\frac12(e^{2\pi i\omega t}+e^{-2\pi i\omega t})$, which is why negative frequencies appear.</p>
+
+<h3>The discrete Fourier transform (SS §4.3; Think DSP ch. 7)</h3>
+<div class="thm"><p><strong>Definition (DFT).</strong> For data $x_0,\dots,x_{n-1}$ and the <em>Fourier frequencies</em> $\omega_j=j/n$, $j=0,\dots,n-1$,</p>
+$$d(\omega_j)=\frac1{\sqrt n}\sum_{t=0}^{n-1}x_te^{-2\pi i\omega_jt},\qquad I(\omega_j)=|d(\omega_j)|^2.\tag{2}$$
+<p>$I$ is the <em>periodogram</em>.</p></div>
+<div class="thm"><p><strong>Theorem (unitary change of basis).</strong> Let $U$ be the $n\times n$ matrix with entries $U_{jt}=n^{-1/2}e^{-2\pi ijt/n}$, so that $d=Ux$. Then $UU^*=U^*U=I_n$. Consequently</p>
+$$x_t=\frac1{\sqrt n}\sum_{j=0}^{n-1}d(\omega_j)e^{2\pi i\omega_jt}\quad\text{(inversion)},\qquad\sum_{t}|x_t|^2=\sum_{j}I(\omega_j)\quad\text{(Parseval)}.\tag{3}$$</div>
+<p><em>Proof.</em> The entry $(j,k)$ of $UU^*$ is $\frac1n\sum_{t=0}^{n-1}q^t$ with $q=e^{-2\pi i(j-k)/n}$. For $j=k$ every term is $1$ and the entry is $1$. For $j\ne k$ in $\{0,\dots,n-1\}$ the difference $j-k$ is not a multiple of $n$, so $q\ne1$, and the geometric sum is $\frac{1-q^n}{1-q}=0$ because $q^n=e^{-2\pi i(j-k)}=1$. So $UU^*=I_n$. For a square matrix this implies $U^*U=I_n$. Inversion is $x=U^*d$ written out. Parseval is $\|Ux\|^2=x^*U^*Ux=\|x\|^2$. $\blacksquare$</p>
+<p>Nothing statistical was assumed. The DFT loses nothing and adds nothing: it is a rotation of the data vector, and it exists for a random walk, a constant or a crash. The two places where the proof used something are worth marking. The frequencies had to be <em>integer</em> multiples of $1/n$ (for $q^n=1$), and the sample had to be the <em>complete</em> grid $0,\dots,n-1$. Leakage below comes from the first, trouble with holidays from the second.</p>
+<p><strong>Real data.</strong> If $x$ is real, $d(\omega_{n-j})=\overline{d(\omega_j)}$, since $e^{-2\pi i(n-j)t/n}=e^{2\pi ijt/n}$. So $I(\omega_{n-j})=I(\omega_j)$, and only the frequencies up to $\frac12$ carry information. Also $I(0)=n\bar x^2$. Parseval becomes an analysis of variance (SS Example 4.10):</p>
+$$\sum_t(x_t-\bar x)^2=2\sum_{0\lt j\lt n/2}I(\omega_j)\;+\;I(\tfrac12)\ \text{if }n\text{ is even}.\tag{4}$$
+<p>Each pair of ordinates is the part of the sum of squares explained by one cosine and one sine of period $n/j$. The series has $n-1$ degrees of freedom after the mean; the frequencies between $0$ and $\frac12$ take two each.</p>
+
+<p><strong>Reading the frequency axis.</strong> The axis is linear in frequency, not in period, and this misleads at first. Everything slower than a month occupies less than a tenth of it.</p>
+<table><thead><tr><th>period</th><th>frequency</th><th>ordinate $j$ in $n=2{,}520$ days</th></tr></thead><tbody>
+<tr><td>the whole sample</td><td>$0.0004$</td><td>1</td></tr>
+<tr><td>252 days</td><td>$0.0040$</td><td>10</td></tr>
+<tr><td>63 days</td><td>$0.0159$</td><td>40</td></tr>
+<tr><td>21 days</td><td>$0.0476$</td><td>120</td></tr>
+<tr><td>5 days</td><td>$0.2$</td><td>504</td></tr>
+<tr><td>2 days</td><td>$0.5$</td><td>1,260</td></tr>
+</tbody></table>
+<p>Ten years of daily data contain ten ordinates for cycles of a year or longer, and $1{,}140$ for cycles of less than a month. Neighbouring ordinates are $\frac1n$ apart, so two cycles can only be told apart if their frequencies differ by at least about that much. More frequent data do not help with slow cycles; a longer sample does.</p>
+<div class="ex"><p><strong>By hand: four points.</strong> Take $x=(2,0,-1,3)$. For $n=4$ the wave factors are powers of $e^{-2\pi i/4}=-i$, and $1/\sqrt n=\frac12$.</p>
+<ul>
+<li>$d(0)=\frac12(2+0-1+3)=2$.</li>
+<li>$d(\frac14)=\frac12\big(2+0\cdot(-i)+(-1)(-i)^2+3(-i)^3\big)=\frac12(2+1+3i)=1.5+1.5i$, as $(-i)^2=-1$ and $(-i)^3=i$.</li>
+<li>$d(\frac24)=\frac12(2-0-1-3)=-1$.</li>
+<li>$d(\frac34)=\overline{d(\frac14)}=1.5-1.5i$.</li>
+</ul>
+<p>Energy in time: $4+0+1+9=14$. Energy in frequency: $4+4.5+1+4.5=14$. The mean accounts for $4$, the four-day cycle for $9$, the alternation from day to day for $1$. Check (4): $\bar x=1$ and $\sum(x_t-1)^2=1+1+4+4=10=2\times4.5+1$.</p></div>
+
+<h3>Convolution becomes a product (Think DSP §8.2–8.6; SS Problem 4.12)</h3>
+<p>Filtering is convolution. For sequences on $n$ points there are two versions, and confusing them is a classical bug.</p>
+<ul>
+<li><em>Circular</em>: $(a\circledast x)_t=\sum_{s=0}^{n-1}a_sx_{(t-s)\bmod n}$. The series is bent into a ring: the day before day $0$ is day $n-1$.</li>
+<li><em>Linear</em>: $(a*x)_t=\sum_sa_sx_{t-s}$, with $x$ equal to zero outside its range.</li>
+</ul>
+<div class="thm"><p><strong>Convolution theorem.</strong> Let $A(\omega)=\sum_{s=0}^{n-1}a_se^{-2\pi i\omega s}$ be the transform of the weights without the factor $n^{-1/2}$. For $y=a\circledast x$,</p>
+$$d_y(\omega_j)=A(\omega_j)\,d_x(\omega_j),\qquad j=0,\dots,n-1.\tag{5}$$</div>
+<p><em>Proof.</em> Insert the definition and exchange the finite sums:</p>
+$$d_y(\omega_j)=\frac1{\sqrt n}\sum_t\sum_sa_sx_{(t-s)\bmod n}\,e^{-2\pi i\omega_jt}=\sum_sa_se^{-2\pi i\omega_js}\;\frac1{\sqrt n}\sum_tx_{(t-s)\bmod n}\,e^{-2\pi i\omega_j(t-s)}.$$
+<p>For fixed $s$ put $u=(t-s)\bmod n$. As $t$ runs over $0,\dots,n-1$, so does $u$, and $e^{-2\pi i\omega_j(t-s)}=e^{-2\pi i\omega_ju}$ because $t-s$ and $u$ differ by a multiple of $n$ and $\omega_jn=j$ is an integer. The inner sum is $d_x(\omega_j)$ for every $s$. $\blacksquare$</p>
+<p>Both transforms in the proof run over the same ring, so (5) is about the circular version only. It is (1) again, with the wave replaced by the $n$ waves that close up on the ring. To get the linear version, one needs a ring large enough that nothing meets itself.</p>
+<div class="thm"><p><strong>Corollary (zero padding).</strong> Let $x$ have length $n$ and $a$ length $m$. Extend both with zeros to length $N$. If $N\ge n+m-1$, the circular convolution on $N$ points equals the linear convolution at every $t=0,\dots,n+m-2$.</p></div>
+<p><em>Proof.</em> The circular value at $t$ is $\sum_{s=0}^{m-1}a_sx_{(t-s)\bmod N}$. For $s\le t$ the index is $t-s$, as in the linear sum. For $s\gt t$ the index is $N+t-s$, and $N+t-s\ge N-(m-1)\ge n$, where the padded $x$ is zero. So the wrapped terms vanish, and the linear sum has no terms with $s\gt t$ either. $\blacksquare$</p>
+<div class="ex"><p><strong>The wrap, in numbers.</strong> $x=(1,2,3)$, $a=(1,1)$. Linear: $(1,3,5,3)$. On a ring of three points: $(4,3,5)$. The last observation, $3$, has been added to the first output. Padding to $3+2-1=4$ points gives the linear answer.</p></div>
+<div class="thm"><p><strong>Corollary (a delay is a rotation).</strong> If $y_t=x_{(t-D)\bmod n}$, then $d_y(\omega_j)=e^{-2\pi i\omega_jD}d_x(\omega_j)$. The periodogram does not change.</p></div>
+<p><em>Proof.</em> Take $a_D=1$ and all other weights zero in (5). The factor has modulus one. $\blacksquare$</p>
+<p>So timing lives entirely in the angle of $d$, and power entirely in its modulus. The periodogram of a signal and of the same signal delivered three days late are identical. Whoever looks only at spectra cannot see lateness, which is often the whole question. The angle returns in the lesson on moving averages, where it measures delay, and in the one on two series, where it measures lead and lag.</p>
+<p><strong>Why it matters in a backtest.</strong> If a signal is smoothed with an FFT without padding, the first values contain the <em>end</em> of the sample. That is lookahead, it is silent, and it sits at the start of the backtest where nobody looks. The fast Fourier transform computes (2) in order $n\log n$ operations instead of $n^2$, so padding costs almost nothing. For the short filters of daily work a direct recursion is simpler and has no such trap.</p>
+
+<h3>Aliasing (SS §4.1; Think DSP §2.3)</h3>
+<p>With one observation per day, how fast an oscillation can be seen?</p>
+<div class="thm"><p><strong>Theorem (aliasing).</strong></p>
+<ul>
+<li>(a) For every integer $k$ the waves with frequencies $\omega$ and $\omega+k$ take the same values at all integers $t$. So every frequency can be represented in $[-\frac12,\frac12]$, and for real cosines in $[0,\frac12]$.</li>
+<li>(b) Keep every $m$-th observation, $y_s=x_{ms}$. The wave with frequency $\omega$ (cycles per day) becomes the wave with frequency $m\omega$ in cycles per <em>kept</em> observation. Two daily frequencies $\omega,\omega'$ are indistinguishable afterwards if and only if $\omega-\omega'$ is a multiple of $1/m$. In daily units the visible band is $[-\frac1{2m},\frac1{2m}]$.</li>
+</ul></div>
+<p><em>Proof.</em> (a) $e^{2\pi i(\omega+k)t}=e^{2\pi i\omega t}e^{2\pi ikt}$ and $kt$ is an integer. A real cosine contains $\omega$ and $-\omega$ together, so its frequency can be taken non-negative. (b) $e^{2\pi i\omega ms}=e^{2\pi i(m\omega)s}$. By (a) the two sampled waves agree for all $s$ if $m\omega-m\omega'$ is an integer; conversely, if they agree at $s=1$, then $e^{2\pi im(\omega-\omega')}=1$ and $m(\omega-\omega')$ is an integer. Representatives with $|m\omega|\le\frac12$ satisfy $|\omega|\le\frac1{2m}$. $\blacksquare$</p>
+<p>The highest visible frequency, $\frac12$ in daily data and $\frac1{2m}$ after sampling, is called the <em>folding</em> or Nyquist frequency. Energy above it does not disappear. It is added to the frequency it folds onto, and no later computation can take it out again.</p>
+<div class="ex"><p><strong>Two cases to know by heart.</strong></p>
+<p><em>A five-day cycle sampled weekly.</em> $\omega=\frac15$, $m=5$: $m\omega=1$, which is the same as $0$. The cycle becomes a constant. Suppose a daily signal has the weekday pattern $c_0,\dots,c_4$ with mean zero on top of its real content. Sampled every Friday, the signal shows $c_4$ as part of its <em>mean</em>. Nothing in the weekly series betrays it.</p>
+<p><em>A three-day cycle sampled every second day.</em> $m\omega=\frac23$, which is the same as $-\frac13$: three kept observations per cycle, that is six days. The sampled series shows a six-day cycle that does not exist. Check with the values: the cosine at $t=0,2,4,6$ is $1,-\frac12,-\frac12,1$, and so is $\cos(2\pi t/6)$.</p>
+<!--fig mt-spec-1-alias--></div>
+<p><strong>Sampling is not summing.</strong> A weekly <em>return</em> is the sum of five daily returns, so it is a filter followed by sampling. The weekday pattern sums to zero over any five consecutive days, and a weekly return does not contain it at all. A weekly snapshot of a <em>level</em> (a sentiment score, a borrow fee, a volume ratio, a daily alpha read on Fridays) contains the pattern as a bias. The general rule is to average before you sample: first remove what lies above $\frac1{2m}$ with a filter, then keep every $m$-th value. A later lesson of this module shows how well a moving average does that.</p>
+
+<h3>Leakage (SS §4.4; Think DSP §3.6)</h3>
+<p>A cycle whose length does not divide the sample exactly is not one of the $n$ waves. How does the DFT show it? The answer can be computed.</p>
+<div class="thm"><p><strong>Result (transform of a pure wave).</strong> For $x_t=e^{2\pi i\omega_0t}$, $t=0,\dots,n-1$, and $\delta=\omega_0-\omega_j$ not an integer,</p>
+$$I(\omega_j)=\frac{\sin^2(\pi n\delta)}{n\sin^2(\pi\delta)},\tag{6}$$
+<p>and $I(\omega_j)=n$ if $\delta=0$.</p></div>
+<p><em>Proof.</em> $\sqrt n\,d(\omega_j)=\sum_te^{2\pi i\delta t}=\frac{1-e^{2\pi i\delta n}}{1-e^{2\pi i\delta}}$. Since $1-e^{2\pi i\theta}=-2i\,e^{\pi i\theta}\sin(\pi\theta)$, the squared modulus of the ratio is $\sin^2(\pi n\delta)/\sin^2(\pi\delta)$. Divide by $n$. $\blacksquare$</p>
+<p>If $\omega_0=j_0/n$, then $n\delta$ is an integer for every $j$ and all ordinates except one vanish: this is orthogonality again. If $\omega_0$ lies halfway between two Fourier frequencies, then $n\delta=\pm\frac12,\pm\frac32,\dots$ and for large $n$ the shares of the total energy are $\frac1{\pi^2(k+1/2)^2}$: $40.5\%$ in each of the two nearest ordinates, $4.5\%$ in each of the next two, $1.6\%$ after that. The peak splits in two and the rest decays only like the inverse square of the distance.</p>
+<div class="ex"><p><strong>A 20-day cycle in 240 and in 250 days.</strong> With $n=240$ there are $12$ whole cycles, and all the energy of $\cos(2\pi t/20)$ between $0$ and $\frac12$ is in the ordinate $j=12$. With $n=250$ there are $12.5$. Computed: the ordinates $13$ and $12$ hold $42.1\%$ and $39.0\%$, and $6.8\%$ lies more than three ordinates away from the peak, $2.3\%$ more than ten away. (The small difference from the symmetric $40.5\%$ comes from the negative frequency $-\frac1{20}$, which leaks too.)</p></div>
+<p>Two percent far away sounds harmless. It is not when the spectrum has a large dynamic range. The absolute daily return of an index has far more power at very low frequencies than elsewhere, and what leaks from there can cover a small true peak.</p>
+<p><strong>Trend and end points.</strong> The DFT treats the sample as one turn of a ring. If the last value is far from the first, the ring has a jump, and a jump needs all frequencies. This is why a series with a trend, a price for instance, shows a smooth decay at all frequencies that says nothing about the series. Remove the mean and the trend first, and work with returns, not prices.</p>
+
+<h4>Tapering</h4>
+<p>The remedy is to fade the data in and out. Replace $x_t$ by $h_tx_t$, where $h$ falls to zero at both ends. The usual choice is the cosine bell (Hann window), $h_t=\frac12\big(1-\cos\frac{2\pi(t+1/2)}n\big)$. A taper changes the curve (6): for the Hann window the energy decays like the inverse <em>sixth</em> power of the distance instead of the inverse square.</p>
+<p>The statement for a random series (SS (4.71)): if $x$ is stationary with mean zero and spectral density $f$ (the next lesson), then for the tapered periodogram</p>
+$$\mathbb E\,I_h(\omega_j)=\int_{-1/2}^{1/2}W_n(\omega_j-\omega)f(\omega)\,d\omega,\qquad W_n(\omega)=\frac1n\Big|\sum_th_te^{-2\pi i\omega t}\Big|^2.\tag{7}$$
+<p>Without a taper $W_n$ is (6). The periodogram never shows $f$ itself but $f$ blurred by $W_n$. Dividing by $\frac1n\sum_th_t^2$ keeps the total weight at one.</p>
+<div class="ex"><p><strong>Same example with a taper.</strong> For the $12.5$ cycles in $250$ days the Hann window puts $48.0\%$ in each of the two nearest ordinates and $1.9\%$ in the next. The share more than three ordinates away falls from $6.8\%$ to $0.01\%$, and more than ten away from $2.3\%$ to less than one part in a million. The price is visible in the case of $12$ whole cycles: the single ordinate becomes three, with shares $\frac16,\frac23,\frac16$.</p>
+<!--fig mt-spec-1-leak--></div>
+<p>So a taper trades resolution for cleanliness. Two cycles closer than about two ordinates can no longer be separated, and the ends of the sample count less, which wastes some data. Use one when the spectrum varies by orders of magnitude or when you look for a small line near a large one. For daily returns, whose spectrum is nearly flat, it changes little.</p>
+
+<h3>In code</h3>
+<p>Libraries differ in the factor and in what they return. <code>numpy.fft.fft</code> has no factor $n^{-1/2}$, and <code>rfft</code> returns only $j=0,\dots,\lfloor n/2\rfloor$. The two functions below follow this lesson: ordinates with mean removal and an optional taper, and a causal smoother with padding.</p>
+<pre><code class="language-python">import numpy as np
+
+def ordinates(x, taper=False):
+    x = np.asarray(x, float); n = len(x); x = x - x.mean()
+    h = 0.5 * (1 - np.cos(2 * np.pi * (np.arange(n) + 0.5) / n)) if taper else np.ones(n)
+    d = np.fft.rfft(h * x) / np.sqrt(n)              # j = 0, ..., n//2
+    return np.arange(len(d)) / n, np.abs(d) ** 2 / np.mean(h ** 2)
+
+def smooth_fft(x, a):                                # causal: linear convolution, first len(x) values
+    N = len(x) + len(a) - 1
+    y = np.fft.irfft(np.fft.rfft(x, N) * np.fft.rfft(a, N), N)
+    return y[:len(x)]
+
+rng = np.random.default_rng(1); x = rng.normal(size=250); a = 0.1 * 0.9 ** np.arange(60)
+w, I = ordinates(x)
+print(((x - x.mean()) ** 2).sum(), 2 * I[1:-1].sum() + I[-1])      # equation (4): 211.2827 twice
+</code></pre>
+<p><strong>A test for lookahead.</strong> Change the last five observations and compare the first outputs. For this series, with the last week set to $10$, the first three values of <code>smooth_fft</code> do not move. The version without padding (length $250$ in every transform) moves them by $3.8$, $3.4$ and $3.1$, for a series whose own standard deviation is about one. The same test works for any filter that comes from a library: perturb the future, and look whether the past moves.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the sources.</em></p>
+<ul>
+<li><strong>The whole-sample DFT is retrospective.</strong> Every $d(\omega_j)$ uses all $n$ observations. Zeroing the high frequencies and transforming back gives a smooth series whose value at $t$ depends on days after $t$, and by (5) it is a circular filter with weights on both sides. It is a drawing tool. It must never produce a trading signal.</li>
+<li><strong>Observation number is not calendar time.</strong> The proof of orthogonality needs a complete grid. If holidays are simply dropped, a weekday pattern slips by one day at every holiday, and its frequency is no longer $\frac15$ in the index of the array. The lesson on estimating a spectrum shows, on forty years of market returns, that this alone can hide a very strong weekly line.</li>
+<li><strong>Look at the folding first.</strong> Before you interpret a slow cycle in a weekly or monthly series, list the fast cycles that fold onto it. For weekly snapshots, everything with a period of five days goes to the mean, and a cycle of $5.5$ days goes to $\frac5{5.5}=0.909\equiv-0.091$ per week: an eleven-week cycle.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Waves $e^{2\pi i\omega t}$ are eigenvectors of every fixed-weight filter; the eigenvalue is $A(\omega)=\sum_ka_ke^{-2\pi i\omega k}$.</li>
+<li>With the factor $n^{-1/2}$ the DFT is unitary: it inverts, and $\sum|x_t|^2=\sum I(\omega_j)$. The proof is one geometric sum. For real data $\sum(x_t-\bar x)^2=2\sum_{0\lt j\lt n/2}I(\omega_j)$, plus $I(\frac12)$ for even $n$.</li>
+<li>The DFT turns <em>circular</em> convolution into a product. Linear convolution needs padding to at least $n+m-1$ points; without it the end of the sample enters the beginning.</li>
+<li>On integer times $\omega$ and $\omega+k$ are the same. Keeping every $m$-th value folds everything into $[-\frac1{2m},\frac1{2m}]$: a five-day cycle becomes the mean of a weekly snapshot, a three-day cycle seen every second day looks like six days.</li>
+<li>A cycle that does not fit the sample leaks: at worst $40.5\%$ in each of two ordinates and tails like the inverse square of the distance. A Hann taper cuts the tails to the inverse sixth power and doubles the width of the peak.</li>
+<li>Average, then sample. And no signal may come out of a whole-sample transform.</li>
+</ul>

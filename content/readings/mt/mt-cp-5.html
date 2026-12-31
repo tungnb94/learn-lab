@@ -1,0 +1,149 @@
+<p>This lesson turns the module into a decision: when do you stop trading a signal? Sources: Shin, Ramdas &amp; Rinaldo, <a href="https://arxiv.org/abs/2203.03532"><em>E-detectors</em></a> (SRR), §2, for detectors with a guarantee; Dandapanthula &amp; Ramdas, <a href="https://arxiv.org/abs/2501.04130"><em>Multiple testing in multi-stream sequential change detection</em></a>, for many signals; Kenneth French's <a href="https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html">data library</a>. All tables are our own computations. Link only: the <a href="intraday-book/ch25.html#sec-prod-decay-choice">intraday book</a> compares a CUSUM with a rolling $t$-statistic and with daily re-testing, weighs a false alarm against a late one, and recommends monitoring where observations are many. This lesson is about the opposite case: a few returns per year of evidence, and many signals at once.</p>
+<p><strong>Notation.</strong> $SR$ is the annual Sharpe ratio while the signal works, $\Delta$ the fall of the Sharpe ratio at the change. $\mathrm{ARL}_0$ is the mean time to a false alarm in years. $x_t$ is a return divided by a volatility known before the return, $\mu_0$ and $\sigma$ its in-control mean and standard deviation.</p>
+
+<h3>How long does it take?</h3>
+<p>Everything can be said in years. If a year has $n$ observations, a fall of $\Delta$ in the annual Sharpe ratio is a shift of $\delta=\Delta/\sqrt n$, and the information is $n\delta^2/2=\Delta^2/2$ per year for every $n$. Siegmund's formulas from the CUSUM lesson become</p>
+$$\mathrm{ARL}_0\approx\frac{e^{h'}-h'-1}{\Delta^2/2},\qquad\text{mean delay}\approx\frac{h'+e^{-h'}-1}{\Delta^2/2}\quad\text{years}.\tag{1}$$
+<div class="ex"><p><strong>By hand.</strong> A signal with Sharpe ratio 1 may die. You accept one false alarm in 20 years. The first formula requires $e^{h'}-h'-1=20\times0.5=10$. Try $h'=2.6$: $13.46-3.6=9.86$. Try $2.61$: $13.60-3.61=9.99$. So $h'=2.61$, and the delay is $(2.61+0.07-1)/0.5=3.4$ years.</p>
+<p>The Markov chain on monthly data gives $3.37$ years, on daily data also $3.37$.</p></div>
+<table><thead><tr><th>mean delay in years when the signal dies</th><th>one false alarm in 10 years</th><th>20</th><th>40</th><th>100</th></tr></thead><tbody>
+<tr><td>$SR=0.5\to0$</td><td>4.3</td><td>6.7</td><td>9.7</td><td>14.8</td></tr>
+<tr><td>$SR=1\to0$</td><td>2.4</td><td>3.4</td><td>4.5</td><td>6.1</td></tr>
+<tr><td>$SR=2\to0$</td><td>1.1</td><td>1.4</td><td>1.7</td><td>2.2</td></tr>
+</tbody></table>
+<p>(Worst-case mean delay from the Markov chain, monthly normal data, known volatility.) This is the best that any rule can do in the worst-case sense. For a typical single factor with a Sharpe ratio of 0.5, the monitor needs longer than most people hold their job. The consequences are the content of this lesson: calibrate honestly, do not rely on the monitor alone, and find more evidence per year.</p>
+
+<h3>Many signals</h3>
+<p>Let $K$ signals be monitored, each with mean time $A$ to a false alarm, and restarted after each alarm. By linearity of expectation the book produces about $K/A$ false alarms per year, whatever the correlation between the signals. (Exactly so in the long run, by the renewal theorem.) Correlation changes the clustering: false alarms of related signals arrive in the same months.</p>
+<div class="ex"><p><strong>A budget.</strong> You can handle one false alarm per year in a book of 20 signals. Then $A=20$ years for each, and the delay at $SR=1$ is 3.4 years. With 40 signals $A=40$ and the delay is 4.5 years. Twice the signals cost one year of delay each, because the delay depends on the logarithm of $A$.</p></div>
+<p>Could one control the share of false alarms among all alarms instead, as with the false discovery rate? Not with a finite $\mathrm{ARL}_0$. If no signal ever changes, some alarm will come with certainty, and at that moment all alarms are false. Dandapanthula &amp; Ramdas make this precise and propose error rates per unit of monitoring time. "False alarms per year" is the simplest of them, and it is what a risk committee understands.</p>
+
+<h4>A detector with a guarantee and no simulation</h4>
+<p>The threshold of a CUSUM comes from a model of the in-control data. The next object needs much less.</p>
+<div class="thm"><p><strong>Definition (e-detector; SRR Definition 2.2).</strong> A non-negative process $M_n$, known at time $n$, is an e-detector if $\mathbb E_\infty M_\tau\le\mathbb E_\infty\tau$ for every stopping time $\tau$.</p></div>
+<div class="thm"><p><strong>Theorem.</strong> Let $L_n\ge0$ satisfy $\mathbb E_\infty[L_n\mid\mathcal F_{n-1}]\le1$. Then the Shiryaev-Roberts process</p>
+$$R_n=(1+R_{n-1})L_n,\qquad R_0=0,\tag{2}$$
+<p>is an e-detector, and so is $\max_{1\le k\le n}\prod_{t=k}^nL_t$, which equals $e^{S_n}$ for the CUSUM $S_n$ built from $\ell_n=\log L_n$ whenever $S_n\gt0$. The rule $\tau_A=\inf\{n:R_n\ge A\}$ has $\mathrm{ARL}_0\ge A$ observations.</p></div>
+<p><em>Proof.</em> $\mathbb E_\infty[R_n\mid\mathcal F_{n-1}]\le1+R_{n-1}$, so $R_n-n$ is a supermartingale that starts at $0$. For a stopping time with $\mathbb E_\infty\tau\lt\infty$ and any fixed $n$, optional stopping gives $\mathbb E_\infty R_{\tau\wedge n}\le\mathbb E_\infty(\tau\wedge n)\le\mathbb E_\infty\tau$, and Fatou's lemma gives $\mathbb E_\infty R_\tau\le\mathbb E_\infty\tau$. If $\mathbb E_\infty\tau=\infty$ there is nothing to show. Unrolling (2), $R_n=\sum_{k=1}^n\prod_{t=k}^nL_t$: one bet started at every possible change time. The CUSUM keeps the largest product instead of the sum, $\max_k\prod_{t=k}^nL_t\le R_n$, so it inherits the inequality. Finally, if $\mathbb E_\infty\tau_A\lt\infty$, then $A\le\mathbb E_\infty R_{\tau_A}\le\mathbb E_\infty\tau_A$. $\blacksquare$</p>
+<p>The proof uses no independence, no normal law and no constant variance, only that each factor is a fair bet when nothing has changed. The <a href="#/m/hds-mult/learn/3">lesson on e-values</a> shows how to build such factors for bounded returns. To detect a fall of the mean below $\mu_0$ one bets against the strategy: $L_n=1+\lambda(\mu_0-x_n)$ with a small $\lambda\ge0$ chosen in advance so that $L_n$ cannot become negative. Averages of e-detectors for several $\lambda$ are e-detectors again, which removes the choice of one size.</p>
+<p>What does the guarantee cost? Monthly data, $SR=1\to0$, normal likelihood ratios, simulation with 8,000 paths:</p>
+<table><thead><tr><th>rule</th><th>true $\mathrm{ARL}_0$, months</th><th>delay, months</th></tr></thead><tbody>
+<tr><td>CUSUM, threshold computed for 240</td><td>240</td><td>40</td></tr>
+<tr><td>Shiryaev-Roberts, $A=240$ (guarantee)</td><td>287</td><td>51</td></tr>
+<tr><td>CUSUM with $h=\log240$ (guarantee)</td><td>7,892</td><td>116</td></tr>
+</tbody></table>
+<p>The simple guarantee is nearly tight for the sum and hopeless for the maximum. SRR recommend the sum for this reason. (The Shiryaev-Roberts delay is measured from $R=0$, its worst case.)</p>
+
+<h3>The in-control mean was chosen, not known</h3>
+<p>The monitor compares live returns with $\mu_0$, and $\mu_0$ usually comes from the backtest that got the signal accepted. Such a mean is too high on average, since <a href="#/m/fml-backtest-overfitting/learn/1">selection</a> favours lucky estimates. Let the design be $SR=1$ with one false alarm in 20 years. If the live Sharpe ratio is something else from the first day and never changes, the mean time to an alarm is</p>
+<table><thead><tr><th>true live Sharpe ratio</th><th>1.2</th><th>1</th><th>0.8</th><th>0.6</th><th>0.5</th></tr></thead><tbody>
+<tr><td>mean years to an alarm</td><td>35</td><td>20</td><td>12</td><td>8</td><td>7</td></tr>
+</tbody></table>
+<p>So an alarm says "the live mean is below the design mean". It does not say "the signal has decayed". Decay and winner's curse give the same data, and no statistic of the live returns can separate them. What can help is outside the live returns: the signal's decay curve, its crowding, the same signal in other markets.</p>
+<p>Two practical conclusions. Set $\mu_0$ to the mean you honestly expect live, after shrinking the backtest, not to the backtest mean. And decide beforehand what an alarm means. If a signal at half its design Sharpe ratio is still worth its costs, monitor for a fall below the break-even value instead: choose the allowance half-way between the expected mean and the break-even mean.</p>
+
+<h3>Four rules on the same deaths</h3>
+<p>The competitors, all on monthly normal returns with $SR=1$ at the start and known volatility, all causal:</p>
+<ul>
+<li><strong>CUSUM</strong> tuned to a fall to zero (allowance $\mu_0/2$).</li>
+<li><strong>Drawdown</strong> limit on the cumulated volatility-scaled return.</li>
+<li><strong>Rolling Sharpe</strong>: stop when the mean of the last 36 months falls below a constant.</li>
+<li><strong>Bayesian online detection</strong> with hazard $1/120$ per month, the first run at $\mu_0$, later runs with mean $N(0,\mu_0^2)$; stop when the posterior mean of the current mean falls below a constant.</li>
+</ul>
+<p>Each threshold was set by simulation (3,000 paths) so that the mean time to a false alarm is 20 years. Then the signal changes after five years: to zero, to half, linearly to zero over five years, or to $-1$. Delays are measured from the change, on the paths without an earlier false alarm (4,000 paths, cut 25 years after the change).</p>
+<table><thead><tr><th rowspan="2">rule</th><th rowspan="2">threshold</th><th colspan="2">dies at once</th><th colspan="2">falls to half</th><th colspan="2">fades over 5 years</th><th>turns to −1</th></tr>
+<tr><th>mean years</th><th>found in 3 years</th><th>median</th><th>in 3 years</th><th>mean</th><th>in 3 years</th><th>mean</th></tr></thead><tbody>
+<tr><td>CUSUM</td><td>7.8 monthly sd</td><td>2.8</td><td>65%</td><td>4.3</td><td>36%</td><td>4.8</td><td>26%</td><td>1.23</td></tr>
+<tr><td>rolling 36 months</td><td>Sharpe below 0.01</td><td>2.9</td><td>67%</td><td>4.2</td><td>37%</td><td>4.8</td><td>25%</td><td>1.50</td></tr>
+<tr><td>Bayesian</td><td>expected Sharpe 0.19</td><td>3.0</td><td>62%</td><td>4.5</td><td>34%</td><td>4.9</td><td>25%</td><td>1.23</td></tr>
+<tr><td>drawdown</td><td>5.4 monthly sd</td><td>3.3</td><td>59%</td><td>4.8</td><td>33%</td><td>5.3</td><td>24%</td><td>1.25</td></tr>
+</tbody></table>
+<!--fig mt-cp-5-race-->
+<p>(A second run with other random numbers, 20,000 paths and the exact thresholds of the Markov chain, $7.88$ and $5.42$, gave the same order: $2.9$, $2.9$ and $3.3$ years for CUSUM, rolling window and drawdown after a sudden death, and $1.25$, $1.51$ and $1.25$ for the change of sign. Differences of $0.05$ years in the table are noise.)</p>
+<p>We expected a clear winner and did not get one. At equal false-alarm rates the four rules are within about 15% of each other for a sudden death, and a careful choice between them is worth a few months in a process that takes three years. The differences that the theory predicts are visible: the drawdown rule is the slowest for a death, by about 15% here, where the change comes after five years of normal running, against 7% in the worst case of the CUSUM lesson. For a change of sign it is as good as the CUSUM. Its optimality there is for the worst case, a start at zero, where the chain gives $1.41$ against $1.52$ years; from a typical state the two cannot be told apart; the rolling window is slow for the large change, because it must first forget 36 good months. (The rolling window of 36 months fits this problem because the delay is about 36 months. A 12-month window would not.)</p>
+<p>What differs enormously between rules in practice is the false-alarm rate nobody computed. "Stop when the three-year Sharpe ratio is negative" is nearly the calibrated rule above: one false alarm in 20 years at $SR=1$. "Stop at a drawdown of one annual volatility" gives one in less than three years if the drawdown is watched daily, and one in five if only month-end values count ($2.7$ and $5.4$ years by the chain).</p>
+
+<h3>Factors, with a threshold from their own history</h3>
+<p>Now real data: monthly value (HML), momentum, size (SMB) and the market from July 1963 to October 2026. The design period ends in December 1999; monitoring starts in January 2000 and never looks ahead.</p>
+<ol>
+<li>Divide each return by the standard deviation of the preceding 24 months, and clip at $\pm4$.</li>
+<li>Take $\mu_0$ and $\sigma$ of this series from the design period. The monitored shortfall is $z_t=(\mu_0-x_t)/\sigma$, the allowance $\frac{\mu_0}{2\sigma}$.</li>
+<li>Resample the design period's $z_t$ in blocks of 12 months, run the CUSUM on 1,000 artificial histories of 200 years, and choose the threshold with a mean of 240 months to the first alarm.</li>
+<li>Restart at zero after an alarm.</li>
+</ol>
+<table><thead><tr><th>factor</th><th>design Sharpe</th><th>Sharpe since 2000</th><th>threshold, normal</th><th>threshold, bootstrap</th><th>alarms (last zero before the alarm)</th></tr></thead><tbody>
+<tr><td>HML</td><td>0.31</td><td>0.16</td><td>11.4</td><td>13.8</td><td>2009-02 (2006-12), 2019-08 (2014-04)</td></tr>
+<tr><td>Momentum</td><td>1.01</td><td>0.27</td><td>7.8</td><td>8.3</td><td>2004-04 (2000-02), 2009-07 (2008-11), 2017-02 (2009-07), 2023-01 (2018-08)</td></tr>
+<tr><td>SMB</td><td>0.20</td><td>0.10</td><td>12.3</td><td>15.9</td><td>none</td></tr>
+<tr><td>Market</td><td>0.41</td><td>0.43</td><td>10.8</td><td>11.9</td><td>2002-09 (2000-03), 2008-10 (2007-05)</td></tr>
+</tbody></table>
+<p>(Sharpe ratios of the scaled and clipped series. Four series with one false alarm per 20 years over 26.8 years give 5.4 expected false alarms, if nothing changed; the observed number is 8. The bootstrap threshold itself moves by one or two tenths with the random numbers. For momentum that matters: between $8.3$ and $8.4$ the alarms are as shown, at $8.2$ there are five, in other months.)</p>
+<!--fig mt-cp-5-hml-->
+<p><strong>Reading the table.</strong></p>
+<ul>
+<li><strong>Value.</strong> The first alarm comes in February 2009 with an estimated change in December 2006; the retrospective test of an earlier lesson dated the break to July 2006 and could not call it significant. After the alarm the scaled series had a Sharpe ratio of $0.01$ over 212 months. This is what a useful alarm looks like. It is also one alarm on one path.</li>
+<li><strong>The market.</strong> The alarm of September 2002 came near the end of the fall. Over the following 289 months the Sharpe ratio was $0.61$. The alarm was false, in the sense that matters. A rule with a 20-year false-alarm time gives such alarms, and it gives them after bad periods, when they are most convincing.</li>
+<li><strong>Autocorrelation.</strong> HML and SMB have monthly autocorrelations of about $0.2$ in the design period. The bootstrap raises their thresholds by 21% and 29%. The normal threshold for HML would have fired eight months earlier, and with a higher false-alarm rate than stated.</li>
+<li><strong>The crash of 2009.</strong> In April 2009 momentum lost 34%. On returns scaled by the constant volatility of the design period this single month adds $10.3$ to a statistic with threshold $8.2$: it fires alone. Scaled by trailing volatility and clipped it adds $3.6$. Whether a crash should stop the strategy is a question about risk limits, and those should have their own rule. The monitor of the mean should not be decided by one observation.</li>
+<li><strong>Momentum</strong> alarms again and again because its Sharpe ratio since 2000 has been $0.27$ against a design value of $1.01$. The design was wrong from the first year on, and restarting with the same $\mu_0$ repeats the message. After an alarm the in-control mean must be set anew.</li>
+</ul>
+
+<h3>One written rule</h3>
+<p>The result of the module should fit on half a page and be signed before the signal goes live. An example for a book of 20 signals:</p>
+<blockquote><p>1. <em>Input.</em> Monthly return of the signal after costs, divided by the volatility of the preceding 24 months, clipped at ±4.<br>
+2. <em>In-control mean.</em> The Sharpe ratio we expect live, after the haircut for selection. Written down at launch.<br>
+3. <em>Statistic.</em> CUSUM of the shortfall with half the expected mean as allowance.<br>
+4. <em>Threshold.</em> Block bootstrap of the pre-launch history, 20 years to a false alarm. Book level: one false alarm per year.<br>
+5. <em>Expected delay.</em> 3.4 years at a Sharpe ratio of 1, 6.7 years at 0.5. Known and accepted.<br>
+6. <em>Action.</em> Statistic above half the threshold: halve the weight. Alarm: weight zero, review with evidence other than the live returns, new in-control mean before any restart.<br>
+7. <em>Separate rules</em> for losses (risk limits) and for data and execution faults, which have daily or faster observations.<br>
+8. <em>Log.</em> Every alarm and every override is recorded. Once a year the count is compared with item 4.</p></blockquote>
+<p>Item 6 deserves a comment. Because an alarm takes years, the position should not wait for it. Scaling the weight with the current evidence, as the <a href="stochastic-notes/ch06.html#sec-mart-kelly-shrink">shrinkage of Kelly bets</a> does, loses less in the long interval between death and alarm. But the reduced weight at half the threshold is a second rule with its own, much higher, false-alarm rate. In a simulation of the design above a working signal spends 13.5% of its time above half the threshold, so halving costs about 7% of its return. After a death that comes in the middle of normal running, the exposure falls from 34 to 27 months of full weight (from 39 to 33 if the statistic happens to be at zero). Simulate the complete policy, not its parts.</p>
+<p><strong>How to be faster.</strong> The delay falls with the square of the Sharpe ratio, and nothing else in (1) can be changed. So look for a measurement of the same edge with less noise: the rank IC across the whole universe in place of the return of a long-short portfolio, returns hedged for market and industry moves, the first days after the signal instead of the full holding period. Pooling also helps: if a family of 10 related signals is likely to die together, monitor the family's return, which has a higher Sharpe ratio than each member. A finer time grid for the same returns does not help.</p>
+
+<h3>Code</h3>
+<pre><code>import numpy as np
+
+def cusum(z, k):
+    s, out = 0.0, np.empty(len(z))
+    for i, v in enumerate(z):
+        s = max(0.0, s + v - k); out[i] = s
+    return out
+
+def bootstrap_threshold(z, k, arl0=240, block=12, paths=400, length=2400, seed=0):
+    """Threshold H such that the CUSUM of block-resampled in-control shortfalls z runs arl0 steps on average."""
+    rng = np.random.default_rng(seed)
+    start = rng.integers(0, len(z), (paths, length // block))
+    Z = z[(start[..., None] + np.arange(block)) % len(z)].reshape(paths, -1)
+    S, path = np.zeros(paths), np.empty(Z.shape)
+    for t in range(Z.shape[1]):
+        S = np.maximum(0, S + Z[:, t] - k); path[:, t] = S
+    def run(H):
+        hit = path &gt;= H
+        return np.where(hit.any(1), hit.argmax(1) + 1, Z.shape[1]).mean()
+    lo, hi = 0.5, 60.0
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if run(mid) &lt; arl0 else (lo, mid)
+    return hi
+
+rng = np.random.default_rng(3)
+e = rng.standard_normal(438); r = np.empty(438); r[0] = e[0]
+for t in range(1, 438):
+    r[t] = 0.2 * r[t - 1] + np.sqrt(1 - 0.04) * e[t]              # in-control history, autocorrelation 0.2
+r = r / r.std() - r.mean() / r.std() + 0.29                       # Sharpe ratio 1 on monthly data
+z = r.mean() - r
+print(round(bootstrap_threshold(z, 0.145), 1), round(bootstrap_threshold(z, 0.145, block=1), 1))
+# 10.0 7.8
+</code></pre>
+<p>The history in the example has a true autocorrelation of $0.2$. The correct threshold for this process, from 4,000 long simulated paths, is $10.0$; blocks of one month destroy the dependence and give $7.8$, which would mean a false alarm every 11 instead of every 20 years. But the bootstrap itself is uncertain: 36 years of monthly history contain little information about dependence. Six artificial histories from the same process gave thresholds between $7.5$ and $10.6$, which correspond to true false-alarm times between 10 and 23 years. A stated "one in 20 years" is an order of magnitude. If the estimated threshold falls below the one for independent normal data, use the latter.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>In years: $\mathrm{ARL}_0\approx(e^{h'}-h'-1)/(\Delta^2/2)$, delay $\approx(h'+e^{-h'}-1)/(\Delta^2/2)$. Sharpe 1 to 0 with one false alarm in 20 years: 3.4 years.</li>
+<li>False alarms of $K$ signals add up to $K/\mathrm{ARL}_0$ per year for any correlation. Set the budget for the book first.</li>
+<li>Shiryaev-Roberts, $R_n=(1+R_{n-1})L_n$ with threshold $A$, has $\mathrm{ARL}_0\ge A$ whenever $\mathbb E_\infty[L_n\mid\mathcal F_{n-1}]\le1$. No model of the noise is needed beyond that.</li>
+<li>An alarm means "below the design mean". Decay and winner's curse cannot be told apart from live returns.</li>
+<li>At equal false-alarm rates CUSUM, rolling Sharpe, Bayesian detection and drawdown limits differ by some 15%. Calibration matters far more than the choice of the rule.</li>
+<li>Bootstrap the threshold in blocks, scale by trailing volatility, clip, keep crash limits separate, and reset the design mean after an alarm.</li>
+</ul>

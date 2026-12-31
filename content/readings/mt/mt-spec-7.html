@@ -1,0 +1,203 @@
+<p>This lesson has no single textbook behind it. The statements follow Percival, <a href="https://faculty.washington.edu/dbp/PDFFILES/wavevar.pdf"><em>On Estimation of the Wavelet Variance</em></a> (the variance by scale and its intervals), Mallat, <a href="https://www.di.ens.fr/~mallat/papiers/MallatTheory89.pdf"><em>A Theory for Multiresolution Signal Decomposition</em></a> (1989, the pyramid algorithm), Torrence &amp; Compo, <a href="https://paos.colorado.edu/research/wavelets/bams_79_01_0061.pdf"><em>A Practical Guide to Wavelet Analysis</em></a> (1998, power maps and edges) and Donoho, <a href="https://web.stanford.edu/dept/statistics/cgi-bin/donoho/wp-content/uploads/2018/08/denoiserelease3.pdf"><em>De-noising by Soft-Thresholding</em></a> (thresholds). The proofs are written for this page and need only the <a href="#/m/mt-spec/learn/0">discrete Fourier transform</a> and the <a href="#/m/mt-spec/learn/1">filtering theorem</a>. The experiments are our own.</p>
+<p><strong>Notation.</strong> $\omega$ is in cycles per observation, $f$ is the spectral density, so $\gamma(0)=\int_{-1/2}^{1/2}f$. Level $j=1,2,\dots$ has <em>scale</em> $L=2^{j-1}$ observations. "Block" means consecutive observations.</p>
+
+<h3>What Fourier cannot say</h3>
+<p>The periodogram tells how strong each period is over the whole sample. It does not tell when. A quick proof: reverse a series in time. Its discrete Fourier coefficients turn into their complex conjugates, up to a factor of modulus one, so the periodogram is identical. A sample that is calm and then wild has the same periodogram as one that is wild and then calm. The information about time is in the phases, where no one can read it.</p>
+<p>The first repair is to cut the sample into windows and transform each. Then one must choose a window length, and there is a limit to what any choice can do.</p>
+<div class="thm"><p><strong>Theorem (time-frequency trade-off).</strong> Let $g$ be a function on the real line with $\int|g|^2=1$, Fourier transform $\hat g(\omega)=\int g(t)e^{-2\pi i\omega t}dt$, and suppose $tg(t)$ and $g'(t)$ are square integrable. For its spreads around any centres $t_0,\omega_0$,</p>
+$$\Delta_t^2=\int(t-t_0)^2|g|^2dt,\qquad\Delta_\omega^2=\int(\omega-\omega_0)^2|\hat g|^2d\omega,\qquad\text{we have}\qquad\Delta_t\,\Delta_\omega\ge\frac1{4\pi}.\tag{1}$$</div>
+<p><em>Proof.</em> Shifting $g$ in time and multiplying it by $e^{-2\pi i\omega_0t}$ moves both centres to zero without changing the spreads. Integrate by parts:</p>
+$$1=\int|g|^2dt=-\int t\,\frac d{dt}|g|^2\,dt=-2\operatorname{Re}\int t\,\bar g\,g'\,dt\le2\,\|tg\|_2\,\|g'\|_2.$$
+<p>The last step is the Cauchy-Schwarz inequality. The boundary term $t|g(t)|^2$ vanishes along a sequence $t\to\pm\infty$, because $t^2|g|^2$ is integrable. The transform of $g'$ is $2\pi i\omega\hat g$, so by Parseval $\|g'\|_2=2\pi\Delta_\omega$. $\blacksquare$</p>
+<p>So a window that knows the time to within $\Delta_t$ cannot know the frequency to within less than $1/(4\pi\Delta_t)$. A windowed Fourier transform uses the same box for every frequency. That is wasteful: to see a 250-day cycle you need a window of several hundred days, and for a 4-day cycle the same window blurs the date for no reason.</p>
+<p><strong>The wavelet idea.</strong> Take one short oscillation $\psi$ with mean zero and stretch it: $\psi_s(t)=s^{-1/2}\psi(t/s)$. Stretching by $s$ multiplies $\Delta_t$ by $s$ and divides $\Delta_\omega$ by $s$. The box keeps its area and changes its shape: short windows for fast movements, long windows for slow ones.</p>
+<!--fig mt-spec-7-tiles-->
+
+<h3>The Haar transform</h3>
+<p>Start with $n=2^J$ numbers $a_{0,0},\dots,a_{0,n-1}$, the data. At each level replace neighbours by a scaled sum and a scaled difference:</p>
+$$a_{j,k}=\frac{a_{j-1,2k}+a_{j-1,2k+1}}{\sqrt2},\qquad d_{j,k}=\frac{a_{j-1,2k+1}-a_{j-1,2k}}{\sqrt2},\qquad k=0,\dots,\frac n{2^j}-1.\tag{2}$$
+<p>Keep the differences $d_j$ and repeat on the sums. After $J$ levels there are $\frac n2+\frac n4+\dots+1=n-1$ differences and one last sum.</p>
+<div class="thm"><p><strong>Theorem (Haar).</strong> The map from the data to the $n$ numbers $(d_1,\dots,d_J,a_J)$ is orthogonal. Hence</p>
+$$\sum_ta_{0,t}^2=\sum_{j=1}^J\sum_kd_{j,k}^2+a_{J,0}^2,\tag{3}$$
+<p>it is inverted by $a_{j-1,2k}=(a_{j,k}-d_{j,k})/\sqrt2$, $a_{j-1,2k+1}=(a_{j,k}+d_{j,k})/\sqrt2$, and it costs $2n$ additions and as many multiplications at most. With $L=2^{j-1}$, $d_{j,k}$ is $\sqrt{L/2}$ times the mean of the second half minus the mean of the first half of block $k$ of length $2L$.</p></div>
+<p><em>Proof.</em> One step acts on pairs by the matrix $\frac1{\sqrt2}\begin{pmatrix}1&amp;1\\-1&amp;1\end{pmatrix}$, which is orthogonal. A step on a part of the coordinates, leaving the others alone, is orthogonal too, and so is a product of such steps. Orthogonal maps keep sums of squares. The inverse is the transpose. Level $j$ handles $n/2^{j-1}$ numbers, one addition and one multiplication for each output, and $\sum_{j\ge1}n2^{-(j-1)}\lt2n$. By induction $a_{j-1,k}$ is the sum over a block of length $L$ divided by $\sqrt L$, that is $\sqrt L$ times its mean; the difference of two such numbers over $\sqrt2$ is $\sqrt{L/2}$ times the difference of means. $\blacksquare$</p>
+<p>The fast Fourier transform needs of the order of $n\log n$ operations; the pyramid needs of the order of $n$, because half of the numbers are finished after each step.</p>
+<div class="ex"><p><strong>Eight returns by hand.</strong> Data $2,4,3,1,-2,0,5,3$, sum of squares $68$.</p>
+<ul>
+<li>Level 1, scaled by $\sqrt2$: sums $6,4,-2,8$; differences $2,-2,2,-2$. So $d_1=(\sqrt2,-\sqrt2,\sqrt2,-\sqrt2)$, energy $8$.</li>
+<li>Level 2, from $a_1=(6,4,-2,8)/\sqrt2$: $a_2=(5,3)$, $d_2=(-1,5)$, energy $26$.</li>
+<li>Level 3: $a_3=8/\sqrt2=4\sqrt2$, energy $32$; $d_3=-2/\sqrt2=-\sqrt2$, energy $2$.</li>
+</ul>
+<p>Check: $8+26+2+32=68$. The largest detail is $d_{2,1}=5$: a jump of $5$ between the means of the third pair ($-1$) and the last pair ($4$). A periodogram would spread this event over all frequencies.</p></div>
+
+<h3>Each level is a band-pass filter</h3>
+<p>Mallat's reading of (2): apply a high-pass filter $h$ and a low-pass filter $g$, keep every second output, and repeat on the low-pass part. For Haar $g=(1,1)/\sqrt2$ and $h=(1,-1)/\sqrt2$, applied to today and yesterday. The <em>equivalent filter</em> of level $j$ before any thinning is $h$ at spacing $2^{j-1}$ after $j-1$ low-pass filters, so</p>
+$$|H_j(\omega)|^2=|H(2^{j-1}\omega)|^2\prod_{l=0}^{j-2}|G(2^l\omega)|^2,\qquad\text{for Haar}\quad|H_j(\omega)|^2=\frac{2\sin^4(\pi L\omega)}{L\,\sin^2(\pi\omega)}.\tag{4}$$
+<p>The Haar formula follows from the last line of the theorem. The filter is a simple average of length $L$, with gain $\frac{|\sin\pi L\omega|}{L|\sin\pi\omega|}$ from the <a href="#/m/mt-spec/learn/2">lesson on moving averages</a>, followed by a difference at lag $L$ with gain $2|\sin\pi L\omega|$, times $\sqrt{L/2}$.</p>
+<p>This is a band-pass filter: zero at $\omega=0$, one main peak. For large $L$ the peak is at $\omega\approx0.371/L$ (the root of $\tan x=2x$ with $x=\pi L\omega$), a period of about $2.7L$. The <em>nominal band</em> of level $j$ is the octave</p>
+$$\frac1{4L}\le\omega\le\frac1{2L},\qquad\text{periods from }2L=2^j\text{ to }4L=2^{j+1}.$$
+<p>"Nominal" is the word. For white noise only 50% of the variance of a level-3 Haar coefficient comes from its octave. A longer filter is better: 63% with 4 coefficients, 73% with 8.</p>
+<!--fig mt-spec-7-gain-->
+
+<h3>Longer filters: Daubechies</h3>
+<p>Which filters may replace Haar's? Two requirements. The transform must stay orthogonal, and the details must ignore smooth movements.</p>
+<div class="thm"><p><strong>Theorem (orthonormal filters split the energy at every frequency).</strong> Let $g_0,\dots,g_{M-1}$ be real, $M$ even, with $\sum_lg_lg_{l+2m}=1$ for $m=0$ and $0$ for $m\ne0$. Put $h_l=(-1)^lg_{M-1-l}$. Then for every $\omega$</p>
+$$|G(\omega)|^2+|H(\omega)|^2=2.\tag{5}$$</div>
+<p><em>Proof.</em> Let $c_k=\sum_lg_lg_{l+k}$. Then $|G(\omega)|^2=\sum_kc_ke^{-2\pi i\omega k}$. Replacing $\omega$ by $\omega+\frac12$ multiplies the terms by $(-1)^k$, so in the sum $|G(\omega)|^2+|G(\omega+\frac12)|^2$ the odd $k$ cancel and the even $k$ double. By assumption only $k=0$ remains, with value $2$. Reversing a real filter gives the complex conjugate response up to a phase, and the signs $(-1)^l$ shift the frequency by $\frac12$, so $|H(\omega)|=|G(\omega+\frac12)|$. $\blacksquare$</p>
+<p>That the thinned transform is orthogonal under the same condition is a similar computation; see Mallat (1989).</p>
+<p><strong>Vanishing moments.</strong> $h$ has $R$ vanishing moments if $\sum_ll^ph_l=0$ for $p=0,\dots,R-1$.</p>
+<div class="thm"><p><strong>Theorem (polynomials disappear).</strong> If $h$ has $R$ vanishing moments, all wavelet coefficients of a polynomial of degree less than $R$ are zero, at every level, as long as the filters do not reach over the ends of the data.</p></div>
+<p><em>Proof.</em> Let $P$ be such a polynomial. Expand $P(t-l)=\sum_{p\lt R}l^pP_p(t)$ with polynomials $P_p$. The filter output is $\sum_lh_lP(t-l)=\sum_pP_p(t)\sum_ll^ph_l=0$. For the next level, the low-pass output $\sum_lg_lP(t-l)$ is again a polynomial in $t$ of degree less than $R$, and keeping every second value replaces $t$ by $2t$, which keeps the degree. So the argument repeats. $\blacksquare$</p>
+<p>A filter from Daubechies' family with $M$ coefficients has $M/2$ vanishing moments. Haar is $M=2$: it ignores constants only. On a line with slope $c$ the difference of adjacent block means is $cL$, which grows with the scale. The case $M=4$ is</p>
+$$g=\frac{(1+\sqrt3,\;3+\sqrt3,\;3-\sqrt3,\;1-\sqrt3)}{4\sqrt2}.$$
+<p>Its high-pass partner is proportional to $(1-\sqrt3,\,-3+\sqrt3,\,3+\sqrt3,\,-1-\sqrt3)$. By hand: the sum is $0$, and $\sum_llh_l\propto(-3+\sqrt3)+2(3+\sqrt3)-3(1+\sqrt3)=0$, so a linear trend vanishes.</p>
+<p><strong>Which one for daily returns?</strong> Returns have no polynomial trend worth removing, so Haar is natural, and its coefficients have a meaning anyone can check. For <em>prices</em>, volumes or other drifting series use at least two vanishing moments, or take differences first. Percival's Theorem 1 gives the rule: if the series must be differenced $d$ times to be stationary, the filter needs length $M\ge2d$ for its output to be stationary. The price of a longer filter is time: at level $j$ it covers $(2^j-1)(M-1)+1$ observations.</p>
+
+<h3>Without thinning: the maximal overlap transform</h3>
+<p>The thinned transform has an awkward property: drop the first observation, and all blocks move. The <em>maximal overlap</em> transform (MODWT) keeps every output. To compensate, each filter is divided by $\sqrt2$. For a series of any length $n$, continued periodically,</p>
+$$\tilde V_{j,t}=\frac1{\sqrt2}\sum_lg_l\tilde V_{j-1,\,t-2^{j-1}l},\qquad\tilde W_{j,t}=\frac1{\sqrt2}\sum_lh_l\tilde V_{j-1,\,t-2^{j-1}l},\qquad\tilde V_0=x.\tag{6}$$
+<div class="thm"><p><strong>Theorem (energy by scale, any $n$).</strong> If $g$ satisfies the condition of (5), then for every number of levels $J$</p>
+$$\sum_tx_t^2=\sum_{j=1}^J\sum_t\tilde W_{j,t}^2+\sum_t\tilde V_{J,t}^2.\tag{7}$$</div>
+<p><em>Proof.</em> The filters in (6) are circular convolutions on $n$ points. By the convolution theorem they multiply the discrete Fourier coefficient at $\omega_k=k/n$ by $\frac1{\sqrt2}G(2^{j-1}\omega_k)$ and $\frac1{\sqrt2}H(2^{j-1}\omega_k)$. By Parseval and (5) at the frequency $2^{j-1}\omega_k$, $\sum_t\tilde V_{j,t}^2+\sum_t\tilde W_{j,t}^2=\sum_t\tilde V_{j-1,t}^2$. Add over $j$. $\blacksquare$</p>
+<p>The price is redundancy: $n$ coefficients per level, about $n\log_2n$ operations, and neighbouring coefficients that are strongly correlated. The transform is not orthogonal, only the energy is preserved.</p>
+<p><strong>For Haar</strong> the coefficient is a number you already know. With $\bar x_t(L)$ the mean of the last $L$ observations up to $t$,</p>
+$$\tilde W_{j,t}=\tfrac12\big(\bar x_t(L)-\bar x_{t-L}(L)\big),\qquad\tilde V_{j,t}=\bar x_t(2L),\qquad L=2^{j-1}.\tag{8}$$
+<p>Half the mean of the last $L$ days minus half the mean of the $L$ days before.</p>
+
+<h3>Variance by scale</h3>
+<p>For a stationary series the <em>wavelet variance</em> at level $j$ is $\nu_j^2=\operatorname{Var}\tilde W_{j,t}$, computed on the infinite series, without wrap-around.</p>
+<div class="thm"><p><strong>Theorem (variance by scale and the variance ratio).</strong> Let $x$ be stationary with spectral density $f$.</p>
+<ol>
+<li>For any filter satisfying (5), $\gamma(0)=\sum_{j=1}^J\nu_j^2+\operatorname{Var}\tilde V_{J,t}$.</li>
+<li>For Haar, let $V(L)$ be the variance of a mean of $L$ consecutive observations, and $VR(L)=LV(L)/\gamma(0)$ the variance ratio. Then</li>
+</ol>
+$$\nu_j^2=\tfrac14\,\mathbb E\big(\bar x_t(L)-\bar x_{t-L}(L)\big)^2=V(L)-V(2L),\qquad\frac{\nu_j^2}{\gamma(0)}=\frac{VR(L)}L-\frac{VR(2L)}{2L}.\tag{9}$$
+<ol start="3">
+<li>Summing (9), $\sum_{j=1}^J\nu_j^2=\gamma(0)-V(2^J)$. If $V(2^J)\to0$, the wavelet variances of all levels add up to the variance.</li>
+</ol></div>
+<p><em>Proof.</em> (1) By the filtering theorem $\tilde V_{j-1}$ splits into two outputs whose spectra add up to its own, by (5) at $2^{j-1}\omega$. Integrate over $\omega$ and add over $j$. (2) Let $A$ and $B$ be the two block means, centred. The first equality is (8). By stationarity $\operatorname{Var}A=\operatorname{Var}B=V(L)$. The parallelogram law $(A-B)^2+(A+B)^2=2A^2+2B^2$ gives $\mathbb E(A-B)^2=4V(L)-\operatorname{Var}(A+B)$, and $\frac12(A+B)$ is the mean of $2L$ observations, so $\operatorname{Var}(A+B)=4V(2L)$. Divide by four. (3) The sum telescopes from $V(1)=\gamma(0)$. $\blacksquare$</p>
+<p>So Haar wavelet variance is the variance ratio of the <a href="stochastic-notes/ch02.html#sec-arma-vr">stochastic-process notes (section 2.7)</a>, differenced over octaves. It contains the same information, organised differently: $VR(q)$ accumulates everything up to horizon $q$, $\nu_j^2$ isolates one octave. White noise has $\nu_j^2=\gamma(0)2^{-j}$. The ratio $2^j\nu_j^2/\gamma(0)$ is therefore the natural plot: one for white noise, above one where the scale trends, below one where it reverses.</p>
+<p>A warning about factors of two. The mean of $\frac12(A-B)^2$ is the Allan variance used for clocks. The wavelet variance is half of it (Percival, §1), so the factor in (9) is one quarter and not one half.</p>
+<div class="ex"><p><strong>A one-day effect.</strong> A return series with $\rho(1)=-0.05$ and no other autocorrelation has $VR(1)=1$, $VR(2)=0.95$, $VR(4)=1-2\cdot\frac34\cdot0.05=0.925$, $VR(8)=0.9125$. By (9) the shares of variance at levels 1, 2, 3 are $1-0.475=0.525$, $0.475-0.23125=0.24375$ and $0.23125-0.1140625=0.1171875$. Relative to white noise: $1.05$, $0.975$, $0.9375$. A purely short-range effect lowers <em>all</em> longer scales; it does not stay in its own octave. A low value at long scales is not by itself evidence of long-horizon reversal.</p></div>
+
+<h4>Estimation and intervals</h4>
+<p>Average $\tilde W_{j,t}^2$ over the days on which the filter uses real data only, that is, drop the first $(2^j-1)(M-1)$. This is unbiased when the mean of $\tilde W$ is zero, and uses overlapping blocks; Percival shows that it is asymptotically more efficient than the thinned version, whose efficiency for Haar on white noise is 0.75. For Gaussian series with a square-integrable spectrum he states a normal limit and recommends chi-square intervals with "equivalent" degrees of freedom $\eta$: $\eta\hat\nu^2/\nu^2$ is treated as chi-square with $\eta$ degrees of freedom.</p>
+<p>The word <em>Gaussian</em> matters. The variance of the estimate is the long-run variance of the squares $\tilde W_{j,t}^2$ (their spectrum at zero, by an <a href="#/m/mt-spec/learn/1">earlier lesson</a>), and for returns with volatility clustering it is far larger than the Gaussian formula says. In our simulation (400 GARCH(1,1) series of 5,000 days with Student $t_8$ shocks, $\alpha=0.08$, $\beta=0.90$) the nominal 95% intervals covered the truth in 26%, 43% and 74% of cases at levels 1, 4 and 7. We therefore use the ratio to the total variance, with a Newey-West variance (at least 126 lags) of</p>
+$$u_t=\frac{2^j\tilde W_{j,t}^2-\hat R_j\,x_t^2}{\hat\gamma(0)},\qquad\hat R_j=\frac{2^j\hat\nu_j^2}{\hat\gamma(0)},$$
+<p>and a normal interval for $\log\hat R_j$. Volatility moves numerator and denominator together, which helps. Coverage in the same simulation: 91%, 95%, 91%. Better, still not perfect at long scales. The construction is ours and has no proof behind it beyond the delta method for a ratio of two means; a second run with another seed gave 94%, 96% and 91%, and on Gaussian white noise 93%, 94% and 90%.</p>
+<div class="ex"><p><strong>Lab: two public factors.</strong> Kenneth French daily factors, 2 January 1990 to 30 October 2026 (9,276 days), downloaded on 31 December 2026, full-sample means removed. This is a description of the past, not a trading rule. $\hat R_j$ with robust 95% intervals:</p>
+<table><thead><tr><th>blocks $L$ against $L$, days</th><th>1</th><th>2</th><th>4</th><th>8</th><th>16</th><th>32</th><th>64</th><th>128</th></tr></thead><tbody>
+<tr><td>market</td><td>1.06</td><td>0.98</td><td>0.98</td><td>0.87</td><td>0.83</td><td>0.82</td><td>0.71</td><td>0.67</td></tr>
+<tr><td></td><td>1.00-1.12</td><td>0.90-1.06</td><td>0.91-1.05</td><td>0.78-0.97</td><td>0.74-0.95</td><td>0.70-0.97</td><td>0.56-0.89</td><td>0.47-0.95</td></tr>
+<tr><td>momentum</td><td>0.88</td><td>1.08</td><td>1.17</td><td>1.11</td><td>1.11</td><td>1.36</td><td>1.13</td><td>1.12</td></tr>
+<tr><td></td><td>0.85-0.91</td><td>1.03-1.14</td><td>1.10-1.25</td><td>1.01-1.22</td><td>0.96-1.29</td><td>1.09-1.69</td><td>0.86-1.49</td><td>0.65-1.92</td></tr>
+</tbody></table>
+<p>For the market, all scales from 8 days on are below one. By the example above, that need not be reversal at each of those horizons. For momentum the day-to-day scale is low and blocks of 2 to 8 days are high: its returns alternate from day to day and trend a little over a few days to two weeks. For SMB no interval excludes one; for HML two do, narrowly (0.96 at one day, 1.07 at four). Eight scales and four factors make 32 intervals, so one or two misses are expected even under white noise.</p></div>
+<!--fig mt-spec-7-scales-->
+
+<h4>Long memory</h4>
+<p>If $f(\omega)\approx C|\omega|^{-2d}$ near zero, then over the nominal octave</p>
+$$\nu_j^2\approx2\int_{1/(4L)}^{1/(2L)}C\omega^{-2d}d\omega=C'L^{2d-1},$$
+<p>so $\log_2\nu_j^2$ against $j$ is a line of slope $2d-1$. The step is a heuristic for real filters with leakage; Percival uses it for general power laws, and it needs enough vanishing moments if $d$ is large. This is the wavelet cousin of the log-periodogram (GPH) regression in <a href="#/m/fml-fracdiff/learn/2">the lesson on long memory</a>. In our simulation (fractional noise, $n=8192$, 200 series, Haar levels 3 to 9) the estimates of $d=0.2$ and $0.4$ averaged $0.195$ and $0.394$ with standard deviation $0.03$; GPH with $\sqrt n$ frequencies averaged $0.206$ and $0.413$ with standard deviation $0.07$. The wavelet version looks more precise because it uses more of the spectrum and trusts the power law there. On absolute daily market returns since 1990 both give $0.44$, and on the returns themselves $-0.04$ and $0.05$. Level shifts in volatility produce such slopes as well.</p>
+
+<h3>Denoising by thresholds</h3>
+<p>An orthogonal transform turns independent Gaussian noise of variance $\sigma^2$ into independent Gaussian noise of variance $\sigma^2$, whatever the basis (rotations keep that law). A signal that is flat with a few jumps, on the other hand, becomes a few large coefficients. So: transform, set small coefficients to zero, transform back. This is the <a href="#/m/hds-sparse/learn/1">sequence model with thresholding</a>. The usual threshold is $\sigma\sqrt{2\log n}$, because the <a href="#/m/hds-conc/learn/2">largest of $n$ Gaussian noises</a> stays below about that level; $\sigma$ is estimated from the finest level by the median of $|d_{1,k}|$ divided by $0.6745$. Donoho (1995) proves that soft thresholding is, with high probability, at least as smooth as the truth and nearly minimax in mean square over wide classes of functions (stated here without proof).</p>
+<p><strong>When it wins.</strong> Simulation, $n=1024$, unit noise, 200 series, mean squared error of the estimated level. The exponential weights are the best in hindsight; Haar uses hard thresholds on six levels, averaged over 64 shifts of the block grid.</p>
+<table><thead><tr><th>true level</th><th>Haar thresholding</th><th>best two-sided exponential</th><th>best causal EWMA</th></tr></thead><tbody>
+<tr><td>5 jumps, levels of size 3</td><td>0.042</td><td>0.147</td><td>0.255</td></tr>
+<tr><td>random walk, $m=21$</td><td>0.029</td><td>0.025</td><td>0.055</td></tr>
+</tbody></table>
+<p>For rare jumps a linear filter must choose between blurring the jump and passing the noise. Thresholding is nonlinear and need not choose. For a random walk the smoother of <a href="#/m/mt-spec/learn/4">an earlier lesson</a> is the best linear estimate, and wavelets lose. In both rows the first two methods use the future.</p>
+
+<h3>The trap: the transform of the whole sample</h3>
+<p>A common recipe: "denoise the returns with wavelets, then trade the sign of the clean series". Let us do it on pure noise. Take the simplest version: drop the first $j$ levels of the thinned Haar transform. What remains on day $t$ is the mean of the block of $N=2^j$ days that contains $t$, including the days after $t$.</p>
+<div class="thm"><p><strong>Result (false Sharpe ratio).</strong> Let $x_t$ be independent $N(0,\sigma^2)$ returns, let $m_t$ be the mean of the fixed block of length $N$ containing $t$, and hold a position proportional to $m_t$ from $t$ to $t+1$. The profit $m_tx_{t+1}$ has</p>
+$$\text{mean}=\frac{N-1}{N^2}\,\sigma^2,\qquad\text{second moment}=\Big(\frac1N+\frac{2(N-1)}{N^3}\Big)\sigma^4,\tag{10}$$
+<p>averaged over the days of a block. The causal rule that uses the mean of the last $N$ days has mean profit zero.</p></div>
+<p><em>Proof.</em> On $N-1$ of the $N$ days, $x_{t+1}$ lies in the same block as $t$. Then $\mathbb E[m_tx_{t+1}]=\sigma^2/N$ and, writing $Nm_t=x_{t+1}+S$ with $S$ independent of variance $(N-1)\sigma^2$, $\mathbb E[m_t^2x_{t+1}^2]=\frac{3+(N-1)}{N^2}\sigma^4=\big(\frac1N+\frac2{N^2}\big)\sigma^4$. On the last day of the block $x_{t+1}$ is independent of $m_t$: mean zero, second moment $\sigma^4/N$. Average. $\blacksquare$</p>
+<table><thead><tr><th>block $N$, days</th><th>2</th><th>4</th><th>8</th><th>16</th><th>32</th><th>64</th></tr></thead><tbody>
+<tr><td>annual Sharpe ratio by (10)</td><td>4.79</td><td>5.36</td><td>4.63</td><td>3.61</td><td>2.68</td><td>1.94</td></tr>
+<tr><td>simulated, full-sample transform</td><td>4.77</td><td>5.34</td><td>4.64</td><td>3.60</td><td>2.66</td><td>1.93</td></tr>
+<tr><td>simulated, causal mean</td><td>-0.03</td><td>-0.03</td><td>-0.02</td><td>-0.01</td><td>0.00</td><td>-0.02</td></tr>
+</tbody></table>
+<p>(400 series of 2,048 days, 252 days a year; standard error of the simulated means 0.02 for the causal row.) A Sharpe ratio above 5 from nothing. Longer filters are worse: trading the sign after the usual soft threshold on two levels gave $5.0$ with Haar and $5.9$ with an 8-coefficient Daubechies filter. On noise the threshold kills almost all the details, so what is traded is the smooth of the full sample.</p>
+<p>The same leak in other clothes:</p>
+<ul>
+<li>decomposing the series first and splitting into training and test data afterwards;</li>
+<li>a multiresolution plot whose smooth and details are aligned in time (this alignment needs two-sided filters);</li>
+<li>the periodic continuation in (6), which fills the first coefficients with data from the <em>end</em> of the sample.</li>
+</ul>
+<p>Hasumi and Kajita, in a 2018 <a href="https://www.jcer.or.jp/english/boundary-problem-and-data-leakage-a-caveat-for-wavelet-based-forecasting">discussion paper of the Japan Center for Economic Research</a>, report (abstract) that wavelet forecasts of economic series look extremely precise when the decomposition sees the test data, and do not beat a naive prediction when it does not.</p>
+<p><strong>The last value is repainted.</strong> Re-run the transform every day and keep only the last value: that is causal, and in our test its Sharpe ratio was zero. But then the history on the screen is not what you would have seen. For an 8-coefficient filter on three levels with mirrored edges, the last smooth value of a white-noise series had correlation only $0.70$ with the value shown for the same day after 256 more days had arrived. Torrence and Compo mark this region on their maps as the <em>cone of influence</em>, which widens with the scale. For a trader the cone is the only place that matters: today is always at the edge.</p>
+
+<h3>The causal version, and what it equals</h3>
+<p>Formula (8) already uses the past only. Define the causal smooths $S_{j,t}=\bar x_t(2^j)$, with $S_0=x$, and the details $D_{j,t}=S_{j-1,t}-S_{j,t}$.</p>
+<div class="thm"><p><strong>Result (causal Haar decomposition).</strong> For every $t$ with enough history</p>
+$$x_t=S_{J,t}+\sum_{j=1}^JD_{j,t},\qquad D_{j,t}=\tilde W_{j,t}.\tag{11}$$
+<p>$S_J$ has mean lag $\frac{2^J-1}2$ and passes the share $2^{-J}$ of white-noise variance. That is exactly the share passed by an EWMA with the same mean lag.</p></div>
+<p><em>Proof.</em> The sum telescopes. With $L=2^{j-1}$, $\bar x_t(2L)=\frac12\big(\bar x_t(L)+\bar x_{t-L}(L)\big)$, so $D_{j,t}=\bar x_t(L)-\bar x_t(2L)=\frac12\big(\bar x_t(L)-\bar x_{t-L}(L)\big)$, which is (8). $S_J$ is a simple average of $N=2^J$ values: mean lag $\frac{N-1}2$, noise share $\frac1N$. An EWMA with mean lag $\tau$ passes $\frac1{2\tau+1}=\frac1N$ by the <a href="#/m/mt-spec/learn/2">earlier lesson</a>. $\blacksquare$</p>
+<p>So the causal Haar detail of returns is a <em>moving-average crossover</em>: the 16-day mean minus the 32-day mean is level 5. There is no free lunch in the name. The smooth has the noise and lag of an EWMA, and the detail is one more band-pass filter next to the difference of two EWMAs. They are not the same filter: at equal mean lags their outputs on white noise have correlation about $0.60$. Which one is better depends on the signal, and nothing in the wavelet theory speaks for either.</p>
+<p>A linear model on all the details $D_1,\dots,D_J,S_J$ is a linear model on averages of length $1,2,4,\dots,2^J$: a compact way to let the data choose a weight for each octave of the past.</p>
+
+<h4>Lab: does the multi-scale view forecast volatility?</h4>
+<p>Forecast the log of the mean squared excess market return over the next 21 days from causal features of past squared returns, in logs. Data as above from January 1960; coefficients from least squares on data to the end of 1999 (without targets that reach into 2000), then frozen; $R^2$ on 3 January 2000 to 1 October 2026 against the training mean.</p>
+<table><thead><tr><th>features</th><th>out-of-sample $R^2$</th></tr></thead><tbody>
+<tr><td>one EWMA, memory 5, 16, 21, 63</td><td>0.569, 0.613, 0.612, 0.572</td></tr>
+<tr><td>two EWMAs, memories 8 and 63</td><td>0.630</td></tr>
+<tr><td>three EWMAs, memories 5, 21 and 126</td><td>0.633</td></tr>
+<tr><td>causal Haar averages, lengths 2, 4, ..., 256</td><td>0.627</td></tr>
+</tbody></table>
+<p>Several scales beat the best single one: the difference in squared error between memory 16 and the pair has a Newey-West $t$ of 3.9 (63 lags). That is what long memory in volatility predicts, since no single exponential decays like a power. But two EWMAs do as well as eight Haar levels ($t=0.1$). The gain comes from <em>having</em> several scales, not from wavelets. The memories were chosen by us and not by a search; the ranking of the last three rows is not meaningful.</p>
+
+<h3>Power maps</h3>
+<p>The colour maps in many papers show the squared modulus of a <em>continuous</em> wavelet transform, one row per scale, one column per day. Torrence and Compo (1998) is the standard guide. Three points are needed to read them.</p>
+<ul>
+<li><strong>Scale is not period.</strong> Each wavelet has its own conversion factor.</li>
+<li><strong>The reference is a noise model.</strong> At each point the power of Gaussian noise is distributed like its spectrum times a chi-square variable divided by its degrees of freedom (two for a complex wavelet). The background is white noise or an AR(1).</li>
+<li><strong>Contours are pointwise tests.</strong> At the 5% level, 5% of the area is expected to be marked under the null, by linearity of expectation. Neighbouring points are correlated, so the marked area forms connected islands that look like events. On 1,024 days of simulated white noise with their Morlet wavelet and 57 scales, we found 4.9% of the area above the 95% line, in 49 islands on average. An island needs a story only if there are many more, or if you named the date before looking.</li>
+</ul>
+
+<h3>When does a wavelet add something?</h3>
+<table><thead><tr><th>Task</th><th>Worth it?</th></tr></thead><tbody>
+<tr><td>Say at which horizons a series varies, trends or reverses, with one number per octave</td><td>Yes. Same content as variance ratios, but the octaves add up to the total.</td></tr>
+<tr><td>Date a local burst, or a level with rare jumps, in a study of the past</td><td>Yes. This is where fixed windows and linear filters are weak.</td></tr>
+<tr><td>Features for volatility</td><td>The idea of several scales, yes. Two or three EWMAs are enough in our test.</td></tr>
+<tr><td>One causal trend or band-pass signal</td><td>No. It is a crossover of simple averages.</td></tr>
+<tr><td>"Cleaning" returns before a backtest</td><td>No. On the full sample it is lookahead; causally it is a moving average.</td></tr>
+</tbody></table>
+
+<h3>In code</h3>
+<pre><code class="language-python">import numpy as np
+
+def causal_haar(x, levels):
+    """Details W_1..W_J and the smooth S_J from past data only; the first 2**j - 1 values of level j are nan."""
+    c = np.r_[0.0, np.cumsum(x)]
+    def mean(n):
+        out = np.full(len(x), np.nan)
+        out[n - 1:] = (c[n:] - c[:-n]) / n
+        return out
+    s = [np.asarray(x, float)] + [mean(2**j) for j in range(1, levels + 1)]
+    return [s[j - 1] - s[j] for j in range(1, levels + 1)], s[-1]
+
+rng = np.random.default_rng(0)
+x = rng.standard_normal(4096)
+d, s = causal_haar(x, 6)
+print(np.nanmax(np.abs(sum(d) + s - x)) &lt; 1e-12)                          # True: formula (11)
+print([round(float(2**j * np.nanmean(w**2)), 2) for j, w in enumerate(d, 1)])   # near 1: white noise
+y = x.copy(); y[3000:] = 99                                                # change the future ...
+print(all(np.array_equal(a[:3000], b[:3000], equal_nan=True)               # ... the past does not move
+          for a, b in zip(d, causal_haar(y, 6)[0])))                       # True</code></pre>
+<p>The last test is worth keeping for every feature in a library: replace the future and check that nothing before it changes. Full-sample wavelet code fails it.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>$\Delta_t\Delta_\omega\ge\frac1{4\pi}$. Wavelets use short windows for fast movements and long ones for slow movements.</li>
+<li>Haar: scaled sums and differences of neighbours, repeated. Orthogonal, energy preserved, cost of order $n$.</li>
+<li>Level $j$ is a band-pass filter for periods of about $2^j$ to $2^{j+1}$ days, with leakage. Longer filters leak less and ignore polynomials, and they reach further over the edges.</li>
+<li>The maximal overlap version works for any $n$ and still splits the energy, because $|G|^2+|H|^2=2$ at every frequency.</li>
+<li>Haar wavelet variance: $\nu_j^2=\frac14\mathbb E(\text{difference of adjacent block means})^2=V(L)-V(2L)$. It is the variance ratio, one octave at a time.</li>
+<li>Gaussian intervals for it are much too narrow for returns. Use a long-run variance of the squares.</li>
+<li>Slope of $\log_2\nu_j^2$ on $j$: $2d-1$.</li>
+<li>Thresholding wins on rare jumps, not on smooth drifts.</li>
+<li>A full-sample transform turns pure noise into a Sharpe ratio above 5. The causal Haar transform is a set of moving-average crossovers with an EWMA-like lag.</li>
+</ul>
