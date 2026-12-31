@@ -1,0 +1,269 @@
+<p>This lesson follows Micikevicius et al., <a href="https://arxiv.org/abs/1710.03740">Mixed Precision Training</a> (ICLR 2018), §3; Chen, Xu, Zhang &amp; Guestrin, <a href="https://arxiv.org/abs/1604.06174">Training Deep Nets with Sublinear Memory Cost</a> (2016), §4; and the PyTorch 2.11 pages on <a href="https://docs.pytorch.org/docs/2.11/amp.html">automatic mixed precision</a>, <a href="https://docs.pytorch.org/docs/2.11/checkpoint.html">checkpointing</a> and <a href="https://docs.pytorch.org/docs/2.11/notes/cuda.html">memory management</a>. Kalamkar et al., <a href="https://arxiv.org/abs/1905.12322">A Study of BFLOAT16 for Deep Learning Training</a> (2019), supplies the case for BF16. The memory counts, the statements on rounding with their proofs, and the measurements are ours.</p>
+
+<h3>What a training step keeps in memory</h3>
+<p>A network with 25 million weights has 100 MB of parameters, and its training step needs 2.5 GB. When the message "CUDA out of memory" appears, the weights are rarely the reason. What is the rest, and which part can be given up?</p>
+<p>Four things live on the card during a step.</p>
+<ul>
+<li><strong>Weights.</strong> 4 bytes each in FP32.</li>
+<li><strong>Optimiser state.</strong> Adam keeps two running averages per weight, 8 bytes.</li>
+<li><strong>Gradients.</strong> One number per weight, 4 bytes, from the backward pass until the update.</li>
+<li><strong>Saved activations.</strong> The backward pass of an operation needs values from the forward pass. The gradient of $y=xW$ with respect to $W$ is $x^\top\bar y$, where $\bar y$ is the gradient of the loss with respect to $y$. So $x$ must be kept until then.</li>
+</ul>
+<p>The first three depend on the model, 16 bytes per weight together. The fourth depends on the data that pass through it, and grows with the batch and the sequence length. For most networks it is by far the largest.</p>
+<p>What is saved follows from the derivative of each operation, not from the network diagram. A matrix product saves its input. GELU saves its input too, because its derivative depends on it. An addition saves nothing: its gradient is a copy. An attention call saves queries, keys and values, and its output, if a memory-saving version is used (the subject of a later lesson).</p>
+<div class="ex"><p><strong>By hand: one transformer block.</strong> Take a block with layer normalisation, attention, layer normalisation and a two-layer network of width $4d$. Per token it saves the following vectors of $d$ numbers.</p>
+<table><thead><tr><th>Operation</th><th>Saved</th><th>Vectors of size $d$</th></tr></thead><tbody>
+<tr><td>First normalisation</td><td>its input</td><td>1</td></tr>
+<tr><td>Projection to $Q,K,V$</td><td>its input</td><td>1</td></tr>
+<tr><td>Attention</td><td>$Q,K,V$</td><td>3</td></tr>
+<tr><td>Output projection</td><td>its input</td><td>1</td></tr>
+<tr><td>Second normalisation</td><td>its input</td><td>1</td></tr>
+<tr><td>First feed-forward layer</td><td>its input</td><td>1</td></tr>
+<tr><td>GELU</td><td>its input, width $4d$</td><td>4</td></tr>
+<tr><td>Second feed-forward layer</td><td>its input, width $4d$</td><td>4</td></tr>
+<tr><td>Together</td><td></td><td>16</td></tr>
+</tbody></table>
+<p>In FP32 that is $64d$ bytes per token and block. With $d=512$, 8 blocks and 8,192 tokens in the batch: $64\cdot512\cdot8\cdot8{,}192$ bytes $=2{,}048$ MB (in this lesson 1 MB is $2^{20}$ bytes). Each block has $12d^2+13d=3.15$ million weights, so the 8 blocks have 96 MB of weights and 192 MB of Adam state.</p></div>
+<p>So activations take seven times as much as weights and optimiser together, and ten of the sixteen vectors belong to the feed-forward part, not to attention. Micikevicius and co-authors make the same observation for the networks of 2018: the activations dominate because of the batch and because each layer's activations are stored for the backward pass.</p>
+
+<h3>Two formats with 16 bits</h3>
+<p>A normal floating-point number is $\pm1.f\times2^e$. The field $f$ has some number of bits, and $p$ counts them plus the leading 1. The other bits hold the exponent.</p>
+<table><thead><tr><th></th><th>Exponent bits</th><th>$p$</th><th>Largest</th><th>Smallest normal</th><th>Smallest positive</th></tr></thead><tbody>
+<tr><td>FP32</td><td>8</td><td>24</td><td>$3.4\cdot10^{38}$</td><td>$1.2\cdot10^{-38}$</td><td>$1.4\cdot10^{-45}$</td></tr>
+<tr><td>FP16</td><td>5</td><td>11</td><td>65,504</td><td>$2^{-14}=6.1\cdot10^{-5}$</td><td>$2^{-24}=6.0\cdot10^{-8}$</td></tr>
+<tr><td>BF16</td><td>8</td><td>8</td><td>$3.4\cdot10^{38}$</td><td>$1.2\cdot10^{-38}$</td><td>$9.2\cdot10^{-41}$</td></tr>
+</tbody></table>
+<p>BF16 is the upper half of an FP32 number. It keeps the range and pays with precision: relative rounding errors of up to $2^{-8}=0.4\%$. FP16 has 8 times finer steps and a narrow range. Which of the two weaknesses hurts depends on the place in the training step. There are two places where 16 bits fail, one for each weakness.</p>
+
+<h3>Failure 1: updates that vanish</h3>
+<p>An update adds a small number to a large one. The sum must be rounded to the grid of the format, and the result can be the old weight.</p>
+<div class="thm"><p><strong>Theorem 1 (lost updates).</strong> Let $w$ be a normal floating-point number with $p$ significant bits, and let $\mathrm{fl}$ round to the nearest number of the format, ties to the one whose last bit is 0. Assume that $w+\Delta$ does not overflow. Then</p>
+$$|\Delta|\le2^{-(p+1)}|w|\ \Longrightarrow\ \mathrm{fl}(w+\Delta)=w,\qquad |\Delta|\gt2^{-p}|w|\ \Longrightarrow\ \mathrm{fl}(w+\Delta)\ne w.$$</div>
+<p><em>Proof.</em> By symmetry let $w\gt0$, $2^e\le w\lt2^{e+1}$. The numbers of the format in this interval are $u=2^{e-p+1}$ apart. So the neighbour above $w$ is at distance $u$. The neighbour below is also at distance $u$, except when $w=2^e$: below a power of two the grid is twice as fine, and the distance is $u/2$ (or $u$ if $w$ is the smallest normal number).</p>
+<p>First claim. If $w\ne2^e$, then $|\Delta|\le2^{-(p+1)}w\lt2^{-(p+1)}2^{e+1}=u/2$. The point $w+\Delta$ is closer to $w$ than to either neighbour. If $w=2^e$, then $|\Delta|\le2^{e-p-1}=u/4$, at most half of the smaller distance. In a tie the rule chooses $w$, because the last bit of a power of two is 0.</p>
+<p>Second claim. $|\Delta|\gt2^{-p}w\ge2^{e-p}=u/2$, and both neighbours are at distance at most $u$. So some other number is closer to $w+\Delta$ than $w$ is. $\blacksquare$</p>
+<p>For FP16, $p=11$: an update smaller than the weight by a factor of $2^{12}=4{,}096$ is always lost, and one larger than $w/2{,}048$ always acts. In between it depends on where $w$ lies in its interval. The paper states the practical version, a ratio of $2^{11}=2{,}048$. For BF16, $p=8$, the thresholds are $1/512$ and $1/256$. With Adam an update is roughly as large as the learning rate. At a learning rate of $10^{-5}$ and a weight of 0.02 the ratio is $1/2{,}000$: lost in BF16, a matter of luck in FP16.</p>
+<p>The error is not a small bias that averages out. A lost update leaves no trace, so a thousand of them in the same direction also sum to nothing. The remedy is equally simple: keep a <strong>master copy</strong> of the weights in FP32, where $p=24$, add the updates there, and round to 16 bits only for the use in the forward and backward pass. In an experiment of the paper, training without the master copy lost most of the accuracy. The copy costs little memory, because weights are the small item of the account.</p>
+
+<h3>Failure 2: gradients that underflow</h3>
+<p>The second failure concerns range, and therefore FP16 only.</p>
+<div class="ex"><p><strong>By hand: the gradient of a return forecast.</strong> A network predicts daily returns; the residuals are about 0.02. The loss is the mean square over $n=2^{20}$ stock-days. The gradient with respect to one forecast is</p>
+$$\frac{2}{n}(\hat y-y)\approx\frac{2\cdot0.02}{2^{20}}=3.8\cdot10^{-8}.$$
+<p>The smallest positive number of FP16 is $6.0\cdot10^{-8}$. What is below half of that becomes zero. With normal residuals this happens to 57% of the forecasts, and the others are rounded to a multiple of $6.0\cdot10^{-8}$. One layer further back this number is multiplied by an output weight of size 0.001. The result, $3.8\cdot10^{-11}$, is zero in FP16.</p></div>
+<p>Two things make this example worse than image classification: returns are small, and a mean over a large batch divides by a million. Nothing is wrong with the model. Its gradient is outside the format.</p>
+<p>The gradient is linear in the loss. Multiply the loss by $S$ and all gradients grow by $S$; divide by $S$ in FP32 before the update. This is <strong>loss scaling</strong>. It sounds like an approximation, but with a power of two it is exact.</p>
+<div class="thm"><p><strong>Theorem 2 (loss scaling is exact).</strong> A backward pass consists of steps; each forms products of a stored forward value with an incoming gradient, or sums of gradients, and rounds the result to a floating-point format. Run it twice, starting from the loss gradient $g_0$ and from $Sg_0$ with $S=2^s$. Assume that in both runs every nonzero result, before and after rounding, lies in the normal range of its format. Then every gradient computed in the second run is exactly $S$ times the one of the first run.</p></div>
+<p><em>Proof.</em> Rounding commutes with a power of two: if $x$ lies between neighbours $a\lt b$ of the format, then $2^sx$ lies between $2^sa$ and $2^sb$, which are neighbours too, since all of them are in the normal range and there only the exponent changes. Distances are multiplied by $2^s$, ties stay ties, and last bits stay the same. Hence $\mathrm{fl}(Sx)=S\,\mathrm{fl}(x)$. Now go through the steps in order. If all incoming gradients of a step are multiplied by $S$, then so is the exact product or sum, since the forward values are the same in both runs, and by the first part so is the rounded result. The claim follows by induction. $\blacksquare$</p>
+<p>So scaling changes nothing inside the normal range, neither for better nor for worse. Its only effect is to move numbers into that range. A scale that is too large pushes them out at the top, beyond 65,504, and produces infinities. Hence the rule in the paper and in PyTorch's <code>GradScaler</code>: start with a large scale (default $2^{16}$); if any gradient is infinite or NaN, skip this update and halve the scale; after 2,000 good steps double it. Skipped steps at the start are normal.</p>
+<p>The division by $S$ must come before anything that is not linear. Clipping the gradient norm is the usual case: call <code>scaler.unscale_(optimizer)</code> first, or you clip a number that is 65,536 times too large.</p>
+<p>With BF16 all this disappears. Its exponent has 8 bits like that of FP32, so the $3.8\cdot10^{-11}$ of the example is an ordinary number. That is Kalamkar and co-authors' main argument for the format. Failure 1 remains, and is worse than in FP16.</p>
+
+<h3>Lab 1: both failures on the card</h3>
+<p><em>Question.</em> Do the two theorems predict which weights freeze and which gradients vanish?</p>
+<pre><code class="language-python">import torch, torch.nn as nn, torch.nn.functional as F
+torch.manual_seed(0); w0 = torch.randn(1000000, device="cuda") * 0.02
+for name, dt in (("FP16", torch.float16), ("BF16", torch.bfloat16)):
+    w = w0.to(dt); start = w.clone(); master = w.float()
+    for _ in range(1000): w -= 1e-5; master -= 1e-5
+    print(f"{name}: mean move {(w.float() - start.float()).mean():.5f} (FP32 copy {(master - start.float()).mean():.5f}), "
+          f"never moved {(w == start).float().mean():.1%}")
+torch.manual_seed(0); T, N, D = 256, 4096, 32                    # 2^20 stock-days, 32 features
+X = torch.randn(T * N, D, device="cuda"); y = 0.02 * torch.randn(T * N, 1, device="cuda") + 0.002 * X[:, :1]
+net = nn.Sequential(nn.Linear(D, 256), nn.GELU(), nn.Linear(256, 256), nn.GELU(), nn.Linear(256, 1, bias=False)).cuda()
+nn.init.normal_(net[4].weight, std=0.001)                         # predictions start at the scale of returns
+def grads(dt, S):
+    net.zero_grad(); seen = []
+    with torch.autocast("cuda", dtype=dt or torch.float16, enabled=dt is not None):
+        h = net[1](net[0](X)); h.register_hook(lambda g: seen.append((g == 0).float().mean().item()))
+        loss = F.mse_loss(net[2:](h), y)
+    (loss * S).backward()
+    return [net[i].weight.grad.double() / S for i in (0, 2, 4)], seen[0]
+ref, _ = grads(None, 1.0)
+for dt, S in [(torch.float16, s) for s in (0, 8, 16, 20, 24, 28)] + [(torch.bfloat16, s) for s in (0, 16)]:
+    g, z = grads(dt, 2.0 ** S)
+    err = [((a - b).norm() / b.norm()).item() for a, b in zip(g, ref)]
+    print(f"{str(dt)[6:]:9s} scale 2^{S:2d}: zeros in the gradient of the first hidden layer {z:6.1%};  error of the weight gradients:", *(f"{x:.1e}" for x in err))</code></pre>
+<p><em>Prediction, part (a).</em> A million weights are drawn from $N(0,0.02^2)$, and 1,000 updates of $-10^{-5}$ follow. All should move by $-0.01$. A weight in $[2^e,2^{e+1})$ is frozen in FP16 if half its grid step, $2^{e-11}$, exceeds $10^{-5}$. This holds from $e=-5$ on: for $|w|\ge0.03125=1.56$ standard deviations. The share is $P(|Z|\ge1.56)=11.8\%$. In BF16 half the step is $2^{e-8}$, the limit is $|w|\ge2^{-8}=0.0039=0.195$ standard deviations, and the share is 84.5%.</p>
+<p><em>Result.</em> RTX 3060; two runs with identical numbers (the seed is fixed).</p>
+<table><thead><tr><th></th><th>Weights that never moved</th><th>Mean move, should be −0.01000</th></tr></thead><tbody>
+<tr><td>FP16</td><td>11.8%</td><td>−0.00869</td></tr>
+<tr><td>BF16</td><td>84.4%</td><td>−0.00061</td></tr>
+<tr><td>FP32 master copy</td><td></td><td>−0.01000</td></tr>
+</tbody></table>
+<p>In pure BF16 the network has all but stopped learning at this step size, although each of its numbers looks healthy.</p>
+<p><em>Prediction, part (b).</em> The regression of the example above. To bring a gradient of $3.8\cdot10^{-11}$ to the smallest normal number, $6.1\cdot10^{-5}$, the loss must be multiplied by $1.6\cdot10^6\approx2^{20.6}$. We expect zeros without scaling, a good gradient near $2^{20}$, and an overflow at some larger scale. The reference is the FP32 gradient.</p>
+<table><thead><tr><th></th><th>Zeros in the gradient of the first hidden layer</th><th>Relative error of the weight gradient, layer 1</th><th>layer 2</th><th>layer 3</th></tr></thead><tbody>
+<tr><td>FP16, $S=1$</td><td>100.0%</td><td>1.0</td><td>1.0</td><td>0.023</td></tr>
+<tr><td>FP16, $S=2^{8}$</td><td>99.9%</td><td>0.95</td><td>0.63</td><td>0.0004</td></tr>
+<tr><td>FP16, $S=2^{16}$</td><td>10.3%</td><td>0.0025</td><td>0.0012</td><td>0.0004</td></tr>
+<tr><td>FP16, $S=2^{20}$</td><td>1.1%</td><td>0.0004</td><td>0.0007</td><td>0.0004</td></tr>
+<tr><td>FP16, $S=2^{24}$</td><td>0.1%</td><td>0.0004</td><td>0.0007</td><td>0.0004</td></tr>
+<tr><td>FP16, $S=2^{28}$</td><td>0.0%</td><td>0.0004</td><td>0.0007</td><td>infinite</td></tr>
+<tr><td>BF16, $S=1$ or $2^{16}$</td><td>0.0%</td><td>0.0034</td><td>0.0061</td><td>0.0031</td></tr>
+</tbody></table>
+<p><em>The gap.</em> There is none in the order of magnitude, and the details fit the theorems. From $2^{20}$ to $2^{24}$ the errors do not move: that is Theorem 2. BF16 gives the same errors with and without scaling, for the same reason. Its errors are about 8 times those of well-scaled FP16, as 3 missing bits suggest.</p>
+<p>The dangerous row is the first. Without scaling, layers 1 and 2 received no gradient at all, while layer 3 was nearly right. Such a network trains. The loss falls, because the last layer fits a linear model on random features. No message appears.</p>
+<p>A second remedy is available when you own the loss: predict standardised returns. Dividing the target by 0.02 raises the gradient by 50 at the output, and it costs nothing. It does not remove the factor $1/n$.</p>
+
+<h3>What autocast does</h3>
+<p>In PyTorch you do not convert the model. The weights stay in FP32 and are the master copy. Inside <code>torch.autocast</code> each operation chooses its type from a list. Matrix products, linear layers and convolutions cast their inputs to 16 bits. (Attention is not on the documented list for CUDA. On our build it returned 16 bits for FP32 inputs all the same, and in a model its inputs come from a linear layer anyway.) Softmax, layer normalisation, exponentials, sums and most losses cast theirs to FP32. Operations on neither list follow the widest input type. The backward pass uses the types of the forward pass.</p>
+<pre><code class="language-python">scaler = torch.amp.GradScaler("cuda")                       # FP16 only; with BF16 leave the scaler out
+for x, y in batches:
+    with torch.autocast("cuda", dtype=torch.float16):       # forward pass and loss only
+        loss = F.mse_loss(net(x), y)
+    scaler.scale(loss).backward()                           # outside autocast
+    scaler.unscale_(opt)                                    # only because we clip
+    torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+    scaler.step(opt); scaler.update(); opt.zero_grad()</code></pre>
+<p>The documentation says not to call <code>.half()</code> on the model or its inputs when autocast is used. By Theorem 1 that would remove the master copy. The older names <code>torch.cuda.amp.*</code> are deprecated.</p>
+<p>The lists have a visible cost in the memory account. Layer normalisation casts its 16-bit input to FP32 and saves the copy, so its two inputs still take 4 bytes per number. And the 16-bit copies of the weights, which autocast makes during the forward pass, stay in memory until the backward pass has used them: the graph holds them, as it holds activations. In our block 14 of the 16 vectors shrink to half and 2 do not: $14\cdot2d+2\cdot4d=36d$ bytes instead of $64d$, a saving of 44% and not 50%.</p>
+
+<h3>Checkpointing: recompute instead of store</h3>
+<p>Activations can always be computed again from the input. Forgetting all of them would make the backward pass slow: layer $n$ needs a forward pass up to $n$, layer $n-1$ one up to $n-1$, and so on, about $n^2/2$ layer evaluations. Chen and co-authors keep a few and recompute the rest in groups. That is <strong>checkpointing</strong>.</p>
+<div class="thm"><p><strong>Theorem 3 (single-level checkpointing).</strong> A network is a chain of $n$ layers. Assume:</p>
+<ul><li>(a) the backward pass of a layer needs the activation at its input, and every activation takes the same memory, one unit;</li>
+<li>(b) the chain is cut into $k$ segments of $n/k$ layers. The forward pass keeps the input of each segment and discards everything else;</li>
+<li>(c) the backward pass treats the segments from last to first. It runs the segment forward again from its input, keeping the activations, then runs it backward and discards them.</li></ul>
+<p>Then the step holds at most $k+n/k$ units, and for real $k\gt0$</p>
+$$k+\frac nk\ \ge\ 2\sqrt n,\quad\text{with equality exactly at }k=\sqrt n.$$
+<p>Every layer is evaluated forward exactly twice: the price is one extra forward pass, for any $k$.</p></div>
+<p><em>Proof.</em> At any moment of the backward pass the memory holds at most the $k$ segment inputs and the activations of one segment, $n/k$ of them. During the forward pass it holds fewer. For the minimum, $k+n/k-2\sqrt n=(\sqrt k-\sqrt{n/k})^2\ge0$, and this is zero exactly when $k=n/k$. For the time, by (b) each layer is evaluated once in the forward pass, and by (c) once more when its segment is recomputed. $\blacksquare$</p>
+<p>Two details. The count includes each segment input twice, once as a stored input and once as the first activation of the segment; the bound is loose by one. And the last segment need not have been discarded. With it kept, the extra cost is $1-1/k$ of a forward pass. PyTorch leaves that choice to you.</p>
+<p>The time is worth stating as a formula. Let a step without checkpointing take $f+b$, forward and backward. With checkpointing it takes $2f+b$. The usual rule of thumb is $b\approx2f$, because each matrix product in the forward pass causes two in the backward pass; then the step gets a third longer. The paper assumes the same ratio.</p>
+
+<h3>Lab 2: the curve k + n/k</h3>
+<p><em>Question.</em> Does the peak follow $k+n/k$, and is the price really the same for every $k$?</p>
+<pre><code class="language-python">import torch, time, torch.nn as nn
+from torch.utils.checkpoint import checkpoint
+n, B, d = 64, 16384, 1024; MB = 2**20; sync = torch.cuda.synchronize
+torch.manual_seed(0)
+layers = [nn.Sequential(nn.Linear(d, d, bias=False), nn.Tanh()).cuda() for _ in range(n)]
+x = torch.randn(B, d, device="cuda", requires_grad=True); a = x.nbytes / MB
+def step(k):                                          # k = 0: no checkpointing
+    h = x
+    if k == 0:
+        for l in layers: h = l(h)
+    else:
+        for i in range(0, n, n // k):
+            h = checkpoint(nn.Sequential(*layers[i:i + n // k]), h, use_reentrant=False)
+    h.sum().backward()
+def forward():
+    with torch.no_grad():
+        h = x
+        for l in layers: h = l(h)
+for _ in range(3):
+    sync(); t0 = time.perf_counter(); forward(); sync(); tf = time.perf_counter() - t0
+print(f"forward pass alone {tf * 1e3:.1f} ms")
+for l in layers: l[0].weight.grad = torch.zeros_like(l[0].weight)
+x.grad = torch.zeros_like(x); T0 = None
+for k in (0, 1, 2, 4, 8, 16, 32):
+    step(k); sync(); torch.cuda.reset_peak_memory_stats(); m0 = torch.cuda.memory_allocated(); t = 9.
+    for _ in range(3):
+        sync(); t0 = time.perf_counter(); step(k); sync(); t = min(t, time.perf_counter() - t0)
+    pk = (torch.cuda.max_memory_allocated() - m0) / MB; T0 = T0 or t
+    print(f"k={k:2d}  k+n/k={k + n / k if k else n:5.0f}  peak {pk / a:5.1f} activations of {a:.0f} MB  time {t * 1e3:6.1f} ms = {t / T0:.2f}")</code></pre>
+<p><em>Prediction.</em> 64 layers, each a matrix product without bias followed by tanh. The product saves its input; tanh saves its output, which is the input of the next product, the same memory. So each layer has one activation of $16{,}384\times1{,}024$ floats, 64 MB. The peak should be $k+64/k$ of them, with a minimum of 16 at $k=8$. The forward pass alone takes 324 to 332 ms and a full step 893 to 909 ms. With checkpointing we expect $907+331=1{,}238$ ms, a factor of 1.37.</p>
+<p><em>Result.</em> Best of 3 to 5; four runs with the same memory and times within 2%.</p>
+<table><thead><tr><th>$k$</th><th>$k+n/k$</th><th>Measured peak, activations</th><th>Step, ms</th></tr></thead><tbody>
+<tr><td>none</td><td>64</td><td>66.1</td><td>893 to 909</td></tr>
+<tr><td>1</td><td>65</td><td>66.1</td><td>1,216 to 1,238</td></tr>
+<tr><td>2</td><td>34</td><td>35.1</td><td>1,222 to 1,242</td></tr>
+<tr><td>4</td><td>20</td><td>21.1</td><td>1,225 to 1,243</td></tr>
+<tr><td>8</td><td>16</td><td>17.1</td><td>1,225 to 1,246</td></tr>
+<tr><td>16</td><td>20</td><td>21.1</td><td>1,226 to 1,249</td></tr>
+<tr><td>32</td><td>34</td><td>35.1</td><td>1,226 to 1,248</td></tr>
+</tbody></table>
+<p>The peak is $k+n/k+1.1$ throughout: one activation-sized gradient travels backwards, and a tenth is small change. Memory falls by a factor of 3.9 for 37% more time. The time hardly depends on $k$, so there is no reason to stop early: choose $k$ for memory alone. The rule $b=2f$ would have predicted 33%. In our network the backward pass takes only $1.74f$, so an extra forward pass weighs more.</p>
+<!--fig gpu-dl-2-segments-->
+<p>In a transformer nobody counts to $\sqrt n$. The natural segment is a block, and assumption (a) fails there in our favour: the input of a block is one vector per token, while its inside has 16. With $L$ blocks, keep $L$ vectors and recompute 16: the peak is $L+16$ instead of $16L$. Chen's §4.4 applies the idea recursively and reaches logarithmic memory, at the price of many forward passes.</p>
+
+<h3>Lab 3: the whole account</h3>
+<p><em>Question.</em> Eight blocks, $d=512$, 25 million weights, 32 sequences of 256 tokens. Do the counts of this lesson predict the memory of a real training step in five variants?</p>
+<pre><code class="language-python">import torch, time, torch.nn as nn, torch.nn.functional as F, gc
+from torch.utils.checkpoint import checkpoint
+from torch.nn.attention import sdpa_kernel, SDPBackend
+d, L, H, N, Bt = 512, 8, 8, 256, 32
+class Block(nn.Module):
+    def __init__(s):
+        super().__init__(); s.n1, s.n2 = nn.LayerNorm(d), nn.LayerNorm(d)
+        s.qkv, s.out = nn.Linear(d, 3 * d), nn.Linear(d, d); s.f1, s.f2 = nn.Linear(d, 4 * d), nn.Linear(4 * d, d)
+    def forward(s, x):
+        b, n, _ = x.shape
+        q, k, v = s.qkv(s.n1(x)).view(b, n, 3, H, d // H).permute(2, 0, 3, 1, 4)
+        x = x + s.out(F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, n, d))
+        return x + s.f2(F.gelu(s.f1(s.n2(x))))
+class Net(nn.Module):
+    def __init__(s):
+        super().__init__(); s.emb = nn.Linear(16, d); s.blocks = nn.ModuleList(Block() for _ in range(L)); s.head = nn.Linear(d, 1)
+    def forward(s, x, ck=False):
+        x = s.emb(x)
+        for b in s.blocks: x = checkpoint(b, x, use_reentrant=False) if ck else b(x)
+        return s.head(x)
+MB = 2**20; mem = lambda: torch.cuda.memory_allocated() / MB; sync = torch.cuda.synchronize
+def run(name, dtype=None, ck=False):
+    gc.collect(); torch.cuda.empty_cache(); torch.manual_seed(0); base = mem()
+    net = Net().cuda(); P = sum(p.numel() for p in net.parameters())
+    opt = torch.optim.AdamW(net.parameters(), lr=1e-4, fused=True)
+    sc = torch.amp.GradScaler("cuda", enabled=dtype == torch.float16)
+    x, y = torch.randn(Bt, N, 16, device="cuda"), torch.randn(Bt, N, 1, device="cuda")
+    def step(rec=False):
+        out = []; torch.cuda.reset_peak_memory_stats(); a = mem()
+        with torch.autocast("cuda", dtype=dtype or torch.float16, enabled=dtype is not None):
+            loss = F.mse_loss(net(x, ck), y)
+        out.append(mem() - a); sc.scale(loss).backward(); pk = torch.cuda.max_memory_allocated() / MB - base
+        out.append(mem() - base)
+        sc.step(opt); sc.update(); opt.zero_grad(set_to_none=True); out += [mem() - base, pk]; return out
+    with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):
+        first = step(); s2 = step(); [step() for _ in range(3)]
+        t = []
+        for _ in range(12):
+            sync(); t0 = time.perf_counter(); step(); sync(); t.append((time.perf_counter() - t0) * 1e3)
+    print(f"{name:10s} {P / 1e6:.1f}M weights | kept after forward {s2[0]:7.1f}, peak {s2[3]:7.1f} MB | {min(t):6.1f} ms", flush=True)
+u = d * Bt * N * 2 / MB                                 # one vector of d numbers per token, 16 bits
+W = (12 * d * d + 13 * d) * L * 4 / MB                  # weights of the blocks (biases and norms included)
+print(f"count, MB: weights {W:.0f}, Adam {2 * W:.0f}, activations FP32 {(16 * L + 1) * 2 * u:.0f}, autocast {(18 * L + 1) * u + W / 2:.0f}, checkpoint FP32 {(L + 1) * 2 * u:.0f}, checkpoint BF16 {(L + 1) * u:.0f}")
+run("FP32"); run("FP16", torch.float16); run("BF16", torch.bfloat16)
+run("FP32 ckpt", None, True); run("BF16 ckpt", torch.bfloat16, True)</code></pre>
+<p><em>Prediction.</em> The script prints the counts. FP32: 16 vectors per block, plus the input of the head. Mixed precision: $36d$ bytes per token and block, plus half the weights for their 16-bit copies. Checkpointing per block: one vector per block plus one.</p>
+<p><em>Result.</em> <code>torch.cuda.memory_allocated()</code> after the forward pass of the second step, and the peak of the step. Time: best of 12. The memory repeats exactly; the times come from five runs.</p>
+<table><thead><tr><th>Variant</th><th>Activations, counted</th><th>Measured, MB</th><th>Peak, MB</th><th>Step, ms</th></tr></thead><tbody>
+<tr><td>FP32</td><td>2,064</td><td>2,067</td><td>2,466</td><td>245 to 251</td></tr>
+<tr><td>FP16 with scaler</td><td>1,208</td><td>1,215</td><td>1,572</td><td>94 to 96</td></tr>
+<tr><td>BF16</td><td>1,208</td><td>1,216</td><td>1,568</td><td>90 to 92</td></tr>
+<tr><td>FP32, checkpoint per block</td><td>144</td><td>144</td><td>747</td><td>302 to 308</td></tr>
+<tr><td>BF16, checkpoint per block</td><td>72</td><td>72</td><td>583</td><td>112 to 114</td></tr>
+</tbody></table>
+<!--fig gpu-dl-2-account-->
+<p><em>Reading the table.</em></p>
+<ul>
+<li><strong>The count agrees within 1%.</strong> You can size a model for the card before writing it.</li>
+<li><strong>The peak is more than the sum of the parts we counted.</strong> In FP32 weights, Adam state and activations make 2,355 MB, and the peak is 2,466. The first steps of the backward pass add gradients before many activations have been freed. In the checkpointed runs the recomputed block is the main addition: 256 MB in FP32.</li>
+<li><strong>Mixed precision saves 41% of the activations and 36% of the peak</strong>, not half. It also makes the step 2.7 times faster, for the two reasons measured in an earlier lesson: tensor cores, and half the bytes.</li>
+<li><strong>Checkpointing costs 23 to 25% here</strong>, less than the 37% of the chain. The weight update, the loss and the backward pass outside the blocks are not repeated, and the ratio $b/f$ is another one.</li>
+<li><strong>Together</strong> they need a quarter of the memory and less than half the time of plain FP32. After both, weights and optimiser are the largest item. More checkpointing would save nothing.</li>
+</ul>
+<div class="ex"><p><strong>Decision: will it fit?</strong> A model reads a year of daily data for the whole cross-section at once: 3,000 stocks × 250 days $=750{,}000$ tokens, $d=128$, 4 blocks. The weights are negligible. Activations, in units of $10^9$ bytes:</p>
+<ul><li>FP32: $64\cdot128\cdot4\cdot750{,}000=24.6$ GB. Impossible on 12 GB.</li>
+<li>BF16: $36\cdot128\cdot4\cdot750{,}000=13.8$ GB. Still too much.</li>
+<li>BF16 with a checkpoint per block: 4 stored inputs, $4\cdot256\cdot750{,}000=0.8$ GB, plus one recomputed block, 3.5 GB. Together 4.2 GB. It fits, for roughly a quarter more time.</li></ul>
+<p>The alternative is to split the batch and add up the gradients of the parts. This needs no recomputation. It is the better choice when the loss is a sum over samples, and it is not available when the loss couples all stocks of a date, such as a rank correlation or a portfolio's Sharpe ratio, unless each part contains whole dates.</p></div>
+
+<h3>Reading the memory of a running job</h3>
+<ul>
+<li><code>nvidia-smi</code> shows what the process has taken from the driver, not what tensors use. PyTorch keeps freed blocks in a cache for reuse. <code>memory_allocated()</code> counts live tensors, <code>memory_reserved()</code> includes the cache.</li>
+<li><code>max_memory_allocated()</code> after <code>reset_peak_memory_stats()</code> gives the peak of a step. Look at the second step: in the first one Adam has no state yet.</li>
+<li><code>empty_cache()</code> returns unused blocks to the driver. It does not free a single tensor and does not help your own job, unless the cache is fragmented.</li>
+<li>For the question "what is all this?" record a snapshot with <code>torch.cuda.memory._record_memory_history()</code> and view it at <code>pytorch.org/memory_viz</code>. It names the line that allocated each block.</li>
+</ul>
+<p>A frequent cause of slowly growing memory is a list of losses which keep their graphs. <code>history.append(loss)</code> keeps the graph behind each loss, with every activation the backward pass has not freed. Append <code>loss.detach()</code>.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>A training step holds weights, gradients and optimiser state, 16 bytes per weight with Adam in FP32, plus the activations that the backward pass will need. The last item usually dominates.</li>
+<li>A transformer block saves 16 vectors of size $d$ per token, $64d$ bytes in FP32 and $36d$ under autocast. The count agreed with the card within 1%.</li>
+<li>With $p$ significant bits an update below $2^{-(p+1)}|w|$ is lost entirely. Therefore updates go to an FP32 master copy, in FP16 and in BF16.</li>
+<li>FP16 gradients underflow; returns and means over large batches make it worse. Scaling the loss by a power of two is exact inside the normal range and only shifts numbers into it. BF16 has the range of FP32 and needs no scaling.</li>
+<li>Without scaling the early layers got no gradient at all, and nothing reported it.</li>
+<li>Checkpointing with $k$ segments holds $k+n/k\ge2\sqrt n$ activations for one extra forward pass, whatever $k$. On the card: 17.1 instead of 66.1 activations for 37% more time.</li>
+<li>In a transformer, checkpoint per block: $L+16$ vectors in place of $16L$.</li>
+</ul>

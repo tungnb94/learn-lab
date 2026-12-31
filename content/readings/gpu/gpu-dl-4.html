@@ -1,0 +1,210 @@
+<p>This lesson follows Dao, Fu, Ermon, Rudra &amp; Ré, <a href="https://arxiv.org/abs/2205.14135">FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness</a> (2022), §3 and appendix C, and Triton's <a href="https://triton-lang.org/main/getting-started/tutorials/06-fused-attention.html">tutorial 6, Fused Attention</a>. The softmax recurrence goes back to Milakov &amp; Gimelshein, <a href="https://arxiv.org/abs/1805.02867">Online normalizer calculation for softmax</a> (2018). Lecture 12 of the <a href="https://github.com/gpu-mode/lectures">GPU MODE series</a> covers the same paper. The proofs are written out for tiles in our own notation, and all measurements are ours unless a paper is named.</p>
+
+<h3>What attention does, and what it writes down</h3>
+<p>Each of $N$ positions has a query $q_i$, a key $k_i$ and a value $v_i$, vectors of length $d$. The factor $1/\sqrt d$ is taken into the queries. Attention computes</p>
+$$s_{ij}=q_i\cdot k_j,\qquad p_{ij}=\frac{e^{s_{ij}}}{\sum_r e^{s_{ir}}},\qquad o_i=\sum_jp_{ij}v_j.\tag{1}$$
+<p>A position is a token in a language model. In equity work it may be a day in one stock's history, or a stock in the cross-section of one date. With $H$ heads the calculation is done $H$ times with different vectors.</p>
+<p>Input and output have $Nd$ numbers per head. In between stand two matrices of $N^2$ numbers, the scores $S$ and the weights $P$. Nobody asked for them. They exist because (1) is written as three operations, and each operation leaves its result in graphics memory for the next.</p>
+<div class="ex"><p><strong>By hand: attention across the market.</strong> 3,000 stocks attend to each other on every date, 4 heads, 64 dates in a batch. The scores are $3{,}000^2\cdot4\cdot64=2.3\cdot10^9$ numbers. Two matrices in FP32 take 18.4 GB. With $d=64$ the inputs and the output together take 0.4 GB in FP16. A 12 GB card fails on numbers that are used once and thrown away.</p></div>
+<p>The two matrices also cost time. The matrix products need $4N^2d$ FLOP per head, $2N^2d$ each. For $N=4{,}096$, $d=64$ and 8 heads this is 34.4 GFLOP, 1.3 ms at the 26.6 TFLOP/s which the card's matrix units reach in FP16. The standard implementation takes 19 ms. Here is where they go, from the profiler, with predictions of bytes over 330 GB/s for the operations that are not matrix products. There are $8\cdot4{,}096^2=134$ million entries.</p>
+<table><thead><tr><th>Operation of PyTorch's math backend</th><th>Bytes per entry</th><th>Predicted</th><th>Measured, two runs</th></tr></thead><tbody>
+<tr><td>$S=QK^\top$, in FP32</td><td></td><td></td><td>2.9 to 3.0 ms</td></tr>
+<tr><td>Softmax</td><td>8</td><td>3.25 ms</td><td>3.5 to 3.6</td></tr>
+<tr><td>Test for infinities, and a reduction of the result</td><td>5 + 1</td><td>2.44</td><td>2.4</td></tr>
+<tr><td>Replace entries (<code>where</code>)</td><td>8</td><td>3.25</td><td>3.3</td></tr>
+<tr><td>Conversion of $P$ to FP16</td><td>6</td><td>2.44</td><td>2.4</td></tr>
+<tr><td>$O=PV$, in FP32</td><td></td><td></td><td>4.3 to 4.5</td></tr>
+</tbody></table>
+<p>Judging by the names of the operations, the third and fourth rows guard against rows in which every key is masked. The backend also computes in FP32 although the input is FP16, as the documentation says it does. The diagnosis is plain. The arithmetic is not the limit. About 60% of the time goes to operations whose only cost is moving $N\times N$ matrices back and forth.</p>
+<p>The authors of FlashAttention drew the conclusion that many approximate attention methods had missed. Those methods reduce the FLOP count, and often are no faster. The thing to reduce is traffic between graphics memory and the chip.</p>
+
+<h3>The obstacle, and the way round it</h3>
+<p>Fusion is the standard remedy: do all three operations on a small tile while it is on the chip, and write only the result. The score matrix can be cut into tiles easily. Softmax stands in the way. Its denominator is a sum over the entire row, and the numerically safe version first subtracts the maximum of the row. Neither is known when the first tile is processed.</p>
+<p>The way round is to work with the maximum and the sum <em>so far</em>, and to repair the partial result whenever the maximum changes.</p>
+<div class="thm"><p><strong>Theorem 1 (online softmax).</strong> Fix a query with scores $s_1,\dots,s_N$ (finite real numbers) and values $v_1,\dots,v_N\in\mathbb R^d$. Cut $\{1,\dots,N\}$ into consecutive nonempty blocks $B_1,\dots,B_K$. Start with $m_0=-\infty$, $l_0=0$, $o_0=0$, with the convention $e^{-\infty}=0$, and for $t=1,\dots,K$ set</p>
+$$m_t=\max\big(m_{t-1},\ \max_{j\in B_t}s_j\big),\qquad\alpha_t=e^{m_{t-1}-m_t},$$
+$$l_t=\alpha_tl_{t-1}+\sum_{j\in B_t}e^{s_j-m_t},\qquad o_t=\alpha_to_{t-1}+\sum_{j\in B_t}e^{s_j-m_t}v_j.$$
+<p>Then in exact arithmetic $o_K/l_K=\sum_jp_jv_j$ with $p$ the softmax of $s$. Moreover every exponential that is computed lies in $[0,1]$, and $1\le l_t\le|B_1|+\dots+|B_t|$.</p></div>
+<p><em>Proof.</em> Let $A_t=B_1\cup\dots\cup B_t$. We show by induction that for $t\ge1$</p>
+$$m_t=\max_{j\in A_t}s_j,\qquad l_t=\sum_{j\in A_t}e^{s_j-m_t},\qquad o_t=\sum_{j\in A_t}e^{s_j-m_t}v_j.\tag{2}$$
+<p>For $t=1$, $\alpha_1=0$ and (2) is the definition. Assume (2) for $t-1$. The first claim is clear. For the second,</p>
+$$\alpha_tl_{t-1}=e^{m_{t-1}-m_t}\sum_{j\in A_{t-1}}e^{s_j-m_{t-1}}=\sum_{j\in A_{t-1}}e^{s_j-m_t},$$
+<p>the old maximum cancels, and the sum over $B_t$ supplies the remaining terms. The same line with $v_j$ inside the sum gives $o_t$. At $t=K$ numerator and denominator both carry the factor $e^{-m_K}$, so</p>
+$$\frac{o_K}{l_K}=\frac{\sum_je^{s_j}v_j}{\sum_je^{s_j}}=\sum_jp_jv_j.$$
+<p>For the bounds: $m_t\ge m_{t-1}$ and $m_t\ge s_j$ for $j\in A_t$, so all exponents are at most 0. In the sum for $l_t$ the largest score contributes exactly 1 and every term at most 1. $\blacksquare$</p>
+<p>The result is exact attention, not an approximation. In floating-point arithmetic the order of additions differs from the plain version, so the last digits differ.</p>
+<p>The state of a query is $m$, $l$ and the vector $o$: $d+2$ numbers, however long the row. This is the pattern of an earlier module, <em>Parallel patterns</em>: a reduction with a state that can absorb the next block. Milakov and Gimelshein say that the online algorithm for the variance gave them the idea. There the mean moves when new data arrive and the sum of squares is corrected; here the maximum moves and the sums are rescaled.</p>
+<div class="ex"><p><strong>By hand.</strong> Scores $(0,\ln2)$, then $(\ln8,\ln4)$; values $(1,2)$, then $(3,4)$. After the first block: $m=\ln2$, $l=\frac12+1=\frac32$, $o=\frac12\cdot1+1\cdot2=\frac52$. In the second block the maximum rises to $\ln8$, so $\alpha=\frac28=\frac14$, $l=\frac38+1+\frac12=\frac{15}8$ and $o=\frac58+3+2=\frac{45}8$. The quotient is 3. Directly: $(1\cdot1+2\cdot2+8\cdot3+4\cdot4)/15=45/15=3$.</p></div>
+
+<h3>Tiles, memory and traffic</h3>
+<p>Now run this for many queries at once. A tile of $b_q$ queries stays on the chip. Tiles of $b_k$ keys and their values are brought in one after another.</p>
+<!--fig gpu-dl-4-tiles-->
+<div class="thm"><p><strong>Theorem 2 (cost of tiled attention).</strong> One head, $N$ queries and $N$ keys, where $b_q$ and $b_k$ divide $N$. Assume that the on-chip memory of a processor holds a tile of $Q$, one tile each of $K$ and $V$, a $b_q\times b_k$ block of scores and the state of $b_q$ queries, and that nothing else is cached. Then:</p>
+<ul>
+<li>(i) besides $Q$, $K$, $V$ and $O$ no array in graphics memory is needed; if a number per query is kept for the backward pass, the extra memory is $N$ numbers;</li>
+<li>(ii) the matrix products take $4N^2d$ FLOP as before, and the remaining operations are $O(N^2)$ for $b_k\ge d$;</li>
+<li>(iii) the traffic is $2Nd+2dN^2/b_q$ numbers. An implementation that writes and reads $S$ and $P$ moves at least $4N^2$.</li></ul></div>
+<p><em>Proof.</em> (i) is Theorem 1: the state is on the chip, and the final $o/l$ is written to $O$. (ii) Each pair $(i,j)$ is treated once, with $2d$ FLOP for its score and $2d$ for its share of $o_i$; a multiply-add counts as two. The other work per pair is a comparison, a subtraction, an exponential and an addition to $l$: a constant. Rescaling $o$ costs $d$ multiplications per query and block, $N\cdot(N/b_k)\cdot d\le N^2$ in total, and the final division costs $Nd$. (iii) $Q$ is read once and $O$ written once, $Nd$ numbers each. For each of the $N/b_q$ query tiles all of $K$ and $V$ is read, $2Nd$ numbers. The plain version writes $S$, reads it, writes $P$ and reads it. $\blacksquare$</p>
+<p>So extra memory falls from $O(N^2)$ to $O(N)$ or nothing, while the time stays $O(N^2)$. That is worth repeating, because the name suggests more. <strong>FlashAttention does not make attention linear.</strong> Twice the length still takes four times as long.</p>
+<p>The traffic is still quadratic too, with a smaller constant: the ratio of the two leading terms is $2b_q/d$. With $b_q=128$ and $d=64$ it is 4. Chips with more on-chip memory allow larger tiles and gain more. The paper's Theorem 2 states it in terms of the size $M$ of that memory: $\Theta(Nd+N^2)$ accesses for the standard algorithm, $\Theta(N^2d^2/M)$ for FlashAttention. The two forms agree when the tile has $b\approx M/d$ rows. Its Proposition 3 adds that no exact algorithm can do better in order of magnitude for all $M$ in the range considered.</p>
+<div class="ex"><p><strong>By hand: does a tile fit?</strong> $b_q=b_k=128$, $d=64$. In FP16 the tile of $Q$ takes 16 KB, those of $K$ and $V$ together 32 KB. The scores in FP32 take 64 KB and the state $o$ in FP32 32 KB. Together 144 KB. An SM of the RTX 3060 has 256 KB of registers and at most 100 KB of shared memory for a block. It fits if inputs go to shared memory and scores and state to registers. Two such blocks need 96 KB of shared memory and 192 KB of registers, which on paper just fits.</p></div>
+<p>The paper's own measurement separates the counts. For GPT-2 medium on an A100, attention with tiles did <em>more</em> arithmetic than the standard version, 75.2 against 66.6 GFLOP, since it recomputes scores in the backward pass. It moved 4.4 GB instead of 40.3, and took 7.3 ms instead of 41.7. The time followed the bytes.</p>
+
+<h3>Lab 1: the algorithm from ordinary operations</h3>
+<p><em>Question.</em> Theorem 1 can be tried in a few lines of PyTorch. Does the result agree, what does the correction factor do, and does the tiling alone make attention faster?</p>
+<pre><code class="language-python">import torch, time, torch.nn.functional as F
+torch.set_grad_enabled(False); sync = torch.cuda.synchronize; MB = 2**20
+def plain(q, k, v): return torch.softmax(q @ k.mT, -1) @ v
+def tiled(q, k, v, b, fix=lambda a: a):
+    N, out = q.shape[-2], torch.empty_like(q)
+    for i in range(0, N, b):                                   # tiles of queries: independent of each other
+        Q = q[:, i:i + b]; m = torch.full_like(Q[..., :1], -torch.inf)
+        l, o = torch.zeros_like(m), torch.zeros_like(Q)
+        for j in range(0, N, b):                               # tiles of keys: update m, l, o
+            S = Q @ k[:, j:j + b].mT                           # b x b scores, the only large object
+            m1 = torch.maximum(m, S.amax(-1, keepdim=True))
+            a = fix(torch.exp(m - m1)); P = torch.exp(S - m1)
+            l = a * l + P.sum(-1, keepdim=True); o = a * o + P @ v[:, j:j + b]; m = m1
+        out[:, i:i + b] = o / l
+    return out
+def cost(f):
+    f(); torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats(); m0 = torch.cuda.memory_allocated()
+    o = f(); pk = torch.cuda.max_memory_allocated() - m0 - o.nbytes
+    t = 9.
+    for _ in range(5):
+        sync(); t0 = time.perf_counter(); f(); sync(); t = min(t, time.perf_counter() - t0)
+    return t * 1e3, pk / MB
+H, N, d = 8, 4096, 64; torch.manual_seed(0)
+q, k, v = (torch.randn(H, N, d, device="cuda", dtype=torch.float64) for _ in range(3)); q /= d ** .5
+ref = plain(q, k, v); err = lambda o: ((o - ref).norm() / ref.norm()).item()
+print("FP64, tiles of 256:  relative difference %.1e" % err(tiled(q, k, v, 256)))
+print("no rescaling:        relative difference %.1e" % err(tiled(q, k, v, 256, lambda a: torch.ones_like(a))))
+print("inverse factor:      relative difference %.1e" % err(tiled(q, k, v, 256, lambda a: torch.where(a &gt; 0, 1 / a, a))))
+q, k, v = q.half(), k.half(), v.half()
+print("plain, FP16:          %8.2f ms  %7.1f MB" % cost(lambda: plain(q, k, v)))
+for b in (128, 256, 512, 1024, 2048): print("tiles of %4d, FP16:   %8.2f ms  %7.1f MB" % ((b,) + cost(lambda: tiled(q, k, v, b))))</code></pre>
+<p><em>Prediction.</em> Agreement in FP64 to about $10^{-15}$. Memory in proportion to the tile, $b^2$ per head, times the number of tile-sized arrays alive at once. For the time: each pair of tiles takes 13 operations, so 13 launches. With tiles of 256 there are $16^2=256$ pairs and 3,328 launches, at 10 to 20 µs each about 50 ms. The plain version takes 5 ms.</p>
+<p><em>Result.</em> 8 heads, $N=4{,}096$, $d=64$, best of 5, five runs.</p>
+<table><thead><tr><th>Version</th><th>Relative difference from the plain result</th></tr></thead><tbody>
+<tr><td>Tiled, FP64</td><td>$2.2\cdot10^{-15}$</td></tr>
+<tr><td>Without the factor $\alpha$</td><td>0.36</td></tr>
+<tr><td>With $1/\alpha$</td><td>0.80</td></tr>
+</tbody></table>
+<table><thead><tr><th>FP16</th><th>Time, ms</th><th>Extra memory, MB</th></tr></thead><tbody>
+<tr><td>Plain</td><td>4.9</td><td>508</td></tr>
+<tr><td>Tiles of 128</td><td>176 to 197</td><td>1.1</td></tr>
+<tr><td>Tiles of 256</td><td>43 to 50</td><td>4.3</td></tr>
+<tr><td>Tiles of 512</td><td>11.2 to 11.6</td><td>16.5</td></tr>
+<tr><td>Tiles of 1,024</td><td>8.7 to 9.1</td><td>65</td></tr>
+<tr><td>Tiles of 2,048</td><td>7.9 to 8.0</td><td>258</td></tr>
+</tbody></table>
+<p><em>The gap.</em> The memory behaves as predicted, about four tiles. The time gets worse at every tile size. With small tiles the launches dominate: 13,312 launches at 14 µs are 186 ms. With large tiles the scores still travel to graphics memory and back between two operations, exactly the traffic we wanted to avoid. The algorithm saves memory. The speed comes only when one kernel holds the tile on the chip through all steps. That is why this has to be a kernel, and why it became a library.</p>
+<p>The row with $1/\alpha$ is there for a reason. The follow-up paper, FlashAttention-2, prints the update with an inverse on this factor, in its §3.1.1 and in Algorithm 1. By (2) the old partial sums must shrink when the maximum grows, so the factor is $e^{m_{t-1}-m_t}\le1$. The code of the Triton tutorial has it right.</p>
+
+<h3>Reading a real kernel</h3>
+<p>The core of Triton's tutorial is one loop over tiles of keys. With Theorem 1 at hand you can read it line by line. This is how its names translate.</p>
+<table><thead><tr><th>Tutorial</th><th>Theorem 1</th><th>Remark</th></tr></thead><tbody>
+<tr><td><code>qk = tl.dot(q, k)</code></td><td>$s_j$ for a tile</td><td>on the tensor cores</td></tr>
+<tr><td><code>m_ij = tl.maximum(m_i, …)</code></td><td>$m_t$</td><td>one per query of the tile</td></tr>
+<tr><td><code>p = tl.math.exp2(qk)</code></td><td>$e^{s_j-m_t}$</td><td>base 2; the factor $\log_2e$ is folded into <code>qk_scale</code></td></tr>
+<tr><td><code>alpha = tl.math.exp2(m_i - m_ij)</code></td><td>$\alpha_t$</td><td>at most 1</td></tr>
+<tr><td><code>acc = acc * alpha[:, None]</code>, then <code>tl.dot(p, v, acc)</code></td><td>$o_t$</td><td>the second line multiplies and adds</td></tr>
+<tr><td><code>l_i = l_i * alpha + l_ij</code></td><td>$l_t$</td><td></td></tr>
+</tbody></table>
+<p>One thread block owns one tile of queries of one head and loops over all keys. Different blocks never touch the same state, so there are no atomics and no barriers between blocks. The keys and values are read again by each block. The base 2 is a small economy. In a test on our card an SM computed 15 values of $2^x$ per clock and 12 of $e^x$, and the change of base disappears in the scaling by $1/\sqrt d$, which is needed anyway.</p>
+
+<h3>The backward pass without P</h3>
+<p>For training the forward pass is half of the story. The chain rule for (1) seems to need all of $P$. Storing it would bring the $N^2$ back. It is not needed.</p>
+<div class="thm"><p><strong>Theorem 3 (backward pass).</strong> Let a loss depend on attention only through $O$, with $g_i=\partial\mathcal L/\partial o_i$, and let $\Lambda_i=\log\sum_je^{s_{ij}}$. Then $p_{ij}=e^{q_i\cdot k_j-\Lambda_i}$, and with</p>
+$$D_{ij}=\frac{\partial\mathcal L}{\partial s_{ij}}=p_{ij}\,(g_i\cdot v_j-g_i\cdot o_i)\tag{3}$$
+<p>the gradients are</p>
+$$\frac{\partial\mathcal L}{\partial v_j}=\sum_ip_{ij}g_i,\qquad\frac{\partial\mathcal L}{\partial q_i}=\sum_jD_{ij}k_j,\qquad\frac{\partial\mathcal L}{\partial k_j}=\sum_iD_{ij}q_i.$$
+<p>So the backward pass can be computed tile by tile from $Q$, $K$, $V$, $O$, the incoming gradient and one number $\Lambda_i$ per query.</p></div>
+<p><em>Proof.</em> The formula for $p_{ij}$ is the definition of softmax. Its derivative is $\partial p_{ir}/\partial s_{ij}=p_{ir}(\delta_{rj}-p_{ij})$, with $\delta_{rj}=1$ if $r=j$ and 0 otherwise. Hence</p>
+$$\frac{\partial o_i}{\partial s_{ij}}=\sum_rp_{ir}(\delta_{rj}-p_{ij})v_r=p_{ij}(v_j-o_i),$$
+<p>and the scalar product with $g_i$ is (3). The remaining formulas are the chain rule for $o_i=\sum_jp_{ij}v_j$ and $s_{ij}=q_i\cdot k_j$, where row $i$ of the scores affects only $o_i$. Each sum runs over tiles: a tile of $D$ needs the tiles of $Q$, $K$, $V$, $g$ and $O$ with the same indices, and $\Lambda$. $\blacksquare$</p>
+<p>In the notation of Theorem 1, $\Lambda=m_K+\log l_K$, known at the end of the forward pass. The first paper stores $m$ and $l$ separately; since the second version only $\Lambda$ is kept. This is checkpointing in the sense of an earlier lesson, a bargain this time: recomputing a tile of $P$ costs one matrix product, and reading it from graphics memory would take longer.</p>
+
+<h3>Lab 2: the backends of PyTorch</h3>
+<p><em>Question.</em> <code>F.scaled_dot_product_attention</code> chooses between several implementations. What do they cost in time and memory as the length grows, and what stays in memory for the backward pass?</p>
+<pre><code class="language-python">import torch, time, torch.nn.functional as F
+from torch.nn.attention import sdpa_kernel, SDPBackend as B
+sync, MB, H, d = torch.cuda.synchronize, 2**20, 8, 64
+def ms(f, reps=7):
+    f(); t = 9.
+    for _ in range(reps):
+        sync(); t0 = time.perf_counter(); f(); sync(); t = min(t, time.perf_counter() - t0)
+    return t * 1e3
+def extra(f):                                          # peak during the call, without inputs and output
+    torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats(); m0 = torch.cuda.memory_allocated()
+    o = f(); return (torch.cuda.max_memory_allocated() - m0 - o.nbytes) / MB
+att = F.scaled_dot_product_attention
+kinds = (("math", B.MATH), ("efficient", B.EFFICIENT_ATTENTION), ("cuDNN", B.CUDNN_ATTENTION))
+with torch.no_grad():
+    for N in (512, 1024, 2048, 4096, 8192, 16384):
+        q, k, v = (torch.randn(1, H, N, d, device="cuda", dtype=torch.float16) for _ in range(3))
+        row = f"N={N:6d}"
+        for name, b in kinds:
+            if name == "math" and N &gt; 8192: row += "   math          -           "; continue
+            with sdpa_kernel(b): row += f"   {name} {ms(lambda: att(q, k, v)):7.2f} ms {extra(lambda: att(q, k, v)):7.1f} MB"
+        print(row)
+def train(b, **kw):                                    # forward and backward at N = 4096
+    x = [torch.randn(1, H, 4096, d, device="cuda", dtype=torch.float16, requires_grad=True) for _ in range(3)]
+    with sdpa_kernel(b):
+        att(*x, **kw).sum().backward(); torch.cuda.empty_cache(); m0 = torch.cuda.memory_allocated()
+        o = att(*x, **kw); kept = torch.cuda.memory_allocated() - m0 - o.nbytes; del o
+        return f"kept {kept / MB:7.3f} MB  forward+backward {ms(lambda: att(*x, **kw).sum().backward()):6.2f} ms"
+for name, b in kinds:
+    for c in (False, True): print(f"{name:10s} causal={c!s:5s}  {train(b, is_causal=c)}")
+q = torch.randn(H, 4096, d, device="cuda", dtype=torch.float16)          # no batch axis: 3 dimensions
+print("default choice, 4-D input: %.0f MB;  3-D input: %.0f MB" % (extra(lambda: att(q[None], q[None], q[None])), extra(lambda: att(q, q, q))))</code></pre>
+<p>On our PC, the Windows build of PyTorch 2.11 has no backend called FlashAttention; it says so in a warning. It has two others of the same kind. The one called <em>memory-efficient</em> runs a kernel whose name contains <code>fmha_cutlass</code>, a fused attention kernel with tiles. The other comes from NVIDIA's library cuDNN. The documentation page lists three implementations and leaves out the fourth, cuDNN, which nevertheless can be selected. The <em>math</em> backend is formula (1) in separate operations.</p>
+<p><em>Prediction.</em> Math: $4N^2$ bytes for $S$, the same for $P$, and a table of one byte per entry, times 8 heads: at $N=4{,}096$ that is $512+512+128=1{,}152$ MB, four times as much for each doubling. The fused kernels: nothing in inference, and 4 bytes per query and head in training, $4{,}096\cdot8\cdot4$ bytes $=0.125$ MB. The time of all three is quadratic.</p>
+<p><em>Result.</em> FP16, batch 1, 8 heads, $d=64$, best of 7, four runs. "Extra" is the peak during the call without inputs and output.</p>
+<table><thead><tr><th>$N$</th><th>Math, ms</th><th>extra MB</th><th>Memory-efficient, ms</th><th>extra MB</th><th>cuDNN, ms</th><th>extra MB</th></tr></thead><tbody>
+<tr><td>512</td><td>0.45 to 0.56</td><td>21.5</td><td>0.06 to 0.08</td><td>0.0</td><td>0.07 to 0.09</td><td>0.0</td></tr>
+<tr><td>1,024</td><td>1.37 to 1.39</td><td>79</td><td>0.16</td><td>0.0</td><td>0.19 to 0.20</td><td>0.0</td></tr>
+<tr><td>2,048</td><td>4.83 to 4.85</td><td>302</td><td>0.53</td><td>0.0</td><td>0.52 to 0.53</td><td>0.0</td></tr>
+<tr><td>4,096</td><td>19.0 to 19.4</td><td>1,180</td><td>1.75 to 1.79</td><td>0.0</td><td>1.56 to 1.58</td><td>0.0</td></tr>
+<tr><td>8,192</td><td>75.4 to 75.8</td><td>4,664</td><td>6.8 to 6.9</td><td>0.0</td><td>6.1 to 6.2</td><td>0.0</td></tr>
+<tr><td>16,384</td><td>not run</td><td></td><td>26.8 to 27.1</td><td>0.0</td><td>23.1 to 23.4</td><td>0.0</td></tr>
+</tbody></table>
+<!--fig gpu-dl-4-length-->
+<p>And training at $N=4{,}096$, forward and backward:</p>
+<table><thead><tr><th></th><th>Kept for the backward pass</th><th>Forward and backward</th><th>The same, causal</th></tr></thead><tbody>
+<tr><td>Math</td><td>536 MB</td><td>44.5 to 44.9 ms</td><td>49.9 to 50.3 ms</td></tr>
+<tr><td>Memory-efficient</td><td>0.125 MB</td><td>9.5 to 9.6 ms</td><td>5.3 to 5.4 ms</td></tr>
+<tr><td>cuDNN</td><td>0.126 MB</td><td>6.2 to 6.3 ms</td><td>3.6 to 3.7 ms</td></tr>
+</tbody></table>
+<p><em>Reading the tables.</em></p>
+<ul>
+<li><strong>Memory agrees with the count.</strong> The missing 28 MB of the math backend at 4,096 belong to FP32 copies of the inputs. The 0.125 MB of the fused kernels are exactly $\Lambda$ in FP32.</li>
+<li><strong>Time stays quadratic.</strong> From 4,096 to 8,192 the factor is 3.9 for each backend, and from 8,192 to 16,384 it is 3.8 to 4.0.</li>
+<li><strong>The factor is 11 to 12 against the math backend, and 3 against plain attention in FP16</strong> (4.9 ms in Lab 1). More than half of the improvement, on a logarithmic scale, is due to what the math backend does besides attention. When a post reports a tenfold gain from fused attention, ask what the baseline was.</li>
+<li><strong>A causal mask halves the work</strong> for a fused kernel, which skips tiles above the diagonal: a factor of 1.7 to 1.8 here, and the same in the FlashAttention-2 paper. For the math backend the mask is one more $N\times N$ operation.</li>
+</ul>
+<p>What limits the fused kernel now? $34.4$ GFLOP in 1.56 to 1.79 ms are 19 to 22 TFLOP/s. That is above the FP32 roof of this card, 12.7, so the tensor cores must be at work, and 72 to 83% of the 26.6 TFLOP/s which the matrix library reaches in FP16. It is nearly bound by compute. The next lesson looks at what is left.</p>
+
+<h3>When you do not get it</h3>
+<p>The choice of backend is silent. We measured the extra memory for $N=4{,}096$ and $d=64$ or a model width of 512, in cases that look the same to the user (two runs, identical).</p>
+<table><thead><tr><th>Call</th><th>Extra memory, MB</th></tr></thead><tbody>
+<tr><td>Inputs of shape (batch, heads, $N$, $d$)</td><td>0</td></tr>
+<tr><td>The same without the batch axis (heads, $N$, $d$)</td><td>1,180</td></tr>
+<tr><td>Fewer key heads than query heads, <code>enable_gqa=True</code></td><td>1,184</td></tr>
+<tr><td><code>nn.MultiheadAttention</code>, default arguments</td><td>300</td></tr>
+<tr><td>The same with <code>need_weights=False</code></td><td>16</td></tr>
+</tbody></table>
+<p>The second row is a missing <code>unsqueeze</code>. It costs a gigabyte and a factor of 11 in time, and the result is correct, so no test fails. In the third row none of the fused backends of this build took the call. The fourth row is logical: whoever asks for the weights $P$ gets $N^2$ numbers. The default of that class is to ask.</p>
+<p>To be sure, forbid the slow path: inside <code>with sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION, SDPBackend.CUDNN_ATTENTION]):</code> a call that would need the math backend raises an error. Prefer <code>is_causal=True</code> to a mask tensor. A mask with $N^2$ entries brings the quadratic memory back by itself.</p>
+<p>Return to the market example: 3,000 stocks, 4 heads, 64 dates. With a fused backend the 18.4 GB become 3 MB of $\Lambda$. Whether attention over the cross-section is a good model is another question; memory is no longer a reason against it.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Plain attention writes two $N\times N$ matrices that nobody needs. Moving them took about 60% of the time of PyTorch's math backend, predicted from bytes over bandwidth.</li>
+<li>Softmax can be computed block by block with the state $(m,l,o)$: when the maximum rises from $m$ to $m'$, multiply the old sums by $e^{m-m'}$. The result is exact, and no exponential exceeds 1.</li>
+<li>With tiles the extra memory is $N$ numbers or none, and the traffic falls by about $2b_q/d$. The arithmetic stays at $4N^2d$ and the time quadratic.</li>
+<li>From separate operations the same algorithm saves memory and loses time: 43 to 50 ms against 4.9 with tiles of 256. The speed comes from holding the tile on the chip in one kernel.</li>
+<li>The backward pass needs one number per query, the log of the softmax sum; $P$ is recomputed tile by tile.</li>
+<li>At 4,096 tokens and 8 heads: 1,180 MB and 19 ms for the math backend, no extra memory and 1.6 to 1.8 ms for the fused ones.</li>
+<li>PyTorch falls back to the slow version without a message. Check the memory, or forbid the math backend.</li>
+</ul>

@@ -1,0 +1,167 @@
+<p>This lesson covers §2.3.4.1 "Coalesced Global Memory Access" of the <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html"><em>CUDA Programming Guide</em></a> (CPG, version 13.5), the parts on warps in §1.2.2.2 and §3.2.2.2, and the ideas behind kernels 1 and 2 of Simon Boehm's worklog, <a href="https://siboehm.com/articles/22/CUDA-MMM">"How to Optimize a CUDA Matmul Kernel for cuBLAS-like Performance"</a> (2022). The vocabulary of sectors, lines and requests is that of the <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html">Nsight Compute documentation</a>. Optional and paid: chapters 3 and 6 of <em>Programming Massively Parallel Processors</em> (not used).</p>
+<p><strong>The machine</strong> is the RTX 3060 of the previous lesson. Its measured memory roof is about 334 GB/s for reading and writing, and up to 342 GB/s in the read-only labs below. The helpers <code>kernels</code>, <code>best</code>, <code>i32</code> and <code>f32</code> are also from there.</p>
+
+<h3>Where an element lives: row-major order</h3>
+<p>Memory is one long line of bytes. A two-dimensional array has to be laid along it in some order. In <em>row-major</em> order (C, NumPy and CuPy by default) the rows follow one another. The element in row $r$ and column $c$ of an array with $C$ columns is at position</p>
+$$\text{pos}(r,c)=rC+c.\tag{1}$$
+<p>A step along a row moves by 1 position, a step down a column by $C$. In <em>column-major</em> order the roles are exchanged: $\text{pos}(r,c)=cR+r$ for $R$ rows. A row-major array and its transpose in column-major order are the same bytes. This is why <code>M.T</code> is free in NumPy and why a raw kernel, which sees only the bytes, does not notice it.</p>
+<p>The distance in positions between two accesses is the <em>stride</em>. On a CPU you know its importance: one core walks along memory, a cache line brings 64 bytes, and a walk with stride 1 uses all of them. The same is true on the GPU, with one difference that changes everything. The question is no longer which element the <em>same thread</em> reads next. It is which elements the 32 threads of a <em>warp</em> read <em>at the same moment</em>.</p>
+
+<h3>Coalescing (§2.3.4.1)</h3>
+<p>When a warp executes a load, up to 32 addresses leave together as one request. Global memory is read in pieces of 32 bytes, aligned to multiples of 32. Such a piece is a <em>sector</em>. (Four sectors make a cache line of 128 bytes, in both the L1 and the L2 cache.) The hardware works out which sectors the 32 addresses touch and fetches each of them once. This merging is <em>coalescing</em>. A sector is moved whole, whether the warp uses 4 of its bytes or all 32.</p>
+<p>So the cost of a load is the number of distinct sectors it touches. For threads that read 4-byte numbers at a fixed stride it can be computed.</p>
+<div class="thm"><p><strong>Result (sectors per request).</strong> Let lane $j=0,\dots,31$ of a warp read the 4-byte element at position $js$, for an integer stride $s\ge1$, with position 0 at a sector boundary. The number of distinct sectors is</p>
+$$S(s)=\min(32,\,4s).\tag{2}$$</div>
+<p><em>Proof.</em> Lane $j$ reads bytes $4sj$ to $4sj+3$. Since $4sj$ is a multiple of 4 and a sector is 32 bytes, these four bytes lie in the single sector number $k_j=\lfloor4sj/32\rfloor=\lfloor sj/8\rfloor$. The $k_j$ do not decrease with $j$.</p>
+<p><em>Case $s\ge8$.</em> Then $s(j+1)/8\ge sj/8+1$, so $k_{j+1}\ge k_j+1$. All 32 sectors are different, and $4s\ge32$.</p>
+<p><em>Case $s\le8$.</em> Then $s(j+1)/8\le sj/8+1$, so $k_{j+1}\le k_j+1$: no sector is skipped. The sectors touched are therefore $0,1,\dots,k_{31}$, which are $k_{31}+1$ in number. Now $k_{31}=\lfloor31s/8\rfloor=\lfloor4s-s/8\rfloor$. For $1\le s\le8$ we have $4s-1\le4s-s/8\lt4s$, so the floor is $4s-1$. The count is $4s\le32$. $\blacksquare$</p>
+<!--fig gpu-cuda-2-sectors-->
+<p>The warp uses $32\cdot4=128$ bytes and moves $32\,S(s)$. The useful share is $128/(32S)=\max(1/s,\,1/8)$. At stride 1 nothing is wasted. At stride 8 or more, seven bytes in eight are thrown away, and it cannot get worse than that for 4-byte elements, because a request never needs more than one sector per lane.</p>
+<p>Three remarks on the proof.</p>
+<ul>
+<li><strong>Order within the warp is irrelevant.</strong> Only the set of sectors counts. If the 32 lanes read 32 neighbouring elements in a shuffled order, the load is still perfectly coalesced.</li>
+<li><strong>Alignment costs one sector.</strong> If position 0 is in the middle of a sector, stride 1 touches 5 sectors instead of 4. In a sweep over a whole array the next warp needs the shared sector too, so the total hardly changes. We shifted a sweep by 0, 1, 4, 8 and 16 elements, and the time stayed within 2%.</li>
+<li><strong>Element size matters.</strong> For 8-byte numbers the same argument gives $\min(32,8s)$ sectors, so the worst waste is a factor of 4.</li>
+</ul>
+
+<h3>Lab 1: the price of a stride</h3>
+<p><strong>Question.</strong> How long do $2^{25}$ reads take if thread $i$ reads element $is$?</p>
+<pre><code class="language-python">K = kernels(r'''
+__global__ void stride(const float* x, float* out, int s, int n) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i &lt; n) { float v = x[(size_t)i * s]; if (v &lt; 0.0f) out[0] = v; }
+}''')
+n, B = 1 &lt;&lt; 25, 256
+x, out = cp.ones(32 * n, cp.float32), cp.zeros(1, cp.float32)        # 4.3 GB
+for s in (1, 2, 3, 4, 6, 8, 16, 32):
+    ms = best(lambda: K("stride")((n // B,), (B,), (x, out, i32(s), i32(n))))
+    sectors = n // 32 * min(32, 4 * s)
+    print(s, round(ms, 3), "ms", round(32 * sectors / ms / 1e6), "GB/s of sectors")
+del x</code></pre>
+<p>Two details of the code are worth a look. The values are all 1, so the store never happens; without the <code>if</code> the compiler would see that <code>v</code> is unused and delete the load. And <code>(size_t)i * s</code> is computed in 64 bits, because $is$ reaches $2^{30}$ here and would overflow a 32-bit integer for slightly larger arrays.</p>
+<p><strong>Prediction.</strong> The array is much larger than the caches and every sector is needed by one warp only, so all sectors come from memory. The time is $32\,S(s)$ bytes per warp divided by the bandwidth. It should grow in proportion to $s$ up to 8 and then stay flat.</p>
+<table><thead><tr><th>Stride $s$</th><th>Sectors per request</th><th>Predicted time, relative</th><th>Measured, relative</th><th>Measured, ms</th><th>Sector traffic, GB/s</th></tr></thead><tbody>
+<tr><td>1</td><td>4</td><td>1</td><td>1</td><td>0.41-0.42</td><td>321-330</td></tr>
+<tr><td>2</td><td>8</td><td>2</td><td>1.90-1.94</td><td>0.79-0.80</td><td>338</td></tr>
+<tr><td>3</td><td>12</td><td>3</td><td>2.83-2.91</td><td>1.18</td><td>340</td></tr>
+<tr><td>4</td><td>16</td><td>4</td><td>3.76-3.86</td><td>1.57</td><td>341</td></tr>
+<tr><td>6</td><td>24</td><td>6</td><td>5.63-5.79</td><td>2.36</td><td>342</td></tr>
+<tr><td>8</td><td>32</td><td>8</td><td>7.54-7.71</td><td>3.14-3.16</td><td>340-342</td></tr>
+<tr><td>16</td><td>32</td><td>8</td><td>7.51-7.72</td><td>3.14</td><td>342</td></tr>
+<tr><td>32</td><td>32</td><td>8</td><td>7.52-7.74</td><td>3.15</td><td>341</td></tr>
+</tbody></table>
+<!--fig gpu-cuda-2-stride-->
+<p><strong>The gap</strong> is small and has one cause. The last column is almost constant: the card moves about 340 GB/s of sectors whatever we ask for. At $s=1$ the kernel lasts only 0.4 ms, and starting and ending it weighs a little more, so the reference time is 3-6% too long and the ratios are too low by as much. The model of the machine is good enough here to replace the experiment.</p>
+<p>The useful bandwidth falls from 330 to 43 GB/s. That is the figure to remember: an uncoalesced load leaves you one eighth of the card's bandwidth, and no amount of arithmetic tuning brings it back.</p>
+
+<h3>Which index should the threads run along?</h3>
+<p>The formula tells you how to assign threads to elements. Let consecutive threads differ in the index that is contiguous in memory: for a row-major array the column. Compare two kernels for the same elementwise job on an $8192\times8192$ array:</p>
+<pre><code class="language-python">K = kernels(r'''
+__global__ void scale_good(const float* a, float* c, int R, int C) {
+  int col = blockIdx.x*blockDim.x + threadIdx.x, row = blockIdx.y*blockDim.y + threadIdx.y;
+  if (row &lt; R &amp;&amp; col &lt; C) c[(size_t)row*C + col] = 2.0f * a[(size_t)row*C + col];
+}
+__global__ void scale_bad(const float* a, float* c, int R, int C) {
+  int row = blockIdx.x*blockDim.x + threadIdx.x, col = blockIdx.y*blockDim.y + threadIdx.y;
+  if (row &lt; R &amp;&amp; col &lt; C) c[(size_t)row*C + col] = 2.0f * a[(size_t)row*C + col];
+}''')
+R = C = 8192
+a, c = cp.ones((R, C), cp.float32), cp.empty((R, C), cp.float32)
+for name in ("scale_good", "scale_bad"):
+    for blk in ((32, 32), (32, 8), (256, 1)):
+        ms = best(lambda: K(name)((R // blk[0], R // blk[1]), blk, (a, c, i32(R), i32(C))))
+        print(name, blk, round(ms, 2), "ms", round(8 * R * C / ms / 1e6), "GB/s")
+del a, c</code></pre>
+<p>The two kernels differ in one word: which of row and column comes from <code>threadIdx.x</code>. The set of elements that a block handles is the same for a square block. The set that a <em>warp</em> handles is not. In the good kernel a warp covers 32 neighbours in a row, 4 sectors. In the bad one it covers 32 elements of one column, 32 sectors.</p>
+<table><thead><tr><th>Block (x, y)</th><th>Good, ms</th><th>Bad, ms</th><th>Ratio</th><th>Naive prediction</th></tr></thead><tbody>
+<tr><td>(32, 32)</td><td>1.99</td><td>6.5</td><td>3.3</td><td>8</td></tr>
+<tr><td>(32, 8)</td><td>1.66-1.69</td><td>6.0</td><td>3.6</td><td>8</td></tr>
+<tr><td>(256, 1)</td><td>1.63-1.65</td><td>11.1</td><td>6.7-6.8</td><td>8</td></tr>
+</tbody></table>
+<p><strong>The gap.</strong> Why 3.3 and not 8? Because caches keep sectors for later warps. In a $32\times32$ block of the bad kernel, warp 0 takes column 0 of the tile and warp 1 takes column 1. They touch the same 32 sectors. If warp 1 arrives while they are still in the cache, it pays nothing for memory. The block $(256,1)$ is a single column; its neighbours in the row belong to <em>other blocks</em>, which may be running on another SM. There the ratio comes close to 8. So the sector count is an upper bound on the traffic, reached when no other warp uses the wasted bytes in time.</p>
+<p>Boehm meets the same effect in matrix multiplication. In his first kernel consecutive threads take consecutive rows of the result, so every load of $A$ has a stride of a whole row. Rewriting the two index lines, so that consecutive threads run along a row, raises memory throughput from 15 to 110 GB/s and speed from 309 to 1987 GFLOP/s on an RTX A6000, without any change in the arithmetic. A later module, "One kernel made fast", repeats this on our card.</p>
+
+<h3>A price panel: by date or by stock?</h3>
+<p>Now the case you meet every week. A panel has $T$ dates and $N$ series, and you want a statistic per series: a mean, a volatility, a drawdown. The panel can be stored <em>by date</em>, <code>X[t, i]</code>, so that one date is contiguous, or <em>by stock</em>, <code>X[i, t]</code>, so that one history is contiguous.</p>
+<p><strong>On a CPU</strong> the answer for a loop that takes one stock at a time is by stock: the loop runs along memory. <strong>On a GPU</strong> with one thread per stock, consecutive threads are consecutive stocks. At step $t$ the warp reads $X(t,i),X(t,i+1),\dots,X(t,i+31)$. Stored by date these are neighbours: 4 sectors. Stored by stock they are $T$ positions apart: 32 sectors. <em>The good layout for the CPU loop is the bad one for the GPU kernel.</em></p>
+<pre><code class="language-python">K = kernels(r'''
+__global__ void mean_dates(const float* X, float* out, int T, int N) {    // X[t][i]
+  int i = blockIdx.x * blockDim.x + threadIdx.x; if (i &gt;= N) return;
+  float s = 0; for (int t = 0; t &lt; T; t++) s += X[(size_t)t * N + i];
+  out[i] = s / T;
+}
+__global__ void mean_stocks(const float* X, float* out, int T, int N) {   // X[i][t]
+  int i = blockIdx.x * blockDim.x + threadIdx.x; if (i &gt;= N) return;
+  float s = 0; for (int t = 0; t &lt; T; t++) s += X[(size_t)i * T + t];
+  out[i] = s / T;
+}''')
+T, B = 2520, 128
+for N in (3000, 65536):
+    X = cp.random.default_rng(0).standard_normal((T, N), dtype=cp.float32)
+    Y = cp.ascontiguousarray(X.T); o1, o2 = cp.empty(N, cp.float32), cp.empty(N, cp.float32)
+    G = (N + B - 1) // B
+    a = best(lambda: K("mean_dates")((G,), (B,), (X, o1, i32(T), i32(N))))
+    b = best(lambda: K("mean_stocks")((G,), (B,), (Y, o2, i32(T), i32(N))))
+    print(N, "by date", round(a, 2), "by stock", round(b, 2), "ms, equal:", bool((o1 == o2).all()))
+    del X, Y</code></pre>
+<p><strong>Prediction from the sector count.</strong> By stock should be 8 times slower at both sizes. For $N=3000$: the panel has $30.2$ MB, so $30.2/334\,000=0.09$ ms by date and $0.72$ ms by stock. For $N=65{,}536$, a set of backtest variants rather than stocks, it has $661$ MB: $1.98$ ms and $15.8$ ms.</p>
+<table><thead><tr><th>$N$</th><th>By date, ms</th><th>By stock, ms</th><th>Ratio</th></tr></thead><tbody>
+<tr><td>3,000</td><td>0.10-0.12</td><td>0.19-0.22</td><td>1.8-2.0</td></tr>
+<tr><td>65,536</td><td>1.96-1.97</td><td>19.5-20.0</td><td>10.0-10.2</td></tr>
+</tbody></table>
+<p>The by-date numbers are as predicted. The by-stock numbers miss in both directions: only twice as slow for the small panel, ten times for the large one. The difference must be the cache. The sector fetched for thread $i$ at date $t$ holds dates $t$ to $t+7$ of stock $i$. The same thread needs them in its next seven steps. If the sector is still in the cache then, the rest of it was not wasted at all.</p>
+
+<h4>When does the cache save you?</h4>
+<p>Each thread of <code>mean_stocks</code> works on its own sector, in its own cache line, because the histories are far apart. The caches of this card keep track of memory in lines of 128 bytes. An SM of compute capability 8.6 has 128 KB of unified data cache (CPG §5.1.3, Table 35), all of it available as L1 when the kernel uses no shared memory (CPG §2.3.3.6).</p>
+<div class="ex"><p><strong>Prediction.</strong> $128\,\text{KB}/128\,\text{B}=1024$ lines. An SM can hold 1536 threads, which need 1536 lines. So the L1 cache can serve all threads as long as at most 1024 run on each SM, that is for $N\le28\cdot1024=28{,}672$ series. Above that lines are thrown out before they are used up, and every step starts to fetch its sector again. The ratio should climb between 1024 and 1536 threads per SM, and stay high beyond 1536, where further threads wait their turn.</p></div>
+<p>We ran both kernels for $N=28k$ with $k$ from 128 to 3072 threads per SM.</p>
+<table><thead><tr><th>Threads per SM</th><th>128</th><th>512</th><th>1024</th><th>1280</th><th>1408</th><th>1536</th><th>2048</th><th>3072</th></tr></thead><tbody>
+<tr><td>Ratio by stock / by date</td><td>1.9</td><td>2.8</td><td>3.4</td><td>4.1-4.2</td><td>5.0</td><td>7.2-7.3</td><td>9.8-9.9</td><td>9.9-10.0</td></tr>
+</tbody></table>
+<!--fig gpu-cuda-2-cliff-->
+<p><strong>Reading the result.</strong> The steep part is where the calculation put it. That agreement proves less than it seems, and a control shows it.</p>
+<p><strong>A control: make the L1 cache smaller.</strong> If the 1024 lines of L1 were the whole story, a smaller L1 would move the cliff in proportion. L1 and shared memory are one store (CPG §2.3.3.2), so a kernel that reserves shared memory leaves less L1. We gave both kernels an unused shared array of 7 KB per block of 128 threads. With the 1 KB that the system keeps per block, twelve blocks reserve 96 KB. The store can be divided on this card at 0, 8, 16, 32, 64 or 100 KB of shared memory (Table 35), so 100 KB go to shared memory and 28 KB, 224 lines, remain as L1. By the count the cliff should now stand near 224 threads per SM. (The driver chooses the division and we cannot read it back. But the ratio kept rising up to 1536 threads per SM, so more than eight blocks were resident, and that already needs the 100 KB setting.)</p>
+<table><thead><tr><th>Threads per SM</th><th>512</th><th>768</th><th>1024</th><th>1152</th><th>1280</th><th>1408</th><th>1536</th><th>2048</th></tr></thead><tbody>
+<tr><td>Ratio, full L1 (as above)</td><td>2.8</td><td>3.1</td><td>3.4</td><td>3.7-3.8</td><td>4.1-4.2</td><td>5.0</td><td>7.2-7.3</td><td>9.8-9.9</td></tr>
+<tr><td>Ratio, 7 KB of shared memory per block</td><td>3.3</td><td>3.7-3.8</td><td>4.4-4.6</td><td>5.2-5.5</td><td>7.7-7.8</td><td>15</td><td>18</td><td>17</td></tr>
+</tbody></table>
+<p>The cliff moved, but only from about 1400 to about 1200 threads per SM, not to 224. At 1024 threads per SM the small L1 can hold less than a quarter of the lines, and the ratio is 4.5 where it was 3.4. So the L1 count does not place the cliff, and its good fit above was partly luck. The lines must survive somewhere else. The candidate is the L2 cache, which all SMs share: 2.25 MB on this card (the device property <code>l2CacheSize</code>; in CuPy <code>cp.cuda.Device().attributes["L2CacheSize"]</code>), or 18,432 lines. L1 and L2 together hold 47,104 lines with the full L1, which is 1682 per SM, and 24,704 with the small one, 882 per SM. The cliff stands below the first number and above the second, so this count is not exact either. What the two experiments support is weaker: the penalty jumps when the lines in use, one per resident thread, come near the number of lines that the caches of the whole card can hold. For more one needs the cache counters of the profiler, which we did not use.</p>
+<ul>
+<li><em>Left of the cliff the ratio is 2 to 3.4, not 1.</em> If the caches keep the lines, the traffic from memory is the same as by date. But each request still touches 32 different cache lines instead of 1 (NVIDIA's <a href="https://docs.nvidia.com/nsight-compute/ComputeTriage/index.html">Compute Triage guide</a>, §3.5, gives as a rule of thumb one tag wavefront per four lines, so 8 in place of 1), and a line that has dropped from L1 to L2 has to be brought back. We have no hardware counters for this card on Windows without the profiler, so this is an interpretation.</li>
+<li><em>Right of the cliff the ratio is 10, not 8,</em> and 17 with the small L1. The time is then longer than the sector count allows for a pass without any cache. We do not know the cause and have not tested one. The sector count bounds the traffic if every sector is fetched once; a cache that throws lines out and fetches them again can do worse.</li>
+</ul>
+<p>The lesson from this lab is methodical. The simple count gave the right cause and the wrong number. A second count, lines in use against lines in the caches, says why the miss depends on the number of series and roughly where it jumps; the control shows that it is not to be trusted for the exact place. Without it one might conclude from the 3000-stock test that layout hardly matters, and be surprised by a factor of five more when the number of series grows.</p>
+
+<h4>Repairing the by-stock case</h4>
+<p>You need not change the data. There are three ways out, each with its price.</p>
+<ol>
+<li><strong>Transpose first.</strong> <code>cp.ascontiguousarray(X.T)</code> took 15.6-15.8 ms for the large panel. That is about what one bad pass costs. A transpose always has one uncoalesced side: if the reads run along rows, the writes run down columns. It pays from the second kernel on.</li>
+<li><strong>Turn the threads.</strong> Let the 32 threads of a warp read 32 consecutive <em>dates</em> of one stock and combine their partial sums at the end. This is coalesced on by-stock data. CuPy's own <code>Y.mean(axis=1)</code> needs 1.97-1.99 ms on the large panel, as fast as by date, so its reduction evidently avoids the bad pattern. Combining partial sums inside a block needs shared memory, and a later lesson writes that kernel.</li>
+<li><strong>Store by date from the start,</strong> if most of the work is cross-sectional or per-series with one thread per series. Rankings, neutralisation and per-date regressions like it as well, since one date is contiguous.</li>
+</ol>
+<p>For comparison, the CPU of the same machine, one thread, Numba with vectorisation allowed, $N=3000$: 0.8-2.0 ms along the histories (by stock) and 26-28 ms across them (by date). At this size the CPU suffers from the wrong layout more than the GPU does, and its good layout is the other one.</p>
+
+<h3>Records or separate arrays?</h3>
+<p>A second layout choice appears whenever each stock-date carries several numbers: ten factor exposures, or open, high, low, close and volume. They can be stored as <em>records</em>, <code>F[i, k]</code>, all fields of one item together, or as <em>separate arrays</em>, <code>F[k, i]</code>, all items of one field together. CUDA texts call these "array of structures" and "structure of arrays". The sector count tells you when the choice matters.</p>
+<div class="ex"><p><strong>Hand calculation.</strong> Take $n=2^{24}$ items with $K=10$ fields of 4 bytes, one thread per item, and one output number per item.</p>
+<p><em>Reading one field.</em> Separate arrays: 4 bytes read and 4 written per item, 134 MB, 0.40 ms at 334 GB/s. Records: the stride is 10, so every lane needs its own sector. That is 32 bytes read and 4 written per item, 604 MB, 1.81 ms.</p>
+<p><em>Reading all ten fields,</em> for example a weighted sum. In both layouts the kernel uses every byte: 40 read and 4 written per item, 738 MB, 2.21 ms. With records this requires that a sector fetched for one field is still in a cache when the next field is read. Neighbouring items share lines here: a record has 40 bytes, so the 256 records of a block cover 80 lines and the six blocks resident on an SM about 480. That is far from the cliff of the previous section, so it should hold.</p></div>
+<table><thead><tr><th>Kernel</th><th>Predicted, ms</th><th>Separate arrays, ms</th><th>Records, ms</th></tr></thead><tbody>
+<tr><td>One field of ten</td><td>0.40 / 1.81</td><td>0.41-0.44</td><td>1.80-1.83</td></tr>
+<tr><td>All ten fields</td><td>2.21 / 2.21</td><td>2.21-2.22</td><td>2.30-2.31</td></tr>
+</tbody></table>
+<p>The predictions hold to a few per cent, except for the shortest kernel. The rule is therefore more precise than the slogan "always use separate arrays". Records are fine if every kernel reads the whole record. As soon as one kernel reads one field, records cost it a factor of up to 8 in reading.</p>
+
+<h3>A checklist for any kernel</h3>
+<div class="ex"><p><strong>Five steps to the memory time.</strong> (1) Write the address of each load as a function of <code>threadIdx.x</code>. (2) The coefficient of <code>threadIdx.x</code> is the stride $s$ within the warp. (3) Sectors per request: $\min(32,4s)$ for 4-byte elements; 1 if the address does not depend on <code>threadIdx.x</code>. (4) Traffic is at most requests × sectors × 32 bytes. Time is at least traffic / 334 GB/s, if nothing is reused. (5) Ask who else uses the wasted bytes: the same thread in the next iterations, or a neighbouring warp. If yes, count the cache lines in use at one time: one for each resident thread that has a line of its own. On this card the penalty jumped between 1000 and 1500 such lines per SM; near that, measure.</p></div>
+<div class="ex"><p><strong>Three rolling-window loops.</strong> Panel by date, one thread per stock. <em>Mean over the last 20 days for all dates:</em> the address is $tN+i$, coefficient of $i$ is 1, coalesced. <em>Array of records</em> with open, high, low, close per stock-day, reading only the close: $4(tN+i)+3$, stride 4, 16 sectors, one byte in four used. If the kernel reads all four fields nothing is wasted. <em>Lookup by a random permutation of stocks:</em> up to 32 sectors; sort the permutation or gather once into a contiguous array.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Memory moves in sectors of 32 bytes. The cost of a load is the number of distinct sectors its warp touches.</li>
+<li>For 4-byte elements at stride $s$ it is $\min(32,4s)$. The measured times follow this to within a few per cent, with 340 GB/s of sector traffic at every stride.</li>
+<li>Give <code>threadIdx.x</code> the index that is contiguous in memory. With row-major storage that is the last one.</li>
+<li>With one thread per series the panel should be stored by date. This is the opposite of the good CPU layout.</li>
+<li>Records waste bandwidth only for kernels that read some of the fields. In our lab separate arrays were never worse.</li>
+<li>The count is an upper bound on traffic. Caches help when the wasted bytes are needed soon and few lines are in use at a time. On our panel the penalty rose from 2 to 10 as the number of series grew, with a jump between 1024 and 1536 threads per SM. The size of L1 alone does not explain where the jump is: a control with a smaller L1 moved it only a little.</li>
+</ul>

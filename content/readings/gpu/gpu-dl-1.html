@@ -1,0 +1,188 @@
+<p>This lesson follows Horace He, <a href="https://horace.io/brrr_intro.html">Making Deep Learning Go Brrrr From First Principles</a> (2022), all sections, and the PyTorch 2.11 pages <a href="https://docs.pytorch.org/docs/2.11/profiler.html">torch.profiler</a> and <a href="https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html">Performance Tuning Guide</a>. The theorem on the launch queue and all measurements are ours.</p>
+
+<h3>Three places where the time goes</h3>
+<p>A training loop is slow. Advice is easy to find: use mixed precision, pin the memory, compile the model, raise the batch size. Each item helps in some cases and does nothing in others. He's essay replaces the list by a question: what does the card spend its time on? There are three answers.</p>
+<ul>
+<li><strong>Compute.</strong> The arithmetic units work at full rate. In deep learning that means matrix products.</li>
+<li><strong>Bandwidth.</strong> Data travel between graphics memory and the arithmetic units, and the units wait. Elementwise operations, normalisations and copies live here.</li>
+<li><strong>Overhead.</strong> Neither happens. The GPU has nothing to do, because Python, the framework or the data loader has not yet sent the next kernel.</li>
+</ul>
+<p>The first two are the two sides of the roofline from an earlier module. The third is new, and in research code it is often the largest. A model with small layers and a small batch, which is the normal case for daily equity data, can leave the card idle for most of a run.</p>
+<p>Every remedy belongs to one regime. A faster type of arithmetic repairs compute. Fewer passes over memory repair bandwidth. Fewer launches, or more work per launch, repair overhead. A remedy from the wrong column costs you an afternoon.</p>
+
+<h3>What a launch costs</h3>
+<p>PyTorch runs eagerly: each operation is a Python call that finds the right kernel for the types and shapes, allocates the output, notes what the backward pass will need, and puts the kernel in a queue. He's figures from 2022 give the scale: Python manages 32 million additions per second in one line of code, PyTorch 280,000 operations on tiny tensors. That is 3.6 µs per operation at best. In a real training step, with autograd and an optimiser, our PC needs 20 to 30 µs per launch.</p>
+<div class="ex"><p><strong>By hand: when is a kernel worth its launch?</strong> An elementwise operation on $n$ float32 numbers reads and writes, 8 bytes each. At the 330 GB/s which our RTX 3060 reaches, it runs for $8n/330$ ns. To occupy the card for the 30 µs until the next kernel arrives it needs</p>
+$$n=\frac{30\cdot10^{-6}\cdot330\cdot10^9}{8}=1.24\cdot10^6$$
+<p>numbers, 412 dates of 3,000 stocks. The activations of a layer with 512 units and a batch of 1,024 are 0.52 million numbers. The kernel runs for 13 µs and the card then waits for 17.</p></div>
+<p>The launch is asynchronous. The CPU does not wait for the kernel; it prepares the next one. So the two processors work side by side, and the total time is not a sum. It is worth getting this right, because most mistakes in reading a profile come from it.</p>
+
+<h3>The queue: how CPU and GPU time combine</h3>
+<div class="thm"><p><strong>Theorem 1 (launch queue).</strong> A program launches kernels $1,\dots,n$. The launch of kernel $i$ takes the CPU $\lambda_i\ge0$, and the kernel runs for $\tau_i\ge0$ on the GPU. Assume:</p>
+<ul><li>(a) the CPU issues the launches one after another without a pause, starting at time 0, and never waits for the GPU;</li>
+<li>(b) the GPU runs one kernel at a time, in order, and starts kernel $i$ as soon as its launch is complete and kernel $i-1$ has ended.</li></ul>
+<p>Then the last kernel ends at</p>
+$$E_n=\max_{1\le j\le n}\Big(\sum_{i=1}^{j}\lambda_i+\sum_{i=j}^{n}\tau_i\Big).\tag{1}$$</div>
+<p><em>Proof.</em> Let $L_j=\lambda_1+\dots+\lambda_j$, the time at which launch $j$ is complete. By (b), $E_1=L_1+\tau_1$ and $E_n=\max(L_n,E_{n-1})+\tau_n$. For $n=1$ formula (1) is the first equation. Suppose it holds for $n-1$. Then</p>
+$$E_n=\max\Big(L_n+\tau_n,\ \max_{j\le n-1}\big(L_j+\tau_j+\dots+\tau_{n-1}\big)+\tau_n\Big)=\max_{j\le n}\big(L_j+\tau_j+\dots+\tau_n\big).\qquad\blacksquare$$
+<p>Read (1) as a path. Go along the launches up to some kernel $j$, step over to the GPU, go along the kernels to the end. The longest path is the run time. The kernel $j$ at which it steps over is the last one that found the GPU idle.</p>
+<p>Write $\Lambda=\sum\lambda_i$ and $T=\sum\tau_i$. Taking $j=n$ and $j=1$, and then bounding both sums in (1) by the full ones, gives</p>
+$$\max(\Lambda,\,T)\ \le\ E_n\ \le\ \Lambda+T.\tag{2}$$
+<p>If the program waits after every kernel, the time is $\Lambda+T$, the upper end. Whatever is saved below that is overlap.</p>
+<div class="thm"><p><strong>Corollary (a long loop).</strong> A training step has total launch time $\Lambda$ and total GPU time $T$. If the loop runs $s$ such steps without waiting, then</p>
+$$s\max(\Lambda,T)\le E\le(s+1)\max(\Lambda,T).$$
+<p>The time per step tends to $\max(\Lambda,T)$.</p></div>
+<p><em>Proof.</em> The lower bound is (2) for the whole run. For the upper bound let the maximum in (1) be attained at a kernel $j$ in step $r$. The launches up to $j$ lie in the first $r$ steps, so they take at most $r\Lambda$. The kernels from $j$ on lie in steps $r,\dots,s$ and take at most $(s-r+1)T$. The sum is at most $(r+s-r+1)\max(\Lambda,T)$. $\blacksquare$</p>
+<p>Three consequences for practice.</p>
+<ul>
+<li><strong>There is no such thing as "a bit of overhead".</strong> If $\Lambda\lt T$, the launches cost nothing at all. If $\Lambda\gt T$, a faster kernel gains nothing at all. The regime changes at $\Lambda=T$.</li>
+<li><strong>A wait hurts most near $\Lambda=T$.</strong> A <code>.item()</code> at the end of every step cuts the queue: the next step starts with an idle card. One step then costs (1) for that step alone, anywhere between $\max(\Lambda,T)$ and $\Lambda+T$. Far from the balance the difference is small; at the balance it can be a factor of 2.</li>
+<li><strong>More work per launch is free until the balance.</strong> Raise the batch while $T\lt\Lambda$ and the step takes no longer.</li>
+</ul>
+<p>Assumption (a) hides two things. The queue is finite, so a CPU that is far ahead is stopped until there is room. In a loop of equal steps that does not change the time, because the GPU is then the bottleneck. And a loop that must fetch its batch from disk pauses between launches; the pause simply adds to $\Lambda$.</p>
+<!--fig gpu-dl-1-queue-->
+
+<h3>How to tell which regime you are in</h3>
+<p>Three tests, from cheap to thorough.</p>
+<p><strong>Enlarge the data.</strong> This is He's test. Compute and bandwidth costs grow in proportion to the batch, overhead does not. If the batch doubles and the time per step rises by a tenth, you are bound by overhead. He adds a caveat himself: a larger batch can also raise the arithmetic done per byte moved, so a time that grows less than the batch is not always overhead. His example is a small network whose batch is smaller than its hidden layer. A step can also be made of several parts in different regimes, and then the growth is somewhere in between.</p>
+<p><strong>Compare wall time with GPU time.</strong> The profiler lists each kernel with its duration. Add them up and divide by the wall time. Far below 1 means overhead. Near 1 means that the card is busy, and says nothing about whether it is busy with arithmetic or with waiting for memory.</p>
+<p><strong>Compare each operation with its own bound.</strong> For a matrix product divide the FLOP by the time and compare with the matrix rate of the card. For everything else divide the bytes by the time and compare with 330 GB/s. This separates compute from bandwidth, operation by operation.</p>
+<p>One popular test is missing: the utilisation shown by <code>nvidia-smi</code>. By its own help text it is the percentage of time during which one or more kernels were executing. A kernel with a single thread counts as fully as a matrix product on all 28 SMs. A low value proves that the card is idle. A high value proves only that something was running.</p>
+
+<h3>Lab 1: repair a slow loop</h3>
+<p><em>Question.</em> A network predicts a stock's return from its last 60 daily returns. The panel has 2,520 dates and 3,000 stocks; the network has three hidden layers of 512 units. The loop below looks harmless. Which regime is it in, and what is each repair worth?</p>
+<pre><code class="language-python">import time, numpy as np, torch, torch.nn as nn, torch.nn.functional as F
+from torch.profiler import profile, ProfilerActivity as A, record_function as tag
+T, N, W = 2520, 3000, 60; sync = torch.cuda.synchronize; rng = np.random.default_rng(1)
+R = (0.02 * np.random.default_rng(0).standard_normal((T, N))).astype(np.float32)   # date x stock, on the host
+RG = torch.from_numpy(R).cuda(); back = torch.arange(W, 0, -1, device="cuda")      # the same panel on the card
+def host(B):                                                # one slice per sample, in a Python loop
+    t, i = rng.integers(W, T, B), rng.integers(0, N, B)
+    return torch.tensor(np.stack([R[a - W:a, b] for a, b in zip(t, i)])).cuda(), torch.tensor(R[t, i]).cuda()
+def card(B):                                                # two index operations on the card
+    t, i = torch.randint(W, T, (B,), device="cuda"), torch.randint(0, N, (B,), device="cuda")
+    return RG[t[:, None] - back, i[:, None]], RG[t, i]
+def loop(B, batch, item, kw, amp=False):
+    torch.manual_seed(0); hist = []; layers = []
+    for a, b in ((W, 512), (512, 512), (512, 512)): layers += [nn.Linear(a, b), nn.GELU()]
+    net = nn.Sequential(*layers, nn.Linear(512, 1)).cuda()
+    opt = torch.optim.AdamW(net.parameters(), lr=1e-4, **kw)
+    def step():
+        with tag("1 batch"): x, y = batch(B)
+        with tag("2 forward"), torch.autocast("cuda", dtype=torch.bfloat16, enabled=amp):
+            loss = F.mse_loss(net(x)[:, 0], y)
+        with tag("3 backward"): loss.backward()
+        with tag("4 optimiser"): opt.step(); opt.zero_grad()
+        with tag("5 log"): hist.append(loss.item() if item else loss.detach())
+    return step
+def wall(step, n):                                          # ms per step
+    for _ in range(20): step()
+    sync(); t0 = time.perf_counter()
+    for _ in range(n): step()
+    sync(); return (time.perf_counter() - t0) / n * 1e3
+def look(step, n=10):                                       # GPU work per step, launches per step, CPU time by phase
+    with profile(activities=[A.CPU, A.CUDA]) as p:
+        for _ in range(n): step()
+        sync()
+    ev = [e for e in p.events() if e.device_type == torch.autograd.DeviceType.CUDA
+          and not e.is_user_annotation and e.name != "Activity Buffer Request"]     # kernels, copies, fills
+    cpu = [f"{e.key} {e.cpu_time_total / n / 1e3:.2f}" for e in sorted(p.key_averages(), key=lambda e: e.key)
+           if e.key[0].isdigit() and e.cpu_time_total]
+    return sum(e.time_range.elapsed_us() for e in ev) / n / 1e3, len(ev) / n, cpu
+one, many = dict(foreach=False), dict(fused=True)
+for name, *v in (("0 slow loop", 1024, host, True, one), ("1 batch on the card", 1024, card, True, one),
+                 ("2 fused AdamW", 1024, card, True, many), ("3 no .item()", 1024, card, False, many),
+                 ("2,048 with .item()", 2048, card, True, many), ("2,048", 2048, card, False, many),
+                 ("4,096 with .item()", 4096, card, True, many), ("4,096", 4096, card, False, many),
+                 ("16,384", 16384, card, False, many), ("65,536", 65536, card, False, many),
+                 ("65,536 in BF16", 65536, card, False, many, True)):
+    s = loop(*v); w = wall(s, 200 if v[0] &lt; 60000 else 50); g, k, cpu = look(s)
+    print(f"{name:20s} step {w:6.2f} ms   GPU work {g:6.2f} ms = {g / w:4.0%}   {k:4.0f} launches   {v[0] / w / 1e3:5.2f} M samples/s")
+    if v[0] == 1024: print("    CPU, ms:", ", ".join(cpu))</code></pre>
+<p>The slow version slices the panel once per sample in Python and copies the batch to the card, updates each weight tensor with separate kernels (<code>foreach=False</code>), and reads the loss in every step. The repairs come one at a time: gather the batch on the card with two index operations; update all weights in one kernel (<code>fused=True</code>); keep the loss on the card. Then the batch grows, and finally the arithmetic changes to BF16.</p>
+<p><em>Prediction.</em> The network has 0.56 million weights, and one sample costs 3.27 million FLOP (counted below). A batch of 1,024 is 3.4 GFLOP, less than half a millisecond of matrix products. The launches number about a hundred. At 30 µs each they take 3 ms. So the slow loop should be bound by overhead by a wide margin. The repairs should help in proportion to the launches they remove, and the batch can grow several times at almost no cost.</p>
+<p><em>Result.</em> RTX 3060, PyTorch 2.11, mean over 200 steps (50 for the two largest) after 20 warm-up steps; seven runs for the step time, five of them with the GPU work, which is the sum of kernels and copies in the profiler.</p>
+<table><thead><tr><th>Version</th><th>Step, ms</th><th>GPU work, ms</th><th>Share busy</th><th>Launches</th><th>Million samples/s</th></tr></thead><tbody>
+<tr><td>Batch 1,024, slow loop</td><td>3.1 to 4.0</td><td>0.98 to 0.99</td><td>24 to 32%</td><td>106</td><td>0.25 to 0.33</td></tr>
+<tr><td>Batch built on the card</td><td>2.4 to 2.5</td><td>0.95 to 0.96</td><td>37 to 40%</td><td>110</td><td>0.40 to 0.43</td></tr>
+<tr><td>Fused AdamW</td><td>1.3 to 1.5</td><td>0.83 to 0.84</td><td>54 to 63%</td><td>48</td><td>0.66 to 0.78</td></tr>
+<tr><td>No <code>.item()</code></td><td>1.2 to 1.5</td><td>0.83</td><td>56 to 64%</td><td>47</td><td>0.70 to 0.83</td></tr>
+<tr><td>Batch 2,048, with <code>.item()</code></td><td>1.7 to 1.8</td><td>1.38 to 1.41</td><td>77 to 82%</td><td>48</td><td>1.14 to 1.20</td></tr>
+<tr><td>Batch 2,048</td><td>1.5</td><td>1.39 to 1.42</td><td>95 to 96%</td><td>47</td><td>1.35 to 1.40</td></tr>
+<tr><td>Batch 4,096, with <code>.item()</code></td><td>3.0 to 3.1</td><td>2.71 to 2.77</td><td>88 to 92%</td><td>48</td><td>1.31 to 1.37</td></tr>
+<tr><td>Batch 4,096</td><td>2.8 to 2.9</td><td>2.71 to 2.79</td><td>97 to 98%</td><td>47</td><td>1.44 to 1.47</td></tr>
+<tr><td>Batch 16,384</td><td>9.3 to 9.5</td><td>9.2 to 9.4</td><td>99%</td><td>46</td><td>1.72 to 1.76</td></tr>
+<tr><td>Batch 65,536</td><td>36.8 to 37.6</td><td>36.7 to 37.6</td><td>100%</td><td>44</td><td>1.75 to 1.78</td></tr>
+<tr><td>Batch 65,536 in BF16</td><td>14.7 to 14.8</td><td>14.6 to 14.7</td><td>99 to 100%</td><td>63</td><td>4.42 to 4.46</td></tr>
+</tbody></table>
+<p>One further run is not in the table: the slow loop took 6.7 ms and the fourth row 1.6 ms, while the last three rows stayed in their ranges. Other programs were probably using the CPU at that moment; we did not check. Overhead is work of a processor that you share with everything else on the PC, so it moves. The time of a GPU-bound step does not.</p>
+<p><em>Reading the table.</em></p>
+<ul>
+<li><strong>The slow loop kept the card idle for more than two thirds of the time.</strong> The kernels were never the problem: their total barely changes through the first four rows, from 1.0 to 0.8 ms, while the step falls from more than 3 to about 1.4.</li>
+<li><strong>Launches explain the steps.</strong> Building the batch on the card removes the Python loop, but no launches. The fused optimiser removes 62 launches and saves about 1 ms, 16 µs each. These are cheap launches, without autograd.</li>
+<li><strong>Removing <code>.item()</code> at batch 1,024 changed nothing we can see.</strong> Theorem 1 says why. The last kernel of a step ends shortly after its launch, because the card is idle most of the time anyway. There is hardly any overlap to lose. At batch 2,048, close to the balance, the same line costs 0.2 to 0.3 ms, about a seventh of the step.</li>
+<li><strong>Doubling the batch from 1,024 to 2,048 costs about 10%</strong> (1.2 to 1.5 against 1.5 ms); from 2,048 to 4,096 it costs 90%. The loop leaves the overhead regime between the two. The corollary predicts a step of $\max(\Lambda,T)$. With $\Lambda\approx1.4$ ms, read off the fourth row, and $T=1.42$ and 2.78 ms, that is 1.4 and 2.8 ms; measured 1.5 and 2.8.</li>
+</ul>
+<p>Samples per second rose from about 0.3 to 4.4 million, by a factor of 13 to 18. Be careful with such a number. At an unchanged batch the repairs gave a factor of 2.1 to 3.3. The rest came from a larger batch, and a step with 65,536 samples is not 64 times as useful as a step with 1,024. Whether a larger batch learns as much per sample is a statistical question that no profiler answers. For a sweep over seeds or feature sets there is a cleaner way to use the free capacity: train several small models side by side in one batch of matrix products (PyTorch's tutorial on <a href="https://docs.pytorch.org/tutorials/intermediate/ensembling.html">model ensembling</a> shows how).</p>
+
+<h3>Lab 2: is a busy card computing or waiting for memory?</h3>
+<p>At batch 65,536 the card is never idle. The launch overhead is irrelevant, and He's test says only "not overhead". Now the third test, with a pencil first.</p>
+<div class="ex"><p><strong>By hand: arithmetic and bytes of one step.</strong> A product of a $B\times a$ batch with an $a\times b$ weight matrix takes $2Bab$ FLOP. Per sample the forward pass needs</p>
+$$2(60\cdot512+512^2+512^2+512)=1{,}111{,}040.$$
+<p>The backward pass computes for each layer the gradient of the weights, again $2ab$ per sample, and for all but the first the gradient of the input, another $2ab$: $1{,}111{,}040+1{,}049{,}600$. Together 3.27 million FLOP per sample, 214 GFLOP per step.</p>
+<p>The activations of one hidden layer are $65{,}536\cdot512\cdot4$ bytes $=134$ MB in FP32. GELU reads and writes them: 268 MB. Its backward pass reads the input and the incoming gradient and writes one array: 403 MB. For three layers, at 330 GB/s: 2.44 and 3.66 ms. The gradient of the three bias vectors sums each array once: 1.22 ms. In BF16 every one of these is halved.</p></div>
+<pre><code class="language-python"># continues the script above
+B = 65536; GB = lambda k: B * 512 * k / 1e9                      # k bytes per hidden unit and layer
+flop = (2 * (60 * 512 + 2 * 512**2 + 512) * 2 + 2 * (2 * 512**2 + 512)) * B
+for amp, w in ((False, 4), (True, 2)):                           # w bytes per activation
+    s = loop(B, card, False, dict(fused=True), amp)
+    for _ in range(5): s()
+    with profile(activities=[A.CPU, A.CUDA]) as p:
+        for _ in range(10): s()
+        sync()
+    t = {e.key: e.self_device_time_total / 1e4 for e in p.key_averages() if e.key.startswith("aten")}
+    mm = t["aten::mm"] + t["aten::addmm"]
+    print(f"{'BF16' if amp else 'FP32'}: all {sum(t.values()):.1f} ms; matrix products {mm:.2f} ms = {flop / mm / 1e9:.1f} TFLOP/s")
+    for op, r in (("gelu", 2), ("gelu_backward", 3), ("sum", 1)):
+        print(f"   {op:14s} predicted {3 * GB(r * w) / 330 * 1e3:5.2f} ms   measured {t['aten::' + op]:5.2f} ms")</code></pre>
+<table><thead><tr><th>Operations</th><th>Predicted FP32</th><th>Measured</th><th>Predicted BF16</th><th>Measured</th></tr></thead><tbody>
+<tr><td>GELU, forward</td><td>2.44 ms</td><td>2.42</td><td>1.22 ms</td><td>1.21</td></tr>
+<tr><td>GELU, backward</td><td>3.66 ms</td><td>3.59</td><td>1.83 ms</td><td>1.80</td></tr>
+<tr><td>Bias gradients (sums)</td><td>1.22 ms</td><td>1.25 to 1.26</td><td>0.61 ms</td><td>0.64 to 0.65</td></tr>
+<tr><td>Matrix products</td><td></td><td>27.8 ms: 7.7 TFLOP/s</td><td></td><td>9.3 to 9.4 ms: 23 TFLOP/s</td></tr>
+<tr><td>All kernels</td><td></td><td>36.5 ms</td><td></td><td>14.5 to 14.6 ms</td></tr>
+</tbody></table>
+<p>Three runs, ten recorded steps each; a fourth gave 28.3 ms for the FP32 products and the same values elsewhere within 1%. The elementwise work agrees with bytes over bandwidth to within 7%. It is bound by memory, and a GELU, whatever its formula, costs what a copy costs. The matrix products run at 7.7 TFLOP/s in FP32, 60% of the card's nominal 12.7. They are bound by compute, or nearly.</p>
+<p>So BF16 repairs both regimes by different mechanisms. The matrix products got 3.0 times faster, because they moved to the tensor cores. The elementwise operations got 2.0 times faster, because they move half the bytes. The step gained a factor of 2.5, between the two. What BF16 does to the numbers is the subject of the next lesson.</p>
+<!--fig gpu-dl-1-steps-->
+<p>He quotes a count for BERT which puts this in proportion: operations other than matrix products made up 0.2% of the FLOP. They reach so low a FLOP rate, 250 to 700 times lower, that they still take a large share of the time. In our network GELU does a few dozen operations per unit against more than 2,000 for the matrix products attached to it, and takes a sixth of the step.</p>
+
+<h3>Reading a trace</h3>
+<p>The table hides the order of events. <code>p.export_chrome_trace("trace.json")</code> writes a file that you can open at <code>ui.perfetto.dev</code>. It shows two rows of blocks: CPU operations above, kernels below, with an arrow from each launch to its kernel. Three pictures are worth knowing.</p>
+<ul>
+<li><strong>Gaps between the kernels, each kernel right under its launch.</strong> Overhead. In (1) the critical path stays on the CPU to the end.</li>
+<li><strong>Kernels in a solid row, far to the right of their launches.</strong> The CPU is ahead, and the card is the limit. Optimise the longest kernels.</li>
+<li><strong>A long block <code>aten::item</code> or <code>aten::_local_scalar_dense</code> on the CPU.</strong> The CPU waits. The block is long because the kernels before it are; the <code>.item()</code> itself is cheap. Moving it to every hundredth step repairs the lost overlap, not the time it displays.</li>
+</ul>
+<p>The profiler itself has a price. It records every operation and slows the CPU side: in the third repair the CPU phases it reports add up to 1.8 to 2.0 ms, while the unprofiled step takes 1.2 to 1.5. The kernel durations are measured on the card and are not inflated in this way. So take wall time without the profiler and kernel time with it, as the lab does. For a long run record a few steps only: <code>torch.profiler.schedule(wait=…, warmup=…, active=…)</code> does that.</p>
+<p>A trap from our own work: the names given with <code>record_function</code> also appear on the GPU side of the event list, as spans over the kernels inside them. Our first version added them to the kernels and reported a card that was 72% busy when it was 30%. A check that needs no profiler, the doubling test, contradicted it.</p>
+
+<h3>From diagnosis to remedy</h3>
+<table><thead><tr><th>Regime</th><th>Sign</th><th>What helps</th><th>What does not</th></tr></thead><tbody>
+<tr><td>Overhead</td><td>Card busy far below 100%; doubling the batch is nearly free</td><td>Data on the card, fused optimiser, no waits, larger batch or several models at once, <code>torch.compile</code></td><td>BF16, a faster card, better kernels</td></tr>
+<tr><td>Bandwidth</td><td>Card busy; time goes to elementwise operations, normalisations, copies at about 330 GB/s</td><td>Fusing operations, 16-bit types, fewer intermediate arrays</td><td>More FLOP/s, fewer FLOP</td></tr>
+<tr><td>Compute</td><td>Card busy; time goes to matrix products near the matrix rate</td><td>16-bit types on tensor cores, fewer FLOP, a larger card</td><td>Fusion, faster data loading</td></tr>
+</tbody></table>
+<p>A step can be in all three at once in different places. Work from the top: until the card is busy, nothing below the first row matters. Then rank the kernels by total time and ask for each whether it is near its own bound. An operation at its bound can only be done less often, or in fewer bytes.</p>
+<p>One remedy deserves a warning. The usual advice for data loading is worker processes, pinned memory and <code>non_blocking=True</code>. It is right when samples come from disk or need work on the CPU. A panel of daily returns for 3,000 stocks and ten years takes 30 MB in float32. Even a hundred features take 3 GB. Put the panel on the card once and index it there; then there is no loader to tune.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>The time of a step is spent in compute, bandwidth or overhead. Find the regime first; each remedy works in one of them only.</li>
+<li>With asynchronous launches the total is a longest path, $E_n=\max_j(\sum_{i\le j}\lambda_i+\sum_{i\ge j}\tau_i)$. A long loop without waits takes $\max(\Lambda,T)$ per step.</li>
+<li>A launch in a training step costs 20 to 30 µs on our PC. An elementwise kernel must touch more than a million numbers to outlast the next launch.</li>
+<li>Our slow loop had the card busy for 24 to 32% of the time. Repairs on the CPU side made it 2.1 to 3.3 times faster without touching a kernel.</li>
+<li>Removing <code>.item()</code> had no visible effect far from the balance and saved about a seventh of the step close to it.</li>
+<li>On a busy card compare each operation with its own bound: elementwise operations agreed with bytes over 330 GB/s within 7%, matrix products ran at 60% of the nominal FP32 rate.</li>
+<li>Wall time without the profiler, kernel time with it, and the doubling test as a check on both. The utilisation in <code>nvidia-smi</code> cannot show that a card is used well.</li>
+</ul>

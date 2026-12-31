@@ -1,0 +1,192 @@
+<p>This lesson covers §5.6 "Floating-Point Computation" of NVIDIA's <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/mathematical-functions.html"><em>CUDA Programming Guide</em></a> (CPG, version 13.5): formats, associativity, fused multiply-add, host against device, and the accuracy of library functions. The throughput of double precision comes from the table in <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html">§5.1.3</a>. The error analysis follows N. J. Higham, <a href="https://www.maths.manchester.ac.uk/~higham/narep/narep198.pdf">"The Accuracy of Floating Point Summation"</a> (1993), §1 to §3. The bound for the error of a sum was proved in an earlier module, <a href="#/m/gpu-patterns/learn/0">Parallel patterns</a>. Here we ask what it means for a mean return, and what double precision costs.</p>
+<p><strong>The machine.</strong> All measurements in this module are our own, on one PC: an RTX 3060 with 12 GB (compute capability 8.6), an Intel i5-14500 (14 cores, 20 threads, DDR4 memory), Windows 11, CuPy 14.3, NumPy 2.2 with OpenBLAS, Numba 0.68. To run the labs: <code>pip install "cupy-cuda12x[ctk]" numba</code>.</p>
+
+<h3>What a float can hold (CPG §5.6.1)</h3>
+<p>A binary floating-point number is $\pm m\cdot2^e$ with a significand $m$ of fixed length. FP32 keeps 24 significant bits, FP64 keeps 53. Between two powers of two the numbers are equally spaced, and the spacing doubles at each power. Rounding to the nearest number therefore costs a <em>relative</em> error of at most</p>
+$$u=2^{-24}\approx6.0\cdot10^{-8}\ \text{(FP32)},\qquad u=2^{-53}\approx1.1\cdot10^{-16}\ \text{(FP64)}.$$
+<p>This $u$ is the unit roundoff. We leave out overflow and very small numbers (subnormals, §5.6.1.2), which play no role for returns.</p>
+<table><thead><tr><th>Quantity</th><th>Spacing of FP32 there</th><th>Consequence</th></tr></thead><tbody>
+<tr><td>A daily return, 0.0123</td><td>$9\cdot10^{-10}$</td><td>far finer than any price tick</td></tr>
+<tr><td>A price, 345.67</td><td>$3\cdot10^{-5}$</td><td>fine for a signal</td></tr>
+<tr><td>A portfolio value, $10^9$</td><td>64</td><td>useless for accounting</td></tr>
+<tr><td>A date as an integer, 20261231</td><td>2</td><td>becomes 20261232</td></tr>
+</tbody></table>
+<p>The last row is not a joke. Integers are exact in FP32 only up to $2^{24}=16{,}777{,}216$, so every odd date of our century moves by one day if it is stored as <code>yyyymmdd</code> in a float32 column. A panel that is converted as a whole, dates and identifiers included, breaks in this way, and a join afterwards silently drops about half of the rows.</p>
+<p>So the question is not whether FP32 is "accurate enough" in general. Returns fit easily. Sums, identifiers and money need thought.</p>
+
+<h3>What FP64 costs</h3>
+<p>The table in §5.1.3 gives the ratio of FP32 to FP64 throughput as 64:1 for compute capability 8.6. (It is 2:1 for the data-centre generations 8.0 and 9.0. The number is a decision of the product line, not a law.) The 3,584 lanes of our card then do $3{,}584/64=56$ FP64 operations per clock. With a multiply-add counted as two operations:</p>
+$$F_{64}=\frac{12.74}{64}\text{ TFLOP/s}=199\text{ GFLOP/s},\qquad\text{or}\quad99.5\cdot10^9\text{ operations per second}.$$
+<p>Memory does not know what a number means. It moves bytes, and FP64 has twice as many. From the roofline of an earlier module, $t\ge\max(W/F,\,Q/B)$, two cases follow. If memory is the limit, FP64 takes <strong>2</strong> times as long. If arithmetic is the limit, it takes <strong>64</strong> times as long. The border lies at $199/360=0.55$ operations per byte, which is about 4 per 8-byte number. In FP32 it was 142 per number.</p>
+
+<h4>Lab 1: from 2 to 64</h4>
+<p><em>Question.</em> A kernel reads a number, does $K$ dependent multiply-adds and writes a number. How does the price of FP64 grow with $K$?</p>
+<pre><code class="language-python">import time, numpy as np, cupy as cp
+i32, f32 = np.int32, np.float32
+sync = cp.cuda.Device().synchronize
+def kernels(src, *opt):                        # compile CUDA C++, return a lookup by name
+    return cp.RawModule(code='extern "C" {\n' + src + '\n}', options=opt).get_function
+def best(f, reps=15):                          # best time in ms, warmed up and synchronised
+    f(); t = 9e9
+    for _ in range(reps):
+        sync(); t0 = time.perf_counter(); f(); sync(); t = min(t, time.perf_counter() - t0)
+    return t * 1e3
+
+CHAIN = r'''
+__global__ void chain(const real* x, real* y, int n) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x; if (i &gt;= n) return;
+  real a = x[i];
+  #pragma unroll
+  for (int k = 0; k &lt; K; k++) a = a * a + C;   // one multiply-add
+  y[i] = a;
+}'''
+n = 1 &lt;&lt; 25; grid = ((n + 255) // 256,)
+def chain(real, K, C):
+    dt = cp.float32 if real == "float" else cp.float64
+    x, y = cp.full(n, 0.1, dt), cp.empty(n, dt)
+    f = kernels(CHAIN, f"-Dreal={real}", f"-DK={K}", f"-DC={C}")("chain")
+    return best(lambda: f(grid, (256,), (x, y, i32(n))), 8)
+for K in (1, 4, 16, 64, 256):
+    a, b = chain("float", K, "0.25f"), chain("double", K, "0.25")
+    print(f"K={K:3d}  FP32 {a:6.2f} ms   FP64 {b:6.2f} ms   ratio {b / a:5.1f}")
+print("FP32 data, constant 0.1f: %.2f ms, constant 0.1: %.2f ms" % (chain("float", 16, "0.1f"), chain("float", 16, "0.1")))</code></pre>
+<p><em>Prediction</em> for $n=2^{25}$, with the 334 GB/s that this card reaches in practice. FP32: $8n/B=0.80$ ms until the arithmetic takes over at about $K=140$; for $K=256$, $2Kn/F=1.35$ ms. FP64: the larger of $16n/B=1.61$ ms and $Kn/99.5\cdot10^9$, which is 5.4, 21.6 and 86 ms for $K=16,64,256$.</p>
+<table><thead><tr><th>$K$</th><th>FP32, predicted</th><th>FP32, measured</th><th>FP64, predicted</th><th>FP64, measured</th><th>Ratio, measured</th></tr></thead><tbody>
+<tr><td>1</td><td>0.80 ms</td><td>0.82</td><td>1.61</td><td>1.62</td><td>2.0</td></tr>
+<tr><td>4</td><td>0.80</td><td>0.82</td><td>1.61</td><td>1.62-1.63</td><td>2.0</td></tr>
+<tr><td>16</td><td>0.80</td><td>0.82-0.83</td><td>5.4</td><td>6.0-6.4</td><td>7.2-7.9</td></tr>
+<tr><td>64</td><td>0.80</td><td>0.83-0.84</td><td>21.6</td><td>23.8-24.0</td><td>28-29</td></tr>
+<tr><td>256</td><td>1.35</td><td>1.54-1.65</td><td>86</td><td>95-96</td><td>58-62</td></tr>
+</tbody></table>
+<!--fig gpu-quant-1-ratio-->
+<p><em>The gap.</em> The two regimes are where they should be. FP64 arithmetic reached $90\cdot10^9$ multiply-adds per second, 91% of the nominal rate, and the three long rows miss by about this factor. We have not found out where the 9% go.</p>
+<p>So "FP64 is 64 times slower" and "FP64 is only twice as slow" are both true, for different kernels. Adding two columns costs a factor of 2. A polynomial, a matrix product or an exponential costs more: on arrays of the same size <code>exp</code> took 0.82 ms in FP32 and 5.6 to 6.1 in FP64, <code>log</code> 0.82 and 10.9.</p>
+
+<h4>The forgotten f</h4>
+<p>The last line of the lab is about a trap in C. The constant <code>0.1</code> is a double. In <code>a * a + 0.1</code> the product is computed in FP32, converted to FP64, added in FP64, and converted back. The data are FP32, the output is FP32, and the numbers look right. With <code>0.1f</code> the kernel took 0.83 ms, with <code>0.1</code> it took <strong>22 to 23 ms</strong>, 27 times as long.</p>
+<p>We first tried this with the constant 0.25 and predicted a disaster. Nothing happened: 0.82 ms with and without the <code>f</code>. The compiler's output (PTX) shows why. The number 0.25 is exact in FP32, and for such a constant the detour through FP64 gives the same rounded result as an FP32 addition, so the compiler removed it. The number 0.1 is not exact in either format, the two constants differ, and the compiler must obey. So the trap depends on the <em>value</em> of the constant. When you review a generated kernel, search for decimal points without an <code>f</code>.</p>
+
+<h4>By hand: the FP64 matrix product, and a clear win for the CPU</h4>
+<div class="ex"><p>Multiply two $4{,}096\times4{,}096$ matrices: $W=2\cdot4{,}096^3=137$ GFLOP. In FP32 the GPU has a bound of $137/12{,}740=10.8$ ms. In FP64 it needs at least $137/199=0.69$ s.</p>
+<p>Now the CPU. In FP32 this one reaches about 800 GFLOP/s with OpenBLAS (measured below). FP64 numbers are twice as wide, a vector register holds half as many, and so one expects 400 GFLOP/s: 0.34 s. <strong>The CPU should win by a factor of 2</strong>, before anything crosses the bus.</p></div>
+<table><thead><tr><th>$N$</th><th>CPU FP32</th><th>GPU FP32</th><th>CPU FP64</th><th>GPU FP64</th><th>Winner in FP64</th></tr></thead><tbody>
+<tr><td>1,024</td><td>3.1-3.2 ms</td><td>0.31-0.36 ms</td><td>5.5-5.6 ms (390 GFLOP/s)</td><td>12.8-13.8 ms</td><td>CPU, 2.3-2.5 times</td></tr>
+<tr><td>2,048</td><td>18.7-21.9</td><td>2.1-2.2</td><td>50-62 (280-345)</td><td>97-98</td><td>CPU, 1.6-2.0 times</td></tr>
+<tr><td>4,096</td><td>165-173</td><td>16.7-17.0</td><td>539-576 (240-255)</td><td>748-754</td><td>CPU, 1.3-1.4 times</td></tr>
+</tbody></table>
+<p>(<code>np.matmul</code> against <code>cp.matmul</code> with both matrices already on the card; transfers would add 3 to 55 ms.) In FP32 the GPU is ten times faster. In FP64 it loses at every size we tried. The direction was predicted, but the CPU fell short of 400 GFLOP/s for the larger matrices, and we did not test why. The practical rule stands: a covariance matrix or a least-squares problem that really needs FP64 belongs on the CPU of this PC. NVIDIA's cuBLAS can also <em>emulate</em> FP64 products with low-precision units; the module <a href="#/m/gpu-matmul">One kernel made fast</a> points to it, and we have not measured it.</p>
+
+<h3>The condition of a sum (Higham §2)</h3>
+<p>Does a mean return need FP64? First a question that has nothing to do with algorithms. Suppose every number is slightly wrong, for instance because it was rounded when it was stored. How wrong is the sum?</p>
+<div class="thm"><p><strong>Theorem (condition number of summation).</strong> Let $S=\sum_{i=1}^nx_i\ne0$. Replace each $x_i$ by $x_i+\Delta_i$ with $|\Delta_i|\le\varepsilon|x_i|$. Then the largest possible relative change of the sum is exactly</p>
+$$\max_\Delta\frac{|\sum\Delta_i|}{|S|}=\varepsilon\,\kappa,\qquad\kappa=\frac{\sum_i|x_i|}{|\sum_ix_i|}\ge1.\tag{1}$$</div>
+<p><em>Proof.</em> By the triangle inequality $|\sum\Delta_i|\le\sum|\Delta_i|\le\varepsilon\sum|x_i|$. The choice $\Delta_i=\varepsilon|x_i|$ is allowed and gives equality. Divide by $|S|$. The triangle inequality also gives $\kappa\ge1$, with equality exactly when all nonzero terms have the same sign. $\blacksquare$</p>
+<p>Nobody can repair this afterwards. If the data were rounded to FP32, the sum may be off by a relative $u\kappa$, even if it is added up without any further error. The <em>algorithm</em> adds its own share. The earlier module proved that a sum in which no addend passes through more than $h$ additions has an error of at most $\gamma_h\sum|x_i|$, with $\gamma_h=hu/(1-hu)$. Divide by $|S|$:</p>
+$$\frac{|\widehat S-S|}{|S|}\le\gamma_h\,\kappa,\qquad h=n-1\text{ in order},\quad h=\lceil\log_2n\rceil\text{ for a tree}.\tag{2}$$
+<p>The problem supplies $\kappa$, the algorithm supplies $h$, the format supplies $u$. Keep the three apart.</p>
+<div class="ex"><p><strong>By hand: $\kappa$ of a mean return.</strong> For volumes $\kappa=1$. For returns, positive and negative terms cancel. With mean $\mu$ and standard deviation $\sigma\gg|\mu|$, roughly normal, the average of $|r|$ is $\sigma\sqrt{2/\pi}\approx0.8\,\sigma$, so for a long sample</p>
+$$\kappa\approx0.8\,\frac{\sigma}{|\mu|}.$$
+<p>A stock with $\mu=0.05\%$ and $\sigma=2\%$ per day has $\kappa\approx32$. A long-short strategy with an annual Sharpe ratio of 1 has $\sigma/\mu=\sqrt{252}=15.9$ and $\kappa\approx12.7$. For a strategy without any mean $\kappa$ grows without limit. The formula says that the sum of a useless strategy is the hardest to compute, in relative terms.</p></div>
+
+<h3>Rounding against sampling noise</h3>
+<p>A large $\kappa$ sounds alarming. But a mean return is not known to seven digits anyway. It is an estimate from a noisy sample. The right comparison is between the rounding error and the <em>standard error</em>.</p>
+<div class="thm"><p><strong>Theorem (rounding error in units of the standard error).</strong> Let $\bar r=\frac1n\sum r_i$, let $s^2=\frac1n\sum(r_i-\bar r)^2\gt0$, and take $\mathrm{SE}=s/\sqrt n$. If the sum is computed with at most $h$ additions per addend and $hu\lt1$, and the division by $n$ is exact, then the computed mean $\widehat r$ satisfies</p>
+$$\frac{|\widehat r-\bar r|}{\mathrm{SE}}\le\gamma_h\sqrt n\,\sqrt{1+\bar r^2/s^2}.\tag{3}$$</div>
+<p><em>Proof.</em> By the bound for the sum, $|\widehat r-\bar r|\le\gamma_h\cdot\frac1n\sum|r_i|$. The mean of $|r_i|$ is at most the root of the mean of $r_i^2$ (Cauchy-Schwarz), and $\frac1n\sum r_i^2=s^2+\bar r^2$. So $|\widehat r-\bar r|\le\gamma_h\,s\sqrt{1+\bar r^2/s^2}$. Divide by $s/\sqrt n$. $\blacksquare$</p>
+<p>No normal distribution is needed, and the rounding part is a worst case. (The division adds one more relative error of $u$, which we ignore.) The $\sigma/|\mu|$ from $\kappa$ has disappeared: for a small mean the rounding error is large in relative terms, but so is the noise, by the same factor. What remains is $\gamma_h\sqrt n$, and that depends only on the length of the sample, the format and the algorithm.</p>
+<div class="ex"><p><strong>By hand.</strong> For FP32 and returns with $\bar r^2\ll s^2$:</p>
+<ul>
+<li><strong>In order</strong>, $h\approx n$: the bound is about $u\,n^{3/2}$. It reaches 1 at $n=u^{-2/3}=2^{16}=65{,}536$. For ten years of daily data, $n=2{,}520$, it is 0.8% of a standard error. For a sample of a few million it guarantees nothing.</li>
+<li><strong>By a tree</strong>, $h=26$ for $n=2^{26}$: $26\,u\sqrt n=1.5\cdot10^{-6}\cdot8{,}192=1.3\%$ of a standard error, for 67 million returns.</li></ul></div>
+<!--fig gpu-quant-1-noise-->
+<p>So an FP32 mean of returns is safe if the sum is a tree, for any sample you will meet in equity research. FP64 changes digits that carry no information. There is one exception, and it matters for tests: if two programs should give the <em>same</em> number, sampling noise is no excuse. Then you compare rounding with rounding, and use (2).</p>
+
+<h3>Lab 2: four ways to add 67 million returns</h3>
+<p><em>Question.</em> We keep the data in FP32 and change only the accumulator. What do accuracy and FP64 cost?</p>
+<p>The third kernel uses a trick from Higham's §3. After $s=\mathrm{fl}(h+v)$ one can compute the rounding error of this very addition with a few more FP32 operations, and the result is <em>exact</em>. Higham gives a version with two further operations, which needs $|h|\ge|v|$ (formula 3.9), and cites proofs by Dekker, Knuth and Linnainmaa. The version below has five and needs no comparison. We checked it with rational arithmetic on 100,000 pairs whose sizes differed by up to twelve orders of magnitude: exact every time. The errors are collected in a second number, <code>l</code>.</p>
+<pre><code class="language-python">SUMS = r'''
+#define LOOP int t = blockIdx.x * blockDim.x + threadIdx.x, P = gridDim.x * blockDim.x; for (int i = t; i &lt; n; i += P)
+__global__ void s32(const float* x, float* o, int n)  { float s = 0;  LOOP s += x[i]; o[t] = s; }
+__global__ void s64(const float* x, double* o, int n) { double s = 0; LOOP s += x[i]; o[t] = s; }   // converts, then adds
+__global__ void two(const float* x, float2* o, int n) {          // FP32 only: h + l is the sum
+  float h = 0, l = 0;
+  LOOP { float v = x[i], s = h + v, b = s - h; l += (h - (s - b)) + (v - b); h = s; }
+  o[t] = make_float2(h, l);
+}'''
+n = 1 &lt;&lt; 26; G, B = 448, 256                     # 114,688 threads, 585 or 586 values each
+x = np.random.default_rng(1).standard_normal(n, dtype=f32) * f32(0.02) + f32(0.0005)
+X = cp.asarray(x); S = x.sum(dtype=np.float64); A = np.abs(x).sum(dtype=np.float64)
+print("kappa %.1f" % (A / abs(S)))
+KS = kernels(SUMS)
+def show(name, t, s): print(f"{name:26s} {t:6.2f} ms   relative error {abs(s - S) / abs(S):.0e}")
+for name, shape, dt in (("s32", (G * B,), cp.float32), ("s64", (G * B,), cp.float64), ("two", (G * B, 2), cp.float32)):
+    o = cp.empty(shape, dt); t = best(lambda: KS(name)((G,), (B,), (X, o, i32(n))))
+    show("GPU " + name, t, float(o.sum() if name == "s32" else o.sum(dtype=cp.float64)))
+show("cp.sum", best(lambda: X.sum()), float(X.sum()))
+show("cp.sum, dtype=float64", best(lambda: X.sum(dtype=cp.float64)), float(X.sum(dtype=cp.float64)))
+
+import numba as nb
+@nb.njit
+def in_order(x):
+    s = f32(0)
+    for i in range(x.size): s = f32(s + x[i])
+    return s
+@nb.njit(parallel=True, fastmath=True)
+def cpu64(x):
+    s = 0.0
+    for i in nb.prange(x.size): s += np.float64(x[i])
+    return s
+show("CPU, FP32 loop in order", best(lambda: in_order(x), 5), in_order(x))
+show("CPU, FP64, all threads", best(lambda: cpu64(x), 5), cpu64(x))</code></pre>
+<p><em>Prediction.</em> All kernels read 268 MB: 0.80 ms. For <code>s64</code> compare with the arithmetic. One FP64 addition per element is $2^{26}/99.5\cdot10^9=0.67$ ms, less than 0.80, so FP64 accumulation should be <strong>free</strong>. The trick needs seven FP32 operations per element, which take under 0.1 ms: also free.</p>
+<table><thead><tr><th>Method, $n=2^{26}$, $\kappa=31.8$</th><th>Predicted</th><th>Measured</th><th>Relative error</th></tr></thead><tbody>
+<tr><td>GPU, FP32 per thread</td><td>0.80 ms</td><td>0.81-0.82</td><td>$3\cdot10^{-8}$</td></tr>
+<tr><td>GPU, FP64 accumulator</td><td>0.80</td><td><strong>1.44-1.46</strong></td><td>below $10^{-12}$</td></tr>
+<tr><td>GPU, two FP32 numbers</td><td>0.80</td><td>0.80</td><td>below $10^{-12}$</td></tr>
+<tr><td><code>cp.sum</code></td><td>0.80</td><td>0.80</td><td>$3\cdot10^{-8}$</td></tr>
+<tr><td><code>cp.sum(dtype=float64)</code></td><td></td><td>2.7-2.9</td><td>below $10^{-12}$</td></tr>
+<tr><td>CPU, FP32 loop, one thread</td><td></td><td>27-30</td><td>$7\cdot10^{-5}$</td></tr>
+<tr><td>CPU, FP64, 20 threads</td><td></td><td>12-13</td><td>below $10^{-12}$</td></tr>
+</tbody></table>
+<p>(The kernel times stop when every thread has its partial sum; the final sum over 114,688 of them is done by CuPy and adds about 0.02 ms.)</p>
+<p><em>The gap.</em> The prediction for the FP64 accumulator failed by 80%. We had counted the addition and forgotten the conversion from float to double. If the conversion runs on the same slow units, there are two slots per element: $2\cdot2^{26}/99.5\cdot10^9=1.35$ ms, or 1.49 at the measured rate of $90\cdot10^9$. That fits. It is only a guess until tested, so we compared two kernels that each do one FP64 addition or multiply-add per element, one with one conversion and one with two: 1.54 against 2.28 ms. An extra conversion costs 0.75 ms, the same as an extra FP64 operation ($2^{26}/90\cdot10^9=0.75$). The guess survived.</p>
+<p>The rounding errors in the table confirm (3) from the other side. Even the worst method, the loop in order, is off by a relative $7\cdot10^{-5}$. The standard error of this mean is $\sigma/(|\mu|\sqrt n)=0.5\%$ of it. The noise is 70 times larger than the worst rounding error and 150,000 times larger than that of <code>cp.sum</code>.</p>
+<p>And look at the third row. Two FP32 numbers give the accuracy of FP64 at the price of FP32, since arithmetic is free below the ridge. On the CPU the FP64 accumulator is itself free, because there memory is the limit and conversions are fast. The trick is for a card like ours.</p>
+<p>One warning. Options that allow the compiler to reorder additions destroy the trick, since in exact algebra <code>l</code> is always zero. Numba's <code>fastmath=True</code> is such an option. We did not test CUDA's <code>--use_fast_math</code>.</p>
+
+<h3>Where FP32 is really not enough</h3>
+<ul>
+<li><strong>One accumulator for everything.</strong> An FP32 loop over $2^{26}$ volumes returned half of the true sum, as an earlier lesson showed. Use a tree or a better accumulator.</li>
+<li><strong>Differences of large, nearly equal numbers.</strong> Prefix sums over ten years, or a variance computed from prices. <a href="#/m/gpu-patterns/learn/2">Rolling windows and stencils</a> has the measurements. Subtract a constant first.</li>
+<li><strong>Small returns inside <code>log(1 + r)</code>.</strong> The sum $1+r$ keeps $r$ only to an absolute $6\cdot10^{-8}$. For $r=10^{-4}$ that is a relative error of up to 0.06%; we measured 0.02%. <code>log1pf(r)</code> has a maximal error of 1 unit in the last place, according to CPG Table 54.</li>
+<li><strong>Linear systems.</strong> Errors in the matrix are multiplied by <em>its</em> condition number. A covariance matrix with condition number $10^6$ leaves about one digit in FP32. A problem of this module works this out.</li>
+<li><strong>Money, identifiers, dates.</strong> Integers belong in integer columns.</li>
+</ul>
+
+<h3>The same bits on two machines (CPG §5.6.1.5, §5.6.1.8)</h3>
+<p>A test that demands <code>gpu == cpu</code> will fail, and the guide gives the reasons. Four of them matter.</p>
+<ul>
+<li><strong>Order.</strong> Addition is commutative but not associative after rounding. The guide's §5.6.1.4 shows three FP32 numbers whose sum depends on the brackets.</li>
+<li><strong>Fused multiply-add.</strong> <code>a * b + c</code> may be computed with one rounding or with two. CUDA fuses by default (<code>-fmad=true</code>). In a later lesson the same simulation runs in two versions, once with the random numbers computed inside the kernel and once with the same numbers read from memory. Only 49% of the results agree to the bit, because in the first version the compiler can fuse the last multiplication of the normal transform with the subtraction that follows. The largest difference is $4\cdot10^{-5}$ on values near 28. With <code>-fmad=false</code> all results agree, and this kernel is no slower (26.0 ms in both cases).</li>
+<li><strong>Library functions.</strong> <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> and the square root are correctly rounded by default. <code>expf</code> has a maximal error of 2 units in the last place, <code>powf</code> 4, <code>logf</code> 1. The guide calls these observed maxima, found by extensive but not exhaustive tests, and not guaranteed. The CPU's library has other errors.</li>
+<li><strong>The FP64 detour</strong> of the forgotten <code>f</code>, which changes results as well as time.</li>
+</ul>
+<p>So compare with a tolerance that you can defend. From (2), two computations of the same sum differ by at most $(\gamma_{h_1}+\gamma_{h_2})\sum|x_i|$. Scale the tolerance with $\sum|x_i|$, not with the result: a tolerance relative to the result fails exactly when a strategy earns nothing.</p>
+
+<h3>What it means in practice</h3>
+<ul>
+<li><strong>Store and move in FP32.</strong> Below the ridge the time is bytes, and FP32 has half of them.</li>
+<li><strong>Accumulate carefully.</strong> A tree in FP32 is enough for statistics. If you want more digits, two FP32 numbers cost nothing on this card; an FP64 accumulator costs 1.8 times.</li>
+<li><strong>Keep compute-bound FP64 on the CPU.</strong> Here the CPU won every FP64 matrix product.</li>
+<li><strong>Ask what the digits are for.</strong> For an estimate, compare the rounding error with the standard error. For a reconciliation, compare it with a bound.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>On compute capability 8.6 FP64 has 1/64 of the FP32 throughput. The cost is a factor of 2 where memory is the limit and up to 64 where arithmetic is. The border is 0.55 operations per byte.</li>
+<li>A constant without <code>f</code> can turn an FP32 kernel into an FP64 one: 27 times slower, depending on the value of the constant.</li>
+<li>The relative error of a sum is at most $\gamma_h\kappa$, with $\kappa=\sum|x_i|/|\sum x_i|$. For mean returns $\kappa\approx0.8\,\sigma/|\mu|$.</li>
+<li>In units of the standard error the bound is $\gamma_h\sqrt n$, whatever the mean. FP32 with a tree is enough for mean returns; an FP32 loop in order has no guarantee beyond 65,536 values.</li>
+<li>Conversions between float and double cost as much as FP64 operations on this card.</li>
+<li>CPU and GPU results differ through order, fusing and library functions. Use a tolerance proportional to $\sum|x_i|$.</li>
+</ul>

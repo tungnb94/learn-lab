@@ -1,0 +1,162 @@
+<p>This lesson covers shared memory, synchronisation and atomics in the NVIDIA <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html"><em>CUDA Programming Guide</em></a> (CPG, version 13.5): §2.3.2.1 "Thread Block Synchronization", §2.3.3.2 "Shared Memory", §2.3.4.2 "Shared Memory Access Patterns" and §2.3.5 "Atomics", with the exact rules from §5.4.4.1 "Thread Block Synchronization Functions", §5.4.5.1 "Legacy Atomic Functions" and §5.8 "CUDA C++ Memory Model". Optional and paid: chapters 5 and 9 of <em>Programming Massively Parallel Processors</em> (not used).</p>
+<p><strong>The machine</strong> is the RTX 3060 of the earlier lessons, with the helpers <code>kernels</code>, <code>best</code>, <code>i32</code> and <code>f32</code> defined there. So far every output element had one owner, and threads never met. Now they meet.</p>
+
+<h3>Memory that a block shares (§2.3.3.2)</h3>
+<p>A variable declared <code>__shared__</code> inside a kernel exists once per <em>block</em>. All threads of the block read and write the same copy. Other blocks have their own. It lives on the SM, in the same physical store as the L1 cache, and lasts as long as the block.</p>
+<table><thead><tr><th>Space (CPG Table 1)</th><th>Who sees it</th><th>Where it is</th><th>Size on this card</th></tr></thead><tbody>
+<tr><td>Register</td><td>one thread</td><td>on the SM</td><td>65,536 registers of 4 bytes per SM</td></tr>
+<tr><td>Local (overflow of registers)</td><td>one thread</td><td>device memory</td><td>up to 512 KB per thread</td></tr>
+<tr><td>Shared</td><td>one block</td><td>on the SM</td><td>up to 100 KB per SM; per block 48 KB as a fixed array, 99 KB with an explicit opt-in</td></tr>
+<tr><td>Global</td><td>all threads</td><td>device memory</td><td>12 GB</td></tr>
+</tbody></table>
+<p>(Sizes: CPG §5.1.3, Table 34 with note 4, compute capability 8.6. A fixed array of 60 KB gave us a compile error that named the limit <code>0xc000</code>, which is 48 KB.)</p>
+<p>Shared memory has three uses. Threads hand each other results. A block loads a piece of data once and uses it many times. And a block collects a small result, such as a histogram, close by before it writes to global memory. This lesson does the first and the third. The second makes matrix multiplication fast, in the module "One kernel made fast".</p>
+<div class="ex"><p><strong>It is not free.</strong> The 100 KB are divided among the blocks on the SM. The system adds 1 KB to every block (CuPy shows it as the device attribute <code>ReservedSharedMemoryPerBlock</code>, 1024 bytes on this card; the CPG tables do not mention it). So a block that asks for $S$ KB limits the SM to $\lfloor100/(S+1)\rfloor$ blocks. We added an array of $S$ KB to <code>axpy</code> with $B=64$, which otherwise has 16 blocks resident per SM. For $S=16$ KB: 5 blocks, 320 threads. (We counted the resident blocks: 5, where $100/16$ would allow 6, and 6 at 15 KB.) The first lesson's rule (12 bytes per thread, 0.7 µs per block) predicts $28\cdot320\cdot12/0.7\,\mu\text{s}=154$ GB/s; measured 197-206. For $S=48$ KB: 2 blocks, 128 threads, predicted 61, measured 86-91. Without the array: 330. The predictions get worse as the machine empties, because the waiting time per block then falls.</p></div>
+
+<h3>The barrier (§2.3.2.1, §5.4.4.1)</h3>
+<p>Threads of a block run at the same time but not in step. If thread 5 wants a value that thread 250 puts into shared memory, thread 250 must have done so <em>before</em>. The statement <code>__syncthreads();</code> arranges this. No thread of the block passes it until all have reached it, and everything written before it is visible to all threads of the block after it.</p>
+<p><strong>Lab.</strong> Each block of 256 threads reverses its piece of an array through shared memory. We run it with and without the barrier.</p>
+<pre><code class="language-python">K = kernels(r'''
+__global__ void reverse(const int* x, int* y, int sync) {
+  __shared__ int s[256];
+  int t = threadIdx.x, base = blockIdx.x * blockDim.x;
+  s[t] = x[base + t];                       // everyone puts one value down
+  if (sync) __syncthreads();                // same decision for all threads: allowed
+  y[base + t] = s[blockDim.x - 1 - t];      // and picks up someone else's
+}''')
+n = 1 &lt;&lt; 20
+x, y = cp.arange(n, dtype=cp.int32), cp.empty(n, cp.int32)
+want = x.reshape(-1, 256)[:, ::-1]
+for sync in (1, 0):
+    K("reverse")((n // 256,), (256,), (x, y, i32(sync)))
+    print("barrier", sync, "wrong elements:", int((y.reshape(-1, 256) != want).sum()))</code></pre>
+<p><strong>Prediction.</strong> With the barrier, none. Without it, warp 0 reads what warp 7 writes. The eight warps start one after another, so the early ones should often read too soon. A share of up to one half is plausible, since of two partners the later one always finds its value. <strong>Measured:</strong> 0 with the barrier, and 424,591 to 478,856 of 1,048,576 without, that is 40 to 46%, a different number each time.</p>
+<p>Two rules go with it.</p>
+<ul>
+<li><strong>All threads or none.</strong> A barrier inside an <code>if</code> is allowed only if the condition has the same value for all threads of the block. Otherwise the kernel may hang or misbehave (CPG §5.4.4.1).</li>
+<li><strong>Only this block.</strong> There is no such statement for the grid. Blocks may run one after another, so a block that waited for another one could wait forever. To make all of step 1 finish before step 2, launch two kernels.</li>
+</ul>
+<p>Where are barriers needed? Between a write to shared memory by one thread and a read or write of the same place by another. Thread by thread, a kernel is a sequence of phases separated by barriers. It is correct if <em>within one phase</em> no place that one thread writes is touched by another, except through atomics. That is the test to apply when reading code.</p>
+
+<h3>The race: a wrong histogram</h3>
+<p>Count how many of $n$ observations fall into each of $k$ bins. The obvious kernel is</p>
+<pre><code>h[bin[i]] = h[bin[i]] + 1;       // wrong</code></pre>
+<p>Now the owner rule is broken: many threads want the same <code>h[k]</code>. The statement is three steps: read, add, write. If two threads both read 7, both write 8, and one count is lost. This is a <em>data race</em>. In the CUDA C++ memory model a program with a data race has undefined behaviour (CPG §5.8.4), so no result at all is guaranteed.</p>
+<!--fig gpu-cuda-4-lost-->
+<p>How much is lost? Within a single warp we can say something. Suppose the 32 lanes read together and write together. Then for each distinct bin among the 32 only one increment survives.</p>
+<div class="thm"><p><strong>Result (survivors in one warp).</strong> Let 32 lanes draw bins independently, bin $j$ with probability $\pi_j$. The expected number of distinct bins is $\sum_j\big[1-(1-\pi_j)^{32}\big]$. For $k$ equally likely bins it is $k\big[1-(1-1/k)^{32}\big]$.</p></div>
+<p><em>Proof.</em> The number of distinct bins is the sum over $j$ of the indicator that at least one lane drew $j$. That event has probability $1-(1-\pi_j)^{32}$, as in the previous lesson. Expectations add, whether or not the indicators are independent. $\blacksquare$</p>
+<p>For $k=256$ this is $30.1$ of $32$, a share of $94\%$. For $k=16$ it is $13.97$, or $44\%$. For a single bin it is 1 of 32, or $3\%$. If the lanes load together, these shares are the most one can hope for on average, since other warps can only destroy more.</p>
+<pre><code class="language-python">K = kernels(r'''
+__global__ void hist_wrong(const unsigned char* bin, unsigned* h, int n) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x; if (i &lt; n) h[bin[i]] = h[bin[i]] + 1;
+}
+__global__ void hist_atomic(const unsigned char* bin, unsigned* h, int n) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x; if (i &lt; n) atomicAdd(&amp;h[bin[i]], 1u);
+}''')
+n, B = 1 &lt;&lt; 24, 256
+data = np.random.default_rng(3).integers(0, 256, n).astype(np.uint8)
+X, h = cp.asarray(data), cp.zeros(256, cp.uint32)
+def go(name, grid, *more):
+    h.fill(0); K(name)((grid,), (B,), (X, h, i32(n), *more))
+go("hist_wrong", n // B); print("counted", round(float(h.sum()) / n, 4), "of all observations")
+print("atomic", round(best(lambda: go("hist_atomic", n // B)), 2), "ms, right:",
+      bool((h.get() == np.bincount(data, minlength=256)).all()))</code></pre>
+<table><thead><tr><th>Data, $n=2^{24}$</th><th>Best case, one warp alone</th><th>Share counted, measured</th></tr></thead><tbody>
+<tr><td>256 bins, uniform</td><td>94%</td><td>1.1-1.2%</td></tr>
+<tr><td>16 bins, uniform</td><td>44%</td><td>0.15-0.17%</td></tr>
+<tr><td>64 bins, normal returns</td><td>62%</td><td>0.21-0.22%</td></tr>
+<tr><td>All in one bin</td><td>3%</td><td>0.013-0.014%</td></tr>
+</tbody></table>
+<p><strong>The gap</strong> is a factor of eighty for 256 bins, and it is the lesson. Losses inside a warp are minor. The main loss is between warps. Between the read and the write of one thread lies a trip to memory, and during that trip thousands of other threads read the same old value. If $M$ increments overlap in this way, spread over $k$ bins, about $k$ of them survive, one per bin. The measured shares give $M\approx k/\text{share}$: about 22,000 for 256 bins and 10,000 for 16. This has the order of magnitude of the $43{,}008$ threads that the card can hold.</p>
+<p>Note how such a bug looks. The kernel compiles, runs without a message and is fast. For four observations in four different bins it is right. The total <code>h.sum()</code> is the test that exposes it.</p>
+
+<h3>Repair 1: atomics (§2.3.5, §5.4.5.1)</h3>
+<p><code>atomicAdd(&amp;h[k], 1u)</code> performs read, add and write as one indivisible step. All other atomic operations on that place happen before or after it. It returns the old value, which made the tickets of the first lesson work. The plain form is atomic for all threads on the device; <code>atomicAdd_block</code> only among the threads of a block. NVIDIA now recommends the newer <code>cuda::atomic_ref</code>, which states this scope explicitly; we use the older function because it is short and still what most code contains.</p>
+<p>An atomic guarantees that no count is lost. It guarantees no order between threads, and it is no barrier: seeing the new value of <code>h[k]</code> tells you nothing about other data the thread wrote. For integer addition the order does not matter, since addition is associative and commutative. So the histogram is exact.</p>
+<p>It is also slow. With 256 uniform bins it took 4.6-4.9 ms, or 3.4-3.7 billion updates per second. With all data in one bin it took 10.0 ms in two of three runs and 17.0 ms in the third. Updates of the same place must follow one another. This kernel computes the address in each lane from the data. When the program names one fixed address, integer atomics ran far faster on this card (about 0.3 ms for the same count of tickets, measured in the module on <a href="#/m/gpu-patterns/learn/1">parallel patterns</a>), so do not carry the 10 ms over to a shared counter.</p>
+
+<h3>Repair 2: a private histogram per block</h3>
+<p>The two levels of the machine suggest the better way. Each block counts its share of the data in shared memory, where atomics are fast and only 256 threads compete. At the end it adds its 256 sums to the global histogram.</p>
+<pre><code class="language-python">K = kernels(r'''
+__global__ void hist_shared(const unsigned char* bin, unsigned* h, int n, int per) {
+  __shared__ unsigned s[256];
+  for (int k = threadIdx.x; k &lt; 256; k += blockDim.x) s[k] = 0;
+  __syncthreads();                                             // 1: all bins are zero
+  int lo = blockIdx.x * per, hi = lo + per &lt; n ? lo + per : n;
+  for (int i = lo + threadIdx.x; i &lt; hi; i += blockDim.x) atomicAdd(&amp;s[bin[i]], 1u);
+  __syncthreads();                                             // 2: this block has counted
+  for (int k = threadIdx.x; k &lt; 256; k += blockDim.x) if (s[k]) atomicAdd(&amp;h[k], s[k]);
+}''')
+per = 4096                                                     # observations per block
+print("shared", round(best(lambda: go("hist_shared", (n + per - 1) // per, i32(per))), 3), "ms, right:",
+      bool((h.get() == np.bincount(data, minlength=256)).all()))</code></pre>
+<!--fig gpu-cuda-4-twolevel-->
+<p>The loop <code>for (i = lo + threadIdx.x; i &lt; hi; i += blockDim.x)</code> deserves a look. Thread $t$ takes elements $lo+t$, $lo+t+256$, $lo+t+512$ and so on. By division with remainder each element of the block's piece has one thread, and at each step a warp reads 32 neighbours, so the loads are coalesced. This is the standard way to give a block more elements than threads.</p>
+<div class="thm"><p><strong>Result (the two-level histogram is exact).</strong> If $h$ is zero at the launch, then after the kernel $h[k]$ is the number of $i\lt n$ with <code>bin[i]</code> $=k$, in whatever order threads and blocks run.</p></div>
+<p><em>Proof.</em> The pieces $[lo,hi)$ of the blocks cut $\{0,\dots,n-1\}$ into disjoint parts, since <code>per</code> $\cdot$ (number of blocks) $\ge n$; within a piece each $i$ belongs to exactly one thread. <em>Phase 1.</em> Each $s[k]$ is written once, to 0. The barrier makes this visible before phase 2. <em>Phase 2.</em> Shared memory changes only through atomic additions of 1. None is lost, so at the second barrier $s[k]$ is the number $c_b(k)$ of elements of block $b$'s piece in bin $k$, whatever the order. <em>Phase 3.</em> Nobody writes $s$. Each $k$ has one thread in the block, which adds $c_b(k)$ once to $h[k]$, atomically at device scope, so additions by different blocks are not lost either. At the end $h[k]=\sum_bc_b(k)$, which counts every $i$ with bin $k$ once. $\blacksquare$</p>
+<p>The proof uses every synchronisation in the kernel. Remove the first barrier, and a thread may count into a bin that another thread then sets to zero. Remove the second, and partial counts go to $h$. Replace the last atomic by <code>+=</code>, and blocks overwrite one another.</p>
+<p>Testing would not have told you all this. In a similar kernel (one histogram per date of a 2520 × 3000 panel) we removed the first barrier and got the correct counts in three runs out of three. The race is there, and it did not show. The version with <code>s[b] += 1</code> in place of the shared atomic was wrong on every date and kept 61% of the counts.</p>
+<div class="ex"><p><strong>Prediction.</strong> With <code>per</code> $=4096$, 16 bytes are read per thread. There are 4096 blocks, each with at most 256 global atomics: $2^{20}$ in place of $2^{24}$. At the 3.6 billion per second measured above this is about 0.3 ms, against 4.6-4.9. Reading 16 MB takes 0.05 ms. With <code>per</code> $=65{,}536$ only $2^{16}$ global atomics remain, 0.02 ms, and the shared atomics and the read decide.</p></div>
+<table><thead><tr><th>Data</th><th>Global atomics, ms</th><th>Shared, <code>per</code> 4096, ms</th><th>Shared, <code>per</code> 65,536, ms</th><th><code>np.bincount</code>, ms</th></tr></thead><tbody>
+<tr><td>256 bins, uniform</td><td>4.6-4.9</td><td>0.14-0.16</td><td>0.18</td><td>41-55</td></tr>
+<tr><td>16 bins, uniform</td><td>3.6-3.9</td><td>0.15-0.19</td><td>0.18-0.19</td><td>47-61</td></tr>
+<tr><td>64 bins, normal</td><td>5.2 (10.1 in one run)</td><td>0.15 (0.24)</td><td>0.18 (0.28)</td><td>43-60</td></tr>
+<tr><td>All in one bin</td><td>10.0 (17.0)</td><td>0.15 (0.22)</td><td>0.18 (0.26)</td><td>59-66</td></tr>
+</tbody></table>
+<p><strong>The gap.</strong> The shared version (<code>per</code> 4096) is 20 to 80 times faster than global atomics, and faster than we predicted: 0.15 ms where the estimate for the merging alone was 0.3. Its global atomics evidently run faster than those of the simple kernel. That is plausible, because in the merge the 32 lanes of a warp address 32 <em>different</em>, neighbouring counters, while in the simple kernel they collide at random. Making the pieces larger, which should help, did not. So merging is not the bottleneck, and beyond that we have no evidence of what is. In one of the three runs all GPU times in the last two rows were higher by about half or more; we give them in brackets and have not found the cause. (<code>cp.bincount</code>, which does more general work, needed 0.8-2.5 ms.)</p>
+<p><strong>When it stops working.</strong> The private histogram must fit into shared memory: 48 KB hold 12,288 counters, and at that size only two blocks fit on an SM. For many more bins, sort and count runs, or use global atomics, where a large number of bins at least keeps collisions rare.</p>
+
+<h4>Better still: give each histogram one owner</h4>
+<p>If you want one histogram <em>per date</em> of a panel stored by date, launch one block per date. It counts in shared memory and writes its row of the result with a plain store. No other block writes there. The global atomics disappear, because the problem has been cut so that the owner rule holds again. For 2520 dates × 3000 stocks and 256 bins this took 0.11-0.12 ms on our card, against 71-83 ms for a vectorised NumPy version. A project of this module builds it.</p>
+
+<h3>Combining partial sums: the by-stock panel repaired</h3>
+<p>The second lesson left a debt: a mean per series for a panel stored by stock, without 32 sectors per load. Give each series a block. The threads walk through <em>time</em> side by side, which is coalesced, and leave 128 partial sums in shared memory. After the barrier one thread adds them.</p>
+<pre><code class="language-python">K = kernels(r'''
+__global__ void mean_block(const float* X, float* out, int T) {   // X[i][t], block = series
+  __shared__ float part[256];
+  int i = blockIdx.x; float v = 0;
+  for (int t = threadIdx.x; t &lt; T; t += blockDim.x) v += X[(size_t)i * T + t];
+  part[threadIdx.x] = v;
+  __syncthreads();
+  if (threadIdx.x == 0) {
+    float s = 0; for (int j = 0; j &lt; blockDim.x; j++) s += part[j];
+    out[i] = s / T;
+  }
+}''')
+N, T = 65536, 2520
+Y, out = cp.random.default_rng(0).standard_normal((N, T), dtype=cp.float32), cp.empty(N, cp.float32)
+print(round(best(lambda: K("mean_block")((N,), (128,), (Y, out, i32(T)))), 2), "ms")
+del Y</code></pre>
+<p><strong>Prediction:</strong> the memory time of a coalesced pass, 661 MB at 334 GB/s, 1.98 ms, if the extra work stays small. <strong>Measured:</strong> 2.01-2.03 ms with 128 threads per block, 2.33 with 64 and 3.89 with 32, against 19.5-20.0 ms for one thread per series on the same layout. With 32 threads each block is one warp, and only 16 blocks fit on an SM; the first lesson explains the rest. The serial addition of 128 numbers by one thread looks clumsy and costs next to nothing here. A later module, "Parallel patterns", does it as a tree.</p>
+
+<h3>Banks: shared memory has a stride too (§2.3.4.2)</h3>
+<p>Shared memory consists of 32 banks. Consecutive 4-byte words lie in consecutive banks, and each bank delivers one word per cycle. If several lanes of a warp want <em>different</em> words from the same bank, they queue. This is a bank conflict. (Several lanes reading the <em>same</em> word is no conflict.)</p>
+<div class="thm"><p><strong>Result (conflicts at a fixed stride).</strong> If lane $j$ reads word $w_0+js$, with $s\ge1$, the 32 lanes use $32/g$ banks with $g$ lanes in each, where $g=\gcd(s,32)$. The load needs $g$ rounds.</p></div>
+<p><em>Proof.</em> Lanes $j$ and $j'$ share a bank if and only if $32$ divides $(j-j')s$. Dividing by $g$, this means that $32/g$ divides $(j-j')\,s/g$, and since $32/g$ and $s/g$ have no common factor, that $32/g$ divides $j-j'$. Among $0,\dots,31$ each residue modulo $32/g$ occurs $g$ times. So each used bank gets $g$ lanes, and their words are different since $s\ge1$. A bank serves one word per round. $\blacksquare$</p>
+<p>So odd strides are free, and powers of two are bad. A column of a $32\times32$ array of floats has stride 32: all lanes hit one bank. This is why code often declares <code>s[32][33]</code>: the padding makes the stride 33.</p>
+<p><strong>Lab.</strong> A kernel in which each warp does 4096 loads from shared memory at stride $s$:</p>
+<table><thead><tr><th>Stride</th><th>1</th><th>2</th><th>3</th><th>4</th><th>8</th><th>16</th><th>32</th><th>33</th></tr></thead><tbody>
+<tr><td>Rounds $g$</td><td>1</td><td>2</td><td>1</td><td>4</td><td>8</td><td>16</td><td>32</td><td>1</td></tr>
+<tr><td>Time relative to stride 1</td><td>1</td><td>1.00</td><td>1.00</td><td>1.98-1.99</td><td>3.9-4.0</td><td>7.9</td><td>14.6-15.9</td><td>1.0</td></tr>
+</tbody></table>
+<p><strong>The gap.</strong> From stride 4 on the time doubles with $g$, as it should, but everything is half as large as predicted, and stride 2 costs nothing. The absolute times show why. At stride 1 an SM did 524,288 warp loads in 0.60 ms (three runs of four; 0.70 ms in the other); at about 1.9 GHz, the clock that <code>nvidia-smi</code> showed after the run, this is 2.2 cycles per load, and at stride 32 it is 32 to 34. So a load with $g$ rounds takes about $g$ cycles, as the rule says, except that the loop never gets below two cycles. A two-way conflict hides under that floor. We cannot tell from this lab whether the floor belongs to shared memory (even a perfect load occupies the unit for two cycles) or to the rest of the loop (the addition and the index arithmetic of 48 warps). Either way the cost here was proportional to $\max(2,g)$. CPG shows the two-way conflict at stride 2 without a number for its cost; the Best Practices Guide (§10.2.3.1) says that bandwidth falls by the number of separate requests, which would be a factor of 2. In this kernel we measured none. Do not pad an array to remove a two-way conflict before you have measured it.</p>
+
+<h3>Same program, different sums</h3>
+<p>Integer counts do not depend on order. Floating-point sums do, because $(a+b)+c$ and $a+(b+c)$ are rounded differently. If threads add floats to one place atomically, no addend is lost, but the order is whatever the hardware does. We added the same $2^{20}$ returns with <code>atomicAdd</code> on a float, six times in a row:</p>
+<pre><code>5.488626  5.488601  5.488738  5.488809  5.488678  5.488678      (exact: 5.488639)</code></pre>
+<p>The differences are of relative size $10^{-5}$. No value is wrong in the sense of a race, but two runs of the same backtest will not agree bit for bit, and a parameter search that picks the maximum may pick a different winner among near ties. If you need identical results, use a fixed pattern of additions, like <code>mean_block</code>, or integers (prices in ticks, counts), or a sort before summing. A later module treats the size of such errors.</p>
+
+<h3>Reading an AI-written kernel for races</h3>
+<div class="ex"><p><strong>Four questions.</strong> (1) <em>List the writes.</em> For each, is the index different for every thread of the grid? Then it has one owner and is safe. (2) If not, is it an atomic, and is its scope wide enough: device scope for global memory that several blocks touch? (3) <em>List the reads of shared memory.</em> Who wrote the value, and is there a <code>__syncthreads()</code> in between that all threads reach? (4) <em>Does any thread rely on another block?</em> Then the kernel must be split in two. And for the test: use many more elements than threads, few bins, compare totals with the CPU, and run it several times. A race that depends on timing can pass a small test.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Shared memory belongs to a block and lives on the SM: at most 100 KB per SM on this card. Large arrays reduce the number of resident blocks.</li>
+<li><code>__syncthreads()</code> makes all threads of the block meet and makes earlier writes visible. Without it our reversal was wrong in 40-46% of the elements. There is no such barrier across blocks.</li>
+<li><code>h[k] = h[k] + 1</code> from many threads is a race. On 256 bins it kept 1% of the counts.</li>
+<li>Atomics lose nothing, promise no order, and are slow when everyone wants the same place. Counting per block in shared memory and merging once was 20 to 80 times faster, and it is provably exact.</li>
+<li>Best is to cut the problem so that each output has one owner.</li>
+<li>In shared memory a stride $s$ needs $\gcd(s,32)$ rounds. Measured here: free up to 2, then proportional.</li>
+<li>Atomic float sums are not reproducible from run to run.</li>
+</ul>

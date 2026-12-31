@@ -1,0 +1,201 @@
+<p>This lesson covers kernels 1-3 of Simon Boehm's worklog, <a href="https://siboehm.com/articles/22/CUDA-MMM">"How to Optimize a CUDA Matmul Kernel for cuBLAS-like Performance"</a> (2022): the naive kernel, coalescing and shared-memory tiles. The cost of loads that hit in a cache comes from §3.5 "Memory Access Patterns and Transaction Efficiency" of NVIDIA's <a href="https://docs.nvidia.com/nsight-compute/ComputeTriage/index.html">Compute Triage guide</a>. The lower bound follows Hong and Kung (1981), with the proof idea of Irony, Toledo and Tiskin (2004) and the sharp constant of <a href="https://arxiv.org/abs/1702.02017">Smith et al. (2019)</a>. All kernels here are our own.</p>
+<p><strong>The machine.</strong> One RTX 3060 12 GB: compute capability 8.6, 28 streaming multiprocessors (SMs), Windows 11, CuPy 14.3. We use two measured roofs. Memory: 334 GB/s, from the earlier modules. Arithmetic: 13.0-13.4 TFLOP/s in a kernel that only multiplies and adds registers. (The data sheet gives 12.7 at the nominal boost clock of 1.78 GHz; in our labs <code>nvidia-smi</code> mostly showed 1.90-1.94 GHz.) Every time is the best of a few repeats after a warm-up call, with synchronisation, and every lab ran on at least two occasions.</p>
+
+<h3>The problem and its two limits</h3>
+<p>We want $C=AB$ for $N\times N$ matrices of 4-byte floats, stored by rows:</p>
+$$c_{ij}=\sum_{k=0}^{N-1}a_{ik}\,b_{kj}.\tag{1}$$
+<p>You use this product more often than its name suggests. The covariance matrix of a centred panel is $X^\top X/(T-1)$. Factor exposures times factor returns is a product. So is the P&amp;L of a thousand strategies on every date, if the weights of each are a row. In deep learning it is nearly all of the arithmetic. It is also the best study object for a GPU, because the arithmetic is fixed. Only the movement of data can be improved, and a naive kernel is a hundred times slower than the card allows.</p>
+<p>Each of the $N^2$ outputs takes $N$ multiply-adds. That is $N^3$ multiply-adds, counted as $2N^3$ floating-point operations.</p>
+<div class="ex"><p><strong>Hand calculation, $N=4096$.</strong> Arithmetic: $2\cdot4096^3=1.374\cdot10^{11}$ FLOP. At $13.4$ TFLOP/s this takes $10.3$ ms. Data: $A$ and $B$ must be read and $C$ written at least once, $3\cdot4096^2\cdot4=201$ MB, or $0.6$ ms at $334$ GB/s. So the arithmetic dominates by a factor of 17, <em>if</em> each element is fetched only a few times. A good kernel is limited by arithmetic. Any other limit is a fault of the kernel.</p></div>
+<p>For scale: NumPy on the CPU of the same machine (an Intel i5-14500, all cores, OpenBLAS) needs 168 ms, which is 0.82 TFLOP/s. Keep this number in mind.</p>
+
+<h3>Kernel 1: one thread per output</h3>
+<p>The obvious kernel gives each element of $C$ to one thread, and that thread computes the sum (1). One owner per output, so there is no race. We launch blocks of $32\times32$ threads. Which index should <code>threadIdx.x</code> run along? We compile both versions from one source.</p>
+<pre><code class="language-python">import time, numpy as np, cupy as cp
+i32 = np.int32
+
+def kernels(src, **d):                     # as before, plus #define constants
+    head = ''.join(f'#define {k} {v}\n' for k, v in d.items())
+    return cp.RawModule(code=head + 'extern "C" {\n' + src + '\n}').get_function
+
+def best(f, n=3):                          # best time in ms, warmed up, synchronised
+    sync = cp.cuda.Device().synchronize
+    f(); sync(); t = []
+    for _ in range(n):
+        a = time.perf_counter(); f(); sync(); t.append(time.perf_counter() - a)
+    return 1e3 * min(t)
+
+NAIVE = r'''
+__global__ void naive(const float* A, const float* B, float* C, int N) {
+  int u = blockIdx.x * blockDim.x + threadIdx.x, v = blockIdx.y * blockDim.y + threadIdx.y;
+  int r = ALONG_ROWS ? u : v, c = ALONG_ROWS ? v : u;      // which index does a warp run along?
+  if (r &gt;= N || c &gt;= N) return;
+  float s = 0;
+  for (int k = 0; k &lt; N; k++) s += A[r*N + k] * B[k*N + c];
+  C[r*N + c] = s;
+}'''
+N = 4096; G = (N + 31) // 32
+rng = cp.random.default_rng(0)
+A, B = rng.standard_normal((N, N), dtype=cp.float32), rng.standard_normal((N, N), dtype=cp.float32)
+C = cp.empty((N, N), cp.float32); ref = A @ B
+
+for along in (1, 0):
+    f = kernels(NAIVE, ALONG_ROWS=along)("naive")
+    ms = best(lambda: f((G, G), (32, 32), (A, B, C, i32(N))), 1)
+    print(along, round(ms), "ms", round(2 * N**3 / ms / 1e9, 2), "TFLOP/s", float(abs(C - ref).max()))</code></pre>
+<p>With <code>ALONG_ROWS=1</code> the 32 lanes of a warp own 32 different rows $r$ and one column $c$. At step $k$ they read $a_{r,k}$ for 32 values of $r$: a piece of a <em>column</em> of $A$, 32 sectors. And they all read the same number $b_{kc}$. With <code>ALONG_ROWS=0</code> they own one row and 32 neighbouring columns. They all read the same $a_{rk}$ and 32 neighbours of a row of $B$, 4 sectors.</p>
+<table><thead><tr><th>Kernel, $N=4096$</th><th>Time, ms</th><th>TFLOP/s</th></tr></thead><tbody>
+<tr><td>Warp along rows (kernel 1)</td><td>1327-1350</td><td>0.10</td></tr>
+<tr><td>Warp along columns (kernel 2)</td><td>172-178</td><td>0.77-0.80</td></tr>
+<tr><td>NumPy on the CPU</td><td>168</td><td>0.82</td></tr>
+<tr><td>cuBLAS through <code>cp.matmul</code></td><td>17-18.5</td><td>7.5-8.0</td></tr>
+</tbody></table>
+<p>Swapping two indices gains a factor of almost 8. (Boehm's kernels 1 and 2 on an RTX A6000, with three times as many SMs: 309 and 1987 GFLOP/s, a factor of 6.4.) But kernel 2 has only drawn level with the CPU. The card is still at 6% of its arithmetic.</p>
+
+<h3>What limits these kernels?</h3>
+<p>Try the account that worked in the earlier module: count the sectors, divide by the bandwidth. Without any cache, one step of one warp moves $32+1=33$ sectors in kernel 1 and $1+4=5$ in kernel 2. There are $N^3/32$ such steps.</p>
+<div class="ex"><p><strong>First prediction, memory only.</strong> Kernel 1: $\frac{4096^3}{32}\cdot33\cdot32$ B $=2.27$ TB, or $6.8$ s at 334 GB/s. Kernel 2: $0.34$ TB, or $1.03$ s.</p></div>
+<p>Both predictions are five to six times too slow. The caches must be doing something, and they have an easy job here. A thread reads $a_{r,k},a_{r,k+1},\dots$ along a row, so a sector serves eight steps. And all the threads of a block that share a row or a column want the same numbers. So let us go to the other extreme and assume that <em>every</em> load finds its data in the L1 cache. Is a load then free? No. The load unit of an SM accepts only so many requests per second, and we can measure how many.</p>
+
+<h4>Lab 1: the price of a load that hits</h4>
+<p>In this kernel each thread adds up numbers from a small array that fits in L1. The macro <code>ADDR</code> decides what a warp asks for: <code>l</code> is the lane, <code>q+u</code> a counter from 0 to 38.</p>
+<pre><code class="language-python">HIT = r'''
+__global__ void hit(const float* x, float* out, int steps) {
+  int l = threadIdx.x % 32, q = threadIdx.x / 32;  float a[8] = {};
+  for (int k = 0; k &lt; steps; k++) {
+    #pragma unroll
+    for (int u = 0; u &lt; 8; u++) a[u] += x[ADDR];
+    q = (q + 8) &amp; 31;
+  }
+  float s = 0; for (int u = 0; u &lt; 8; u++) s += a[u];
+  if (s == 12345.0f) out[0] = s;             // keeps the compiler from deleting the loads
+}'''
+x, out, steps, GRID = cp.ones(1 &lt;&lt; 18, cp.float32), cp.zeros(1, cp.float32), 1000, 28 * 24
+for name, addr in (("same word", "(q+u)*8"), ("32 neighbours", "(q+u)*32 + l"),
+                   ("column, rows of 4096", "l*4096 + q+u"), ("column, rows of 4112", "l*4112 + q+u"),
+                   ("column, rows of 4104", "l*4104 + q+u")):
+    f = kernels(HIT, ADDR=f"({addr})")("hit")
+    ms = best(lambda: f((GRID,), (256,), (x, out, i32(steps))), 5)
+    warp_loads = GRID * 8 * steps * 8 / 28                    # per SM
+    print(f"{name:22s} {ms * 1.92e6 / warp_loads:.1f} cycles per warp load")</code></pre>
+<p>We convert time to cycles at 1.92 GHz, the clock during these runs. The result is a price list.</p>
+<table><thead><tr><th>What the 32 lanes read</th><th>Cache lines</th><th>Cycles per warp load</th></tr></thead><tbody>
+<tr><td>The same word</td><td>1</td><td>2.0-2.2</td></tr>
+<tr><td>32 neighbours</td><td>1</td><td>2.0</td></tr>
+<tr><td>A column, row length 4096</td><td>32</td><td>32-33</td></tr>
+<tr><td>A column, row length 4112</td><td>32</td><td>17</td></tr>
+<tr><td>A column, row length 4104</td><td>32</td><td>9-10</td></tr>
+</tbody></table>
+<p>The last three rows are a surprise. All of them read 32 different lines, and all hit. Yet they differ by a factor of more than 3, depending on the length of a row. One statement of the Compute Triage guide and one inference of ours explain it. The statement (§3.5): the cache serves a warp's load in passes, about one for every four lines touched, so 32 lines need about 8 passes. The inference: the guide says that L1 and shared memory use the same physical store on the SM, and that shared memory has 32 banks, each of which delivers one word per cycle. It does not say that loads through L1 queue at these banks. Our timings behave as if they did. If the row length is a multiple of 32 floats, all lanes want the same position within their lines, hence the same bank, and queue for 32 cycles. In general the lanes read at a stride of $L$ words and need $\gcd(L,32)$ rounds, by the result on banks in the lesson on shared memory. The two mechanisms together give</p>
+$$\text{cycles per warp load}\approx\max\Big(2,\ \frac{\text{lines}}4,\ \gcd(\text{stride},32)\Big).\tag{2}$$
+<p>We tested sixteen row lengths. For $\gcd=32$ and $16$ the measurement was within 7% of (2). For $\gcd\le8$, where (2) says 8 cycles, it was 9 to 13. So (2) is a fit to one card of compute capability 8.6, not a specification: measure the price list again on any other card.</p>
+<p>The floor of 2 is not new. The earlier module "How a GPU gets its speed" met it in <a href="#/m/gpu-machine/learn/3">its lesson on the roofline</a>: an SM of this card accepts half a warp load per clock, whatever the number of resident warps, from L1 and from shared memory alike. The guide's one word per bank and cycle is a limit on bytes (128 per cycle), and 4-byte loads never reach it, because the limit on load instructions comes first. The next lesson uses both limits.</p>
+
+<h4>Second prediction: count loads</h4>
+<p>There are $N^3/32$ steps, spread over 28 SMs. If a step costs $\kappa$ cycles of the load unit, the time is</p>
+$$t=\frac{N^3}{32\cdot28}\cdot\frac{\kappa}{1.92\cdot10^9\,\text{s}^{-1}}=\kappa\cdot40\,\text{ms}\qquad(N=4096).\tag{3}$$
+<p>The same scale serves for arithmetic. An SM of this card has 128 FP32 units, so it finishes four warp multiply-adds per cycle, $\kappa=\frac14$, which gives the 10 ms from above. This is the ruler of the whole module: <strong>40 ms per cycle, and 10 ms is the goal.</strong></p>
+<div class="ex"><p><strong>Kernel 1:</strong> a column of $A$ with rows of 4096, 32 cycles, plus the same word of $B$, 2 cycles: $\kappa=34$, $t=1.36$ s. Measured 1.33-1.35. <strong>Kernel 2:</strong> the same word of $A$ and 32 neighbours of $B$: $\kappa=2+2=4$, $t=160$ ms. Measured 172-178 (a little more than counted).</p></div>
+<p>Both are within 12%. So neither kernel is limited by memory bandwidth on this card. Both are limited by the number of load instructions and by what each of them asks for.</p>
+<p>The bank formula makes a stranger prediction, which we can test. Multiplying a slightly <em>larger</em> matrix by the bad kernel should be much faster, if the row length loses its factor of 32.</p>
+<table><thead><tr><th>$N$</th><th>$\gcd(N,32)$</th><th>$\kappa$ from (2)</th><th>$\kappa$ measured, kernel 1</th><th>TFLOP/s</th><th>$\kappa$ measured, kernel 2</th></tr></thead><tbody>
+<tr><td>4096</td><td>32</td><td>34</td><td>33.3</td><td>0.10</td><td>4.3</td></tr>
+<tr><td>4097</td><td>1</td><td>10</td><td>10.1</td><td>0.34</td><td>4.3</td></tr>
+<tr><td>4104</td><td>8</td><td>10</td><td>11.5</td><td>0.30</td><td>4.4</td></tr>
+<tr><td>4112</td><td>16</td><td>18</td><td>18.2</td><td>0.19</td><td>4.3</td></tr>
+<tr><td>4128</td><td>32</td><td>34</td><td>33.8</td><td>0.10</td><td>4.4</td></tr>
+</tbody></table>
+<!--fig gpu-matmul-1-bank-->
+<p>One extra row and column make kernel 1 more than three times faster. Kernel 2 does not care, because its loads never run down a column. A power of two is a convenient size for a grid and a bad row length for a walk down columns.</p>
+
+<h3>Kernel 3: tiles in shared memory</h3>
+<p>Kernel 2 lives on the cache. The cache decides what to keep, and it has 128 KB per SM. The alternative is to decide ourselves. A block computes a square tile of $C$ of $T\times T$ elements. For that it needs $T$ rows of $A$ and $T$ columns of $B$. Along $k$ these are too long to hold, so the block takes them in pieces of $K$ steps: load a $T\times K$ piece of $A$ and a $K\times T$ piece of $B$ into shared memory, use them, load the next.</p>
+<!--fig gpu-matmul-1-tile-->
+<pre><code class="language-python">TILED = r'''
+__global__ void tiled(const float* A, const float* B, float* C, int N) {
+  __shared__ float As[T][K], Bs[K][T];
+  int r = threadIdx.y, c = threadIdx.x, t = r*T + c;          // place in the block
+  int r0 = blockIdx.y * T, c0 = blockIdx.x * T;               // corner of the tile of C
+  float s = 0;
+  for (int k0 = 0; k0 &lt; N; k0 += K) {
+    for (int e = t; e &lt; T*K; e += T*T) {                      // element e of each piece
+      As[e/K][e%K] = A[(r0 + e/K)*N + k0 + e%K];
+      Bs[e/T][e%T] = B[(k0 + e/T)*N + c0 + e%T];
+    }
+    __syncthreads();                                          // both pieces complete
+    for (int k = 0; k &lt; K; k++) s += As[r][k] * Bs[k][c];
+    __syncthreads();                                          // everyone has finished with them
+  }
+  C[(r0 + r)*N + c0 + c] = s;
+}'''
+for T, K in ((32, 32), (16, 32), (16, 16)):
+    f = kernels(TILED, T=T, K=K)("tiled")
+    ms = best(lambda: f((N // T, N // T), (T, T), (A, B, C, i32(N))))
+    print(T, K, round(ms), "ms", round(2 * N**3 / ms / 1e9, 2), "TFLOP/s", float(abs(C - ref).max()))</code></pre>
+<p>Read it by phases. In phase 1 the threads share out the $TK$ elements of each piece: thread $t$ takes elements $t$, $t+T^2$, and so on, so each place in shared memory has one writer. Consecutive threads take consecutive elements, and the loads are coalesced as long as $K$ and $T$ are at least 8. The first barrier makes the pieces visible to all. In phase 2 everyone reads and nobody writes. The second barrier keeps a fast thread from overwriting a piece that a slow one still needs. Remove either barrier and there is a race. The kernel assumes that $N$ is a multiple of $T$ and $K$. For any other size it would read beyond the matrix.</p>
+
+<h3>How much traffic does a tile save? (proof)</h3>
+<div class="thm"><p><strong>Result (traffic of a tiled kernel).</strong> Let the tile sides $T_r$ (rows) and $T_c$ (columns) divide $N$. Assume that each block computes one $T_r\times T_c$ tile of $C$, that for every $k$ it loads the $T_r$ elements $a_{ik}$ and the $T_c$ elements $b_{kj}$ of its tile exactly once, and that blocks share nothing. Then the elements loaded from global memory number</p>
+$$Q_{\text{in}}=N^3\Big(\frac1{T_r}+\frac1{T_c}\Big),\qquad\text{and for a square tile}\quad Q_{\text{in}}=\frac{2N^3}{T}.\tag{4}$$
+<p>In addition $N^2$ elements are stored. Among all tiles with a given area $T_rT_c=R$, the square one has the least traffic, $2N^3/\sqrt R$.</p></div>
+<p><em>Proof.</em> There are $\frac N{T_r}\cdot\frac N{T_c}$ blocks. Each loads $T_r+T_c$ elements for each of the $N$ values of $k$. The product is</p>
+$$\frac{N^2}{T_rT_c}\cdot N(T_r+T_c)=N^3\Big(\frac1{T_c}+\frac1{T_r}\Big).$$
+<p>Each element of $C$ is stored once by its block. For the last claim, the inequality between the arithmetic and the geometric mean gives $\frac1{T_r}+\frac1{T_c}\ge\frac2{\sqrt{T_rT_c}}=\frac2{\sqrt R}$, with equality only for $T_r=T_c$. $\blacksquare$</p>
+<p>The reason in words: a block does $T^2$ multiply-adds per step for $2T$ loaded elements. Area against edge. With $T=1$ the formula gives $2N^3$, two loads for each multiply-add, which is the naive kernel without a cache. In terms of the roofline, the kernel does $2N^3$ operations for $8N^3/T$ bytes, an <em>intensity</em> of $T/4$ operations per byte. The piece length $K$ does not appear in (4). It decides how much shared memory a block needs, $8TK$ bytes, and how often the threads must meet.</p>
+
+<h4>Lab 2: does the traffic follow the formula?</h4>
+<p>To see the traffic alone, we removed the arithmetic. This kernel loads the same pieces in the same order, adds the numbers up so that the loads survive, and does nothing else. The blocks have 256 threads for every $T$, and $K=16$. Predicted: $4\cdot2N^3/T$ bytes at 334 GB/s.</p>
+<table><thead><tr><th>$T$</th><th>Loaded, GB</th><th>Predicted, ms</th><th>Measured, ms</th><th>Rate, GB/s</th></tr></thead><tbody>
+<tr><td>16</td><td>34.4</td><td>103</td><td>83-84</td><td>407-413</td></tr>
+<tr><td>32</td><td>17.2</td><td>51</td><td>37</td><td>463</td></tr>
+<tr><td>64</td><td>8.6</td><td>26</td><td>16.6</td><td>517-519</td></tr>
+<tr><td>128</td><td>4.3</td><td>12.9</td><td>9.0</td><td>479-480</td></tr>
+<tr><td>256</td><td>2.1</td><td>6.4</td><td>5.0</td><td>426-428</td></tr>
+</tbody></table>
+<p>The time falls in proportion to $1/T$ over a factor of 16, as (4) says. The level is 20 to 36% lower than predicted, and the rate exceeds the 360 GB/s that the memory could deliver at best. So part of the loads never reached the memory. The proof assumed that blocks share nothing. In fact all blocks in the same row of the grid want the same piece of $A$, and they run at nearly the same time. The L2 cache, which all SMs share, can serve some of them. (Our card reports an L2 of 2.25 MB.) Formula (4) counts what blocks ask for. It is an upper bound on what the memory delivers.</p>
+
+<h3>The disappointment, and its reason</h3>
+<p>The tile of $T=32$ cuts the requests to global memory by a factor of 32 against the naive count. Now run it with the arithmetic.</p>
+<table><thead><tr><th>Kernel</th><th>Time, ms</th><th>TFLOP/s</th><th>Cycles per step, $\kappa$</th></tr></thead><tbody>
+<tr><td>Kernel 2, no tiles</td><td>172-178</td><td>0.77-0.80</td><td>4.3-4.5</td></tr>
+<tr><td>Tile $T=32$, $K=16$</td><td>179-180</td><td>0.77</td><td>4.5</td></tr>
+<tr><td>Tile $T=32$, $K=32$</td><td>142-144</td><td>0.95-0.97</td><td>3.6</td></tr>
+<tr><td>Tile $T=16$, $K=32$</td><td>134-135</td><td>1.02-1.03</td><td>3.3-3.4</td></tr>
+<tr><td>Tile $T=16$, $K=16$</td><td>125-127</td><td>1.08-1.10</td><td>3.1-3.2</td></tr>
+</tbody></table>
+<p>A factor of 32 less traffic bought at best a factor of 1.4 in time, and with $T=32$, $K=16$ nothing. The ruler (3) says why. The inner line <code>s += As[r][k] * Bs[k][c]</code> still makes two loads per multiply-add. They now go to shared memory, and shared memory is served by the same unit at the same price: we measured 2.0-2.2 cycles for a warp load at stride 1. Two loads, four cycles, 160 ms. The traffic to global memory needs 37 ms, and it was never the limit.</p>
+<p>Most of the rows need 3.1 to 3.6 cycles, less than the 4 we counted. A plausible reason is the compiler. A thread reads <code>As[r][k]</code> for consecutive $k$, and four such words can be fetched by one wide load. Boehm shows such merged loads in the machine code of a later kernel. Wide loads cost 1 cycle per word, as the next lesson measures. With one side merged the count is $1+2=3$ cycles, 120 ms. We have no disassembler in our setup, so this remains an inference from timings. The slowest row has another handicap. A block of 1024 threads leaves no room for a second block on the SM, so whenever it refills its pieces, nothing computes, and with $K=16$ it does so twice as often. A later lesson, on occupancy, takes this up.</p>
+<p>So tiling did exactly what the theorem promised, and the kernel hardly got faster, because it was waiting for something else. This is the normal course of optimisation. <strong>Removing work that does not limit you changes nothing.</strong> Before you apply a famous trick, find out what you are waiting for. Here the next step is clear: fewer loads per multiply-add. The next lesson gives each thread its own small tile, in registers.</p>
+<p>Did tiling pay for nothing, then? No. Suppose the next kernels reach the arithmetic limit of 10 ms. Then the global traffic will matter, and it must take less than 10 ms as well. By (4) at 334 GB/s that needs $T\ge165$. With the help from L2 that Lab 2 showed (9.0 ms at $T=128$), a tile of 128 is about enough. Tiles are needed for the speed we want, not for the speed we have.</p>
+<p>Boehm gained more from this step, a factor of 1.5, and explains the modest size by the good hit rate his kernel 2 already had in L1. Our count of loads adds the other half of the explanation.</p>
+
+<h3>Can anything do better than $2N^3/T$? The idea of the lower bound</h3>
+<p>Is there a cleverer schedule that moves less data with the same fast memory? Hong and Kung answered this in 1981: not by more than a constant factor. The argument is short once one geometric fact is granted.</p>
+<div class="thm"><p><strong>Result (lower bound).</strong> A machine has a fast memory of $M$ words. A multiplication $a_{ik}b_{kj}$ can be done only when both factors and the partial sum for $c_{ij}$ are in fast memory. All $N^3$ products of (1) are computed, each once, in any order, and no partial sum is thrown away. Then the number of words moved between fast and slow memory is at least</p>
+$$\frac{N^3}{2\sqrt2\,\sqrt M}-M.\tag{5}$$</div>
+<p><em>Proof idea.</em> Cut the run into segments of exactly $M$ transfers each; the last one may be shorter. How many products can one segment contain? In a segment the machine can touch at most $2M$ different elements of $A$: those present at the start, at most $M$, and those loaded during it, at most $M$. The same holds for $B$. A partial sum touched in the segment is still present at the end or was stored during it, so there are at most $2M$ of these as well.</p>
+<p>Now the geometric fact (Loomis and Whitney, quoted without proof). Think of a product as a point $(i,j,k)$ in a cube. Its shadows on the three faces are $(i,k)$, $(k,j)$ and $(i,j)$: the elements it touches. A set of points whose shadows have $S_1$, $S_2$ and $S_3$ points has at most $\sqrt{S_1S_2S_3}$ points. So a segment contains at most $\sqrt{(2M)^3}=2\sqrt2\,M^{3/2}$ products.</p>
+<p>All $N^3$ products need at least $N^3/(2\sqrt2M^{3/2})$ segments. All but the last have $M$ transfers. This gives (5). $\blacksquare$</p>
+<!--fig gpu-matmul-1-cube-->
+<p>Compare with our kernel. Its fast memory holds the $T^2$ partial sums and, with $K=1$, $2T$ inputs: $M=T^2+2T$. Its traffic $2N^3/T$ is about $2N^3/\sqrt M$. So the order $N^3/\sqrt M$ is right, and the constant is off by a factor of $4\sqrt2\approx5.7$. Smith and co-authors closed this gap from the other side. They proved that $2N^3/\sqrt M$, minus a lower-order term, is itself a lower bound. Square tiles of the output are optimal to leading order. What the theorem leaves you is $M$: to halve the traffic you need four times the fast memory.</p>
+<div class="ex"><p><strong>What it means here.</strong> A tile with $T=128$ has $16{,}384$ partial sums, 64 KB. That is a quarter of the register file of an SM (65,536 registers of 4 bytes). The formula also explains why the partial sums are the thing to keep close: they are both read and written at every step, while an element of $A$ is only read.</p></div>
+<p>The assumptions matter. The bound is for the $N^3$ products of the definition. Strassen's method computes $C$ with fewer products and is not covered. And (5) is about words moved, not about time.</p>
+
+<h3>Your own kernels: the same three questions</h3>
+<p>Little of this is special to matrices. Take the kernel for a rolling regression, or a cross-sectional ranking, or any loop over dates written for you by an assistant, and ask:</p>
+<ol>
+<li><strong>What is the least time?</strong> Operations over the arithmetic roof, bytes over the memory roof. The larger one is the goal.</li>
+<li><strong>What does one warp load per step, and in which pattern?</strong> Use (2) for data that hit in L1, and the sector count of the earlier module for data that do not.</li>
+<li><strong>Which of the three gives the measured time?</strong> That is the only one worth improving.</li>
+</ol>
+<div class="ex"><p><strong>Panel by stock, once more.</strong> In the earlier module we stored a panel of 2520 dates by stock and read it with one thread per stock: a column walk with stride 2520. Even when every load hits, (2) gives $\max(2,\,32/4,\,\gcd(2520,32)=8)=8$ cycles, against 2 for the panel by date. Pad the histories to 2528 $=79\cdot32$ and it becomes 32. Padding to a round number is a good habit for shared rows and a bad one for columns.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>Matrix multiplication with $N=4096$ needs 10 ms of arithmetic and 0.6 ms of unavoidable traffic on this card. The naive kernel needs 1330 ms.</li>
+<li>Loads cost time even when they hit. Per warp: 2 cycles for the same word or for neighbours, about 8 to 12 for 32 lines, and $\gcd(\text{stride},32)$ if the banks collide.</li>
+<li>The ruler: $\kappa$ cycles of the load unit per warp multiply-add cost $40\kappa$ ms at $N=4096$. It predicted kernels 1 and 2 to within about 12%, and it explains why kernel 3 stays between 3 and 4.5 cycles.</li>
+<li>With $T\times T$ tiles the blocks ask for $2N^3/T$ elements. Square tiles are best for a given area. Measured traffic times fall like $1/T$, with extra help from L2.</li>
+<li>No order of the $N^3$ products can beat $N^3/\sqrt M$ by more than a constant, for a fast memory of $M$ words.</li>
+<li>Tiles alone gave our kernel at most a factor of 1.4, since global traffic was not its limit. They become necessary at the next stage.</li>
+</ul>

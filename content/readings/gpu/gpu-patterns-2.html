@@ -1,0 +1,148 @@
+<p>This lesson covers the scan, or prefix sum. It follows chapter 39 of <a href="https://developer.nvidia.com/gpugems/gpugems3/part-vi-gpu-computing/chapter-39-parallel-prefix-sum-scan-cuda"><em>GPU Gems 3</em></a> (Harris, Sengupta and Owens, 2007), §39.1-§39.2 and §39.3.1 "Stream Compaction"; §1.1, §1.2 and §1.5 of Blelloch's <a href="https://www.cs.cmu.edu/~guyb/papers/Ble93.pdf">"Prefix Sums and Their Applications"</a> (1990); and, for what libraries do today, Merrill and Garland, <a href="https://research.nvidia.com/sites/default/files/pubs/2016-03_Single-pass-Parallel-Prefix/nvr-2016-002.pdf">"Single-pass Parallel Prefix Scan with Decoupled Look-back"</a> (2016). Optional and paid: chapter 11 of <em>Programming Massively Parallel Processors</em> (not used).</p>
+<p><strong>The machine</strong> is the RTX 3060 of the previous lesson, with the same helpers. One pass over memory runs at about 334 GB/s; $2^{26}$ floats (268 MB), read once, take 0.80 ms. The code of chapter 39 was tuned for cards of 2007. We use its algorithms, not its numbers.</p>
+
+<h3>Every partial result (§39.1; Blelloch §1.1)</h3>
+<p>A reduction returns the final sum. A <em>scan</em> returns every sum on the way.</p>
+<div class="thm"><p><strong>Definition (scan).</strong> For an associative operation $\circ$ and an array $x_0,\dots,x_{n-1}$ the <em>inclusive scan</em> is $y_k=x_0\circ\dots\circ x_k$. The <em>exclusive scan</em> is $z_k=x_0\circ\dots\circ x_{k-1}$, with $z_0=e$, the identity.</p></div>
+<p>For $x=[3,1,7,0,4,1,6,3]$ and addition, $y=[3,4,11,11,15,16,22,25]$ and $z=[0,3,4,11,11,15,16,22]$. The exclusive scan is the inclusive one shifted by one place.</p>
+<p>You know scans as <code>cumsum</code> and <code>maximum.accumulate</code>: an equity curve, a running maximum. Their second use is less familiar and just as important. Let $x_k$ be the number of items that thread $k$ wants to write. Then $z_k$ is the position at which it may start, such that all threads together fill the output without gaps or overlaps. <strong>A scan turns counts into addresses.</strong></p>
+<p>The loop needs $n-1$ additions, one after another. For the reduction the tree had the same work and far less depth. For the scan there is a choice, and it took two algorithms to understand it.</p>
+
+<h3>The short way: Hillis and Steele (§39.2.1)</h3>
+<p>Double the reach in every round. Start with $y^{(0)}=x$. In round $j=1,2,\dots$ let $d=2^{j-1}$ and</p>
+$$y^{(j)}_k=\begin{cases}y^{(j-1)}_{k-d}\circ y^{(j-1)}_k&k\ge d,\\y^{(j-1)}_k&k\lt d.\end{cases}\tag{1}$$
+<!--fig gpu-patterns-2-hs-->
+<div class="thm"><p><strong>Result (Hillis-Steele).</strong> Let $n=2^L$ and let $\circ$ be associative. After round $j$, $y^{(j)}_k=x_{\max(0,\,k-2^j+1)}\circ\dots\circ x_k$. After $L$ rounds $y^{(L)}$ is the inclusive scan. The number of operations is</p>
+$$W=\sum_{j=1}^L(n-2^{j-1})=n\log_2n-(n-1),\qquad D=\log_2n.$$</div>
+<p><em>Proof.</em> Induction on $j$. For $j=0$ the claim says $y_k^{(0)}=x_k$. Suppose it holds after round $j-1$, and let $d=2^{j-1}$. If $k\ge d$, the second factor in (1) covers the positions $\max(0,k-d+1)$ to $k$, which is $k-d+1$ to $k$, and the first covers $\max(0,k-2d+1)$ to $k-d$. The two pieces are adjacent and in order, so by associativity their product is the claim for round $j$. If $k\lt d$, the value already covers $0$ to $k$, and nothing needs to be done. After $L$ rounds $k-2^L+1\le0$ for all $k\lt n$. Round $j$ performs one operation for each $k\ge2^{j-1}$, that is $n-2^{j-1}$, and $\sum_{j=1}^L2^{j-1}=2^L-1$. $\blacksquare$</p>
+<p>Commutativity was not used. This matters in the next lesson. One trap: all reads of a round must see the values of the previous round. If the array is updated in place, a thread may read a neighbour that has already been updated. The kernel needs two buffers, or a place where all threads read before any writes.</p>
+<p>The depth is as small as it can be. The price is work: for $n=2^{26}$, 25 operations per element against 1 for the loop.</p>
+
+<h3>The thrifty way: Blelloch (§39.2.2; Blelloch §1.2)</h3>
+<p>Blelloch's scan has work proportional to $n$. It uses the tree of the previous lesson twice. On the way up it computes the sum of every subtree and keeps all of them. On the way down it tells every node the sum of everything to its left.</p>
+<!--fig gpu-patterns-2-blelloch-->
+<p>Both sweeps work in place on one array $a$ of length $n=2^L$, with the total of a subtree stored at its last position:</p>
+<pre><code>up:    for d = 1, 2, 4, ..., n/2:      for k = 0, 2d, 4d, ... in parallel:
+           a[k+2d-1] = a[k+d-1] + a[k+2d-1]
+clear: a[n-1] = 0
+down:  for d = n/2, ..., 4, 2, 1:      for k = 0, 2d, 4d, ... in parallel:
+           t = a[k+d-1];  a[k+d-1] = a[k+2d-1];  a[k+2d-1] = a[k+2d-1] + t</code></pre>
+<div class="thm"><p><strong>Result (Blelloch).</strong> For $n=2^L$ and an associative operation with identity, the algorithm returns the exclusive scan. It performs $2(n-1)$ operations and $n-1$ copies in $2L$ rounds.</p></div>
+<p><em>Proof.</em> Think of the binary tree over the positions. Its nodes at height $j$ are the intervals $[k,k+2^j)$ with $k$ a multiple of $2^j$. <em>Up.</em> After the round with distance $d$, position $k+2d-1$ holds the sum $\sigma$ over $[k,k+2d)$: by induction $a[k+d-1]$ holds the sum over the left half and $a[k+2d-1]$ the sum over the right half. A node's own value stays at its last position until its parent overwrites it, and the parent does so only with right children. So at the end every <em>left</em> child $[k,k+d)$ still has its sum $\sigma$ at $a[k+d-1]$.</p>
+<p><em>Down.</em> Claim: before the round with distance $d$, the last position of every node $[k,k+2d)$ holds $\pi$, the sum of all $x$ to the left of $k$. For the root, $\pi=0$, which is what "clear" stores. Take a node with value $\pi$. Its left child begins at the same place $k$, so its value is $\pi$, and the round writes $a[k+d-1]=\pi$. Its right child begins at $k+d$, so its value is $\pi$ followed by the sum over the left child, $\pi\circ\sigma$, where $\sigma$ is the number $t$ found at $a[k+d-1]$. The round writes this to $a[k+2d-1]$. That is the claim for the next round. After the round $d=1$ the nodes are single elements, and $a[k]$ is the sum of everything to the left of $k$.</p>
+<p><em>Count.</em> Round $d$ has $n/(2d)$ nodes and one operation for each. Up: $n/2+n/4+\dots+1=n-1$. Down: the same. $\blacksquare$</p>
+<p>(The order in the last line of the code matters if the operation is not commutative: $\pi$ stands on the left, $\sigma=t$ on the right. Blelloch's Figure 1.4 and Algorithm 4 of chapter 39 are written for addition and print <code>t + a[k+2d-1]</code>, where the order makes no difference. Do not copy that line with another operation in place of the plus sign: for the affine maps of the next lesson it gives wrong results.)</p>
+<div class="ex"><p><strong>By hand.</strong> Up-sweep of $[3,1,7,0,4,1,6,3]$: distance 1 gives $[3,4,7,7,4,5,6,9]$, distance 2 $[3,4,7,11,4,5,6,14]$, distance 4 $[3,4,7,11,4,5,6,25]$. Clear: the last entry becomes 0. Down, distance 4: positions 3 and 7 hold 11 and 0 and become 0 and 11. Distance 2: $[3,0,7,4,4,11,6,16]$. Distance 1: $[0,3,4,11,11,15,16,22]$. That took $7+7=14$ additions in 6 rounds. Hillis-Steele needs $8\cdot3-7=17$ in 3 rounds.</p></div>
+
+<h3>Which one? Ask Brent</h3>
+<p>By the bound of the previous lesson, with $p$ processors</p>
+$$T^{HS}\approx\frac{n\log_2n}p+\log_2n,\qquad T^{B}\approx\frac{2n}p+2\log_2n.$$
+<p>If $n\gg p$, the work decides, and Blelloch wins by about $\frac12\log_2n$. If $p\ge n$, the depth decides, and Hillis-Steele wins by a factor of 2. Both situations occur in the same kernel. An array is much longer than the number of threads. Inside a block, 256 threads hold 256 numbers, one each.</p>
+<p><strong>Lab.</strong> Each block repeats a scan of 256 numbers 400 times, so that arithmetic and communication dominate and memory does not. There are three versions: Hillis-Steele in shared memory with two buffers, 8 rounds; Blelloch in shared memory, 16 rounds; and a two-level version that first scans each warp by shuffles, 5 rounds, and then adds the totals of the warps before.</p>
+<pre><code class="language-python">SCAN = r'''
+__device__ float block_scan(float v, float* w) {       // one value per thread in, inclusive prefix sum out
+  int t = threadIdx.x, lane = t % 32, me = t / 32;     // w: 8 shared slots, one per warp
+  for (int d = 1; d &lt; 32; d *= 2) {
+    float u = __shfl_up_sync(0xffffffff, v, d);        // value of the lane d places lower
+    if (lane &gt;= d) v += u;
+  }
+  __syncthreads();                                     // everybody has finished reading the old slots
+  if (lane == 31) w[me] = v;                           // the last lane holds the warp's total
+  __syncthreads();
+  for (int j = 0; j &lt; me; j++) v += w[j];
+  return v;
+}'''</code></pre>
+<p><strong>Prediction.</strong> Counting rounds: Blelloch takes twice as long as Hillis-Steele. The version by shuffles needs two barriers in place of ten and should be the fastest. <strong>Measured:</strong> Hillis-Steele 2.43-2.46 ms, Blelloch 5.61-5.63 ms, shuffles 0.81 ms. The first ratio is 2.3 instead of 2. Bank conflicts may account for the rest: in Blelloch's rounds the threads stand $2d$ words apart, and strides of 4, 8, 16 are slow in shared memory (chapter 39 pads its arrays for this reason, §39.2.3).</p>
+<p>So the "inefficient" algorithm is the right one at the bottom. Merrill and Garland report the same choice for CUB: scans within a warp of the Hillis-Steele kind (they call it Kogge-Stone), other arrangements above. <strong>Work efficiency counts only where the work exceeds the hardware's width.</strong></p>
+
+<h3>The whole array: count the passes (§39.2.4; Merrill and Garland §3)</h3>
+<p>Now $n=2^{26}$. Let each block handle a tile of consecutive elements. A block can scan its tile alone, except that it does not know the sum of all tiles before it. There are several ways to find out, and what separates them is memory traffic.</p>
+<table><thead><tr><th>Strategy</th><th>What happens</th><th>Traffic in units of $n$ values</th><th>Time for $2^{26}$ floats at 334 GB/s</th></tr></thead><tbody>
+<tr><td>Scan, then propagate (chapter 39)</td><td>scan each tile and store; scan the tile sums; add them to all elements</td><td>2 reads, 2 writes</td><td>3.21 ms</td></tr>
+<tr><td>Reduce, then scan</td><td>sum each tile; scan the tile sums; scan each tile starting from its offset</td><td>2 reads, 1 write</td><td>2.41 ms</td></tr>
+<tr><td>Single pass</td><td>scan each tile and get the offset from other blocks while running</td><td>1 read, 1 write</td><td>1.61 ms</td></tr>
+</tbody></table>
+<p>The middle one is easy to write. Launch 1 is <code>tile_sum</code> from the previous lesson. Launch 2 scans the few tile sums. Launch 3 is this kernel:</p>
+<pre><code class="language-python">K = kernels(SCAN + r'''
+__global__ void tile_scan(const float* x, const float* before, float* y, int n, int per) {
+  __shared__ float w[8]; __shared__ float carry;
+  int t = threadIdx.x, lo = blockIdx.x * per;
+  if (t == 0) carry = before ? before[blockIdx.x] : 0;  // sum of all tiles before mine
+  __syncthreads();
+  for (int c = lo; c &lt; lo + per &amp;&amp; c &lt; n; c += 256) {   // walk through the tile in rows of 256
+    float v = block_scan(c + t &lt; n ? x[c + t] : 0, w) + carry;
+    __syncthreads();                                    // all have read the old carry
+    if (t == 255) carry = v;
+    if (c + t &lt; n) y[c + t] = v;
+    __syncthreads();                                    // the new carry is there
+  }
+}''')
+def scan(x, per=16384):
+    n = x.size; G = (n + per - 1) // per; y = cp.empty(n, cp.float32)
+    if G == 1:
+        K("tile_scan")((1,), (256,), (x, np.intp(0), y, i32(n), i32(per))); return y
+    p = cp.empty(G, cp.float32); T("tile_sum")((G,), (256,), (x, p, i32(n), i32(per)))
+    before = cp.concatenate((cp.zeros(1, cp.float32), scan(p, per)[:-1]))    # exclusive: shift by one
+    K("tile_scan")((G,), (256,), (x, before, y, i32(n), i32(per))); return y</code></pre>
+<p>(<code>T</code> is the compiled module with <code>tile_sum</code>, the <code>K</code> of the previous lesson. <code>np.intp(0)</code> passes a null pointer.) <em>Why it is right:</em> let $s_g$ be the sum of tile $g$. Launch 2 gives <code>before[g]</code> $=s_0+\dots+s_{g-1}$. Within a tile the invariant is that <code>carry</code> is the sum of all elements before row $c$. It holds at the start. Thread 255 has the prefix sum up to the end of the row, and that is the value for the next row. Each output has one owner.</p>
+
+<h3>Lab: six ways to scan $2^{26}$ floats</h3>
+<div class="ex"><p><strong>Predictions for the two pure algorithms,</strong> each round one launch on the whole array. <em>Hillis-Steele:</em> 26 rounds. A round reads <code>x[i]</code> and <code>x[i-d]</code> and writes. If the distance is short, the second read finds its data in the cache, since a neighbouring thread has just loaded them: $2n$ values, 1.61 ms. If $d$ is large, it does not: $3n$, 2.41 ms. The limit should be the size of the L2 cache. The driver reports 2.25 MB (<code>L2CacheSize</code>), room for 590,000 floats. So distances up to $2^{19}$ should be short. With 20 short and 6 long rounds: 47 ms. <em>Blelloch:</em> for $d\le4$ every sector is still touched, so three rounds cost as much as a full pass of $2n$. After that the traffic halves with each round. Up: $3\cdot2n+1.5n+1.5n=9n$. Down: every pair is read and written, $4\cdot2n+2n=10n$. Copying the input: $2n$. Together $21n$, 16.9 ms.</p></div>
+<table><thead><tr><th>Method</th><th>Predicted, ms</th><th>Measured, ms</th></tr></thead><tbody>
+<tr><td>Hillis-Steele on the whole array</td><td>47</td><td>48.1-48.2</td></tr>
+<tr><td>Blelloch on the whole array</td><td>16.9</td><td>19.8</td></tr>
+<tr><td>Reduce, then scan (tiles of 16,384)</td><td>2.41</td><td>2.54-2.55</td></tr>
+<tr><td>&nbsp;&nbsp;of which tile sums / tile scans</td><td>0.80 / 1.61</td><td>0.81 / 1.72-1.74</td></tr>
+<tr><td><code>torch.cumsum</code></td><td>1.61</td><td>1.64-1.65</td></tr>
+<tr><td><code>cp.cumsum</code></td><td>1.61</td><td>3.26-3.30</td></tr>
+<tr><td><code>np.cumsum</code>, CPU</td><td></td><td>147-172</td></tr>
+</tbody></table>
+<!--fig gpu-patterns-2-passes-->
+<p><strong>The gaps.</strong> The Hillis-Steele rounds took 1.62-1.69 ms up to $d=2^{16}$, 2.0 at $2^{17}$ and 2.4 from $2^{18}$ on, so the cliff came earlier than we expected. The count left out the output. If the written values pass through the same cache, a distance $d$ needs $8d$ bytes, and 2.25 MB are full just above $d=2^{18}$. (In the last rounds many threads have no partner and the time falls again.) For Blelloch's algorithm 52 launches add about 0.3 ms to the prediction, which leaves 2.6 ms. Timing the rounds one by one shows where they are. Up to $d=8$ a round takes what the count says: 1.63-1.71 ms against 1.61, and 1.25 against 1.21. From $d=16$ on, where a thread uses one 32-byte sector out of a 128-byte line or less, a round takes 1.4 to 4 times its count: on the way up 0.82, 0.56 and 0.31 ms against 0.60, 0.30 and 0.15. So counting sectors is right for dense rounds and too low for sparse ones. We have not found out what the memory system fetches in that case. It beats Hillis-Steele by a factor of 2.4 and is itself 8 times slower than the tiled version. The traffic shows why: 21 passes in place of 3. Efficiency in operations is not efficiency in bytes.</p>
+<p><code>torch.cumsum</code> runs at the speed of the single pass. <code>cp.cumsum</code> calls CUB, the library in which the single-pass algorithm of the next section lives, and takes twice as long. The <a href="https://github.com/cupy/cupy/blob/v14.3.0/cupy/_core/_routines_math.pyx">source code</a> (function <code>scan_core</code>) explains it: CuPy first copies the input to the output array and then scans in place. A copy is $2n$, 1.63-1.65 ms here, and two times 1.63 is 3.26. We found this only because the measured time contradicted a prediction. Our own 30-line kernel beats this library call and loses to the other one.</p>
+
+<h3>One pass: looking back (Merrill and Garland §4)</h3>
+<p>How can a block learn its offset within the same launch? In the simplest scheme it waits for its predecessor's running total. Totals then travel through the tiles one at a time, and the delay of each hand-over limits the speed. In <em>decoupled look-back</em> every tile publishes two things as soon as it can: first its own sum, marked A, and later the sum of everything up to its end, marked P. A block that needs its offset walks backwards from its predecessor. It adds the A values it meets and stops at the first P. If a tile has published nothing yet, it waits. Nobody depends on a long chain, because every tile can publish A without waiting for anyone.</p>
+<p>You will object that blocks must not wait for one another: an earlier module said that they may run one after another, in any order. The objection is right, and the authors deal with it (§4.4). The tile number is not <code>blockIdx.x</code>. Each block draws it from an atomic counter when it starts. So whoever holds number 7 knows that the holders of 0 to 6 are already running and will publish. The scheme relies on running blocks making progress, not on an order of starting. That is a sharper assumption than the plain rule permits, which is why such code belongs in a library.</p>
+
+<h4>The price: the answer depends on the timing</h4>
+<p>Whether a block adds three A values or meets a P first depends on who was quicker. For integers this makes no difference. For floats it changes the brackets, and with them the rounding. The CUB documentation says so: for <code>DeviceScan</code> the default is <em>not guaranteed</em> to be deterministic.</p>
+<p><strong>Lab.</strong> We scanned the same $2^{24}$ normal numbers repeatedly and compared with the first result. With <code>cp.cumsum</code>, between 14.3 and 16.5 million of the 16.8 million outputs differed from the first run in some bit: 85 to 99%. <code>torch.cumsum</code> behaved in the same way (92 to 99% on $2^{26}$ numbers), and the PyTorch documentation says so: the page of <code>torch.use_deterministic_algorithms</code> lists <code>torch.cumsum</code> on a CUDA tensor of floats among the operations without a deterministic version. Our reduce-then-scan kernel, with its fixed pattern, gave identical bits each time.</p>
+<p>The differences are of the size of the rounding error and usually harmless. But an equity curve computed with <code>cumsum</code> on a GPU will not be bit-identical tomorrow, on the same card with the same data, although no line of your code is random. If a test compares hashes, it will fail; if a search picks the best of near ties, it may pick another one.</p>
+
+<h3>Stream compaction (§39.3.1)</h3>
+<p>An earlier module split a kernel in two: treat all elements cheaply, collect the numbers of the flagged ones in a list, and run the expensive kernel on the list. Here is how the list is built.</p>
+<ol>
+<li>Flags: $f_i=1$ if element $i$ is wanted, else 0.</li>
+<li>Exclusive scan: $z_i=f_0+\dots+f_{i-1}$.</li>
+<li>Scatter: every $i$ with $f_i=1$ writes <code>out[z[i]] = i</code>.</li>
+</ol>
+<div class="thm"><p><strong>Result (compaction).</strong> Let $m=\sum_if_i$. The wanted elements are written to the positions $0,1,\dots,m-1$, each position exactly once, and in their original order.</p></div>
+<p><em>Proof.</em> For a wanted $i$, $z_i$ is the number of wanted elements before $i$. If $i\lt i'$ are both wanted, then $z_{i'}\ge z_i+1$, because $i$ itself is counted in $z_{i'}$ and not in $z_i$. So the positions are different and increase with $i$. They lie between $0$ and $m-1$, since at most $m-1$ wanted elements precede a wanted one. $m$ different integers in a set of $m$ integers fill it. $\blacksquare$</p>
+<p>There is a shorter way, which you have seen: draw a ticket. Each flagged thread calls <code>atomicAdd(&amp;count, 1)</code> and writes to the position it gets. Every position is given once, but in the order of arrival.</p>
+<p><strong>Lab.</strong> $n=2^{24}$ floats, a share $p$ of them flagged. <em>Prediction for the scan version:</em> flags $2n$ values, scan $4n$ (CuPy's), scatter at least $2n$ to read the data and the positions, 8n or 1.61 ms. <em>For tickets:</em> read $n$, 0.20 ms, plus $pn$ atomics on one counter; at the 1.7 billion per second of the earlier histogram with all data in one bin, 0.5 ms for $p=5\%$ and 5 ms for $50\%$.</p>
+<table><thead><tr><th></th><th>$p=5\%$, ms</th><th>$p=50\%$, ms</th><th>Original order kept?</th></tr></thead><tbody>
+<tr><td>Flags, <code>cp.cumsum</code>, scatter</td><td>1.57-1.60</td><td>1.75</td><td>yes</td></tr>
+<tr><td><code>cp.flatnonzero</code></td><td>1.01-1.05</td><td>1.03-1.14</td><td>yes</td></tr>
+<tr><td>Tickets</td><td>0.33-0.37</td><td>0.41-0.44</td><td>no: 0.3% (or fewer) of the entries in place</td></tr>
+<tr><td><code>np.flatnonzero</code>, CPU</td><td>20-27</td><td></td><td>yes</td></tr>
+</tbody></table>
+<p><strong>The gap.</strong> The tickets were ten times faster than predicted at $p=50\%$: 8.4 million of them in some 0.2 ms, 40 billion per second. The prediction used the wrong reference. In the histogram every lane computes its address, <code>&amp;h[bin[i]]</code>. Here all lanes name the same address, the pointer <code>count</code>. An extra run with $2^{24}$ integer additions on one place separates the two cases: 10.0 ms when the address is computed per lane (all lanes arriving at the same place), 0.32 ms when it is the same expression for the whole warp, and 0.42 ms when each thread also stores the ticket it received. The addend may differ from lane to lane without changing this. So a warp that adds to one common address is served about 30 times faster. Whether the compiler or the hardware combines the 32 requests we cannot say: we have not read the machine code, and the guide is silent.</p>
+<p><strong>Which one to use?</strong> If the list only feeds a second kernel whose results go back to their own places, the order does not matter for correctness, and tickets are the simplest and fastest. If the output is a data set, a trade list or an input to a float sum, order and reproducibility matter: use the scan. Order can also matter for speed, because the second kernel then reads its elements in increasing addresses.</p>
+
+<h3>Many scans in one (Blelloch §1.5)</h3>
+<p>Per-date or per-stock cumulative sums are many short scans stored behind one another. A <em>segmented scan</em> does them in one go: a flag marks the start of each segment, and the sum restarts there. Give every element the pair $(f,x)$ and define</p>
+$$(f_1,x_1)\circ(f_2,x_2)=\big(f_1\lor f_2,\;\;x_2\text{ if }f_2\text{, else }x_1+x_2\big).$$
+<p>This operation is associative. Check it by the last flag: in a product of several pairs, the value is the sum of the $x$ from the last flagged element on, however the brackets are set. So every scan algorithm works for segments of any length without being changed, and the cost does not depend on how uneven they are. For a rectangular panel you do not need flags. One thread per stock that walks through the dates, or one tile per row, is simpler and is the subject of the next lesson.</p>
+
+<div class="ex"><p><strong>Reading an AI-written scan.</strong> (1) Inclusive or exclusive? Addresses need the exclusive one; most bugs are off by one here. (2) Is a round done in place without a second buffer? (3) How many passes over memory, and does the time agree? (4) Is the element type wide enough for the total: a count of flags above $2^{24}$ in float32 stops growing. (5) Does a later step assume that a repeated scan of floats gives the same bits?</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>A scan returns all partial results of an associative operation. Used on counts, it returns addresses.</li>
+<li>Hillis-Steele: $\log_2n$ rounds, $n\log_2n-(n-1)$ operations. Blelloch: $2\log_2n$ rounds, $2(n-1)$ operations.</li>
+<li>Where there are as many threads as elements, the short algorithm wins; for long arrays the thrifty one. Real kernels nest them.</li>
+<li>For a long array count passes over memory: 4, 3 or 2. Measured for $2^{26}$ floats: 2.55 ms with 3 passes in our kernel, 1.64 with 2 in PyTorch, 3.26 in CuPy, which copies first.</li>
+<li>The single-pass library scan is not reproducible for floats. Between 85 and 99% of the outputs changed from run to run in some bit.</li>
+<li>Compaction: flags, exclusive scan, scatter. It keeps the order. Tickets from an atomic counter are faster and do not.</li>
+</ul>

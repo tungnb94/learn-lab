@@ -1,0 +1,157 @@
+<p>This lesson covers rolling windows, stencils and recurrences. The scan side follows chapter 39 of <a href="https://developer.nvidia.com/gpugems/gpugems3/part-vi-gpu-computing/chapter-39-parallel-prefix-sum-scan-cuda"><em>GPU Gems 3</em></a>, §39.3.2 "Summed-Area Tables" (moving averages from prefix sums), and Blelloch's <a href="https://www.cs.cmu.edu/~guyb/papers/Ble93.pdf">"Prefix Sums and Their Applications"</a>, §1.4 "Recurrence Equations". The error analysis uses the lemma from Higham (1993) that an earlier lesson of this module proved. The block method for running maxima is due to van Herk and to Gil and Werman; we take the attribution from <a href="https://arxiv.org/abs/cs/0610046">Lemire (2006)</a>. Optional and paid: chapters 7 and 8 of <em>Programming Massively Parallel Processors</em> (not used).</p>
+<p><strong>The machine</strong> is the RTX 3060 of the earlier lessons, with the same helpers. The panel has $T=2520$ dates and $N$ series in float32, stored by date, <code>X[t, i]</code>. One pass over it takes 0.09 ms for $N=3000$ and 1.98 ms for $N=65{,}536$, at 334 GB/s. Warps run along the series, so every load is coalesced.</p>
+
+<h3>Stencil, running sum, prefix sum</h3>
+<p>We want the mean of the last $w$ values for every date and series, $m_t=\frac1w\sum_{j=t-w+1}^tx_j$. There are three basic ways to get it.</p>
+<ul>
+<li><strong>Stencil.</strong> Compute each window from scratch, $w$ reads per output. A <em>stencil</em> is any computation in which an output depends on a fixed set of neighbours of its position. Outputs do not depend on one another, so they can be computed in any order.</li>
+<li><strong>Running sum.</strong> Carry $S_t=S_{t-1}+x_t-x_{t-w}$. Two reads per output, whatever $w$ is. Each output needs the previous one.</li>
+<li><strong>Prefix sum.</strong> Compute $P_t=\sum_{j\le t}x_j$ once, then $S_t=P_t-P_{t-w}$. Two passes over the data. The first is a scan, the second a stencil with two points, for every $w$ at once.</li>
+</ul>
+<p>An earlier module concluded that a rolling mean by brute force loses at long windows, and that prefix sums lose accuracy. Now we measure both, and look for a method without either fault.</p>
+<p>One thing first. The running sum depends on the previous date, but a panel offers another direction. <strong>Give each series its own thread and let it walk through time.</strong> The recurrence is then an ordinary loop, and the parallelism comes from the series. For a panel you do not need a parallel algorithm in time at all, as long as there are enough series.</p>
+
+<h3>Lab 1: four rolling means on a panel</h3>
+<pre><code class="language-python">K = kernels(r'''
+#define I (blockIdx.x * blockDim.x + threadIdx.x)
+#define AT(A,t) A[(size_t)(t) * N + i]
+__global__ void direct(const float* X, float* Y, int w, int T, int N) {
+  int i = I; if (i &gt;= N) return;
+  for (int t = w - 1; t &lt; T; t++) { float s = 0; for (int j = t - w + 1; j &lt;= t; j++) s += AT(X,j); AT(Y,t) = s / w; }
+}
+__global__ void running(const float* X, float* Y, int w, int T, int N) {
+  int i = I; if (i &gt;= N) return; float s = 0;
+  for (int t = 0; t &lt; T; t++) { s += AT(X,t); if (t &gt;= w) s -= AT(X,t-w); if (t &gt;= w - 1) AT(Y,t) = s / w; }
+}
+__global__ void prefix(const float* X, float* P, int T, int N) {
+  int i = I; if (i &gt;= N) return; float s = 0; for (int t = 0; t &lt; T; t++) { s += AT(X,t); AT(P,t) = s; }
+}
+__global__ void diff(const float* P, float* Y, int w, int T, int N) {
+  int i = I; if (i &gt;= N) return;
+  for (int t = w - 1; t &lt; T; t++) AT(Y,t) = (AT(P,t) - (t &gt;= w ? AT(P,t-w) : 0)) / w;
+}''')</code></pre>
+<div class="ex"><p><strong>Predictions for $N=65{,}536$.</strong> The machine is full: 1536 threads per SM, and more are waiting. <em>Running:</em> read $x_t$, read $x_{t-w}$, write: 3 passes, 5.9 ms. For a very short window $x_{t-w}$ may still be in a cache: 2 passes, 4.0 ms. <em>Prefix and difference:</em> $2+3=5$ passes, 9.9 ms, for any window. <em>Direct:</em> it depends on whether a thread's window stays in the cache. The windows of the 1536 threads on an SM occupy $1536\cdot4w$ bytes: 120 KB for $w=20$, 360 KB for $w=60$. The L1 cache holds 128 KB. The L2 cache, 2.25 MB for the chip, has 82 KB per SM and cannot help. So $w=20$ should just about work and $w=60$ should not. In that case each output needs all its reads from memory: 61 passes, 121 ms.</p></div>
+<table><thead><tr><th>$N=65{,}536$</th><th>$w=5$</th><th>$w=20$</th><th>$w=60$</th><th>$w=250$</th></tr></thead><tbody>
+<tr><td>Direct, ms</td><td>4.5</td><td>9.7</td><td>104</td><td>not run</td></tr>
+<tr><td>Running, ms</td><td>5.2</td><td>6.0</td><td>5.9-6.1</td><td>5.6-5.7</td></tr>
+<tr><td>Prefix and difference, ms</td><td>9.3</td><td>10.1</td><td>10.0</td><td>9.6</td></tr>
+</tbody></table>
+<p>The predictions hold. The brute-force method is the fastest for one week and unusable for one quarter, and a pencil calculation of the cache told us where it breaks.</p>
+<table><thead><tr><th>$N=3000$</th><th>$w=5$</th><th>$w=20$</th><th>$w=60$</th><th>$w=250$</th></tr></thead><tbody>
+<tr><td>Direct, ms</td><td>1.2</td><td>1.3-1.4</td><td>2.3-2.4</td><td>13.4-13.9</td></tr>
+<tr><td>Running, ms</td><td>0.89-0.92</td><td>0.89-0.92</td><td>0.90-0.96</td><td>0.94-0.98</td></tr>
+<tr><td>Prefix and difference, ms</td><td>1.65-1.71</td><td>1.65-1.71</td><td>1.65-1.71</td><td>1.62-1.69</td></tr>
+</tbody></table>
+<p>For the real panel size, three passes would take 0.27 ms, and the running sum needs 0.9. Here memory bandwidth is not the limit. Only 3000 threads run, 7% of what the card holds, and each must take 2520 steps one after another. A step takes $0.89\,\text{ms}/2520=0.35$ µs, about the latency of a trip to memory that an earlier module measured (0.27 µs when idle, 0.51 under full load). By Little's law the card would need more loads in flight. We need more threads, and the series do not provide them.</p>
+
+<h3>Cut the time axis: restart</h3>
+<p>Cut the $T$ dates into segments of $L$ days. Give every pair (series, segment) its own thread. A thread first adds up the $w$ values before its segment, then runs as usual. In image processing the extra values that a piece needs from its neighbour are called a <em>halo</em>.</p>
+<pre><code class="language-python">R = kernels(r'''
+#define AT(A,t) A[(size_t)(t) * N + i]
+__global__ void restart(const float* X, float* Y, int w, int L, int T, int N) {   // grid: series x segments
+  int i = blockIdx.x * blockDim.x + threadIdx.x, lo = blockIdx.y * L, hi = lo + L &lt; T ? lo + L : T;
+  if (i &gt;= N) return; float s = 0;
+  for (int t = lo - w &gt; 0 ? lo - w : 0; t &lt; lo; t++) s += AT(X,t);                // the w values before lo
+  for (int t = lo; t &lt; hi; t++) {
+    s += AT(X,t); if (t &gt;= w) s -= AT(X,t-w); if (t &gt;= w-1) AT(Y,t) = s / w;
+  }
+}''')
+def rolling_mean(X, Y, w, L=252, B=128):
+    T, N = X.shape
+    R("restart")(((N + B - 1) // B, (T + L - 1) // L), (B,), (X, Y, i32(w), i32(L), i32(T), i32(N)))</code></pre>
+<div class="ex"><p><strong>Prediction,</strong> $N=3000$, $w=20$, $L=252$: 10 segments, 30,000 threads. The number of steps per thread falls from 2520 to 272, so latency accounts for about 0.1 ms. The traffic is 3 passes plus $w/L=8\%$ of one: $0.28$ ms. Memory decides again: 0.28 ms.</p></div>
+<table><thead><tr><th></th><th>$w=20$</th><th>$w=60$</th><th>$w=250$</th></tr></thead><tbody>
+<tr><td>Restart, $N=3000$, $L=252$, ms</td><td>0.29</td><td>0.31</td><td>0.29</td></tr>
+<tr><td>Restart, $N=3000$, $L=63$, ms</td><td>0.31-0.32</td><td>0.31</td><td>0.50</td></tr>
+<tr><td>Restart, $N=65{,}536$, $L=252$, ms</td><td>6.1</td><td>6.3</td><td>7.3</td></tr>
+</tbody></table>
+<p>Three times faster than the plain running sum at the size that matters, and about as fast at the large one. The CPU of the same PC, 20 threads with Numba, took 15-16 ms for $w=20$. The segment length is a compromise: short segments give more threads, long ones less repeated reading. With $L=63$ and $w=250$ a thread reads four halo values for every date it handles. For $L=252$ and $w=250$ the halo should cost a whole extra pass, 0.36 ms in all, and we measured 0.29. Neighbouring segments read the same rows at about the same moment and probably share them in the L2 cache; at $N=65{,}536$, where they cannot, the extra time is there.</p>
+<p>Restarting has a second advantage, which may be the more important one.</p>
+
+<h3>What rounding does to a rolling sum (proof)</h3>
+<p>Direct sums add $w$ numbers and forget them. The other methods carry something along for the whole history. Let every operation satisfy $\mathrm{fl}(a\pm b)=(a\pm b)(1+\delta)$, $|\delta|\le u$, with $u=2^{-24}$ for float32, and let hats mark computed values.</p>
+<div class="thm"><p><strong>Result (error of rolling sums).</strong> Let $W_t=\sum_{j=t-w+1}^tx_j$ and $t\ge w$.</p>
+<ul>
+<li><em>Direct.</em> $|\widehat W_t-W_t|\le\gamma_{w-1}\sum_{j=t-w+1}^t|x_j|$, with $\gamma_k=ku/(1-ku)$, if $wu\lt1$.</li>
+<li><em>Running sum,</em> $\widehat S_t=\mathrm{fl}(\mathrm{fl}(\widehat S_{t-1}+x_t)-x_{t-w})$. The error is the sum of all rounding errors since the start: $\widehat S_t-W_t=\sum_{s\le t}(\varepsilon_s+\varepsilon'_s)$ with $|\varepsilon_s|\le u\,|\widehat S_{s-1}+x_s|$ and $|\varepsilon'_s|\le u\,|\mathrm{fl}(\widehat S_{s-1}+x_s)-x_{s-w}|$.</li>
+<li><em>Prefix sum, computed in order,</em> $\widehat P_t=\mathrm{fl}(\widehat P_{t-1}+x_t)$. For the exact difference $\widehat P_t-\widehat P_{t-w}=W_t+\sum_{s=t-w+1}^t\varepsilon_s$ with $|\varepsilon_s|\le u\,|\widehat P_{s-1}+x_s|$. The final subtraction adds a relative error of at most $u$.</li>
+</ul></div>
+<p><em>Proof.</em> The first line is the theorem of an earlier lesson for adding $w$ numbers in order. For the others write each rounded operation as the exact one plus an error, $\mathrm{fl}(a+b)=a+b+\varepsilon$ with $|\varepsilon|\le u|a+b|$. Then $\widehat S_t=\widehat S_{t-1}+x_t-x_{t-w}+\varepsilon_t+\varepsilon'_t$. Since $W_t=W_{t-1}+x_t-x_{t-w}$, the difference $\widehat S_t-W_t$ grows by $\varepsilon_t+\varepsilon'_t$ per step, starting from zero (take $x_j=0$ for $j$ before the start). For the prefix sum, $\widehat P_s-\widehat P_{s-1}=x_s+\varepsilon_s$. Add this for $s=t-w+1,\dots,t$; the left side telescopes. $\blacksquare$</p>
+<p>Read it as follows. The running sum collects errors from the <em>whole past</em>, but each is small, of the size of $u$ times a window sum. The prefix sum collects only $w$ errors, but each is of the size of $u$ times the <em>whole prefix sum</em>, which keeps growing for positive data. For values of typical size $a$, the worst cases relative to the window sum $wa$ are</p>
+$$\text{direct: }wu,\qquad\text{running: }\approx2tu,\qquad\text{prefix: }\approx tu.\tag{1}$$
+<p>Both cheap methods have an error that grows with the length of the history. If the rounding errors behave like independent random numbers, sums of $k$ of them grow like $\sqrt k$: the running sum then drifts like $\sqrt t$, and the prefix error, with $w$ terms of size proportional to $t$, grows like $t/\sqrt w$. So in practice the running sum should be better for long histories.</p>
+<p>A prefix sum from a parallel scan is not covered by the third line. There, $\widehat P_t$ and $\widehat P_{t-w}$ come out of different trees, and their errors need not cancel. The earlier theorem applied to each of them gives the bound $\gamma_h\big(\sum_{j\le t}|x_j|+\sum_{j\le t-w}|x_j|\big)$ with $h$ the longest path. Even if both were computed perfectly and only rounded once for storing, each could be off by $u|P|$. No clever scan removes this. The information is lost when a large number is stored in 24 bits.</p>
+<div class="ex"><p><strong>Hand calculation.</strong> A year of tick volumes with mean 1 (in round lots), $10^7$ values. The prefix sum reaches $10^7$. Between $2^{23}$ and $2^{24}$ neighbouring float32 numbers are 1 apart, so each stored prefix is off by up to $0.5$. A 20-tick volume of about 20 may then be wrong by 1, or 5%, before anything else goes wrong. For 2520 daily values the same argument gives a spacing of $2^{-12}$ and a harmless error of about $10^{-5}$.</p></div>
+
+<h3>Lab 2: accuracy against history</h3>
+<p><strong>Setup.</strong> 512 series of $100{,}000$ values, $w=20$. "Volumes" are lognormal with $\sigma=1.5$; "returns" normal with mean 0.0005 and standard deviation 0.02. The error is divided by the mean of $|x|$ over the window. The table shows its root mean square around date $t$ (last 200 dates before $t$, all series). Rule of thumb for the prefix method with volumes: one rounding of a number near $at$ is off by about $0.4u\cdot at$, so $w$ independent ones give $0.4\,ut/\sqrt w$ relative to $wa$, that is $1.3\cdot10^{-5}$ at $t=2520$. The 0.4 is an average. A float32 number $X$ between $2^e$ and $2^{e+1}$ has neighbours $2u\cdot2^e$ apart, and an error spread evenly over one gap has root mean square $2u\cdot2^e/\sqrt{12}=0.58\,u\cdot2^e$. That is between $0.29\,uX$ and $0.58\,uX$, depending on where $X$ lies between the two powers of two.</p>
+<table><thead><tr><th>Volumes, $t=$</th><th>300</th><th>2,520</th><th>10,000</th><th>100,000</th><th>worst single value</th></tr></thead><tbody>
+<tr><td>Direct</td><td>7.5e-8</td><td>7.5e-8</td><td>7.6e-8</td><td>7.5e-8</td><td>4.9e-7</td></tr>
+<tr><td>Running</td><td>8.3e-7</td><td>3.0e-6</td><td>6.0e-6</td><td>1.9e-5</td><td>3.0e-4</td></tr>
+<tr><td>Prefix and difference</td><td>1.7e-6</td><td>1.6e-5</td><td>5.9e-5</td><td>9.3e-4</td><td>1.1e-2</td></tr>
+<tr><td>Restart, $L=252$</td><td>6.6e-7</td><td>6.8e-7</td><td></td><td>5.9e-7</td><td>3.8e-5</td></tr>
+</tbody></table>
+<!--fig gpu-patterns-3-error-->
+<p>The rule of thumb gives $1.6\cdot10^{-6}$, $1.3\cdot10^{-5}$, $5.3\cdot10^{-5}$ and $5.3\cdot10^{-4}$ for the four dates; the table has 1.1 to 1.8 times as much. Two things account for that, and we checked both in NumPy. The prefix sums at these dates lie at different places between two powers of two (the factor is 0.31 at 2,520 and 0.49 at 100,000). And the table divides by the mean of the window itself, which for such skewed data is often well below $a$; that alone raises the root mean square by 1.4. With both corrections the formula gives $1.5\cdot10^{-5}$ and $9.2\cdot10^{-4}$, against $1.6\cdot10^{-5}$ and $9.3\cdot10^{-4}$ measured.</p>
+<p>From 300 to 100,000, a factor of 333, the running error grew by 23 (the square root is 18), and the prefix error by 550. The restarted sum does not grow at all, because it never carries more than $L+w$ steps of errors. For returns, whose prefix sums stay smaller, the picture is the same but milder: $5.0\cdot10^{-7}$ (running) and $5.9\cdot10^{-7}$ (prefix) at 2520, $3.2\cdot10^{-6}$ and $1.6\cdot10^{-5}$ at 100,000.</p>
+<p>What follows for research? With ten years of daily data every method is accurate enough for a mean. With minute bars or ticks, a float32 prefix sum of volumes is not. <code>cp.cumsum</code> followed by a subtraction is exactly that method.</p>
+<h4>Would float64 help?</h4>
+<p>An accumulator in float64 with input and output in float32 brings the running sum to $4\cdot10^{-8}$, the best float32 can show, at any $t$. It costs little on the small panel, 1.11 ms against 0.89. On the large panel it needs 11.2 ms against 6.0. Two float64 additions per element at 1/64 of the float32 rate should take 3.3 ms and hide behind the memory. They do not, and a run of pure arithmetic on the full card (172,032 threads, no memory traffic) shows why. It gave 89 billion float64 additions per second, 1/58 of the float32 rate measured in the same way. A conversion from float32 to float64 cost as much as one such addition, and a conversion back cost two. The loop has two conversions in, two additions and one conversion out, about six units per element and not two: $1.65\cdot10^8\cdot6/(89\cdot10^9)=11$ ms. The kernel is bound by float64 arithmetic, and the conversions are two thirds of it. A later module treats float64 on this card.</p>
+
+<h3>Windows without subtraction</h3>
+<p>Running sums and prefix differences use the inverse operation: something enters, something is taken out. A maximum has no inverse. When the old maximum leaves the window, nothing tells you the second largest. There is a method that uses only associativity.</p>
+<p>Cut the time axis into blocks of exactly $w$ dates. Within each block compute the scan from the left, $g_t$ (reduction from the block's first date to $t$), and the scan from the right, $h_t$ (from $t$ to the block's last date).</p>
+<!--fig gpu-patterns-3-blocks-->
+<div class="thm"><p><strong>Result (two scans give every window).</strong> For an associative operation and $t\ge w-1$, let $s=t-w+1$ be the first date of the window. Then the reduction over $x_s,\dots,x_t$ is $g_t$ if $s$ is the first date of a block, and $h_s\circ g_t$ otherwise. All windows together cost fewer than $3$ operations per date, for every $w$.</p></div>
+<p><em>Proof.</em> The window has $w$ dates, like a block. If it starts at a block's first date, it is that block, and $g_t$ is its reduction. Otherwise it meets exactly two blocks. It contains the dates from $s$ to the end of the first, with reduction $h_s$, and the dates from the beginning of the second to $t$, with reduction $g_t$. The two parts are adjacent and in order, so associativity gives $h_s\circ g_t$. Each scan needs $w-1$ operations per block of $w$ dates, and combining needs at most one per date: $2(w-1)/w+1\lt3$. $\blacksquare$</p>
+<p><strong>Lab.</strong> A rolling maximum on the panel with $N=3000$. The two-scan kernel reads and writes five passes, like prefix and difference, and should take the same 1.65 ms, for any window. Measured: 1.61-1.68 ms for $w=20$ and 1.61 for $w=250$. The direct method took 1.4 ms and 34 ms. The results are identical bit for bit, since a maximum does not round.</p>
+<p>For sums the method is also the accurate one. No addend passes through more than $w-1$ additions, so the error bound is that of the direct method. Measured on the volumes: $6.4\cdot10^{-8}$ at every $t$. It costs 5 passes instead of 3, so restarting is the better compromise for means, and two scans are the tool for maxima, minima and other operations without an inverse.</p>
+
+<h3>Rolling variance: subtract something first</h3>
+<p>The textbook formula $\frac1w\sum x^2-\big(\frac1w\sum x\big)^2$ needs two rolling sums. It is dangerous for a different reason: the two terms may be almost equal. If the window has mean $\mu$ and standard deviation $\sigma$, both terms are about $\mu^2+\sigma^2$ and the difference is $\sigma^2$. A relative error $\eta$ in the first term becomes a relative error of about</p>
+$$\eta\,\frac{\mu^2+\sigma^2}{\sigma^2}=\eta\Big(1+\frac{\mu^2}{\sigma^2}\Big)\tag{2}$$
+<p>in the variance. For daily returns $\mu/\sigma$ is small, and the factor is close to 1. For prices it is huge.</p>
+<div class="ex"><p><strong>Hand calculation and lab.</strong> A price near 100 that moves with a standard deviation of 0.15 within the window: $\mu^2/\sigma^2\approx4\cdot10^5$. With $\eta=10^{-5}$ from a prefix sum of ten years, the error is four times the variance itself. We tried it on 512 simulated price paths with 0.1% daily moves, $w=20$, prefix sums in float32: the median relative error of the variance was 3.1, and 37% of the variances came out negative. Subtracting each series' first price before everything else reduced the median error to $8\cdot10^{-4}$. For the returns of the same paths it was $4\cdot10^{-6}$.</p></div>
+<p>The variance does not change when a constant is subtracted, so this repair is free. A kernel that returns <code>sqrt(max(var, 0))</code> hides the problem in place of solving it: it reports zero volatility where the truth is unknown.</p>
+
+<h3>EWMA is a scan (Blelloch §1.4; proof)</h3>
+<p>The exponentially weighted mean is a recurrence:</p>
+$$y_t=\lambda y_{t-1}+(1-\lambda)x_t.\tag{3}$$
+<p>It looks as sequential as anything can be. For a panel you would again give each series a thread. But one long series, such as the ticks of an index future, offers no second direction. Then this helps:</p>
+<div class="thm"><p><strong>Result (first-order recurrences are scans).</strong> Let $y_t=a_ty_{t-1}+b_t$ for $t\ge0$ with given $y_{-1}$. Write $(a,b)$ for the map $y\mapsto ay+b$ and define</p>
+$$(a_1,b_1)\circ(a_2,b_2)=(a_1a_2,\;a_2b_1+b_2),\tag{4}$$
+<p>which is "first map 1, then map 2". The operation $\circ$ is associative with identity $(1,0)$. If $(A_t,B_t)$ is the inclusive scan of the pairs $(a_j,b_j)$, then $y_t=A_ty_{-1}+B_t$.</p></div>
+<p><em>Proof.</em> Applying map 1 and then map 2 gives $a_2(a_1y+b_1)+b_2=a_1a_2\,y+(a_2b_1+b_2)$, which is the map (4). Different pairs are different maps, so an identity between maps is an identity between pairs. Composition of maps is associative: both ways of bracketing three maps mean "first 1, then 2, then 3". The map $(1,0)$ leaves $y$ unchanged. By the recurrence, $y_t$ is the result of applying the maps $0,1,\dots,t$ in this order to $y_{-1}$, and that composition is $(A_t,B_t)$. $\blacksquare$</p>
+<p>The operation is not commutative, so the elements must stay in order. For the EWMA, $a_t=\lambda$ and $b_t=(1-\lambda)x_t$. A missing value is the map $(1,0)$, "keep the old value". A decay that depends on the time between ticks is $a_t=e^{-\Delta_t/\tau}$. None of this disturbs the scan. The same trick with matrices in place of $a$ handles recurrences of higher order, and with a more involved state the Kalman filter.</p>
+
+<h4>A cheaper way when the past fades</h4>
+<p>By unrolling (3) $k$ steps back, $y_t=\lambda^ky_{t-k}+(1-\lambda)\sum_{j=0}^{k-1}\lambda^jx_{t-j}$. So if a tile starts $K$ values early with $y=0$, its error is at most $\lambda^K\max|y|$. No communication between tiles is needed. It is the halo again.</p>
+<div class="ex"><p><strong>Hand calculation.</strong> How long must the halo be to push the error below float32's own $2^{-24}$? $\lambda^K\le2^{-24}$ means $K\ge24\ln2/(-\ln\lambda)$. For a span of 60, $\lambda=1-2/61=0.9672$ and $K=500$ (the quotient is 499.02). For spans of 20 and 250 it is 167 and 2080, always about 8.3 times the span.</p></div>
+<p><strong>Lab.</strong> One series of $2^{26}$ values. Blocks handle tiles of 32,768 values and start 512 earlier. A block walks through its tile in rows of 256, like <code>tile_scan</code> of the previous lesson. The scan of a row is Hillis-Steele with (4). Since all $a$ are equal, the pair needs only its second part: a piece of $d$ elements has $a=\lambda^d$, read from a table <code>pw</code>.</p>
+<pre><code>float v = (1 - lam) * x[c + t];
+for (int d = 1; d &lt; 32; d *= 2) {
+  float u = __shfl_up_sync(0xffffffff, v, d);      // the piece of up to d values just before mine
+  if (lane &gt;= d) v += pw[d] * u;                   // (4): b = a2*b1 + b2 with a2 = lam^d
+}</code></pre>
+<p>The eight warps of the block and then the rows are joined in the same way. <em>Prediction:</em> read once, write once, 1.61 ms, plus $512/32{,}768=1.6\%$ of the reading. <em>Measured:</em> 1.91-1.95 ms for a span of 60, 1.90 for 20 and 2.00-2.03 for 250 (halo 2,304). So the arithmetic is no longer quite hidden behind the memory. Numba on one CPU core needed 124-160 ms, and <code>cupyx.scipy.signal.lfilter</code>, which accepts any filter, 29 ms. The largest error against float64 on the first four million values was $8\cdot10^{-8}$, smaller than the $5\cdot10^{-7}$ of the sequential float32 loop. Without the halo it was $0.34$ on data with standard deviation 1.</p>
+
+<h3>Choosing</h3>
+<table><thead><tr><th>Situation</th><th>Method</th><th>Passes</th><th>Error grows with history?</th></tr></thead><tbody>
+<tr><td>Panel, sums, counts, moments</td><td>running sum with restarts, one thread per series and segment</td><td>$3+w/L$</td><td>no</td></tr>
+<tr><td>Very short window</td><td>direct</td><td>2, if the window fits in L1</td><td>no</td></tr>
+<tr><td>Many windows of the same data</td><td>one prefix sum in float64 or of centred data, then differences</td><td>2, then 3 per window</td><td>yes</td></tr>
+<tr><td>Maximum, minimum, no inverse</td><td>two scans per block of $w$</td><td>5</td><td>no</td></tr>
+<tr><td>EWMA, panel</td><td>loop in time, one thread per series, segments with a halo</td><td>2</td><td>no, old errors decay</td></tr>
+<tr><td>EWMA, one long series</td><td>tiles with a halo; scan of maps if the decay is slow</td><td>2 to 3</td><td>no</td></tr>
+</tbody></table>
+<div class="ex"><p><strong>Reading an AI-written rolling kernel.</strong> Ask: Does the time depend on the window, and where does the cache end? What is carried along the whole history, and in which precision? Is a variance formed from prices or from centred data? What do the first $w-1$ dates contain? And for a halo: where does its length come from? A common mistake is a tile that starts from zero without one. It is wrong only near the tile borders, and a test on a short array, with a single tile, never sees it.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>A direct window costs $w$ reads and works while the windows of all resident threads fit in the cache. On our card with a full machine: 20 yes, 60 no.</li>
+<li>For a panel let the threads run along the series and loop over time. Cutting time into segments with a halo gave the best time, 0.29 ms for 2520 × 3000, and stops the growth of errors.</li>
+<li>Running sums drift with the length of the history, prefix differences lose digits in proportion to the size of the prefix. For volumes at 100,000 steps the latter were wrong by up to 1%.</li>
+<li>Two scans in blocks of $w$ give any associative window statistic with fewer than three operations per date.</li>
+<li>Variances of data far from zero lose $1+\mu^2/\sigma^2$ in accuracy. Subtract a constant first.</li>
+<li>$y_t=a_ty_{t-1}+b_t$ is a scan, because composing maps is associative. For an EWMA a halo of 8.3 spans replaces the communication.</li>
+</ul>

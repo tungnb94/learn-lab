@@ -1,0 +1,154 @@
+<p>This lesson covers parallel reduction. Its sources are Brent's paper <a href="https://maths-people.anu.edu.au/~brent/pd/rpb022.pdf">"The Parallel Evaluation of General Arithmetic Expressions"</a> (1974), Lemma 2; Higham's <a href="https://www.maths.manchester.ac.uk/~higham/narep/narep198.pdf">"The Accuracy of Floating Point Summation"</a> (1993), §1-§3; §1.2 of Blelloch's <a href="https://www.cs.cmu.edu/~guyb/papers/Ble93.pdf">"Prefix Sums and Their Applications"</a> (1990); and the NVIDIA <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/"><em>CUDA Programming Guide</em></a> (CPG, version 13.5), §5.4.6 (warp functions) and §5.6 (floating-point rules). Lecture 9 of <a href="https://github.com/gpu-mode/lectures">GPU MODE</a> treats the same topic. Optional and paid: chapter 10 of <em>Programming Massively Parallel Processors</em> (not used).</p>
+<p><strong>The machine</strong> is one RTX 3060 12 GB (compute capability 8.6, 28 SMs) under Windows 11, with CuPy (<code>pip install "cupy-cuda12x[ctk]"</code>). The helpers <code>kernels</code>, <code>best</code>, <code>i32</code> and <code>f32</code> are those of an earlier module, <a href="#/m/gpu-cuda/learn/0">The CUDA programming model</a>. Times are the best of 10 calls (30 for short ones) after a warm-up, synchronised, and every lab ran on at least two occasions. One full pass over memory runs at about 334 GB/s on this card.</p>
+
+<h3>What a reduction is (Blelloch §1.2)</h3>
+<p>A reduction turns many values into one with a two-argument operation: a sum, a maximum, a count. The sequential program keeps a running value and updates it $n-1$ times. Each update needs the previous one, so the loop looks as if it could not be run in parallel. It can, because the brackets may be moved.</p>
+<div class="thm"><p><strong>Definition (reduction).</strong> Let $\circ$ be an operation on a set with $(a\circ b)\circ c=a\circ(b\circ c)$ for all $a,b,c$ (<em>associative</em>) and let $e$ satisfy $e\circ a=a\circ e=a$ (<em>identity</em>). The reduction of $x_1,\dots,x_n$ is $x_1\circ x_2\circ\dots\circ x_n$. If also $a\circ b=b\circ a$, the operation is <em>commutative</em>.</p></div>
+<p>Associativity lets us cut the data into pieces, reduce each piece, and combine the results. Commutativity lets us also shuffle the elements. The two are different permissions, and the kernel below uses both. The identity is what an idle thread contributes: 0 for a sum, $-\infty$ for a maximum.</p>
+<table><thead><tr><th>Statistic</th><th>What each piece reports</th><th>How two pieces combine</th><th>Commutative?</th></tr></thead><tbody>
+<tr><td>Total volume</td><td>$s$</td><td>$s_1+s_2$</td><td>yes</td></tr>
+<tr><td>Highest price</td><td>$m$</td><td>$\max(m_1,m_2)$</td><td>yes</td></tr>
+<tr><td>Mean return</td><td>$(s,c)$, sum and count</td><td>$(s_1+s_2,\;c_1+c_2)$</td><td>yes</td></tr>
+<tr><td>Variance</td><td>$(s,q,c)$ with $q=\sum x^2$</td><td>add each part</td><td>yes</td></tr>
+<tr><td>Last traded price</td><td>last value of the piece</td><td>take the second</td><td>no</td></tr>
+<tr><td>Median</td><td>no summary of fixed size</td><td></td><td></td></tr>
+</tbody></table>
+<p>The third row holds a common bug. A mean by itself is not enough: the average of two averages is wrong when the pieces have different sizes. The piece must report a <em>state</em> that can be combined, and the final division comes at the end. The question "what state makes this statistic combinable?" is the creative step in most reductions. A project of this module finds the state for the maximum drawdown, where order matters.</p>
+
+<h3>Work and depth</h3>
+<p>Combine neighbours in pairs, then the results in pairs, and so on. Every round halves the number of values.</p>
+<!--fig gpu-patterns-1-tree-->
+<p>Two numbers describe any such scheme. The <em>work</em> $W$ is the total number of operations. The <em>depth</em> $D$ is the number of rounds when there are as many processors as we like. For the loop, $W=D=n-1$. For the tree, $W=n-1$ still, because each operation removes one value, but</p>
+$$D=\lceil\log_2n\rceil.$$
+<p>(If $n_k$ values are left after $k$ rounds, $n_{k+1}=\lceil n_k/2\rceil$, so $n_k=\lceil n/2^k\rceil$, which is 1 as soon as $2^k\ge n$.) No scheme with two-argument operations can be shallower: after $k$ rounds a value depends on at most $2^k$ inputs, and the result depends on all $n$.</p>
+
+<h3>With $p$ processors: Brent's bound (Brent 1974, Lemma 2)</h3>
+<p>A real machine has a fixed number of processors. How much of the tree's speed survives?</p>
+<div class="thm"><p><strong>Result (Brent).</strong> Let a computation consist of $D$ rounds, where round $i$ has $s_i\ge1$ operations that do not depend on one another, and $W=\sum_is_i$. Assume that every operation takes one unit of time and that moving data and assigning work cost nothing. Then $p$ processors can finish in time</p>
+$$T_p\le\frac Wp+\Big(1-\frac1p\Big)D\le\frac Wp+D.\tag{1}$$
+<p>Conversely, every schedule of these operations on $p$ processors needs $T_p\ge W/p$. If the longest chain of dependent operations has length $D$, it also needs $T_p\ge D$.</p></div>
+<p><em>Proof.</em> Run the rounds one after another. Round $i$ is split among $p$ processors and takes $\lceil s_i/p\rceil$ units. Write $s_i=ap-r$ with integers $a\ge1$ and $0\le r\le p-1$. Then $\lceil s_i/p\rceil=a=(s_i+r)/p\le(s_i+p-1)/p$. Therefore</p>
+$$T_p\le\sum_{i=1}^D\frac{s_i+p-1}p=\frac Wp+\frac{p-1}pD.$$
+<p>For the converse, $p$ processors do at most $p$ operations per unit, so $W$ operations need at least $W/p$ units, and the operations of a chain must follow one another. $\blacksquare$</p>
+<p>Since $T_p\ge\max(W/p,D)$ and $T_p\le W/p+D\le2\max(W/p,D)$, running the rounds in order is never worse than twice the best possible. The formula also says which term to attack.</p>
+<div class="ex"><p><strong>Hand calculation.</strong> The card holds $p=28\cdot1536=43{,}008$ threads. Sum $n=2^{26}$ numbers: $W/p=1560$ rounds, $D=26$. The tree costs 2% on top of perfect division, so depth is irrelevant. Now sum one cross-section of $n=3000$ stocks: $W/p=0.07$, $D=12$. Depth is everything, and 43,000 threads finish no sooner than 1,500 would. One small sum cannot be made fast by a wide machine. Many small sums can: put 2,520 of them side by side and the work grows, the depth does not.</p></div>
+<p>The assumptions matter as much as the formula. On a GPU an operation takes much less time than fetching its operand. So for large $n$ the limit is the memory, not $W/p$, and the bound (1) serves to show that the tree's extra rounds do not hurt.</p>
+
+<h3>From the tree to the card</h3>
+<p>The tree need not be binary at every level. Brent's argument suggests the shape: give each processor a long piece to reduce with a plain loop, and use a tree only for the few partial results. The card has a cheap way to communicate at each level, so the pieces are nested.</p>
+<ol>
+<li><strong>Thread.</strong> Each thread adds its share in a register. No communication.</li>
+<li><strong>Warp.</strong> The 32 lanes combine in 5 rounds by reading one another's registers.</li>
+<li><strong>Block.</strong> The 8 warps of a 256-thread block combine through shared memory.</li>
+<li><strong>Grid.</strong> Blocks cannot wait for one another. Each writes its partial sum to global memory, and a second launch reduces those.</li>
+</ol>
+<p>The new tool is the <em>shuffle</em>. <code>__shfl_down_sync(mask, v, d)</code> gives each lane the value of <code>v</code> held by the lane $d$ places higher (CPG §5.4.6.5). Lanes too close to the top have no such partner and get their own value back. <code>mask</code> lists the participating lanes; <code>0xffffffff</code> means all 32. No shared memory and no barrier are needed.</p>
+<pre><code class="language-python">K = kernels(r'''
+__global__ void tile_sum(const float* x, float* part, int n, int per) {
+  __shared__ float w[8];                                    // one slot per warp
+  int t = threadIdx.x, lo = blockIdx.x * per, hi = lo + per &lt; n ? lo + per : n;
+  float v = 0;
+  for (int i = lo + t; i &lt; hi; i += blockDim.x) v += x[i];                    // 1: thread
+  for (int d = 16; d &gt; 0; d &gt;&gt;= 1) v += __shfl_down_sync(0xffffffff, v, d);   // 2: warp
+  if (t % 32 == 0) w[t / 32] = v;
+  __syncthreads();
+  if (t == 0) {                                                               // 3: block
+    for (int d = 1; d &lt; 8; d *= 2) for (int j = 0; j + d &lt; 8; j += 2 * d) w[j] += w[j + d];
+    part[blockIdx.x] = w[0];
+  }
+}''')
+def reduce_sum(x, per=16384, B=256):                        # 4: launch again until one value is left
+    n = x.size
+    while n &gt; 1:
+        G = (n + per - 1) // per
+        y = cp.empty(G, cp.float32); K("tile_sum")((G,), (B,), (x, y, i32(n), i32(per)))
+        x, n = y, G
+    return x</code></pre>
+<p>Read the four parts.</p>
+<ul>
+<li><strong>Part 1.</strong> Thread $t$ takes elements $lo+t,\,lo+t+256,\dots$ The 32 lanes read neighbours at each step, so every load is coalesced. This pattern takes elements out of order, which is where commutativity is used.</li>
+<li><strong>Part 2.</strong> After the round with $d=16$, lane $l\lt16$ holds the sum of lanes $l$ and $l+16$. After $d=8$, lane $l\lt8$ holds lanes $l,l+8,l+16,l+24$. After $d=1$, lane 0 holds all 32. The upper lanes add their own value to themselves and end up with garbage. That is harmless, because lane 0 only ever reads lanes that have not yet received any.</li>
+<li><strong>Part 3.</strong> One thread adds the eight warp sums in three rounds. The barrier makes sure they have arrived.</li>
+<li><strong>Part 4.</strong> With 16,384 elements per block, $2^{26}$ numbers become 4,096 after one launch and 1 after two.</li>
+</ul>
+<p>CPG §5.4.6.4 also lists <code>__reduce_add_sync</code>, which does part 2 in one call. It accepts integers only.</p>
+
+<h3>Lab: what does a sum cost?</h3>
+<p><strong>Question.</strong> We add $2^{26}$ floats, 268 MB, in four ways. How long does each take?</p>
+<div class="ex"><p><strong>Predictions.</strong></p>
+<ul>
+<li><em>Our kernel.</em> Every number is read once: $268/334{,}000$ s $=0.80$ ms. The second launch adds a few microseconds.</li>
+<li><em>The textbook tree,</em> one launch per round, each writing half as many values as it reads. Round one reads $n$ and writes $n/2$; the rounds shrink by half, so the traffic is $1.5n(1+\frac12+\frac14+\dots)=3n$ values. That is $2.41$ ms, plus 26 launches at about 6.5 µs: $2.6$ ms.</li>
+<li><em>One atomic per element,</em> <code>atomicAdd(s, x[i])</code>. An earlier module measured 10 ms for $2^{24}$ integer updates of one place. Four times as many: 40 ms.</li>
+<li><em>CuPy's</em> <code>x.sum()</code>, the library: at best 0.80 ms.</li>
+</ul></div>
+<table><thead><tr><th>Method</th><th>Predicted, ms</th><th>Measured, ms</th></tr></thead><tbody>
+<tr><td><code>reduce_sum</code>, 16,384 per block</td><td>0.80</td><td>0.81-0.83</td></tr>
+<tr><td>the same, 1,024 or 4,096 or 65,536 per block</td><td>0.80</td><td>0.82-0.88</td></tr>
+<tr><td>the same, 256 per block (one element per thread)</td><td></td><td>1.10-1.16</td></tr>
+<tr><td>Tree of 26 launches</td><td>2.6</td><td>2.49-2.51</td></tr>
+<tr><td>One atomic per element</td><td>40</td><td>110-111</td></tr>
+<tr><td><code>x.sum()</code></td><td>0.80</td><td>0.80</td></tr>
+<tr><td>NumPy on the CPU, one thread; Numba, 20 threads</td><td></td><td>20-34; 12-14</td></tr>
+</tbody></table>
+<p><strong>The gap.</strong> The first two predictions are within 5%. A sum is bound by memory, so a handwritten kernel can only tie with the library. With one element per thread the block spends its time on the tree and not on the data; Brent's advice, a loop first and a tree last, removes this. The atomic version missed by a factor of 2.8, and an extra run shows where. With integers in place of floats the same kernel took 1.3 ms. The earlier module's histogram with all data in one bin took 37 ms at this size, which is the 40 we predicted. So the reference itself was a special case: an integer <code>atomicAdd</code> is cheap when all lanes of a warp name the same address in the code (here the pointer <code>s</code>), and about 30 times dearer when each lane computes its address, as in <code>&amp;h[bin[i]]</code>, even if all arrive at the same place. Floats get neither rate: 110-111 ms, with data, with the constant 1 and with addends too small to stagnate alike. That is 0.6 billion float additions per second on one place, against 1.8 billion and more than 50 billion for the two integer cases. We measured these rates; the guide does not explain them, and we have not read the machine code. That row has a worse defect, though: its result is wrong by half. We come back to it.</p>
+
+<h4>Small sums</h4>
+<table><thead><tr><th>$n$</th><th>$2^{10}$</th><th>$2^{14}$</th><th>$2^{18}$</th><th>$2^{20}$</th><th>$2^{22}$</th><th>$2^{24}$</th></tr></thead><tbody>
+<tr><td>Memory time, ms</td><td>0.00001</td><td>0.0002</td><td>0.003</td><td>0.013</td><td>0.050</td><td>0.201</td></tr>
+<tr><td><code>x.sum()</code>, ms</td><td>0.011</td><td>0.013</td><td>0.014</td><td>0.026</td><td>0.063</td><td>0.210</td></tr>
+</tbody></table>
+<p>A launch and a wait cost about 12 µs here, and $12\,\mu\text{s}\cdot334$ GB/s is 4 MB, one million floats. Below that size you pay for the call and not for the sum. So a loop that sums one date after another is a poor use of the card: 2,520 calls of <code>X[t].sum()</code> on a 2520 × 3000 panel took 28-32 ms. Our kernel does all dates in one launch if we set <code>n = T*N</code> and <code>per = N</code>, because then each block is one date: 0.10 ms, against 0.09 for the memory. <code>X.sum(axis=1)</code> takes the same 0.10 ms.</p>
+
+<h3>The price of rounding (Higham §1-§3)</h3>
+<p>The tree and the loop give the same sum in exact arithmetic. In float32 they do not, because rounding breaks associativity. The usual view is that parallel summation is therefore less trustworthy. The opposite is true.</p>
+<p>The <em>standard model</em> of floating-point arithmetic says that each computed sum is the exact one times a factor close to 1:</p>
+$$\mathrm{fl}(a+b)=(a+b)(1+\delta),\qquad|\delta|\le u.\tag{2}$$
+<p>It holds for rounding to nearest without overflow. The GPU's float32 and float64 additions satisfy it, since they follow IEEE 754 with rounding to nearest, ties to even (CPG §5.6.6). For float32, $u=2^{-24}\approx6\cdot10^{-8}$; for float64, $u=2^{-53}$. Errors multiply along a chain of additions, and the following bookkeeping keeps them readable.</p>
+<div class="thm"><p><strong>Lemma.</strong> If $|\delta_i|\le u$ for $i=1,\dots,k$ and $ku\lt1$, then $\prod_{i=1}^k(1+\delta_i)=1+\theta$ with</p>
+$$|\theta|\le\gamma_k:=\frac{ku}{1-ku}.$$</div>
+<p><em>Proof.</em> Multiply out. $\theta$ is a sum of products of the $\delta_i$, so $|\theta|$ is at most the same expression with $|\delta_i|$ in place of $\delta_i$, which is at most $(1+u)^k-1$. Now $1+u\le1/(1-u)$, and $(1-u)^k\ge1-ku$ by Bernoulli's inequality. Hence $(1+u)^k-1\le\frac1{1-ku}-1=\gamma_k$. $\blacksquare$</p>
+<div class="thm"><p><strong>Result (rounding error of any order of summation).</strong> Let $S=\sum_{i=1}^nx_i$ be computed by $n-1$ additions that satisfy (2), in any order and with any brackets. Let $h$ be the largest number of additions that any one $x_i$ passes through on its way into the result, by itself or inside a partial sum. If $hu\lt1$, the computed value $\widehat S$ satisfies</p>
+$$|\widehat S-S|\le\gamma_h\sum_{i=1}^n|x_i|.\tag{3}$$
+<p>For adding in order $h=n-1$. For the balanced tree $h=\lceil\log_2n\rceil$.</p></div>
+<p><em>Proof.</em> Follow one addend. Each addition it passes through multiplies the partial sum that contains it, and thereby the addend, by some $1+\delta$. At the end</p>
+$$\widehat S=\sum_{i=1}^nx_i\prod_{k\in P_i}(1+\delta_k),$$
+<p>where $P_i$ is the set of additions on the path of $x_i$, with at most $h$ members. (Formally this is an induction over the additions: if two partial sums have this form, so has $\mathrm{fl}$ of their sum.) By the lemma each product is $1+\theta_i$ with $|\theta_i|\le\gamma_h$, since $\gamma_k$ increases in $k$. So $|\widehat S-S|=|\sum_ix_i\theta_i|\le\gamma_h\sum_i|x_i|$. In order, $x_1$ passes through all $n-1$ additions. In the tree nobody passes through more than one addition per round, and there are $\lceil\log_2n\rceil$ rounds. $\blacksquare$</p>
+<p>Higham's paper has the two special cases as (2.6) and, for powers of two, (3.6). The error is governed by the length of the path, and the tree shortens the path for the same reason that it shortens the time. <strong>Depth is both the delay and the error.</strong></p>
+<div class="ex"><p><strong>Hand calculation for our kernel.</strong> Take $n=2^{26}$ and 16,384 elements per block. In the first launch a thread adds 64 numbers. The first addition is to zero and exact, so 63 count. Then come 5 rounds in the warp and 3 in the block: 71. The second launch has 4,096 numbers, 16 per thread: $15+8=23$. Together $h=94$, and $\gamma_{94}=5.6\cdot10^{-6}$. The ideal tree has $h=26$ and $\gamma_{26}=1.5\cdot10^{-6}$. For the loop $h=67{,}108{,}863$ and $hu\gt1$: the theorem gives no bound at all.</p></div>
+
+<h4>When a sum stops growing</h4>
+<p>The missing bound is not a weakness of the proof. Add $1$ again and again in float32, starting from 0. All goes well up to $2^{24}=16{,}777{,}216$. From there on the representable numbers are 2 apart. The exact value $2^{24}+1$ lies halfway between $2^{24}$ and $2^{24}+2$, the tie goes to the even neighbour, and that is $2^{24}$. The sum stays there for ever. We added $2^{25}$ ones: the loop returned $16{,}777{,}216$, the kernel $33{,}554{,}432$.</p>
+<p>This also explains the atomic version of the lab. Its data were uniform on $[0,1)$ with the exact sum $33{,}551{,}689.6$, and it returned $16{,}777{,}216$. With one accumulator for everybody it is a loop, however many threads take part. At $2^{24}$ an addend below 1 is less than half the spacing and disappears. No race, no message, and a cumulative volume that is half of the truth.</p>
+
+<h3>Lab: measured errors</h3>
+<p><strong>Setup.</strong> Reference values come from float64. The error is divided by $\sum|x_i|$, so it can be compared directly with $\gamma_h$. "In order" is a float32 loop compiled with Numba, without any permission to reorder.</p>
+<table><thead><tr><th>Data</th><th>$n$</th><th>In order</th><th>$\gamma_{n-1}$</th><th>Our kernel</th><th>$\gamma_h$</th><th><code>x.sum()</code></th></tr></thead><tbody>
+<tr><td>Uniform</td><td>$2^{16}$</td><td>7.5e-7</td><td>3.9e-3</td><td>3.3e-8</td><td>4.7e-6</td><td>2.7e-8</td></tr>
+<tr><td>Uniform</td><td>$2^{20}$</td><td>6.2e-6</td><td>6.7e-2</td><td>5.3e-9</td><td>4.7e-6</td><td>1.1e-7</td></tr>
+<tr><td>Uniform</td><td>$2^{24}$</td><td>1.2e-4</td><td>none useful</td><td>1.3e-8</td><td>4.9e-6</td><td>1.3e-8</td></tr>
+<tr><td>Uniform</td><td>$2^{26}$</td><td>0.50</td><td>none</td><td>1.0e-8</td><td>5.6e-6</td><td>1.0e-8</td></tr>
+<tr><td>Lognormal, $\sigma=1.5$ (like volumes)</td><td>$2^{24}$</td><td>5.1e-2</td><td>none useful</td><td>1.4e-8</td><td>4.9e-6</td><td>9.2e-8</td></tr>
+<tr><td>Lognormal</td><td>$2^{26}$</td><td>0.20</td><td>none</td><td>2.8e-8</td><td>5.6e-6</td><td>2.8e-8</td></tr>
+</tbody></table>
+<!--fig gpu-patterns-1-error-->
+<p><strong>The gap.</strong> The bounds hold with a factor between about 100 and 10,000 to spare. They cover the worst case, in which all roundings push the same way; real ones partly cancel. The kernel's results are as good as float32 allows: storing the exact sum already costs a relative error of up to $6\cdot10^{-8}$. The loop is worthless for the last rows. NumPy's <code>sum</code> does not share this fate: over a whole array, or along the contiguous axis, it adds in pairs down to small blocks (NumPy documentation, notes on <code>numpy.sum</code>). Its error at $2^{26}$ was $1.6\cdot10^{-6}$ for the uniform data.</p>
+<p>Formula (3) has $\sum|x_i|$ on the right, not $|\sum x_i|$. For volumes the two are equal. For returns they are not: in our sample of simulated daily returns with mean 0.0005 and standard deviation 0.02 their ratio was 32, so relative to the sum the error is 32 times larger. A later module, "Numbers, randomness and quant workloads", takes this up.</p>
+
+<h3>The same answer twice?</h3>
+<p>A fixed pattern of additions gives the same bits every time. Our kernel fixes it: element, thread, warp slot and tile are all determined by the index. In 20 repetitions it returned one value, and so did <code>x.sum()</code>. This is not luck. CuPy hands a full sum to NVIDIA's CUB library, whose <a href="https://nvidia.github.io/cccl/unstable/cub/determinism.html">documentation</a> promises for reductions, by default, identical results from run to run on the same GPU. It does not promise the same bits on another GPU model, because the tiles may then have another size. CUB offers that as an option for sums of floats; NVIDIA reports 20-30% more time for large inputs on an H200 (<a href="https://developer.nvidia.com/blog/controlling-floating-point-determinism-in-nvidia-cccl">blog, March 2026</a>). A sum by float atomics gives neither, as the previous module showed.</p>
+<p>So when a nightly number changes in the seventh digit, ask three questions: was the hardware the same, was the library version the same, and does any step use atomics or a scan? The last word is explained in the next lesson. Scans have a weaker default.</p>
+
+<h3>Reading an AI-written reduction</h3>
+<div class="ex"><p><strong>Five checks.</strong> (1) <em>Is the state combinable?</em> Averages, ratios and correlations must be carried as sums and counts. (2) <em>Is the order used?</em> The interleaved loop and the shuffle that starts with $d=16$ need commutativity. For an ordered operation, each thread must hold consecutive elements and the shuffle must go $d=1,2,4,8,16$. (3) <em>What do idle threads contribute?</em> The identity of the operation: a maximum that starts from 0 is wrong for negative data. (4) <em>How long is the longest path?</em> Count the additions as above. One accumulator, or one atomic, for millions of floats is a defect. (5) <em>Is there a library call?</em> <code>sum</code>, <code>max</code>, <code>argmax</code> run at the memory limit already. A kernel pays if several statistics can share one pass, or if the state is unusual.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>An associative operation with an identity can be reduced in $\lceil\log_2n\rceil$ rounds with the same $n-1$ operations as a loop. A statistic qualifies if a state of fixed size can be combined.</li>
+<li>Brent: $T_p\le W/p+D$, at most twice the optimum. Large sums are limited by work (in practice, by memory), small ones by depth.</li>
+<li>On the card: loop per thread, shuffle per warp, shared memory per block, second launch for the grid. $2^{26}$ floats took 0.81 ms, the memory time.</li>
+<li>Below about a million floats the launch costs more than the sum. Do many small sums in one launch.</li>
+<li>The rounding error is at most $\gamma_h\sum|x_i|$, where $h$ is the longest path: $n-1$ in order, $\lceil\log_2n\rceil$ for a tree.</li>
+<li>A single float32 accumulator can stop at $2^{24}$ and return half the sum. This includes a float atomic.</li>
+<li>A fixed tree is reproducible on the same card. The library's sum has one by default.</li>
+</ul>

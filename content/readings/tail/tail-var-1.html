@@ -1,0 +1,134 @@
+<p>This lesson covers Rockafellar &amp; Uryasev, <a href="https://sites.math.washington.edu/~rtr/papers/rtr179-CVaR1.pdf"><em>Optimization of Conditional Value-at-Risk</em></a>, Theorem 1; Acerbi &amp; Tasche, <a href="https://arxiv.org/abs/cond-mat/0104295"><em>On the coherence of Expected Shortfall</em></a>, §2–4; and the slides of <a href="https://github.com/qrmtutorial/qrm/tree/master/slides">chapter 2 of the QRM tutorial</a> (<code>qrm_02</code>), §2.3. The proofs below hold for laws with atoms, which Rockafellar and Uryasev exclude in that paper. The section on sampling error and all numbers are our own.</p>
+<p><strong>Notation.</strong> $L$ is a loss: positive is bad. $F(x)=\Pr(L\le x)$, $F(x-)=\Pr(L\lt x)$, $x^+=\max(x,0)$. The confidence level is $a\in(0,1)$, for example $0.99$, and $p=1-a$ is the tail probability. $\varphi_N$ and $\Phi$ are the normal density and distribution function. A warning for papers: many, Acerbi and Tasche included, work with profits and call $p$ the level.</p>
+
+<h3>Two numbers for one tail (Acerbi-Tasche §2; qrm_02 §2.3.2, 2.3.4)</h3>
+<div class="thm"><p><strong>Definition (VaR and ES).</strong> The <em>value-at-risk</em> at level $a$ is the smallest $a$-quantile of the loss,</p>
+$$\mathrm{VaR}_a(L)=q_a=\inf\{x:F(x)\ge a\}.$$
+<p>If $\mathbb E|L|\lt\infty$, the <em>expected shortfall</em> is the average of the quantiles above $a$:</p>
+$$\mathrm{ES}_a(L)=\frac1{1-a}\int_a^1q_u\,du.\tag{1}$$</div>
+<p>VaR says where the worst $1\%$ of days begins. It says nothing about what happens there. ES is the average loss in that worst $1\%$. The name CVaR (conditional VaR) is used for the same quantity.</p>
+<p>Is ES simply $\mathbb E[L\mid L\ge\mathrm{VaR}_a]$? For a continuous law, yes. In general, no, and the difference is not a technicality for a book with options, defaults or a historical simulation on 250 scenarios. The next formula avoids the question, and it is the tool for the rest of this module.</p>
+
+<h3>ES as a minimum (Rockafellar-Uryasev Theorem 1; Acerbi-Tasche Corollary 4.3)</h3>
+<div class="thm"><p><strong>Theorem (minimum formula).</strong> Let $\mathbb E|L|\lt\infty$ and</p>
+$$\varphi(z)=z+\frac{\mathbb E(L-z)^+}{1-a},\qquad z\in\mathbf R.\tag{2}$$
+<p>Then $\varphi$ is convex, its minimisers are exactly the $a$-quantiles, that is, the $z$ with $F(z-)\le a\le F(z)$, and</p>
+$$\min_z\varphi(z)=\varphi(\mathrm{VaR}_a(L))=\mathrm{ES}_a(L).\tag{3}$$</div>
+<p><em>Proof.</em> <strong>Convexity and minimisers.</strong> For each outcome, $z\mapsto(L-z)^+$ is convex, so its mean is convex, and so is $\varphi$. The mean is finite because $\mathbb E|L|\lt\infty$. Integrating the tail, $\mathbb E(L-z)^+=\int_z^\infty(1-F(x))\,dx$. The one-sided derivatives of this integral are $-(1-F(z))$ from the right and $-(1-F(z-))$ from the left. Hence</p>
+$$\varphi'(z+)=1-\frac{1-F(z)}{1-a}=\frac{F(z)-a}{1-a},\qquad\varphi'(z-)=\frac{F(z-)-a}{1-a}.\tag{4}$$
+<p>A convex function has a minimum at $z$ exactly when $\varphi'(z-)\le0\le\varphi'(z+)$, which is $F(z-)\le a\le F(z)$. The point $q_a$ satisfies this: $F(q_a)\ge a$ since $F$ is right-continuous, and $F(x)\lt a$ for $x\lt q_a$.</p>
+<p><strong>Value.</strong> Let $U$ be uniform on $(0,1)$. Then $q_U$ has the law of $L$. Since $u\mapsto q_u$ is non-decreasing, $(q_u-q_a)^+$ is $q_u-q_a$ for $u\ge a$ and $0$ for $u\le a$. So</p>
+$$\varphi(q_a)=q_a+\frac1{1-a}\int_a^1(q_u-q_a)\,du=\frac1{1-a}\int_a^1q_u\,du.\qquad\blacksquare$$
+<!--fig tail-var-1-min-->
+<p>The convexity of $\varphi$ jointly in $z$ and in portfolio weights, and the linear programme that follows from it, are on this site already: see <a href="#/m/cvx-functions/learn/2">operations that preserve convexity</a> and <a href="#/m/cvx-duality/learn/5">reformulations and their duals</a>. Here we use (3) for three other things: the relation to the conditional mean, subadditivity, and later the scoring of forecasts.</p>
+<div class="thm"><p><strong>Result (ES and the conditional mean).</strong> Let $q=\mathrm{VaR}_a(L)$ and $\pi=\Pr(L\ge q)$. Then $\pi\ge1-a$ and</p>
+$$\mathbb E[L\mid L\ge q]=q+\frac{1-a}{\pi}\big(\mathrm{ES}_a(L)-q\big)\le\mathrm{ES}_a(L).\tag{5}$$
+<p>Equality holds exactly when $\pi=1-a$ or $\mathrm{ES}_a(L)=q$. In particular it holds when $F$ is continuous at $q$.</p></div>
+<p><em>Proof.</em> $\pi=1-F(q-)\ge1-a$. By (3), $(1-a)(\mathrm{ES}_a-q)=\mathbb E(L-q)^+=\mathbb E[(L-q)\mathbf 1\{L\ge q\}]=\pi\,(\mathbb E[L\mid L\ge q]-q)$. Divide by $\pi$. As $\mathrm{ES}_a\ge q$ and $\frac{1-a}\pi\le1$, the inequality follows, with equality in the two cases named. If $F$ is continuous at $q$, then $F(q-)=F(q)\ge a$, so $\pi\le1-a$ and therefore $\pi=1-a$. $\blacksquare$</p>
+<p>It is often said that the two agree only when there is no atom at the VaR. That is sufficient but not necessary. What matters is whether $\{L\ge q\}$ has probability exactly $1-a$. If it has more, the conditional mean averages in days that do not belong to the worst $1-a$.</p>
+
+<h3>Adding positions: ES never punishes it (Acerbi-Tasche Proposition 3.1; qrm_02 §2.3.5)</h3>
+<div class="thm"><p><strong>Theorem (ES is subadditive).</strong> For any two losses with finite means on the same probability space, whatever their dependence,</p>
+$$\mathrm{ES}_a(L_1+L_2)\le\mathrm{ES}_a(L_1)+\mathrm{ES}_a(L_2).\tag{6}$$</div>
+<p><em>Proof.</em> Let $z_i=\mathrm{VaR}_a(L_i)$. Use $z_1+z_2$ in (2) for the sum, and $(x+y)^+\le x^++y^+$:</p>
+$$\mathrm{ES}_a(L_1+L_2)\le z_1+z_2+\frac{\mathbb E(L_1+L_2-z_1-z_2)^+}{1-a}\le\sum_{i=1}^2\Big(z_i+\frac{\mathbb E(L_i-z_i)^+}{1-a}\Big)=\mathrm{ES}_a(L_1)+\mathrm{ES}_a(L_2).\qquad\blacksquare$$
+<p>Three more properties are immediate from (1). $\mathrm{ES}_a(L+c)=\mathrm{ES}_a(L)+c$ for a constant $c$. $\mathrm{ES}_a(cL)=c\,\mathrm{ES}_a(L)$ for $c\ge0$. If $L_1\le L_2$ always, then $\mathrm{ES}_a(L_1)\le\mathrm{ES}_a(L_2)$. A risk measure with these four properties is called <em>coherent</em>. The second one with (6) gives $\mathrm{ES}_a(\sum_iw_iL_i)\le\sum_iw_i\mathrm{ES}_a(L_i)$ for long-only weights. If each desk keeps its own ES limit, the sum of the limits is a limit for the firm. With VaR limits this fails.</p>
+<div class="ex"><p><strong>VaR is not subadditive.</strong> Two trades sell crash insurance on two different, independent stocks. Each earns $2$ with probability $0.97$ and loses $60$ with probability $0.03$. Take $a=95\%$.</p>
+<ul>
+<li>One trade: $\Pr(L\le-2)=0.97\ge0.95$, so $\mathrm{VaR}=-2$. By this measure the trade has no risk; it is a sure gain of $2$.</li>
+<li>Both trades: at least one crash has probability $1-0.97^2=0.0591\gt0.05$. So the VaR is the loss with one crash, $60-2=58$, against a sum of $-4$.</li>
+<li>ES, one trade: the worst $5\%$ holds the $3\%$ crash and $2\%$ of ordinary days, $\frac{0.03\cdot60+0.02\cdot(-2)}{0.05}=\frac{1.76}{0.05}=35.2$.</li>
+<li>ES, both: two crashes have probability $0.0009$ and cost $120$, and the remaining $0.0491$ costs $58$. ES $=\frac{0.108+2.848}{0.05}=59.1$, below $70.4$.</li>
+<li>The conditional mean $\mathbb E[L\mid L\ge\mathrm{VaR}]$ for one trade: here $\pi=1$, so it is the plain mean, $1.8-1.94=-0.14$. As a risk measure it is useless, and (5) explains why.</li>
+</ul>
+<p>An optimiser that minimises VaR under a return target likes such a trade: one of them has negative VaR. It prefers one position to two half positions, whose VaR is $29$.</p></div>
+<h4>ES as the worst reweighting (Acerbi-Tasche §5–6)</h4>
+<div class="thm"><p><strong>Result (dual form).</strong> Let $\mathcal Q$ be the set of random variables $Q$ with $0\le Q\le\frac1{1-a}$ and $\mathbb EQ=1$. Then $\mathrm{ES}_a(L)=\max_{Q\in\mathcal Q}\mathbb E[QL]$.</p></div>
+<p><em>Proof.</em> For $Q\in\mathcal Q$ and $z=\mathrm{VaR}_a(L)$, $\mathbb E[QL]=z+\mathbb E[Q(L-z)]\le z+\frac{\mathbb E(L-z)^+}{1-a}=\mathrm{ES}_a(L)$. The bound is reached by a $Q$ that equals $\frac1{1-a}$ where $L\gt z$, $0$ where $L\lt z$, and on $\{L=z\}$ the constant that makes $\mathbb EQ=1$. That constant lies in $[0,\frac1{1-a}]$ because $\Pr(L\gt z)\le1-a\le\Pr(L\ge z)$. $\blacksquare$</p>
+<p>Read $Q$ as a change of probabilities: ES at $97.5\%$ is the expected loss under the worst model in which no scenario becomes more than $40$ times as likely as in yours. Minimising ES is therefore a robust optimisation, and a list of scenarios with weights is a point of $\mathcal Q$. The formula also shows (6) again: one $Q$ for the sum cannot do better than a separate worst $Q$ for each part.</p>
+<p><strong>When does VaR misbehave?</strong> Slides 2.3.5 list the typical cases: very skewed losses as above, special dependence, and very heavy tails. The last is easy to quantify. For independent losses with a regularly varying tail of index $\alpha$, $\mathrm{VaR}_a(L_1+L_2)/(2\mathrm{VaR}_a(L_1))\to2^{1/\alpha-1}$ as $a\to1$ (proved in the next lesson from <a href="#/m/tail-evt/learn/0">one big jump</a>). For $\alpha=3$ the limit is $0.63$: diversification helps. Only for $\alpha\lt1$, where even the mean is infinite, is it above one. For ordinary stock portfolios without options, failures of subadditivity are not the main problem of VaR. Its blindness beyond the quantile is.</p>
+
+<h3>When the variance is enough (qrm_02 §2.3.4–2.3.5)</h3>
+<div class="thm"><p><strong>Definition (elliptical law).</strong> $Y\in\mathbf R^d$ is <em>spherical</em> if $u^TY$ has the law of $\|u\|_2\,Y_1$ for every $u$. $\mathbf L=m+AY$ is then <em>elliptical</em> with location $m$ and dispersion matrix $\Sigma=AA^T$.</p></div>
+<p>The multivariate normal and the multivariate Student law (a normal vector multiplied by one random scale) are the standard examples. In both a single volatility multiplies all assets.</p>
+<div class="thm"><p><strong>Theorem (one number per level).</strong> Let the losses $\mathbf L$ of $d$ assets be elliptical and $\sigma(w)=\sqrt{w^T\Sigma w}$. For every portfolio $w$,</p>
+$$\mathrm{VaR}_a(w^T\mathbf L)=w^Tm+k_a\sigma(w),\qquad\mathrm{ES}_a(w^T\mathbf L)=w^Tm+k_a'\sigma(w),\tag{7}$$
+<p>with $k_a=\mathrm{VaR}_a(Y_1)$ and $k_a'=\mathrm{ES}_a(Y_1)$ (finite mean needed). For $a\gt\frac12$, VaR is subadditive on this family, and portfolios with the same mean are ranked by $\sigma(w)$, by VaR (if $k_a\gt0$) and by ES in the same order. If the variance is finite it is a fixed multiple of $\sigma(w)^2$, so this is also the order by variance.</p></div>
+<p><em>Proof.</em> $w^T\mathbf L=w^Tm+(A^Tw)^TY$ has the law of $w^Tm+\|A^Tw\|_2Y_1$, and $\|A^Tw\|_2^2=w^T\Sigma w$. Quantiles and ES move with shifts and positive factors, which gives (7). With $u=-e_1$ the definition shows that $Y_1$ is symmetric. If $k_a\lt0$, then $\Pr(Y_1\le k_a)\ge a\gt\frac12$ and by symmetry $\Pr(Y_1\ge-k_a)\gt\frac12$ for two disjoint events, a contradiction. So $k_a\ge0$, and $\sigma(w+v)\le\sigma(w)+\sigma(v)$, the triangle inequality, gives subadditivity. $\blacksquare$</p>
+<p>So a risk model that assumes a normal or multivariate Student law gains nothing by replacing variance with CVaR in the optimiser. CVaR changes the answer only through skewness, options, or tails that differ between assets and factors. If your data are close to elliptical, minimising variance is the better estimator of the same portfolio, because it uses all days and not the worst $2.5\%$. A later module measures how unstable the alternative is.</p>
+<div class="ex"><p><strong>The multipliers by hand.</strong> For $Z\sim N(0,1)$, $\mathbb E[Z\mathbf 1\{Z\gt q\}]=\int_q^\infty z\varphi_N(z)\,dz=\varphi_N(q)$, so $k_a'=\varphi_N(q_a)/(1-a)$. At $a=97.5\%$: $q=1.960$, $\varphi_N(1.960)=0.05845$, and $k'=0.05845/0.025=2.338$. The $99\%$ VaR multiplier is $2.326$. Under normality the two are nearly the same number.</p>
+<p>For the Student law with $\nu$ degrees of freedom and density $f_\nu$, $\int_q^\infty xf_\nu(x)\,dx=\frac{\nu+q^2}{\nu-1}f_\nu(q)$ (differentiate the right side). Dividing by $1-a$ and scaling by $\sqrt{(\nu-2)/\nu}$ to variance one:</p>
+<table><thead><tr><th>loss, variance 1</th><th>VaR 97.5%</th><th>VaR 99%</th><th>ES 97.5%</th><th>ES 99%</th><th>ES 97.5% / VaR 99%</th></tr></thead><tbody>
+<tr><td>normal</td><td>1.960</td><td>2.326</td><td>2.338</td><td>2.665</td><td>1.005</td></tr>
+<tr><td>$t_6$</td><td>1.998</td><td>2.566</td><td>2.659</td><td>3.293</td><td>1.036</td></tr>
+<tr><td>$t_4$</td><td>1.963</td><td>2.649</td><td>2.824</td><td>3.692</td><td>1.066</td></tr>
+<tr><td>$t_3$</td><td>1.837</td><td>2.622</td><td>2.910</td><td>4.043</td><td>1.110</td></tr>
+</tbody></table>
+<p>Two readings. At equal variance the $97.5\%$ VaR hardly depends on the tail; for $t_3$ it is even smaller than for the normal law. The tail shows only further out. And replacing the $99\%$ VaR by the $97.5\%$ ES, as the <a href="https://www.bis.org/bcbs/publ/d457.htm">Basel market risk standard of 2019</a> does for capital (its paragraph 33.3), changes the number by $0.5\%$ under normality and by $11\%$ under $t_3$.</p></div>
+
+<h3>How well can they be known?</h3>
+<p>A $99\%$ VaR from two years of daily data rests on five days. The standard error makes that precise.</p>
+<div class="thm"><p><strong>Theorem (sampling error of a quantile).</strong> Let $L_1,\dots,L_n$ be i.i.d. with distribution function $F$, and let $F$ have derivative $f(q)\gt0$ at $q$, where $F(q)=a$. Let $\hat q$ be the $\lceil na\rceil$-th smallest observation. Then</p>
+$$\sqrt n\,(\hat q-q)\xrightarrow{d}N\Big(0,\frac{a(1-a)}{f(q)^2}\Big),\qquad\text{so}\quad\mathrm{se}(\hat q)\approx\frac{\sqrt{a(1-a)/n}}{f(q)}.\tag{8}$$</div>
+<p><em>Proof.</em> Fix a real $y$ and put $x_n=q+y/\sqrt n$, $p_n=F(x_n)$. The event $\{\hat q\le x_n\}$ says that at least $\lceil na\rceil$ observations are at most $x_n$. Their number $B_n$ is binomial $(n,p_n)$ by independence. Differentiability at $q$ gives $p_n=a+\frac{f(q)y}{\sqrt n}+o\big(\frac1{\sqrt n}\big)$. Therefore</p>
+$$\Pr\big(\sqrt n(\hat q-q)\le y\big)=\Pr\Big(\frac{B_n-np_n}{\sqrt{np_n(1-p_n)}}\ge\frac{\lceil na\rceil-np_n}{\sqrt{np_n(1-p_n)}}\Big),\qquad\frac{\lceil na\rceil-np_n}{\sqrt{np_n(1-p_n)}}\to\frac{-f(q)\,y}{\sqrt{a(1-a)}}.$$
+<p>The standardised binomial converges to $N(0,1)$ although $p_n$ changes with $n$: the summands are bounded and the variance $np_n(1-p_n)$ tends to infinity, so Lindeberg's condition holds. The probability tends to $1-\Phi(-c)=\Phi(c)$ with $c=f(q)y/\sqrt{a(1-a)}$, which is the distribution function of the stated normal law at $y$. $\blacksquare$</p>
+<p>The numerator is the error of a frequency. The denominator turns an error in probability into an error in loss: where the density is thin, a small error in probability is a large error in loss. That is the tail.</p>
+<div class="ex"><p><strong>Two years, 99%, by hand.</strong> $n=500$, volatility one. $\sqrt{0.01\cdot0.99/500}=0.00445$.</p>
+<ul>
+<li>Normal: $f(2.326)=0.02665$, $\mathrm{se}=0.167$, or $7\%$ of the VaR.</li>
+<li>$t_4$, variance one: $f(2.649)=0.01228$, $\mathrm{se}=0.362$, or $14\%$.</li>
+<li>A $90\%$ band for the $t_4$ case is $2.65\pm0.60$. Simulating $40{,}000$ samples gives a mean of $2.59$, a standard deviation of $0.348$ and a $90\%$ range from $2.09$ to $3.21$. The formula is good; the slight asymmetry is not in it.</li></ul></div>
+<!--fig tail-var-1-sampling-->
+<p><strong>And ES?</strong> The natural estimator is the minimum of (2) with the empirical law. If $\mathbb E(L^+)^2\lt\infty$ and the quantile is unique,</p>
+$$\mathrm{se}(\widehat{\mathrm{ES}}_a)\approx\frac{\sqrt{\operatorname{Var}\big((L-q)^+\big)/n}}{1-a}.\tag{9}$$
+<p>(Statement. The idea: near the minimum $\varphi$ is flat, so the error in $\hat q$ has only a second-order effect, and what remains is the error of a mean with $z=q$ fixed.) The assumption of a second moment is real: for a tail index below $2$ formula (9) is infinite, and near $2$ it is a poor guide.</p>
+<table><thead><tr><th>$n=500$, variance 1</th><th>VaR 99%, se</th><th>relative</th><th>ES 97.5%, se</th><th>relative</th><th>ES 99%, se</th></tr></thead><tbody>
+<tr><td>normal</td><td>2.326, 0.167</td><td>7%</td><td>2.338, 0.143</td><td>6%</td><td>2.665, 0.205</td></tr>
+<tr><td>$t_4$</td><td>2.649, 0.362</td><td>14%</td><td>2.824, 0.406</td><td>14%</td><td>3.692, 0.790</td></tr>
+<tr><td>$t_3$</td><td>2.622, 0.433</td><td>17%</td><td>2.910, 0.590</td><td>20%</td><td>4.043, 1.253</td></tr>
+</tbody></table>
+<p>The ES at $97.5\%$ uses $12.5$ days and not $5$, which compensates for the noise of the largest losses, but only while the tail is moderate. At the <em>same</em> level ES is always the harder number: compare the last column.</p>
+
+<h4>An interval without a density</h4>
+<p>Formula (8) needs $f(q)$, which is as hard to estimate as the quantile. Counting avoids it. Let $L_{(1)}\ge L_{(2)}\ge\dots$ be the sorted losses and $N$ the number of days with a loss above $q$. For a continuous law $N\sim\mathrm{Bin}(n,1-a)$, whatever $F$ is. Now $q\lt L_{(j)}$ exactly when $N\ge j$, so</p>
+$$\Pr\big(L_{(k)}\le q\lt L_{(j)}\big)=\Pr(j\le N\le k-1).\tag{10}$$
+<div class="ex"><p><strong>The market, two years.</strong> $n=500$, $a=99\%$: $\Pr(1\le N\le9)=0.962$. So the interval from the tenth-largest to the largest loss covers the true VaR with probability $96\%$. For US market log losses over the last $500$ days of the sample (1 November 2024 to 30 October 2026) the estimate is $2.83\%$, and the interval is $[2.06\%,6.09\%]$. The upper end is one day in April 2025. With probability $0.99^{500}=0.7\%$ even the largest of $500$ losses is below the true VaR, so no interval from these data can reach a confidence above $99.3\%$ on that side.</p></div>
+<pre><code class="language-python">import numpy as np, pandas as pd
+from scipy.stats import binom
+
+d = pd.read_csv("F-F_Research_Data_Factors_daily.csv", skiprows=4, index_col=0)
+d = d[pd.to_numeric(d.index, errors="coerce").notna()].astype(float)
+L = -100 * np.log1p((d["Mkt-RF"] + d["RF"]).to_numpy() / 100)    # daily log loss of the US market, in %
+
+def var_es(x, a):                          # empirical VaR, and ES by formula (2)
+    q = np.quantile(x, a)
+    return q, q + np.maximum(x - q, 0).mean() / (1 - a)
+
+x = L[-500:]; s = np.sort(x)[::-1]         # two years, largest loss first
+print("VaR 99%  ", round(var_es(x, 0.99)[0], 2), "  ES 97.5%", round(var_es(x, 0.975)[1], 2))
+print("largest losses", s[:10].round(2))
+cover = binom.cdf(9, 500, 0.01) - binom.cdf(0, 500, 0.01)
+print(f"VaR 99% lies in [{s[9]:.2f}, {s[0]:.2f}] with confidence {cover:.3f}")</code></pre>
+<p>Output: VaR $2.83$, ES $3.07$, interval $[2.06,6.09]$ with confidence $0.962$. The data are the daily factors of the <a href="https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html">Kenneth French library</a>, downloaded on 31 December 2026.</p>
+<p><strong>What fails.</strong> Both (8) and (10) assume independent days with one law. Real losses above the VaR come in clusters, so $N$ varies more than a binomial variable and the true interval is wider. A <a href="#/m/hds-boot/learn/1">block bootstrap</a> accounts for part of that. More important, the question itself changes: with volatility that moves, the VaR of the last two years on average is not the VaR of tomorrow. The next lesson takes this up.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the sources.</em></p>
+<ul>
+<li>State the level, the horizon, the sample and an interval with every VaR. "2.8% (2.1 to 6.1)" is an honest report; "2.83%" is not.</li>
+<li>More decimals in the level do not give more information about the tail. A $99.9\%$ VaR from $500$ days is the largest loss, or a model.</li>
+<li>For a limit on a long-only equity book, variance, VaR and ES say nearly the same thing. Use ES where the payoff is asymmetric: short options, merger spreads, crowded short books, credit.</li>
+<li>Compute ES by (2), not by averaging "the losses beyond VaR". With $500$ scenarios and $a=99\%$ it matters whether four, five or six days are averaged.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>$\mathrm{ES}_a=\frac1{1-a}\int_a^1q_u\,du=\min_z\{z+\mathbb E(L-z)^+/(1-a)\}$, attained at the $a$-quantiles, for every loss with a finite mean.</li>
+<li>$\mathbb E[L\mid L\ge\mathrm{VaR}_a]\le\mathrm{ES}_a$, with equality exactly when $\Pr(L\ge\mathrm{VaR}_a)=1-a$ or $\mathrm{ES}_a=\mathrm{VaR}_a$.</li>
+<li>ES is subadditive under any dependence: insert the sum of the two VaRs into the formula. VaR is not: two independent trades with a $3\%$ crash have VaR $-2$ each and $58$ together.</li>
+<li>For elliptical losses VaR and ES are the mean plus a fixed multiple of $\sqrt{w^T\Sigma w}$, so minimum variance is enough.</li>
+<li>Normal: ES at $97.5\%$ is $2.338\,\sigma$ and VaR at $99\%$ is $2.326\,\sigma$. Under $t_3$: $2.910$ and $2.622$.</li>
+<li>Standard error of a quantile: $\sqrt{a(1-a)/n}/f(q)$. Two years at $99\%$: $7\%$ for normal losses, $14\%$ for $t_4$, from five tail days.</li>
+<li>The sorted losses give an interval without any density, by binomial counting. All of this assumes independent days.</li>
+</ul>

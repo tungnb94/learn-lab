@@ -1,0 +1,180 @@
+<p>This lesson covers McNeil &amp; Frey, <a href="https://www.wu.ac.at/fileadmin/wu/d/i/statmath/Publications/Publications_Frey/Journal_Papers/evt-garch.pdf"><em>Estimation of Tail-Related Risk Measures for Heteroscedastic Financial Time Series</em></a> (MF, version of June 1999), §2–5; §4.1 of Pritsker, <a href="https://www.federalreserve.gov/pubs/feds/2001/200127/200127pap.pdf"><em>The Hidden Dangers of Historical Simulation</em></a>, for filtered historical simulation (due to Barone-Adesi, Giannopoulos and Vosper, 1999, a paid article); and footnote 2 of Danielsson &amp; Zigrand, <a href="https://www.riskresearch.org/files/DanielssonZigrand2006.pdf"><em>On time-scaling of risk and the square-root-of-time rule</em></a>. Tsay, <em>Analysis of Financial Time Series</em>, 3rd edition, §7.2–7.7, is optional reading (a paid book). The proof of the scaling theorem and all numbers on market data are our own.</p>
+<p><strong>Notation.</strong> $L_t$ is the loss of day $t$, in percent and in logs, so that losses of several days add up. $\mathcal F_{t-1}$ is the information at the close of day $t-1$. $a$ is the level, $p=1-a$. As in the <a href="#/m/tail-var/learn/0">previous lesson</a>, VaR is a quantile of the loss and ES the average of the quantiles above it.</p>
+
+<h3>Which distribution? (MF §2)</h3>
+<p>The quantile of all past losses and the quantile of tomorrow's loss are different questions. MF call them unconditional and conditional. A pension fund that asks how bad a random day of the next decade can be needs the first. A desk that sizes tonight's book needs the second. Model the loss as</p>
+$$L_t=\mu_t+\sigma_tZ_t,\tag{1}$$
+<p>where $\mu_t$ and $\sigma_t$ are known at the close of day $t-1$ and the shocks $Z_t$ are i.i.d. with mean zero, variance one and distribution function $F_Z$, independent of the past.</p>
+<div class="thm"><p><strong>Result (one-day forecast).</strong> Under (1), with $z_a$ the $a$-quantile of $Z$,</p>
+$$\mathrm{VaR}_a^t=\mu_t+\sigma_tz_a,\qquad\mathrm{ES}_a^t=\mu_t+\sigma_t\,\mathrm{ES}_a(Z).\tag{2}$$</div>
+<p><em>Proof.</em> Given $\mathcal F_{t-1}$, $\mu_t$ and $\sigma_t\gt0$ are constants and $Z_t$ still has law $F_Z$ by independence. Quantiles and ES move with a shift and a positive factor. $\blacksquare$</p>
+<p>So the problem splits in two. The volatility model says how large a typical move is tomorrow. The law of $Z$ says how much larger than typical a bad day is. They are estimated from different parts of the data: $\sigma_t$ from the last weeks, $F_Z$ from thousands of standardised days.</p>
+<p>For $\sigma_t$ we use GARCH(1,1) by Gaussian quasi-likelihood (see <a href="stochastic-notes/ch03.html#sec-vol-qmle">estimation</a> in the stochastic notes) with an AR(1) mean, as MF do: $L_t-m=\phi(L_{t-1}-m)+e_t$, $\sigma_{t+1}^2=\omega+\alpha e_t^2+\beta\sigma_t^2$. (To stay short, our code takes $\phi$ from the sample autocorrelation and fixes the long-run variance at the sample variance, so that only $\alpha,\beta$ are searched; a full fit estimates all of them together.) Quasi-likelihood means that the normal density is only a device. MF use it because it estimates $\alpha,\beta$ consistently even when the shocks are not normal, and the shocks are then studied separately.</p>
+
+<h3>Five forecasts (MF §2.1–2.2, 3; Pritsker §4.1)</h3>
+<ul>
+<li><strong>Historical simulation (HS).</strong> The empirical quantile of the last $500$ losses. No model, no volatility. Every day of the window has the same weight and then leaves at once.</li>
+<li><strong>GARCH-normal.</strong> (2) with $z_{0.99}=2.326$.</li>
+<li><strong>GARCH-t.</strong> A Student law scaled to variance one, with $\nu$ fitted by maximum likelihood to the standardised residuals $\hat z_t=\hat e_t/\hat\sigma_t$. (We fit in two steps; a joint fit with the volatility is also common.)</li>
+<li><strong>Filtered historical simulation (FHS).</strong> $z_a$ is the empirical quantile of the residuals $\hat z_t$: historical simulation after the volatility has been divided out.</li>
+<li><strong>GARCH-EVT (McNeil-Frey).</strong> A generalized Pareto law is fitted to the largest $10\%$ of the residuals; see <a href="#/m/tail-evt/learn/1">excesses over a threshold</a>. With $u$ the $(k+1)$-th largest of $n$ residuals,</li></ul>
+$$\hat z_a=u+\frac{\hat\beta_G}{\hat\xi}\Big(\Big(\frac{1-a}{k/n}\Big)^{-\hat\xi}-1\Big),\qquad\widehat{\mathrm{ES}}_a(Z)=\hat z_a+\frac{\hat\beta_G+\hat\xi(\hat z_a-u)}{1-\hat\xi}.\tag{3}$$
+<p>All four GARCH versions share the same $\hat\mu_t,\hat\sigma_t$. They differ only in two or three numbers per year. That makes the comparison clean.</p>
+<p>Why fit a tail to residuals and not to raw losses? The likelihood of the generalized Pareto fit assumes independent excesses. Raw losses come in clusters, residuals nearly do not. MF call this pre-whitening. It also answers the question that matters: the law of tomorrow's shock.</p>
+<div class="ex"><p><strong>By hand: the forecast for the day after the sample.</strong> Fit on the $2{,}000$ days up to 30 October 2026. $\hat m=-0.057$, $\hat\phi=-0.139$, last loss $1.928$. So $\hat\mu=-0.057-0.139\,(1.928+0.057)=-0.333$: after a fall this model expects a small gain. $\hat\sigma=1.095$.</p>
+<ul>
+<li>Normal: $-0.333+1.095\times2.326=2.21$.</li>
+<li>EVT: $n=1999$, $k=199$, $u=1.302$, $\hat\xi=0.0348$, $\hat\beta_G=0.658$. $\big(\frac{0.01}{0.09955}\big)^{-0.0348}=e^{0.0348\times2.298}=1.0834$, so $\hat z_{0.99}=1.302+18.89\times0.0834=2.877$ and the VaR is $-0.333+1.095\times2.877=2.82$.</li>
+<li>For the ES at $97.5\%$: $\hat z_{0.975}=2.234$, $\widehat{\mathrm{ES}}(Z)=2.234+\frac{0.658+0.0348\times0.932}{0.965}=2.949$, and ES $=2.90$. The normal law gives $2.23$.</li></ul>
+<p>The same GARCH volatility gives $2.21$ or $2.82$. The law of the shock is worth $28\%$ here.</p></div>
+
+<h3>Lab: five one-day forecasts over 93 years</h3>
+<p>Data: the US market from the daily factors of the <a href="https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html">Kenneth French library</a>, July 1926 to 30 October 2026, downloaded on 31 December 2026. The first $2{,}000$ days are used for the first fit. Then the parameters and shock laws are refitted every $250$ days on the last $2{,}000$, and $\sigma_t$ is updated every day. Every forecast uses only earlier days. This leaves $24{,}360$ forecasts from 31 March 1933. The code runs in less than ten seconds, and its last lines save the forecasts in the file <code>oneday.pkl</code>, which the lab of the next lesson reads.</p>
+<pre><code class="language-python">import numpy as np, pandas as pd
+from scipy.optimize import minimize
+from scipy.signal import lfilter
+from scipy.stats import norm, t as student, genpareto
+
+d = pd.read_csv("F-F_Research_Data_Factors_daily.csv", skiprows=4, index_col=0)
+d = d[pd.to_numeric(d.index, errors="coerce").notna()].astype(float)
+L = -100 * np.log1p((d["Mkt-RF"] + d["RF"]).to_numpy() / 100)    # daily log loss of the US market, in %
+date = pd.to_datetime(d.index.astype(int).astype(str))
+W, H, STEP, P = 2000, 500, 250, np.array([0.99, 0.975])          # fit window, HS window, refit step, levels
+
+def variances(e, om, al, be, v0):          # v[t] = om + al e[t-1]^2 + be v[t-1]: one value more than e
+    return lfilter([1], [1, -be], np.r_[v0, om + al * e**2])
+
+def fit(x):                                # AR(1) by the sample autocorrelation, GARCH(1,1) by Gaussian QML
+    m = x.mean(); phi = np.corrcoef(x[1:], x[:-1])[0, 1]
+    e = x[1:] - m - phi * (x[:-1] - m); s2 = e.var()
+    def nll(p):
+        if min(p) &lt; 0 or sum(p) &gt; 0.9995: return 1e10
+        v = variances(e, s2 * (1 - sum(p)), *p, s2)[:-1]
+        return np.sum(np.log(v) + e**2 / v) / 2
+    runs = (minimize(nll, p0, method="Nelder-Mead") for p0 in ([.05, .93], [.12, .80]))
+    al, be = min(runs, key=lambda r: r.fun).x
+    return m, phi, s2 * (1 - al - be), al, be, s2
+
+def shock_laws(z):                         # (VaR 99%, VaR 97.5%, ES 97.5%) of the shock under four laws
+    q = norm.ppf(P); laws = {"normal": (*q, norm.pdf(q[1]) / 0.025)}
+    c = lambda n: np.sqrt((n - 2) / n)     # scales a Student variable to variance one
+    nll = lambda n: 1e10 if n[0] &lt; 2.05 else -np.sum(student.logpdf(z / c(n[0]), n[0]) - np.log(c(n[0])))
+    nu = minimize(nll, [6.], method="Nelder-Mead").x[0]; q = student.ppf(P, nu)
+    laws["t"] = tuple(c(nu) * np.r_[q, student.pdf(q[1], nu) * (nu + q[1]**2) / ((nu - 1) * 0.025)])
+    q = np.quantile(z, P); laws["FHS"] = (*q, q[1] + np.maximum(z - q[1], 0).mean() / 0.025)
+    k = len(z) // 10; s = np.sort(z)[::-1]; u = s[k]           # Pareto fit to the 10% largest losses
+    xi, _, b = genpareto.fit(s[:k] - u, floc=0); q = u + b / xi * ((k / len(z) / (1 - P))**xi - 1)
+    laws["EVT"] = (*q, q[1] + (b + xi * (q[1] - u)) / (1 - xi))
+    return laws
+
+rows = []
+for s in range(W, len(L), STEP):
+    m, phi, om, al, be, v0 = fit(L[s - W:s])
+    y = L[s - W:s + STEP] - m; e = y[1:] - phi * y[:-1]        # e[i] belongs to day s - W + 1 + i
+    v = variances(e, om, al, be, v0); laws = shock_laws(e[:W - 1] / np.sqrt(v[:W - 1]))
+    for t in range(s, min(s + STEP, len(L))):
+        i = t - s + W - 1; mu = m + phi * y[i]; sg = np.sqrt(v[i]); h = L[t - H:t]; q = np.quantile(h, P)
+        f = {"HS": (*q, q[1] + np.maximum(h - q[1], 0).mean() / 0.025)}
+        f.update({k: tuple(mu + sg * np.array(w)) for k, w in laws.items()})
+        rows.append({"date": date[t], "L": L[t], "sigma": sg, **f})
+F = pd.DataFrame(rows); F.to_pickle("oneday.pkl")              # the next lesson tests these forecasts
+
+for a, b in ((1933, 1999), (2000, 2026)):
+    g = F[(F.date.dt.year &gt;= a) &amp; (F.date.dt.year &lt;= b)]; x = g.L.to_numpy()
+    print(a, b, len(g), "days; expected", round(0.01 * len(g)), round(0.025 * len(g)))
+    for k in ("HS", "normal", "t", "FHS", "EVT"):
+        q99, q975, es = np.array(g[k].tolist()).T
+        print(f"  {k:7}{(x &gt; q99).sum():5}{(x &gt; q975).sum():5}   mean VaR 99% {q99.mean():.2f}")</code></pre>
+<table><thead><tr><th>forecast</th><th>exceptions of VaR 99%: 1933–1999</th><th>2000–2026</th><th>exceptions of VaR 97.5%: 1933–1999</th><th>2000–2026</th><th>mean VaR 99%, all</th></tr></thead><tbody>
+<tr><td><em>expected</em></td><td>176</td><td>67</td><td>440</td><td>169</td><td></td></tr>
+<tr><td>HS</td><td>243</td><td>105</td><td>500</td><td>207</td><td>2.56</td></tr>
+<tr><td>GARCH-normal</td><td>325</td><td>130</td><td>570</td><td>241</td><td>2.02</td></tr>
+<tr><td>GARCH-t</td><td>229</td><td>93</td><td>540</td><td>228</td><td>2.22</td></tr>
+<tr><td>FHS</td><td>175</td><td>81</td><td>434</td><td>172</td><td>2.39</td></tr>
+<tr><td>GARCH-EVT</td><td>160</td><td>76</td><td>424</td><td>177</td><td>2.44</td></tr>
+</tbody></table>
+<p>The normal law is exceeded nearly twice as often as promised. The Student law removes about three fifths of the excess at $99\%$ and only a fifth at $97.5\%$, because it is symmetric and the shocks are not. In standardised residuals fitted block by block over the century, falls beyond $2.5$ standard deviations are 2.5 times as frequent as rises, and one $\nu$ must serve both sides. MF make the same point about asymmetric tails. The two methods that look at the loss side alone, FHS and EVT, are close to the target in both periods. At $99\%$, where twenty residuals lie beyond the quantile, these counts do not decide between them: each is inside what a binomial count allows around the target, which the next lesson tests. The usual argument for the Pareto fit is a level further out, where the residual sample runs dry. Our data support it only weakly. At $99.9\%$, with $24$ exceptions expected over the whole period, FHS has $42$ and EVT $37$: the Pareto tail is a little better, and both are exceeded too often.</p>
+<p>HS uses more risk on average than FHS (mean VaR $2.56$ against $2.39$) and is still exceeded more often. The next table shows why. Sort the days by $\hat\sigma_t$ and count the exceptions of the $99\%$ VaR in the calmest quarter, the middle half and the most volatile quarter.</p>
+<table><thead><tr><th>exception rate, 1933–2026</th><th>calm 25%</th><th>middle 50%</th><th>volatile 25%</th></tr></thead><tbody>
+<tr><td>HS</td><td>0.54%</td><td>1.30%</td><td>2.58%</td></tr>
+<tr><td>FHS</td><td>1.12%</td><td>1.02%</td><td>1.05%</td></tr>
+</tbody></table>
+<p>An unconditional quantile is too high when nothing happens and too low when it matters. A position sized by HS is too small in quiet markets and too large in a crisis.</p>
+<!--fig tail-var-2-crisis-->
+<p>From September 2008 to June 2009, $209$ days, HS had $17$ exceptions and FHS $7$; two were expected. Even the better method is late: volatility models learn of a crisis from its first bad days. And on 19 October 1987, a log loss of $19.1\%$, the VaR was $2.3$ (HS) or $4.4$ (FHS). None of the five forecasts comes near that day.</p>
+
+<h3>Several days: the far tail (Danielsson-Zigrand footnote 2; Tsay §7.6.2)</h3>
+<p>For $h$ days the common rule multiplies the one-day VaR by $\sqrt h$. It is exact for independent normal returns with mean zero. For heavy tails the far quantiles follow another power.</p>
+<div class="thm"><p><strong>Theorem (scaling of far quantiles).</strong> Let $X_1,\dots,X_h$ be independent losses with a common law whose tail is regularly varying with index $\alpha\gt0$, and $S_h=X_1+\dots+X_h$. Then</p>
+$$\lim_{a\to1}\frac{\mathrm{VaR}_a(S_h)}{\mathrm{VaR}_a(X_1)}=h^{1/\alpha}.\tag{4}$$</div>
+<p><em>Proof.</em> Write $\bar F(x)=\Pr(X_1\gt x)$, $p=1-a$ and $q=\mathrm{VaR}_a(X_1)$. As $p\to0$, $q\to\infty$, because $\bar F\gt0$ everywhere.</p>
+<p><strong>Step 1: $\bar F(q)/p\to1$.</strong> By the definition of the quantile $\bar F(q)\le p\le\Pr(X_1\ge q)\le\bar F((1-\delta)q)$ for any $\delta\in(0,1)$. So $1\ge\bar F(q)/p\ge\bar F(q)/\bar F((1-\delta)q)\to(1-\delta)^{\alpha}$ by regular variation. Let $\delta\to0$.</p>
+<p><strong>Step 2.</strong> By the theorem of <a href="#/m/tail-evt/learn/0">one big jump</a>, $\Pr(S_h\gt x)/\bar F(x)\to h$. This uses independence. Let $\varepsilon\in(0,1)$ and $x=(1+\varepsilon)h^{1/\alpha}q$. With Step 1 and regular variation</p>
+$$\frac{\Pr(S_h\gt x)}p=\frac{\Pr(S_h\gt x)}{\bar F(x)}\cdot\frac{\bar F(x)}{\bar F(q)}\cdot\frac{\bar F(q)}p\longrightarrow h\cdot\big((1+\varepsilon)h^{1/\alpha}\big)^{-\alpha}=(1+\varepsilon)^{-\alpha}\lt1.$$
+<p>So $\Pr(S_h\gt x)\lt p$ for small $p$, that is, $\mathrm{VaR}_a(S_h)\le(1+\varepsilon)h^{1/\alpha}q$. With $1-\varepsilon$ in place of $1+\varepsilon$ the limit is above one, and $\mathrm{VaR}_a(S_h)\ge(1-\varepsilon)h^{1/\alpha}q$. $\blacksquare$</p>
+<p>For $\alpha\gt2$ the exponent $1/\alpha$ is below $\frac12$, so far out the square-root rule overstates the risk of independent heavy-tailed days. A bad ten days is one bad day, and ten days have ten chances for it, not $\sqrt{10}$ times its size. With $h=2$ the theorem gives the ratio $2^{1/\alpha-1}$ used in the previous lesson.</p>
+<div class="ex"><p><strong>By hand.</strong> $\alpha=3$, $h=10$: $10^{1/3}=2.15$ against $\sqrt{10}=3.16$. The rule is $47\%$ too high, in the limit. How far out is the limit? Exact values for independent $t_3$ days, by numerical inversion of the characteristic function of the sum:</p>
+<table><thead><tr><th>level $a$</th><th>95%</th><th>97.5%</th><th>99%</th><th>99.9%</th><th>99.99%</th><th>limit</th></tr></thead><tbody>
+<tr><td>VaR of ten days / VaR of one day</td><td>3.57</td><td>3.30</td><td>2.96</td><td>2.40</td><td>2.21</td><td>2.15</td></tr>
+</tbody></table>
+<p>At $99\%$ the square-root rule is $7\%$ too high, not $47\%$. At $95\%$ it is too <em>low</em>: one $t_3$ day has a small $95\%$ quantile for its variance, and the ten-day sum is closer to normal. The theorem is right and nearly useless at the levels that people report.</p></div>
+<p>Independence with finite variance does not make the rule safe in the other direction either. Danielsson and Zigrand study a diffusion with rare crashes and find that the rule <em>understates</em> the risk. The mechanism is simple: a crash may be too rare to show in the one-day $99\%$ quantile and likely enough to show in the ten-day one.</p>
+<!--fig tail-var-2-scaling-->
+
+<h3>Several days: what matters at 99% (MF §5)</h3>
+<p>Theorem (4) assumes independent days. At the $99\%$ level two kinds of dependence matter more than the tail index.</p>
+<p><strong>Volatility returns to its mean.</strong> The GARCH variance of the sum of the next $h$ days is $h\bar\sigma^2+(\sigma_{t+1}^2-\bar\sigma^2)\frac{1-(\alpha+\beta)^h}{1-\alpha-\beta}$ (<a href="stochastic-notes/ch03.html#sec-vol-forecast">proved in the stochastic notes</a>, with the <a href="stochastic-notes/ch03.html#sec-vol-term">term structure</a> on real data). Divide by $\sigma_{t+1}^2$ to get the multiplier that replaces $h$.</p>
+<div class="ex"><p><strong>By hand.</strong> Persistence $\alpha+\beta=0.98$, $h=10$: $\frac{1-0.98^{10}}{0.02}=9.146$.</p>
+<ul>
+<li>Volatility twice its long-run value, $\sigma_{t+1}^2=4\bar\sigma^2$: $\sqrt{(10+3\times9.146)/4}=3.06$.</li>
+<li>Half its long-run value, $\sigma_{t+1}^2=\frac14\bar\sigma^2$: $\sqrt{(10-0.75\times9.146)/0.25}=3.54$.</li></ul>
+<p>The rule is $3\%$ too high after a shock and $11\%$ too low in a calm market. Over ten days the effect is small. Over a year it is large.</p></div>
+<p><strong>Returns are autocorrelated.</strong> With an AR(1) coefficient $\phi$, a shock today enters the sum of the next $j$ days with weight $1+\phi+\dots+\phi^{j-1}$. For constant volatility the standard deviation of the ten-day sum, given today, is therefore $\sigma\big(\sum_{j=1}^{10}\big(\frac{1-\phi^j}{1-\phi}\big)^2\big)^{1/2}$. For $\phi=0.131$, the first autocorrelation of our market series from 1933 to 1999, the factor is $3.59$. For $\phi=-0.081$, the value since 2000, it is $2.95$.</p>
+<p><strong>Simulation covers all of it.</strong> For each origin draw ten shocks from the residuals, run the AR-GARCH recursion forward, add up the ten losses, repeat, and take the quantile. This is ten-day FHS. MF replace the draws in both tails by draws from the fitted Pareto laws.</p>
+<pre><code class="language-python">def ten_day(h=10, paths=2000, seed=0):               # uses fit() and variances() from above
+    rng, rows = np.random.default_rng(seed), []
+    for s in range(W, len(L) - h + 1, STEP):
+        m, phi, om, al, be, v0 = fit(L[s - W:s])
+        y = L[s - W:s + STEP] - m; e = y[1:] - phi * y[:-1]
+        v = variances(e, om, al, be, v0); z = e[:W - 1] / np.sqrt(v[:W - 1])
+        t = np.arange(s, min(s + STEP, len(L) - h + 1)); i = t - s + W - 1
+        root = np.sqrt(h) * (m + phi * y[i] + np.sqrt(v[i]) * np.quantile(z, 0.99))
+        var, dev = (np.repeat(q[:, None], paths, 1) for q in (v[i], y[i])); total = np.full_like(var, h * m)
+        for _ in range(h):
+            shock = np.sqrt(var) * rng.choice(z, var.shape)
+            dev = phi * dev + shock; total += dev; var = om + al * shock**2 + be * var
+        rows += zip(date[t], [L[j:j + h].sum() for j in t], root, np.quantile(total, 0.99, axis=1))
+    return pd.DataFrame(rows, columns=["date", "loss", "root", "sim"])
+
+T = ten_day()
+for name, g in T.groupby(T.date.dt.year &gt;= 2000):
+    print("2000-" if name else "1933-1999", len(g), "expected", round(0.01 * len(g)),
+          "sqrt(10):", (g.loss &gt; g.root).sum(), " simulation:", (g.loss &gt; g.sim).sum(),
+          " median multiplier", round(np.sqrt(10) * (g.sim / g.root).median(), 2))</code></pre>
+<table><thead><tr><th>ten-day VaR 99%, a forecast every day</th><th>1933–1999</th><th>2000–2026</th></tr></thead><tbody>
+<tr><td>forecasts; expected exceptions</td><td>17,612; 176</td><td>6,739; 67</td></tr>
+<tr><td>$\sqrt{10}$ times the one-day FHS forecast</td><td>387</td><td>70</td></tr>
+<tr><td>ten-day FHS by simulation</td><td>222</td><td>82</td></tr>
+<tr><td>median of (ten-day simulated / one-day)</td><td>3.59</td><td>2.97</td></tr>
+</tbody></table>
+<p>In the twentieth century the square-root rule was exceeded more than twice as often as promised. Since 2000 it has worked. The multipliers show the reason: they are almost exactly the AR(1) factors computed above. The daily autocorrelation of the index was positive and is now slightly negative. (Stale prices of small stocks are a usual explanation of the old sign; we did not test it.) A direct check: when we drop the AR(1) term from the model and repeat the simulation, the median multiplier before 2000 falls to $3.08$ and the simulation has $395$ exceptions there, no better than the rule ($387$, or $363$ when the one-day forecast also has no AR term). So in this model the autocorrelation accounts for the failure of the rule. This is an ablation inside one model, not a proof that nothing else contributed. MF report the same failure for the S&amp;P index from 1960 to 1993, where the rule had $206$ exceptions and their simulation $85$, with $74$ expected. They conclude that the exponent for stock returns should be <em>above</em> one half, and they doubt that $h^{1/\alpha}$ is useful for conditional quantiles. Our later sample does not confirm the first part.</p>
+<p>Consecutive ten-day losses share nine days, so these counts are far noisier than binomial counts. Splitting them into ten non-overlapping sets gives between $37$ and $52$ exceptions per set for the rule and between $22$ and $35$ for the simulation, over the full sample, with $24$ expected.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the sources.</em></p>
+<ul>
+<li>Improve the volatility first, then the shock law. A loss-side quantile of standardised returns is simple and hard to beat at $99\%$.</li>
+<li>For a portfolio, run the filter on the series of returns that <em>today's</em> weights would have earned. That keeps the dependence between stocks as it was, including its changes, which nobody modelled. Pritsker rejects constant correlations of filtered shocks for $86$ of $90$ correlations in an exchange-rate sample.</li>
+<li>Before you scale to a longer horizon, look at the autocorrelation of the return series. Small-cap books, credit and smoothed marks have it, and in our sample it moved the ten-day risk more than the tail index did.</li>
+<li>Do not mix the two statements "far tails scale with $h^{1/\alpha}$" and "my $99\%$ VaR scales with $h^{1/\alpha}$". Only the first is a theorem.</li>
+<li>GARCH here is symmetric. A model in which falls raise volatility more than rises (<a href="stochastic-notes/ch03.html#sec-vol-asym">GJR</a>) is the natural next step.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>With $L_t=\mu_t+\sigma_tZ_t$, one-day VaR and ES are $\mu_t+\sigma_t$ times the VaR and ES of the shock. Volatility and shock law are separate problems.</li>
+<li>HS is an unconditional quantile: exception rates of $0.5\%$ in calm and $2.6\%$ in volatile markets at a nominal $1\%$. FHS: about $1.1\%$ and $1.0\%$.</li>
+<li>On the same volatility, normal shocks give $1.9$ times the promised exceptions at $99\%$ and a symmetric Student law $1.3$ times. The empirical or Pareto loss tail is close to correct.</li>
+<li>Independent days with tail index $\alpha$: far quantiles scale with $h^{1/\alpha}$. For $t_3$ and ten days the limit is $2.15$, but the exact ratio at $99\%$ is $2.96$.</li>
+<li>At $99\%$ the ten-day multiplier depends on today's volatility relative to its mean and, more, on autocorrelation: $3.59$ in 1933–1999 and $2.97$ since 2000 for the US market.</li>
+</ul>

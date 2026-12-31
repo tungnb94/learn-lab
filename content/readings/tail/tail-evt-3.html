@@ -1,0 +1,181 @@
+<p>This lesson covers Nair, Wierman &amp; Zwart, <a href="https://adamwierman.com/wp-content/uploads/2021/05/book-05-11.pdf"><em>The Fundamentals of Heavy Tails</em></a> (NWZ, draft of May 2021), §9.2–9.4 and §9.6.1, the slides of <a href="https://github.com/qrmtutorial/qrm/tree/master/slides">chapter 5 of the QRM tutorial</a> (<code>qrm_05</code>), §5.2.2–5.2.5, and Clauset, Shalizi &amp; Newman, <a href="https://arxiv.org/abs/0706.1062"><em>Power-law distributions in empirical data</em></a>, §3.1–3.3. The dependence factor follows Li &amp; Peng, <a href="https://arxiv.org/abs/2611.06005"><em>Time-Varying Tails</em></a>, §4. The bias computation, the covariance identity and all numbers are our own.</p>
+<p><strong>Notation.</strong> $X_1,\dots,X_n$ are losses, sorted as $X_{(1)}\ge X_{(2)}\ge\dots\ge X_{(n)}$. We use the $k$ largest. $\xi=1/\alpha$ is the inverse tail index, $F$ the distribution function, $\bar F=1-F$. GPD is the generalized Pareto law of the previous lesson.</p>
+
+<h3>The Hill estimator (NWZ §9.2; qrm_05 §5.2.4)</h3>
+<p>If $\Pr(X\gt x)=(x/u)^{-\alpha}$ for $x\ge u$, then $\log(X/u)$ is exponential with mean $\xi$. Estimating a tail index is estimating the mean of an exponential variable. Since $u$ is unknown, take the $(k+1)$-th largest loss in its place:</p>
+$$H_k=\frac1k\sum_{i=1}^k\log\frac{X_{(i)}}{X_{(k+1)}},\qquad\hat\alpha_k=\frac1{H_k}.\tag{1}$$
+<p>(NWZ and the QRM slides divide by $X_{(k)}$. One term of the sum is then zero, and the average has expectation $\xi(k-1)/k$. The difference disappears for large $k$. Check which version a paper or a package uses.)</p>
+<div class="thm"><p><strong>Lemma (Rényi).</strong> Let $E_1,\dots,E_n$ be independent exponential variables with mean $\xi$, sorted as $E_{(1)}\ge\dots\ge E_{(n)}$, and $E_{(n+1)}=0$. Then the scaled gaps $D_j=j\,(E_{(j)}-E_{(j+1)})$, $j=1,\dots,n$, are independent exponential variables with mean $\xi$.</p></div>
+<p><em>Proof.</em> The joint density of the ordered sample at $e_1\gt e_2\gt\dots\gt e_n\gt0$ is $n!\,\xi^{-n}\exp(-\sum_ie_i/\xi)$. Put $d_j=j(e_j-e_{j+1})$ with $e_{n+1}=0$. Then $e_i=\sum_{j\ge i}d_j/j$, so $\sum_ie_i=\sum_j\frac{d_j}j\cdot\#\{i\le j\}=\sum_jd_j$. The map $e\mapsto d$ is triangular with diagonal entries $1,2,\dots,n$, so its Jacobian is $n!$, and the density of $(D_1,\dots,D_n)$ is $\xi^{-n}e^{-\sum_jd_j/\xi}$ on $d_j\gt0$. $\blacksquare$</p>
+<div class="thm"><p><strong>Theorem (Hill estimator under an exact Pareto tail).</strong> Let the $X_i$ be independent with $\bar F(x)=(x/x_0)^{-\alpha}$ for $x\ge x_0$, and $1\le k\lt n$. Then</p>
+$$H_k=\frac1k\sum_{j=1}^kD_j\quad\text{with independent exponential }D_j\text{ of mean }\xi.\tag{2}$$
+<p>Consequently</p>
+<ul>
+<li>$\mathbb EH_k=\xi$ and $\mathrm{Var}(H_k)=\xi^2/k$;</li>
+<li>$2kH_k/\xi$ has the $\chi^2_{2k}$ law, which gives exact confidence intervals;</li>
+<li>$H_k$ is the maximum likelihood estimate of $\xi$ from the $k$ largest values given $X_{(k+1)}$;</li>
+<li>$\mathbb E\hat\alpha_k=\frac{k}{k-1}\alpha$ for $k\ge2$: the estimate of $\alpha$ is biased upwards.</li>
+</ul></div>
+<p><em>Proof.</em> $E_i=\log(X_i/x_0)$ is exponential with mean $\xi$, and $\log X_{(i)}-\log X_{(k+1)}=\sum_{j=i}^kD_j/j$ by the lemma. Summing over $i\le k$, each $D_j/j$ is counted $j$ times, so $\sum_{i\le k}(\log X_{(i)}-\log X_{(k+1)})=\sum_{j\le k}D_j$. This is (2), and mean, variance and the chi-square law follow, since $2D_j/\xi\sim\chi^2_2$.</p>
+<p>Likelihood: the gaps $D_1,\dots,D_k$ are independent of $D_{k+1},\dots,D_n$, hence of $X_{(k+1)}$. Given $X_{(k+1)}=v$, the values $X_{(1)},\dots,X_{(k)}$ are therefore distributed as the order statistics of $k$ independent Pareto variables starting at $v$. The log-excesses $y_i=\log(X_{(i)}/v)$ have log-likelihood $-k\log\xi-\frac1\xi\sum y_i$ plus a constant, maximal at $\xi=\frac1k\sum y_i=H_k$.</p>
+<p>Bias: $S=\sum_{j\le k}D_j/\xi$ has the Gamma law with shape $k$ and scale one, and $\mathbb ES^{-1}=\int_0^\infty\frac{s^{k-2}e^{-s}}{\Gamma(k)}ds=\frac{\Gamma(k-1)}{\Gamma(k)}=\frac1{k-1}$. So $\mathbb E\frac1{H_k}=\frac k\xi\cdot\frac1{k-1}$. $\blacksquare$</p>
+<p>The relative error $1/\sqrt k$ is the same for $\xi$ and, by the delta method, for $\alpha$: with $k=100$ tail days an index of $3$ comes as $3\pm0.6$ (two standard errors). Clauset, Shalizi &amp; Newman give the same estimate and standard error. Their $\alpha$ is the exponent of the <em>density</em>, one more than ours.</p>
+<div class="ex"><p><strong>Exact interval.</strong> $k=25$, $H=0.40$. The 2.5% and 97.5% points of $\chi^2_{50}$ are $32.36$ and $71.42$. So $\xi$ lies between $\frac{50\times0.40}{71.42}=0.28$ and $\frac{20}{32.36}=0.62$, and $\alpha$ between $1.6$ and $3.6$. Twenty-five days cannot tell whether the variance is finite.</p></div>
+
+<h3>How many tail days: bias against variance (NWZ §9.3–9.4)</h3>
+<p>Real tails are Pareto only in the limit. A small $k$ gives a noisy estimate. A large $k$ reaches into the part of the distribution where the power law does not hold. For the <em>Hall class</em> the trade-off can be computed:</p>
+$$\bar F(x)=c\,x^{-\alpha}\big(1+d\,x^{-\beta}+o(x^{-\beta})\big),\qquad c,\beta\gt0,\ d\ne0.\tag{3}$$
+<div class="thm"><p><strong>Result (bias and best $k$).</strong> For independent data from (3), let $\rho=\beta/\alpha$. To leading order, when $k\to\infty$ and $k/n\to0$,</p>
+$$\mathbb EH_k-\xi\approx B\Big(\frac kn\Big)^\rho,\quad B=-\frac{d\,\beta}{\alpha(\alpha+\beta)}\,c^{-\rho},\qquad\mathrm{Var}(H_k)\approx\frac{\xi^2}k.\tag{4}$$
+<p>The mean square error is smallest near</p>
+$$k^*=\Big(\frac{\xi^2}{2\rho B^2}\Big)^{\frac1{1+2\rho}}\,n^{\frac{2\rho}{1+2\rho}},\tag{5}$$
+<p>where it is of order $n^{-2\rho/(1+2\rho)}$.</p></div>
+<p><em>Derivation.</em> $H_k$ averages log-excesses over a level $u$ close to the point where $\bar F(u)=k/n$. For a variable from (3),</p>
+$$\mathbb E\Big(\log\frac Xu\,\Big|\,X\gt u\Big)=\int_1^\infty\frac{\bar F(ux)}{\bar F(u)}\frac{dx}x\approx\frac{\frac1\alpha+\frac{d\,u^{-\beta}}{\alpha+\beta}}{1+d\,u^{-\beta}}\approx\frac1\alpha-\frac{\beta}{\alpha(\alpha+\beta)}\,d\,u^{-\beta}.$$
+<p>From $c\,u^{-\alpha}\approx k/n$ we get $u^{-\beta}\approx c^{-\rho}(k/n)^\rho$. That is $B(k/n)^\rho$. The variance is that of the Pareto case. Setting the derivative of $\frac{\xi^2}k+B^2(\frac kn)^{2\rho}$ with respect to $k$ to zero gives $\xi^2=2\rho B^2k^{1+2\rho}n^{-2\rho}$, which is (5). (We replaced the random level $X_{(k+1)}$ by a fixed one; a full proof controls this step.)</p>
+<div class="ex"><p><strong>Student $t_3$ by hand.</strong> Expanding the density, $\bar F(x)=\frac{2\sqrt3}\pi x^{-3}\big(1-\frac{18}5x^{-2}+\dots\big)$. So $\alpha=3$, $\beta=2$, $\rho=\frac23$, $c=1.1027$, $d=-3.6$.</p>
+<ul>
+<li>$B=\frac{3.6\times2}{3\times5}\,c^{-2/3}=0.48\times0.9369=0.450$. The bias is positive: $\xi$ too large, tail judged too heavy.</li>
+<li>Exponents: $\frac1{1+2\rho}=\frac37$ and $\frac{2\rho}{1+2\rho}=\frac47$. $\frac{\xi^2}{2\rho B^2}=\frac{0.1111}{0.2697}=0.412$ and $0.412^{3/7}=0.684$. So $k^*=0.684\,n^{4/7}$.</li>
+<li>Ten years, $n=2520$: $k^*=60$, or 2.4% of the days, bias $0.037$, standard deviation $0.043$, root mean square error $0.057$. The estimate of $\alpha$ is good to about $\pm0.5$ and no choice of $k$ does better.</li>
+<li>A century, $n=26{,}360$: $k^*=230$, or 0.9% of the days, error $0.029$. Ten times the data halve the error.</li></ul></div>
+<!--fig tail-evt-3-bias-->
+<p>Formula (5) contains the unknown $\alpha,\beta,c,d$, so it explains the problem more than it solves it. In practice one plots $H_k$ against $k$ (the <em>Hill plot</em>) and looks for a stable stretch, or uses a rule. Clauset and co-authors choose the threshold that minimises the largest distance between the empirical and the fitted distribution above it. NWZ (§9.6.1) report that this rule tends to take fewer observations than would be best. Rules do not remove the bias. When the plot rises steadily, as for $t_3$ with large $k$, there is no plateau to find.</p>
+<p>Two facts to remember about the Hill estimator. It is not invariant under a shift: adding a constant to all losses changes $H_k$. And it returns a positive $\xi$ for every data set, also for normal data. It measures a power tail; it does not test for one.</p>
+
+<h3>Dependence widens the interval</h3>
+<p>Losses cluster, so $k$ tail days carry less information than $k$ independent ones. For a stationary series let</p>
+$$s_j=\lim_{u\to\infty}\Pr(X_{t+j}\gt u\mid X_t\gt u),\qquad S=1+2\sum_{j\ge1}s_j.\tag{6}$$
+<div class="thm"><p><strong>Theorem (statement).</strong> For a stationary regularly varying series whose dependence dies out fast enough, and with $k\to\infty$ slowly enough for the bias to vanish,</p>
+$$\sqrt k\,(H_k-\xi)\ \text{is asymptotically normal with mean }0\text{ and variance }\xi^2S.\tag{7}$$</div>
+<p>Li &amp; Peng (Remark 4.3) state this form for their local version and trace the ideas to Hsing (1991). <em>Idea, with the one computation that matters.</em> Fix a level $u$ with $\bar F(u)=k/n$ and let $E_t=\log(X_t/u)$. The average of the log-excesses over $u$, minus $\xi$, is exactly the sum of $W_t=(E_t-\xi)\mathbf 1[E_t\gt0]$ divided by the number of exceedances. The term $-\xi\mathbf 1[E_t\gt0]$ is what makes the random threshold harmless: moving $u$ to $X_{(k+1)}$ changes numerator and count together, and to first order the error of $H_k$ is $\frac1k\sum_tW_t$ (Li &amp; Peng, Remark 4.3, describe this cancellation). Its variance is $\frac1k\sum_j\mathbb E(W_tW_{t+j}\mid E_t\gt0)$, because the mean of $W_t$ is zero in the limit. So we need $\mathbb E(W_tW_{t+j}\mid E_t\gt0)$. Assume that the pair is jointly regularly varying: the limit $r(a,b)=\lim_u\Pr(X_t\gt ue^a,X_{t+j}\gt ue^b)/\bar F(u)$ exists for $a,b\ge0$. Then $r(0,0)=s_j$, and replacing $u$ by $ue^h$ gives $r(a+h,b+h)=e^{-\alpha h}r(a,b)$. Put $I=\int_0^\infty r(a,0)\,da$ and $J=\int_0^\infty r(0,b)\,db$; both are finite since $r(a,0)\le e^{-\alpha a}$. Write a mean as an integral of tail probabilities. In the limit (we exchange limit and integral, which the theorem's conditions must allow) $\mathbb E(E_tE_{t+j}\mathbf 1[E_t\gt0,E_{t+j}\gt0])/\bar F(u)$ tends to</p>
+$$\int_0^\infty\!\!\int_0^\infty r(a,b)\,da\,db=\int_0^\infty e^{-\alpha h}dh\;(I+J)=\xi(I+J),$$
+<p>where the quadrant was split along the diagonal: on $a\gt b$ write $(a,b)=(a'+h,h)$, which gives $\int_0^\infty e^{-\alpha h}dh\cdot I$, and likewise $J$ on the other half. In the same normalisation the means of $E_t$ and of $E_{t+j}$ on the event that both exceed are $I$ and $J$, and the probability of that event is $r(0,0)$. Expanding the product $W_tW_{t+j}$, the limit is $\xi(I+J)-\xi I-\xi J+\xi^2r(0,0)=\xi^2s_j$: the unknown $I$ and $J$ cancel. For $j=0$ it is $\xi^2$, the variance of an exponential variable. Summing over all lags, positive and negative, gives $\xi^2S$. We checked the result on a process where $S$ is known in closed form (a problem of this module): the simulated variance of $\sqrt k\,H_k$ was $3.1\,\xi^2$ against $S=3.10$. <em>What fails without the assumptions.</em> With long memory in volatility the sum in (6) may be infinite, and then the error does not fall like $1/\sqrt k$.</p>
+<p>In words: the effective number of tail days is $k/S$. If $N$ is the size of a cluster, $S=\mathbb EN^2/\mathbb EN$, which is at least the mean cluster size $1/\theta$ and larger when cluster sizes vary. Correcting $k$ by the extremal index alone is not enough. For the GARCH(1,1) loss processes of the previous lesson, simulation gives</p>
+<table><thead><tr><th>$\alpha$, $\beta$, shocks</th><th>$1/\theta$</th><th>$S$</th><th>interval wider by $\sqrt S$</th></tr></thead><tbody>
+<tr><td>0.577, 0, normal</td><td>1.27</td><td>1.59</td><td>1.26</td></tr>
+<tr><td>0.08, 0.90, normal</td><td>1.58</td><td>3.18</td><td>1.78</td></tr>
+<tr><td>0.10, 0.88, normal</td><td>2.03</td><td>5.27</td><td>2.30</td></tr>
+<tr><td>0.08, 0.90, $t_6$</td><td>1.63</td><td>4.08</td><td>2.02</td></tr>
+</tbody></table>
+<p>A block bootstrap needs no estimate of $S$, provided the blocks are long compared with the clusters; see the <a href="#/m/hds-boot/learn/1">lesson on dependent data</a>.</p>
+
+<p><strong>Estimating $S$.</strong> One can also estimate it. The direct way follows (6): count how often an exceedance is followed by another one $j$ days later, subtract the rate $k/n$ expected by chance, and sum with decreasing weights, $\hat S=1+2\sum_{j\le b}(1-\frac j{b+1})(\hat s_j-\frac kn)$. The other way estimates the variance itself: replace $\hat s_j-\frac kn$ by $\sum_tW_tW_{t+j}/\sum_tW_t^2$, with $u=X_{(k+1)}$ and $\xi=H_k$ in $W_t$. This is the estimator of Li &amp; Peng (their §5). In the limit the two agree, by the identity above. At a level you can observe they need not. For the worst 1% of US market days the count version gives $2.8$, $5.0$ and $10$ for $b=21$, $63$ and $250$ days and does not settle: whether a day exceeds $3\%$ depends on the volatility regime, which lasts for months. The size of the excess, which is what moves $H_k$, forgets faster. We use the weighted version, and the block bootstrap of the lab agrees with it (variance factor $1.5$ to $1.8$).</p>
+<div class="ex"><p><strong>Effective tail days by hand.</strong> For the market losses of the lab below, $k=264$, $H=0.333$, and the estimate is $\hat S=1.8$, $2.1$ and $1.9$ for $b=21$, $63$ and $250$ days. With $2.1$ the effective number of tail days is $264/2.1\approx125$. The naive standard error $0.333/\sqrt{264}=0.0205$ becomes $0.0205\times\sqrt{2.1}=0.030$, and the 95% interval for $\xi$ is $0.333\pm0.058$: a tail index between $2.6$ and $3.6$. A century of data does not separate an index of $2.7$ from one of $3.5$, and the bias has not been counted yet.</p></div>
+
+<h3>From the index to a loss level</h3>
+<p>Take the power law through $(X_{(k+1)},k/n)$ and read off the level exceeded once in $m$ days. This is the estimator of Weissman; the QRM slides call it the Hill estimator of VaR:</p>
+$$\hat x_m=X_{(k+1)}\Big(\frac{mk}n\Big)^{H_k}.\tag{8}$$
+<p>Its logarithm is $\log X_{(k+1)}+H_k\log\frac{mk}n$. For far levels the second term dominates the error, and</p>
+$$\mathrm{sd}(\log\hat x_m)\approx\log\frac{mk}n\cdot\frac{\xi\sqrt S}{\sqrt k}.\tag{9}$$
+<p>The factor $\log\frac{mk}n$ is the price of extrapolation. It is the log distance between the level you ask for and the level where the data are.</p>
+<div class="ex"><p><strong>By hand.</strong> With $n=26{,}360$, $k=264$, $X_{(k+1)}=3.06\%$ and $H=0.333$:</p>
+<ul><li>$m=1000$: $\frac{mk}n=10.0$, $\log10.0=2.30$. Level $3.06\times e^{0.333\times2.30}=3.06\times2.15=6.6\%$. By (9) with $S=1$ the log error is $2.30\times0.0205=0.047$, so $\pm9\%$ of the level at two standard errors.</li>
+<li>$m=10{,}000$: $\log100=4.61$. Level $3.06\times4.64=14.2\%$, log error $0.094$, so roughly $\pm19\%$. Each factor of ten in $m$ multiplies the level by $10^{0.333}=2.15$ and adds the same amount of log error.</li></ul></div>
+<p><strong>The GPD route (qrm_05 §5.2.2–5.2.3).</strong> Fit $\mathrm{GPD}(\xi,\beta)$ to the excesses $y_i=X_{(i)}-u$ by maximising</p>
+$$\ell(\xi,\beta)=-k\log\beta-\Big(1+\frac1\xi\Big)\sum_{i=1}^k\log\Big(1+\frac{\xi y_i}\beta\Big),\tag{10}$$
+<p>and use $\hat x_m=u+\frac{\hat\beta}{\hat\xi}\big((\frac{mk}n)^{\hat\xi}-1\big)$. The maximisation is one-dimensional: with $\tau=\xi/\beta$ fixed, the best $\xi$ is $\frac1k\sum\log(1+\tau y_i)$, and one searches over $\tau$. For $\xi\gt-\frac12$ the usual likelihood theory holds (Smith, 1985). For independent excesses the variance of $\hat\xi$ is then about $(1+\xi)^2/k$; we confirmed it by simulation at $\xi=\frac13$ ($1.85/k$ at $k=1000$ against $1.78/k$).</p>
+<p>Compare with $\xi^2/k$ for Hill: at $\xi=\frac13$ the ratio is $\frac{(4/3)^2}{(1/3)^2}=16$. Hill is four times as precise because it assumes more: that the scale is $\beta=\xi u$, a pure power law already at the threshold. If that is wrong, it is precisely wrong. The GPD keeps the scale free, allows $\xi\le0$, does not mind a shift of the data, and pays with noise.</p>
+<p><strong>Interval for a level (qrm_05 §5.2.3; statement).</strong> Use $x_m$ itself as a parameter: replace $\beta$ by $\xi(x_m-u)/((\frac{mk}n)^\xi-1)$ in (10), and for each value of $x_m$ maximise over $\xi$. The values whose maximised log-likelihood is within $\frac12\chi^2_{1,0.95}=1.92$ of the overall maximum form the <em>profile likelihood interval</em>. It is asymmetric, longer upwards, as it should be. It ignores the error in $k/n$ and assumes independent excesses.</p>
+
+<h3>Lab: the 1-in-1,000-day loss of the US market</h3>
+<p>Data and loading as in the first lesson of this module: 26,360 daily returns, July 1926 to October 2026, downloaded on 31 December 2026. We use the worst 1%, $k=264$, and resample circular blocks of 250 days.</p>
+<pre><code class="language-python">from scipy.optimize import minimize_scalar
+
+def hill(x, k):
+    s = np.sort(x)[::-1]
+    return np.mean(np.log(s[:k] / s[k])), s[k]      # H and the threshold X_(k+1)
+
+def gpd_fit(y):                                     # maximum likelihood, one-dimensional in tau = xi / beta
+    def nll(tau):
+        xi = np.mean(np.log1p(tau * y)); return len(y) * (np.log(xi / tau) + xi + 1)
+    grid = np.concatenate([-np.geomspace(.999, 1e-4, 60) / y.max(), np.geomspace(1e-4, 50, 160) / y.mean()])
+    i = np.argmin([nll(t) for t in grid])
+    a, b = grid[max(i - 1, 0)], grid[min(i + 1, len(grid) - 1)]
+    tau = minimize_scalar(nll, bounds=(a, b), method="bounded").x
+    xi = np.mean(np.log1p(tau * y)); return xi, xi / tau
+
+def levels(x, k, m):                                # loss exceeded once in m days, by Hill and by GPD
+    H, u = hill(x, k); zeta = k / len(x)
+    xi, beta = gpd_fit(np.sort(x)[::-1][:k] - u)
+    return u * (m * zeta)**H, u + beta / xi * ((m * zeta)**xi - 1)
+
+def block_sample(x, b, rng):                        # circular block bootstrap
+    s = rng.integers(0, len(x), -(-len(x) // b))
+    return x[(s[:, None] + np.arange(b)).ravel()[:len(x)] % len(x)]
+
+L, k, rng = -r, round(0.01 * len(r)), np.random.default_rng(42)
+H, u = hill(L, k); print("k", k, "u", u, "H", H.round(3), "alpha", (1 / H).round(2), "GPD", np.round(gpd_fit(np.sort(L)[::-1][:k] - u), 3))
+for m in (1000, 10000):
+    B = np.array([levels(block_sample(L, 250, rng), k, m) for _ in range(300)])
+    print(m, "Hill, GPD", np.round(levels(L, k, m), 1), "95% intervals", np.quantile(B, [.025, .975], axis=0).T.round(1).tolist())</code></pre>
+<p>The threshold is $u=3.06\%$. Hill: $H=0.333$, $\hat\alpha=3.01$. GPD: $\hat\xi=0.190$, $\hat\beta=1.168$.</p>
+<table><thead><tr><th>level</th><th>method</th><th>estimate</th><th>95%, days independent</th><th>95%, block bootstrap</th></tr></thead><tbody>
+<tr><td>once in 1,000 days</td><td>Hill (8)</td><td>6.6%</td><td>6.0 to 7.2 by (9), $S=1$</td><td>5.2 to 7.8</td></tr>
+<tr><td></td><td>GPD</td><td>6.4%</td><td>6.0 to 7.1, profile</td><td>5.2 to 7.6</td></tr>
+<tr><td>once in 10,000 days</td><td>Hill (8)</td><td>14.2%</td><td>11.8 to 17.0 by (9), $S=1$</td><td>10.4 to 17.5</td></tr>
+<tr><td></td><td>GPD</td><td>11.7%</td><td>9.8 to 15.6, profile</td><td>9.2 to 15.4</td></tr>
+</tbody></table>
+<!--fig tail-evt-3-hillplot-->
+<!--fig tail-evt-3-levels-->
+<p>How to read it.</p>
+<ul>
+<li>The empirical 99.9% quantile is $6.59\%$. At this level there are 27 larger losses and the model adds little. Both methods agree.</li>
+<li>With dependence the interval at 1,000 days is about twice as wide as the naive one. The bootstrap standard error of $H$ is $0.025$ against $H/\sqrt k=0.020$, and the threshold $u$ itself is uncertain, which (9) ignores: a resample with more years like 1932 moves it.</li>
+<li>At 10,000 days the methods differ by 2.5 points. The intervals overlap. No test on this sample settles which is right; that choice is a model risk and should be reported as one. The previous lesson showed why they may differ in this direction: for a Student law at the 1% level Hill sees a tail that is too heavy and the GPD one that is too light.</li>
+<li>$H$ rises with $k$: $0.30$ at $k=100$, $0.33$ at $264$, $0.42$ at $1318$, that is $\hat\alpha=3.3$, $3.0$, $2.4$. The GPD shape is $0.12$, $0.19$ and $0.21$ at the same three values of $k$: steadier from $264$ on, but at $k=100$ its standard error is about $0.11$.</li>
+<li>The estimate depends on the era. With 1% of the days in each sub-period, (8) gives $8.1\%$ for 1926 to 1945, $3.9\%$ for 1946 to 1985, $5.6\%$ for 1986 to 2005 and $7.8\%$ for 2006 to 2026, with $\hat\alpha$ between $2.9$ and $3.5$ throughout. The scale moves far more than the index.</li>
+</ul>
+
+<h4>The same procedure where the answer is known</h4>
+<p>Is the bootstrap interval honest? Simulate a GARCH(1,1) with $\alpha=0.08$, $\beta=0.90$ and $t_6$ shocks, variance one. Its tail index solves the moment equation of the first lesson: $\kappa=4.29$, $\xi=0.233$. The true level exceeded once in 1,000 days, from 60 million simulated days, is $5.14$.</p>
+<pre><code class="language-python">def garch_t(n, paths, rng, a=0.08, b=0.90, nu=6, burn=1000):     # variance one
+    z = rng.standard_t(nu, (n + burn, paths)) * np.sqrt((nu - 2) / nu)
+    v, x = np.ones(paths), np.empty((n + burn, paths))
+    for t in range(n + burn):
+        x[t] = np.sqrt(v) * z[t]
+        v = 1 - a - b + a * x[t]**2 + b * v
+    return x[burn:]
+
+rng = np.random.default_rng(1)
+true = np.quantile(garch_t(20000, 1000, rng), 0.999)             # 20 million days
+X, k, m, rows = garch_t(26360, 100, rng), 264, 1000, []
+for x in X.T:
+    H, u = hill(x, k); est = u * (m * k / len(x))**H
+    half = 1.96 * np.log(m * k / len(x)) * H / np.sqrt(k)        # interval for independent data, log scale
+    B = np.array([levels(block_sample(x, 250, rng), k, m) for _ in range(100)])
+    lo, hi = np.quantile(B, [.025, .975], axis=0)
+    rows.append([H, est, abs(np.log(est / true)) &lt; half, lo[0] &lt; true &lt; hi[0], lo[1] &lt; true &lt; hi[1]])
+print("true level", true.round(2), "means: H, level, coverage iid, bootstrap Hill, bootstrap GPD", np.mean(rows, axis=0).round(3))</code></pre>
+<p>With 100 series (20 seconds) this prints coverage 64%, 86% and 82%. Our larger run used 400 series for the first two columns and 200 series with 200 resamples for the bootstrap.</p>
+<table><thead><tr><th>quantity</th><th>result</th></tr></thead><tbody>
+<tr><td>mean of $H$ at $k=264$ (truth 0.233)</td><td>0.287</td></tr>
+<tr><td>mean of the 1,000-day level, Hill / GPD / empirical (truth 5.14)</td><td>5.22 / 5.14 / 5.14</td></tr>
+<tr><td>relative root mean square error, same order</td><td>11.5% / 11.5% / 12.5%</td></tr>
+<tr><td>coverage of nominal 95% intervals: Hill with $S=1$</td><td>60%</td></tr>
+<tr><td>GPD profile likelihood</td><td>54%</td></tr>
+<tr><td>block bootstrap, Hill level</td><td>88%</td></tr>
+<tr><td>block bootstrap, for $\xi$ itself</td><td>33%</td></tr>
+</tbody></table>
+<p>A control run separates the two causes. Shuffle the simulated days, so that they are independent with the same marginal law (200 series): the interval by (9) and the block bootstrap interval for the level then both cover in 96% of the series, while the bootstrap interval for $\xi$ covers in 7%. The level fails because of dependence. The index fails because of bias, and narrower intervals make that worse.</p>
+<p>Three lessons. Intervals that assume independence miss the truth in more than four cases out of ten. The block bootstrap repairs most of this for the level, not all. And no interval repairs a bias: $H$ is centred on a slope that is not yet the limit, so an interval for the <em>index</em> misses the true index two times out of three, while the <em>level</em> inside the data range is estimated almost without bias. Report levels. Treat the index as a tool.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the sources.</em></p>
+<ul>
+<li>A tail estimate without $k$, the threshold, the sample period and an interval that respects clustering is not a result.</li>
+<li>Up to about $n/30$ days, use the empirical quantile and check it with a model. Beyond the sample length, say that the number is an extrapolation and show two models.</li>
+<li>Differences of $0.5$ in $\hat\alpha$ between two stocks with ten years of data are noise. Pool stocks, or do not rank by tail index.</li>
+<li>The unconditional level is the right number for long-run capital. For tomorrow's risk, today's volatility matters more than the tail index; a later module combines the two.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Under an exact Pareto tail the scaled gaps of the log order statistics are independent exponentials. So $H_k$ is a mean of $k$ exponentials: unbiased for $\xi$, variance $\xi^2/k$, exact $\chi^2_{2k}$ intervals. $\hat\alpha=1/H_k$ is biased by $\frac k{k-1}$.</li>
+<li>Second-order terms give the bias $B(k/n)^\rho$. Best $k$ of order $n^{2\rho/(1+2\rho)}$; for $t_3$ it is $0.684\,n^{4/7}$: $60$ days out of ten years.</li>
+<li>Clustering multiplies the variance by $S=1+2\sum s_j$, which is larger than the mean cluster size when clusters vary.</li>
+<li>Extrapolation: $\hat x_m=X_{(k+1)}(mk/n)^{H}$, with error growing like $\log(mk/n)$.</li>
+<li>Hill has variance $\xi^2/k$, GPD about $(1+\xi)^2/k$. The difference is the assumption on the scale.</li>
+<li>US market, 1926 to 2026: about $6.5\%$ once in 1,000 days, 95% interval 5.2 to 7.8. Once in 10,000 days: 12% or 14%, depending on the model.</li>
+<li>In a GARCH simulation, 95% intervals that assume independence cover 54 to 60%, the block bootstrap 88%.</li>
+</ul>

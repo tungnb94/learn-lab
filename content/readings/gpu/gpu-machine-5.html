@@ -1,0 +1,170 @@
+<p>This lesson follows the <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/understanding-memory.html">CUDA Programming Guide</a> 13.5, §2.6 (Unified and System Memory) with §1.2.3 (GPU Memory), and Horace He's <a href="https://horace.io/brrr_intro.html">Making Deep Learning Go Brrrr From First Principles</a> (2022), whose three regimes (compute, bandwidth, overhead) we apply to data that live on the host. The table in <a href="https://docs.nvidia.com/cuda/cuda-runtime-api/api-sync-behavior.html">API Synchronization Behavior</a> of the runtime reference says when a copy returns.</p>
+
+<h3>Two memories and a narrow road</h3>
+<p>The PC has two separate memories. The guide calls them <em>system</em> or <em>host</em> memory, attached to the CPU, and <em>global</em> memory, attached to the GPU. They are joined by PCI Express. A kernel works on global memory, so an array that starts on the host must cross the road before the first instruction and, if the result is wanted on the host, cross it again.</p>
+<!--fig gpu-machine-5-path-->
+<table><thead><tr><th>Step</th><th>Nominal</th><th>Measured on our PC</th></tr></thead><tbody>
+<tr><td>Graphics memory to the SMs</td><td>360 GB/s</td><td>329 to 332 GB/s</td></tr>
+<tr><td>PCIe 4 ×16, one direction, pinned array</td><td>32 GB/s</td><td>22 to 24 GB/s; 14 to 24 over several days</td></tr>
+<tr><td>The same, ordinary array</td><td></td><td>6.6 to 8.1 GB/s</td></tr>
+<tr><td>Host memory to the CPU</td><td></td><td>17 to 33 GB/s</td></tr>
+</tbody></table>
+<p>The nominal figure is 16 gigatransfers per second on each of 16 lanes, one bit each: $16\cdot10^9\times16/8=32$ GB/s. NVIDIA's white paper writes "up to 64 GB/sec of peak bandwidth" for a ×16 slot. With this bit rate that can only be both directions added; a copy goes in one. Protocol overhead comes off as well.</p>
+<p>The range for the host is worth a remark. It depends on where in physical memory an array happens to lie. This PC has three memory modules on two channels, and our explanation, which we did not test further, is that a part of memory is reached through one channel only. The lesson for a benchmark is plain: allocate again and repeat before you quote a number.</p>
+<p>One sentence to remember: <em>the road to the GPU is about as fast as the host's own memory, and fifteen times slower than the memory at its end.</em></p>
+
+<h3>Pinned and pageable memory (guide §2.6.3)</h3>
+<p>An ordinary allocation is <strong>pageable</strong>: the operating system may move it or write it to disk at any time. A copy engine that works on physical addresses cannot rely on it. Memory that is <strong>page-locked</strong>, or <strong>pinned</strong>, stays where it is. The guide says two things about it: it is required for asynchronous copies between CPU and GPU, and it makes synchronous copies faster.</p>
+<p>For an ordinary array the driver takes a detour. It copies pieces of the array into a pinned buffer of its own, the staging buffer, and sends them from there. The runtime reference mentions the staging in its rules on when a copy returns. Two steps in a row have a simple bandwidth.</p>
+<div class="thm"><p><strong>Result (two steps in sequence).</strong> If every byte is first copied at $B_1$ and then sent at $B_2$, and the steps do not overlap in time, the total rate is $\left(\frac1{B_1}+\frac1{B_2}\right)^{-1}$, which is less than the smaller of the two. With perfect overlap it would be $\min(B_1,B_2)$.</p></div>
+<p><em>Proof.</em> $S$ bytes need $S/B_1+S/B_2$ in sequence. Divide $S$ by this time; the sum of the reciprocals exceeds each of them. With perfect overlap and $S$ large, the slower step sets the pace. $\blacksquare$</p>
+<div class="ex"><p><strong>Lab 1: what does a transfer cost?</strong></p>
+<pre><code class="language-python">import time, numpy as np, cupy as cp, cupyx
+sync = cp.cuda.Device().synchronize
+def best(f, reps=30):
+    f(); t = 9.0
+    for _ in range(reps):
+        sync(); t0 = time.perf_counter(); f(); sync(); t = min(t, time.perf_counter() - t0)
+    return t
+for kb in (4, 64, 1024, 16384, 262144):
+    n = kb * 256                                          # float32 values
+    page = np.ones(n, np.float32)
+    pin = cupyx.empty_pinned(n, np.float32); pin[:] = 1   # a NumPy array in page-locked memory
+    d = cp.empty(n, cp.float32)
+    row = [best(f) for f in (lambda: d.set(page), lambda: d.set(pin), lambda: d.get(out=page), lambda: d.get(out=pin))]
+    print(f"{kb:7d} KB  " + "  ".join(f"{t * 1e6:9.1f} us {4 * n / t / 1e9:5.1f} GB/s" for t in row))
+print("ordinary to pinned memory, on the CPU: %.1f GB/s" % (4 * n / best(lambda: np.copyto(pin, page)) / 1e9))</code></pre>
+<p><em>Prediction.</em> (i) For pinned arrays $t(n)=a+n/B$ with $a$ about 10 µs and $B$ about 23 GB/s. (ii) For an ordinary array: the CPU copies into pinned memory at 10.6 to 11.9 GB/s (last line of the output), so with no overlap $1/(1/10.7+1/22.3)=7.2$ GB/s on the first day and $1/(1/11.6+1/23.5)=7.8$ on the second.</p>
+<p><em>Result.</em> Best of 30; five runs on two days:</p>
+<table><thead><tr><th>Size</th><th>In, ordinary</th><th>In, pinned</th><th>Out, ordinary</th><th>Out, pinned</th></tr></thead><tbody>
+<tr><td>4 KB</td><td>7 to 11 µs</td><td>8 to 12 µs</td><td>10 to 29 µs</td><td>8 to 27 µs</td></tr>
+<tr><td>64 KB</td><td>12 to 17 µs</td><td>11 to 15 µs</td><td>21 to 36 µs</td><td>12 to 31 µs</td></tr>
+<tr><td>1 MB</td><td>108 to 130 µs</td><td>51 to 60 µs</td><td>145 to 178 µs</td><td>51 to 80 µs</td></tr>
+<tr><td>16 MB</td><td>8.7 to 10.2 GB/s</td><td>22.0 to 23.1 GB/s</td><td>7.2 to 7.8 GB/s</td><td>21.9 to 23.7 GB/s</td></tr>
+<tr><td>256 MB</td><td>6.6 to 7.0 GB/s</td><td>22.3 to 23.6 GB/s</td><td>7.0 to 8.1 GB/s</td><td>22.3 to 24.5 GB/s</td></tr>
+</tbody></table>
+<p><em>The gap.</em> The model with $a=8$ to 11 µs gives 55 to 58 µs for 1 MB inwards; measured 51 to 60. The start-up cost itself moved between days: inwards 7 to 12 µs, outwards 26 to 29 µs on the first day and 8 to 10 µs on the second. We do not know the reason, so treat $a$ as a range. For large ordinary arrays the predictions of 7.2 and 7.8 lie inside the measured bands of the same days, so the two steps hardly overlap here. The 16 MB array going in is faster than that. It fits into the CPU's last-level cache (24 MB), and since we send the same array 30 times, the CPU reads it from there. We checked this: sixteen different 16 MB arrays sent in turn arrive at 7.6 to 8.1 GB/s, the same array again and again at 11.5.</p></div>
+<p>The start-up cost defines a size below which a transfer is mostly overhead: at $n_{1/2}=aB=11\cdot10^{-6}\times22.3\cdot10^9\approx245$ KB half of the time is start-up (180 KB with $a=8$ µs). One day of returns for 3,000 stocks is 12 KB. Sending 2,520 days one by one costs $2{,}520\times11.5$ µs $=29$ ms; sending the panel at once, 30 MB, costs 1.4 ms.</p>
+<p>Pinned memory is not free either. Allocating it is slow, and it cannot be paged out, so it reduces what the rest of the system can use. Pin one buffer and reuse it. Pinning an array just before a single copy can be slower than the plain copy; PyTorch's <a href="https://docs.pytorch.org/tutorials/intermediate/pinmem_nonblock.html">tutorial on the subject</a> measures exactly this mistake.</p>
+
+<h3>When does the trip pay?</h3>
+<p>A job starts with data on the host and must end there. The CPU could do it in place. The GPU does it much faster but has to pay for the road twice. In a <em>pass</em>, the whole array is read (and perhaps written) once.</p>
+<div class="thm"><p><strong>Theorem (break-even number of passes).</strong> A job consists of $k$ passes over an array in memory. Assume:</p>
+<ul>
+<li>(a) both processors are limited by the bandwidth of their own memory, $B_h$ on the host and $B_g$ on the GPU; a pass moves $q_h$ bytes on the host and $q_g$ on the GPU;</li>
+<li>(b) the passes are not fused on either side: each goes through memory again;</li>
+<li>(c) $D_{\text{in}}$ bytes must go to the GPU before the first pass and $D_{\text{out}}$ bytes back after the last, at bandwidth $B_p$; transfers and passes do not overlap in time;</li>
+<li>(d) launch and start-up costs are negligible;</li>
+<li>(e) $q_h/B_h\gt q_g/B_g$: a pass is faster on the GPU.</li></ul>
+<p>Then the GPU is faster if and only if</p>
+$$k\gt k^\star=\frac{(D_{\text{in}}+D_{\text{out}})/B_p}{q_h/B_h-q_g/B_g}.\tag{1}$$</div>
+<p><em>Proof.</em> By (a), (b) and (d) the CPU needs $k\,q_h/B_h$. By (c) the GPU needs $(D_{\text{in}}+D_{\text{out}})/B_p+k\,q_g/B_g$. The second is smaller than the first exactly when $(D_{\text{in}}+D_{\text{out}})/B_p\lt k\,(q_h/B_h-q_g/B_g)$. By (e) the bracket is positive; divide. $\blacksquare$</p>
+<p>If the bracket is not positive, the GPU loses for every $k$. If it is, one number, $k^\star$, decides, and the size of the array has dropped out, as every term is proportional to it.</p>
+<div class="ex"><p><strong>By hand: four kinds of pass.</strong> Take round numbers, $B_h=B_p=24$ and $B_g=360$ GB/s, and an array of $S$ bytes.</p>
+<ul>
+<li><strong>The array goes both ways, and a pass moves $S$ bytes</strong> (the round case: every pass touches each byte once, and a result as large as the input returns. Few real passes are like this. One that writes moves at least $2S$, and one that only reads returns little; see the next cases):<br>$k^\star=\dfrac{2/24}{1/24-1/360}=\dfrac{0.0833}{0.0389}=2.14$. Three passes are needed.</li>
+<li><strong>In-place updates</strong> $x\leftarrow f(x)$. A pass reads and writes, $q_h=q_g=2S$. The denominator doubles: $k^\star=1.07$, so two passes.</li>
+<li><strong>Reductions</strong>, $k$ sums or means of the same array. Only the input travels, $D_{\text{out}}\approx0$, and $q=S$: $k^\star=\dfrac{1/24}{0.0389}=1.07$, again two passes.</li>
+<li><strong>Out of place on the CPU</strong>, $y\leftarrow f(x)$ in plain NumPy. An ordinary store first reads the cache line it is about to overwrite, so the host moves $3S$. (Streaming stores, which some copy routines use, avoid this read; ordinary array arithmetic does not use them.) The GPU moves $2S$: our out-of-place kernels reach 330 GB/s when 8 bytes per float are counted, which leaves no room for a third trip. With $S$ in and $S$ out, $k^\star=\dfrac{0.0833}{3/24-2/360}=0.70$: a single pass already pays, narrowly.</li>
+</ul></div>
+<p>The answers range from one pass to three, with the same machine. So the rule "at least three passes" is not a constant of nature; count the bytes of <em>your</em> pass. And since $B_g$ is so large, a good approximation is to drop it: $k^\star\approx\dfrac{D_{\text{in}}+D_{\text{out}}}{q_h}\cdot\dfrac{B_h}{B_p}$. The speed of the GPU hardly matters for the decision. The road and the host do.</p>
+
+<h3>Lab 2: the break-even, measured</h3>
+<p><em>Question.</em> An array of $2^{26}$ floats (268 MB) in pinned host memory is scaled in place $k$ times and must end on the host. From which $k$ does the GPU win? And what happens if the $k$ steps are fused into one pass with more arithmetic?</p>
+<pre><code class="language-python">import time, numpy as np, cupy as cp, cupyx, numba as nb
+sync = cp.cuda.Device().synchronize
+@nb.njit(parallel=True)
+def cpu_scale(x):
+    for i in nb.prange(x.size): x[i] = x[i] * np.float32(0.999999)
+@nb.njit(parallel=True, fastmath=True)
+def cpu_chain(x, K):                                      # 64 elements at a time, see the text
+    for b in nb.prange(x.size // 64):
+        a = np.empty(64, np.float32)
+        for j in range(64): a[j] = x[64 * b + j]
+        for k in range(K):
+            for j in range(64): a[j] = a[j] * a[j] + np.float32(0.25)
+        for j in range(64): x[64 * b + j] = a[j]
+mod = cp.RawModule(code=r'''
+#define GID (blockIdx.x * blockDim.x + threadIdx.x)
+extern "C" __global__ void scale(float* x, int n) { int i = GID; if (i &lt; n) x[i] *= 0.999999f; }
+extern "C" __global__ void chain(float* x, int n, int K) {
+    int i = GID; if (i &gt;= n) return;
+    float a = x[i]; for (int k = 0; k &lt; K; k++) a = a * a + 0.25f; x[i] = a;
+}''')
+scale, chain = mod.get_function("scale"), mod.get_function("chain")
+def best(f, reps=6):
+    f(); t = 9.0
+    for _ in range(reps):
+        sync(); t0 = time.perf_counter(); f(); sync(); t = min(t, time.perf_counter() - t0)
+    return t * 1e3
+n = 1 &lt;&lt; 26; S = 4 * n; grid = ((n + 255) // 256,)
+h = cupyx.empty_pinned(n, np.float32); h[:] = 0.1; d = cp.asarray(h)
+gscale = lambda: scale(grid, (256,), (d, np.int32(n)))
+def gpu(k):
+    d.set(h); [gscale() for _ in range(k)]; d.get(out=h)
+def gpu_chain(K):
+    d.set(h); chain(grid, (256,), (d, np.int32(n), np.int32(K))); d.get(out=h)
+nb.set_num_threads(6)
+t_in, t_out = best(lambda: d.set(h)), best(lambda: d.get(out=h))
+t_host, t_gpu = best(lambda: cpu_scale(h)), best(gscale)          # one pass: 2S bytes of traffic
+print("GB/s: in %.1f, out %.1f, host %.1f, GPU %.0f" % tuple(m * S / t / 1e6 for m, t in ((1, t_in), (1, t_out), (2, t_host), (2, t_gpu))))
+print("break-even k = %.2f" % ((t_in + t_out) / (t_host - t_gpu)))
+for k in (1, 2, 3, 5, 10, 20):
+    c = best(lambda: [cpu_scale(h) for _ in range(k)]); g = best(lambda: gpu(k))
+    print(f"k={k:2d}  CPU {c:4.0f} ms (model {k * t_host:4.0f})   GPU {g:4.0f} ms (model {t_in + t_out + k * t_gpu:4.0f})")
+nb.set_num_threads(20); h[:] = 0.1
+for K in (4, 64, 256, 1024): print(f"one pass, K={K:4d}  CPU {best(lambda: cpu_chain(h, K), 4):5.0f} ms   GPU {best(lambda: gpu_chain(K), 4):5.0f} ms")</code></pre>
+<p>The CPU version is meant to be a fair one: compiled, and with six threads, which saturate this memory. The script first measures the four bandwidths and then compares the model with the measurement.</p>
+<p><em>Prediction.</em> With the bandwidths of that hour, $q=2S$: in 19 to 23, out 14 to 24, host 18 to 23 and GPU 330 GB/s. Formula (1) gave $k^\star$ between 0.94 and 1.23 in six runs. The two should tie at one pass. After that each pass adds 23 to 30 ms on the CPU and 1.6 ms on the GPU.</p>
+<table><thead><tr><th>Passes $k$</th><th>CPU</th><th>GPU, transfers included</th><th>CPU / GPU</th></tr></thead><tbody>
+<tr><td>1</td><td>24 to 28 ms</td><td>24 to 32 ms</td><td>about 1</td></tr>
+<tr><td>2</td><td>51 to 56</td><td>26 to 30</td><td>1.7 to 2</td></tr>
+<tr><td>5</td><td>132 to 154</td><td>33 to 38</td><td>about 4</td></tr>
+<tr><td>10</td><td>251 to 310</td><td>40 to 44</td><td>6 to 7</td></tr>
+<tr><td>20</td><td>504 to 652</td><td>57 to 60</td><td>9 to 11</td></tr>
+</tbody></table>
+<!--fig gpu-machine-5-passes-->
+<p><em>The gap.</em> The model is within about 20% on both sides, and the tie is at $k=1$. With $k\to\infty$ the ratio tends to $B_g/B_h$, 14 to 18 with the host bandwidths of these runs; at 20 passes the transfers still take 40 to 50% of the GPU's time.</p>
+<p>For reductions (here $k$ sums of the same array, both sides compiled; script not shown) we measured 12 to 14 ms on the CPU against 12 to 16 on the GPU at $k=1$, and 23 to 28 against 13 to 16 at $k=2$, as the formula says.</p>
+<p><strong>Assumption (b) is the one to attack.</strong> A CPU programmer who sees $k$ passes will fuse them: one trip through memory, all steps on each element. Then the CPU time no longer grows with $k$ until arithmetic becomes the limit. The second part of the lab does this, with $K$ multiply-adds per element and all 20 threads.</p>
+<table><thead><tr><th>Multiply-adds per element, one pass</th><th>CPU</th><th>GPU, transfers included</th></tr></thead><tbody>
+<tr><td>4</td><td>25 to 29 ms</td><td>25 to 29 ms</td></tr>
+<tr><td>64</td><td>26 to 29 ms</td><td>24 to 26 ms</td></tr>
+<tr><td>256</td><td>41 ms</td><td>26 to 29 ms</td></tr>
+<tr><td>1,024</td><td>128 to 134 ms</td><td>35 to 41 ms</td></tr>
+</tbody></table>
+<p>Sixty-four operations in one pass: a tie. Sixty-four separate passes would have been a triumph for the GPU, and a meaningless one. When arithmetic is the limit on both sides, bandwidths no longer decide.</p>
+<div class="ex"><p><strong>By hand: one pass, much arithmetic.</strong> The CPU does the last row at $2\cdot1{,}024\cdot2^{26}/0.130\text{ s}\approx1{,}050$ GFLOP/s, the GPU at about 13,200. If both are limited by compute, the GPU wins with $w$ FLOP per byte of array when $w/1{,}050\gt2/22.3+w/13{,}200$, that is</p>
+$$w\gt\frac{2/22.3}{1/1{,}050-1/13{,}200}=\frac{0.0897}{0.000877}\approx102\text{ FLOP per byte},$$
+<p>about 410 FLOP or 205 multiply-adds per float32. That fits the table roughly: a tie at 64, a win at 256. (Below about 200 multiply-adds the CPU is not limited by arithmetic at all. Its time is the 25 to 29 ms that its memory needs, which happens to equal the GPU's two transfers; that is the tie.) So heavy work wins in a single pass. Simulating a path, fitting a model per stock, or pricing with an iterative solver are of this kind. Demeaning is not.</p></div>
+<p>The CPU loop in the script works on 64 elements side by side. The obvious version, one element at a time through all $K$ dependent steps, took 1.5 seconds for $K=256$ where this one takes 41 ms. That is Little's law on the CPU: a dependent chain leaves its vector units waiting, and 64 independent chains fill them. Compare against the obvious version, and the GPU would look 50 times faster.</p>
+
+<h3>Three ways to make the road cheaper</h3>
+<ul>
+<li><strong>Stay on the GPU.</strong> Formula (1) charges for the road once per job. The usual mistake is to pay once per step: a function that takes a NumPy array and returns one, called ten times. Then $D$ is multiplied by ten and $k^\star$ is never reached. Move the boundary outward, until everything between load and final table is on the card.</li>
+<li><strong>Send less.</strong> Returns in float32 rather than float64 halve $D$. Reduce on the GPU and bring back the Sharpe ratios, not the paths. Send one panel and compute 1,000 variants from it: the data go in once.</li>
+<li><strong>Overlap.</strong> Assumption (c) can be given up. With pinned memory and separate <em>streams</em> (guide §2.5.2) one batch can be uploaded while another is computed. In the ideal case the time per batch falls from the sum of the stages to the largest of them.</li>
+</ul>
+<p>There is a fourth, which sounds better than it is: letting kernels read host memory directly, through <em>mapped</em> memory (§2.6.3.1). Every access then crosses the bus. The guide warns that it should not be considered an alternative for the majority of a kernel's accesses. For an array read once the bytes travel once in either case. For an array read $k$ times they travel $k$ times.</p>
+
+<h3>Twelve gigabytes</h3>
+<p>The second property of graphics memory is that it ends. The driver reports 12.9 billion bytes on this card, and the desktop uses some. A panel of 2,520 days × 3,000 stocks in float32 is 30 MB, so at most 426 arrays of that size fit. Keeping the daily positions of 1,000 variants needs 30 GB and does not. Two habits follow. Reduce as early as possible: 1,000 variants × 2,520 daily profits are only 10 MB. And count the temporaries, since every intermediate array of an expression occupies memory at the same time as its inputs.</p>
+<p>What happens when it does not fit depends on the system. On Linux, managed memory may exceed the card's memory and migrates on demand. On Windows it may not: the guide lists it under limited support, moves managed data when a kernel starts, and does not allow more than the card holds (§2.6.2.3). With ordinary allocations the Windows driver may instead place some of the memory on the host without an error (see NVIDIA's <a href="https://forums.developer.nvidia.com/t/cudamalloc-with-sysmem-fallback/347791">developer forum</a>). The program then runs, at the speed of the bus. The driver's control panel has a setting, CUDA Sysmem Fallback Policy; for measurements choose "Prefer No Sysmem Fallback", so that too large a program fails instead of becoming slow.</p>
+<p>If the data are larger than the card, work in batches: a batch goes in, is reduced, and only the summary comes back. Batch along the axis on which the work is independent: stocks for rolling statistics, dates for cross-sectional regressions, seeds for simulations.</p>
+
+<h3>What it means in practice</h3>
+<ul>
+<li><strong>A single cheap operation stays on the CPU.</strong> Load a panel, demean it, write it back: even with pinned memory it is a tie, and with an ordinary array, at 7 GB/s, the GPU loses.</li>
+<li><strong>A pipeline moves as a whole or not at all.</strong> Count passes between arrival and departure, and use (1).</li>
+<li><strong>Parameter sweeps are ideal.</strong> One upload, many passes, one small result: $D$ is fixed and $k$ is the number of variants.</li>
+<li><strong>Check the baseline.</strong> Before believing in a large $k$, ask whether the CPU version could fuse its passes.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>PCIe delivered 22 to 24 GB/s to pinned and 7 to 8 GB/s to ordinary arrays, against 330 GB/s inside the card. The low figure is explained by two copies in sequence.</li>
+<li>A transfer costs 8 to 27 µs plus bytes over bandwidth. Send panels, not days.</li>
+<li>Break-even for bandwidth-bound, unfused passes: $k^\star=\frac{(D_{\text{in}}+D_{\text{out}})/B_p}{q_h/B_h-q_g/B_g}$. With 24, 24 and 360 GB/s this means three passes of $S$ bytes, two in-place updates, or two reductions.</li>
+<li>Fusing the passes on the CPU removes the advantage, until the arithmetic exceeds about 100 FLOP per byte on this PC. Above that, one pass is enough.</li>
+<li>12 GB is about 400 float32 panels of ten years × 3,000 stocks. Reduce early, and make sure the driver does not spill to the host silently.</li>
+</ul>

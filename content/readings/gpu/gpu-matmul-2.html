@@ -1,0 +1,166 @@
+<p>This lesson covers kernels 4-6 of Simon Boehm's worklog, <a href="https://siboehm.com/articles/22/CUDA-MMM">"How to Optimize a CUDA Matmul Kernel for cuBLAS-like Performance"</a> (2022): several results per thread in one dimension, then in two, then wide loads. The vocabulary of tiles at several levels is that of NVIDIA's <a href="https://github.com/NVIDIA/cutlass/blob/main/media/docs/cpp/efficient_gemm.md">"Efficient GEMM in CUDA"</a> (CUTLASS documentation, sections "Threadblock-level GEMM" to "Pipelining"). Boehm's figures are for an RTX A6000. Ours are for an RTX 3060, and the kernels are our own.</p>
+<p><strong>Where we stand.</strong> The machine, the matrices <code>A</code>, <code>B</code>, <code>C</code>, <code>ref</code> with $N=4096$ and the helpers <code>kernels</code>, <code>best</code> and <code>i32</code> are those of the previous lesson. So is the ruler. If each warp multiply-add costs $\kappa$ cycles of an SM's load unit, the whole product takes $40\,\kappa$ ms. The arithmetic itself costs $\kappa=\frac14$, or 10 ms. The tiled kernel needed 125 to 180 ms, because every multiply-add had to fetch two numbers from shared memory.</p>
+
+<h3>A tile for each thread (kernels 4 and 5)</h3>
+<p>There are two ways out: make loads cheaper, or use each loaded number more than once. We start with the second, because it gains more.</p>
+<p>Look at one step $k$. A thread that owns the single output $c_{ij}$ loads $a_{ik}$ and $b_{kj}$ for one multiply-add. Its neighbour, which owns $c_{i,j+1}$, loads the same $a_{ik}$ again. Threads cannot see each other's registers. So give both outputs to one thread. It then loads $a_{ik}$ once, keeps it in a register and uses it twice.</p>
+<p>In general, let each thread own a small tile of $C$ with $m$ rows and $n$ columns: a <em>register tile</em>. At each step it loads $m$ numbers of $A$ and $n$ numbers of $B$ and forms all $mn$ products. This is the block tile of the previous lesson again, one level further in. The registers are now the fast memory and shared memory is the slow one.</p>
+<!--fig gpu-matmul-2-levels-->
+<div class="thm"><p><strong>Result (loads per multiply-add).</strong> A thread owns an $m\times n$ tile of $C$, and for each $k$ it loads each of the $m+n$ inputs it needs exactly once. Then it loads</p>
+$$w=\frac1m+\frac1n\tag{1}$$
+<p>words per multiply-add. If the thread has room for at most $R$ partial sums, that is $mn\le R$, then $w\ge2/\sqrt R$, with equality only for $m=n=\sqrt R$.</p></div>
+<p><em>Proof.</em> Per step there are $m+n$ loads and $mn$ multiply-adds, and $(m+n)/(mn)=1/n+1/m$. By the inequality between the arithmetic and the geometric mean, $\frac1m+\frac1n\ge\frac2{\sqrt{mn}}\ge\frac2{\sqrt R}$. The first step is an equality only for $m=n$, the second only for $mn=R$. $\blacksquare$</p>
+<p>So a square is better than a strip of the same area. Eight partial sums in a strip $8\times1$ give $w=1.125$. Sixty-four in a square $8\times8$ give $w=0.25$. The strip can never get below 1, however long it is, since the one column of $B$ serves only one column of $C$. This is the step from Boehm's kernel 4 to his kernel 5.</p>
+
+<h4>The kernel</h4>
+<p>One source covers kernels 3, 4 and 5. Five numbers describe it: a block has <code>RT</code> $\times$ <code>CT</code> threads, each thread a register tile of <code>TM</code> $\times$ <code>TN</code>, and the pieces are <code>K</code> steps deep. The block tile then has <code>RT*TM</code> rows and <code>CT*TN</code> columns.</p>
+<pre><code class="language-python">TILE = r'''
+#define BM (RT*TM)                                       // block tile: rows and columns of C
+#define BN (CT*TN)
+__global__ void tile(const float* A, const float* B, float* C, int N) {
+  __shared__ float As[BM][K], Bs[K][BN];
+  int t = threadIdx.x, P = RT*CT, r = t / CT, c = t % CT;  // place of the thread in the block
+  int r0 = blockIdx.y * BM, c0 = blockIdx.x * BN;
+  float acc[TM][TN] = {};                                  // the register tile
+  for (int k0 = 0; k0 &lt; N; k0 += K) {
+    for (int e = t; e &lt; BM*K; e += P) As[e/K][e%K] = A[(r0 + e/K)*N + k0 + e%K];
+    for (int e = t; e &lt; K*BN; e += P) Bs[e/BN][e%BN] = B[(k0 + e/BN)*N + c0 + e%BN];
+    __syncthreads();
+    #pragma unroll
+    for (int k = 0; k &lt; K; k++)
+      #pragma unroll
+      for (int i = 0; i &lt; TM; i++)
+        #pragma unroll
+        for (int j = 0; j &lt; TN; j++) acc[i][j] += As[r*TM + i][k] * Bs[k][c*TN + j];
+    __syncthreads();
+  }
+  #pragma unroll
+  for (int i = 0; i &lt; TM; i++)
+    #pragma unroll
+    for (int j = 0; j &lt; TN; j++) C[(r0 + r*TM + i)*N + c0 + c*TN + j] = acc[i][j];
+}'''
+def run_tile(RT, CT, TM, TN, K):
+    f = kernels(TILE, RT=RT, CT=CT, TM=TM, TN=TN, K=K)("tile")
+    ms = best(lambda: f((N // (CT*TN), N // (RT*TM)), (RT*CT,), (A, B, C, i32(N))))
+    print(f"{RT}x{CT} threads, tile {TM}x{TN}, K={K}: {ms:.1f} ms, {2*N**3/ms/1e9:.2f} TFLOP/s,",
+          f.num_regs, "registers,", f.local_size_bytes, "bytes spilled, error", float(abs(C - ref).max()))
+
+for TM, TN in ((1,1), (2,1), (4,1), (8,1), (16,1), (2,2), (4,4), (8,8)):
+    run_tile(16, 16, TM, TN, 16)
+run_tile(8, 64, 8, 1, 8)                                   # our kernel 4</code></pre>
+<p>Three details carry the idea.</p>
+<ul>
+<li><strong><code>acc</code> must live in registers.</strong> Registers cannot be addressed by a computed index. The compiler can keep <code>acc[i][j]</code> in registers only if it knows $i$ and $j$ in every instruction, that is if the loops over them are unrolled. This is what <code>#pragma unroll</code> asks for (it is an extension described in §5.4.9.1 of the <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/cpp-language-extensions.html"><em>CUDA Programming Guide</em></a>). An array that stays in memory would go to <em>local</em> memory, which is device memory. The attribute <code>local_size_bytes</code> tells you: it should be 0. When you review a generated kernel with an array inside, print it.</li>
+<li><strong>Reuse is left to the compiler.</strong> The inner line names <code>As[..][k]</code> once for every $j$, though its value does not change. After unrolling, the compiler sees the repeated loads of the same address, with no write in between, and keeps one. Boehm confirms this in the machine code of his kernel 4.</li>
+<li><strong>The barriers stay the same.</strong> Load, meet, compute, meet. Who owns which output has changed, but still each output has one owner.</li>
+</ul>
+
+<h3>Lab 1: strips and squares</h3>
+<p><strong>Prediction.</strong> We need the price of a word from shared memory. A narrow load brings one word to each lane and costs 2 cycles. In the previous lesson we suspected that the compiler merges four consecutive words <code>As[..][k]</code>, <code>As[..][k+1]</code>, … into one wide load. We measured such loads on their own:</p>
+<table><thead><tr><th>Load from shared memory</th><th>Cycles per warp load</th><th>Cycles per word</th><th>Bytes per cycle and SM</th></tr></thead><tbody>
+<tr><td>32 bits per lane</td><td>2.0-2.2</td><td>2</td><td>59-64</td></tr>
+<tr><td>64 bits per lane (<code>float2</code>)</td><td>1.9</td><td>1</td><td>132-134</td></tr>
+<tr><td>128 bits per lane (<code>float4</code>)</td><td>4.1-4.3</td><td>1</td><td>120-126</td></tr>
+</tbody></table>
+<p>The banks can deliver 32 words, or 128 bytes, per cycle. Wide loads reach that. (The few per cent above 128 in the table are the uncertainty of the clock, which moved between 1.78 and 1.94 GHz during these runs.) Narrow loads get half of it. This is the limit of half a warp load per clock that <a href="#/m/gpu-machine/learn/3">the lesson on the roofline</a> measured: an SM accepts one load instruction per two clocks, so the bytes double with the width of the value until the banks are full at 128, and a 16-byte load then takes four clocks. So assume that each word of $A$ costs 1 cycle (merged along $k$) and each word of $B$ costs 2. Per multiply-add there are $1/n$ words of $A$ and $1/m$ words of $B$, hence</p>
+$$\kappa\approx\frac1n+\frac2m.\tag{2}$$
+<table><thead><tr><th>Register tile $m\times n$</th><th>Words $w$</th><th>$\kappa$ from (2)</th><th>Predicted, ms</th><th>Measured, ms</th><th>$\kappa$ measured</th></tr></thead><tbody>
+<tr><td>$1\times1$</td><td>2</td><td>3</td><td>120</td><td>131-133</td><td>3.3</td></tr>
+<tr><td>$2\times1$</td><td>1.5</td><td>2</td><td>80</td><td>88-89</td><td>2.2</td></tr>
+<tr><td>$4\times1$</td><td>1.25</td><td>1.5</td><td>60</td><td>59-60</td><td>1.5</td></tr>
+<tr><td>$8\times1$</td><td>1.125</td><td>1.25</td><td>50</td><td>54-55</td><td>1.35</td></tr>
+<tr><td>$16\times1$</td><td>1.06</td><td>1.125</td><td>45</td><td>49-50</td><td>1.2</td></tr>
+<tr><td>$2\times2$</td><td>1</td><td>1.5</td><td>60</td><td>54-55</td><td>1.4</td></tr>
+<tr><td>$4\times4$</td><td>0.5</td><td>0.75</td><td>30</td><td>27-28</td><td>0.7</td></tr>
+<tr><td>$8\times8$</td><td>0.25</td><td>0.375</td><td>15</td><td>23-25</td><td>0.6</td></tr>
+</tbody></table>
+<!--fig gpu-matmul-2-strips-->
+<p><strong>The gap.</strong> Seven of eight rows agree within about 10%. A rule with one measured price and one assumption about the compiler predicts a factor of five in speed. The strips level off near 40 ms, as (1) says they must, and the squares go on. The agreement has a limit, though. For the mirrored strips $1\times n$ the rule fails: it predicts 100, 90, 85 and 82 ms for $n=2,4,8,16$, and we measured 84, 68, 95 and 176. So the rule is a good guide for tall tiles and squares, not a law. We did not find out what the compiler does differently for wide ones.</p>
+<p>The last row breaks the rule. The $8\times8$ tile should need 15 ms and needs 23 to 25. When a rule that has worked fails, some other limit has taken over.</p>
+
+<h3>Balance at every level</h3>
+<p>Which limits are left? The same count applies at each level of memory, and it is worth writing once.</p>
+<div class="thm"><p><strong>Result (balance).</strong> Suppose a level of memory delivers $\beta$ bytes per second to the level above it, and the work above it is cut into $t\times t$ tiles of $C$ as in the traffic theorem. Then the transfer of the 4-byte inputs takes no longer than the arithmetic at $F$ operations per second if and only if</p>
+$$t\ \ge\ \frac{4F}\beta.\tag{3}$$</div>
+<p><em>Proof.</em> The inputs crossing into the level number $2N^3/t$ words, $8N^3/t$ bytes, which take $8N^3/(t\beta)$ seconds. The arithmetic takes $2N^3/F$. The first is at most the second if and only if $t\ge4F/\beta$. $\blacksquare$</p>
+<div class="ex"><p><strong>Hand calculation for this card,</strong> $F=13.4$ TFLOP/s.</p>
+<p><em>Shared memory to registers.</em> With wide loads each SM receives 128 bytes per cycle, so $\beta=28\cdot128\cdot1.92\cdot10^9=6.9$ TB/s and $t\ge7.8$. An $8\times8$ register tile is just enough, if <em>all</em> loads are wide.</p>
+<p><em>Global memory to shared memory.</em> At $\beta=334$ GB/s, $t\ge160$. With the help of L2 we saw rates near 480 GB/s, and then $t\ge112$. A block tile of $128\times128$ is about right.</p></div>
+<table><thead><tr><th>Level</th><th>Tile side</th><th>FLOP per byte, $t/4$</th><th>Needed for balance</th><th>Time of the transfers</th></tr></thead><tbody>
+<tr><td>Global to shared</td><td>$128$ (block)</td><td>32</td><td>40 at 334 GB/s, 28 at 480</td><td>12.9 ms counted, 9.0 measured alone</td></tr>
+<tr><td>Shared to registers</td><td>$8$ (thread)</td><td>2</td><td>1.9 at 6.9 TB/s</td><td>10 ms all wide, 15 ms half wide</td></tr>
+<tr><td>Arithmetic</td><td></td><td></td><td></td><td>10.3 ms</td></tr>
+</tbody></table>
+<p>The numbers of kernel 5 are no accident, then. Sixteen threads times eight makes 128, eight is what the shared memory demands, and $8\times8=64$ partial sums still fit into a thread's registers, of which there are at most 255 (CPG §5.1.3, Table 34). CPU libraries for matrix multiplication are built the same way. They have one tile for the registers and one for each cache.</p>
+<p>And yet our kernel takes 23 to 25 ms, not 15. All three jobs take 9 to 15 ms. If they overlapped perfectly, the longest would decide. If they ran one after the other, the sum would, 34 ms. The measurement lies between the two. So the question is no longer how much there is to do, but how much of it happens at the same time.</p>
+
+<h4>Where the partial sums live</h4>
+<p>It is worth checking the two theorems against the hardware once, because they explain the shape of every fast matrix kernel. The block tile has $128^2=16{,}384$ partial sums. They must be available at every step, and they are read and written each time, so they belong in registers. An SM has 65,536 registers. Two resident blocks therefore spend half of the register file on partial sums alone. A tile of $256\times256$ would need all of it for one block and leave nothing for inputs and addresses. So the register file caps the block tile, and through formula (4) of the previous lesson it caps the saving in global traffic as well.</p>
+<p>The pieces of $A$ and $B$ are cheap by comparison. With $K=16$ they take $2\cdot128\cdot16$ floats, 16 KB of shared memory. Why not $K=1$, then? The traffic would be the same. But the threads would meet at two barriers for every single step, and each meeting costs the time of the slowest thread. And why not $K=128$? The pieces would take 128 KB, more than the 48 KB that a block may declare as a fixed array. $K$ is a free parameter between two nuisances, which is why Boehm, and we in a later lesson, let a search choose it.</p>
+<div class="ex"><p><strong>Counting per result.</strong> A second way to see the progress is to count loads per element of $C$, as Boehm does. Kernel 5 with block tile $128$, $K=16$ and 256 threads: for each piece the block loads $2\cdot128\cdot16=4096$ words from global memory, and there are $N/16$ pieces. Divided by the $16{,}384$ results of the block, that is $N/64$ words per result, against $2N$ for the naive kernel. From shared memory each thread loads $16$ words per step for its $64$ results, $N/4$ per result, against $2N$ in kernel 3. Both follow from the tile sides alone: $2N/T$ and $2N/t$ with $T=128$ and $t=8$.</p></div>
+
+<h3>Kernel 6: wide loads on both sides</h3>
+<p>First we use up the remaining gain in loads. Two changes, both Boehm's.</p>
+<p><strong>Transpose the piece of $A$.</strong> A thread needs a <em>column</em> of <code>As</code> at each step: eight rows, one $k$. In the layout <code>As[row][k]</code> these are $K$ apart. Store the piece as <code>As[k][row]</code> and they are neighbours, just as the eight numbers of $B$ are. Both can then be fetched as two <code>float4</code> each.</p>
+<p><strong>Load global memory in fours.</strong> The type <code>float4</code> is four floats, 16 bytes. Reading one takes one instruction and one address calculation in place of four.</p>
+<pre><code>// loading a piece of A: each thread takes four neighbours in k, and transposes on the way
+float4 v = ((const float4*)A)[((r0 + i)*N + k0 + k) / 4];
+As[k][i] = v.x;  As[k+1][i] = v.y;  As[k+2][i] = v.z;  As[k+3][i] = v.w;
+
+// one step of the arithmetic: registers m[8], n[8] are filled by two wide loads each
+for (int i = 0; i &lt; 8; i += 4) *(float4*)&amp;m[i] = *(float4*)&amp;As[k][r*8 + i];
+for (int j = 0; j &lt; 8; j += 4) *(float4*)&amp;n[j] = *(float4*)&amp;Bs[k][c*8 + j];
+for (int i = 0; i &lt; 8; i++) for (int j = 0; j &lt; 8; j++) acc[i][j] += m[i] * n[j];</code></pre>
+<p>(All loops are unrolled; the rest is as in kernel 5.) Why must we write this by hand? A 16-byte load needs an address that is a multiple of 16. The compiler controls shared memory and can check this there. It knows nothing about the pointer <code>A</code>, so it must not merge the loads. The cast is a <em>promise</em> by the programmer. Break it, with a view that starts at element 1 or a row length that is not a multiple of 4, and the kernel fails or reads the wrong numbers. Look for this promise when you review a kernel, and for the check that keeps it.</p>
+<p><strong>Prediction.</strong> Loads fall from 15 to 10 ms, so the kernel should gain something, up to a third. <strong>Measured:</strong> 28.7-30.5 ms. It became <em>slower</em>, by about a fifth.</p>
+<p>Nothing is wrong with the reasoning about loads. The compiler has used the new freedom to load further ahead, and the kernel now takes 163 registers per thread in place of 128. That halves the number of blocks that fit on an SM. If we forbid it to use more than 128 (one word in the source, explained in the next lesson), the same kernel takes 20.0-21.2 ms, 6.5-6.9 TFLOP/s. The gain over kernel 5 is then about 17%. Boehm reports 14% for this step.</p>
+
+<h3>Lab 2: switch parts off</h3>
+<p>Where do the 20 ms go? A profiler would show stall reasons. There is a cruder method that needs no tool and works for any kernel: remove one part, let the rest run, and look at the clock. The result is garbage. We want only the time. We compiled kernel 6 (at most 128 registers) in four versions. "No global loads" fills the shared memory once and then reuses the same pieces. "No shared loads" fills the registers <code>m</code> and <code>n</code> once.</p>
+<table><thead><tr><th>Global loads</th><th>Shared loads</th><th>Arithmetic</th><th>Time, ms</th><th>TFLOP/s</th></tr></thead><tbody>
+<tr><td>yes</td><td>yes</td><td>yes</td><td>20.0-21.2</td><td>6.5-6.9</td></tr>
+<tr><td>no</td><td>yes</td><td>yes</td><td>13.3-13.4</td><td>10.2-10.3</td></tr>
+<tr><td>yes</td><td>no</td><td>yes</td><td>18.0-18.8</td><td>7.3-7.6</td></tr>
+<tr><td>no</td><td>no</td><td>yes</td><td>11.6-11.8</td><td>11.6-11.9</td></tr>
+</tbody></table>
+<!--fig gpu-matmul-2-ablation-->
+<p>One caution about the second row. Under the cap of 128 registers that version spilled 24 bytes per thread to local memory (<code>local_size_bytes</code> was 24; in the other three it was 0). A spill can only cost time, so 13.3 ms is an upper bound for that row, and the conclusion below does not depend on it.</p>
+<p><strong>Reading it.</strong> The arithmetic alone runs near its roof. Adding 10 ms worth of shared loads costs at most 1.6 ms more, so loads from shared memory overlap well with the arithmetic. While one warp waits for its words, another multiplies. Adding the global loads costs 7 ms, although by themselves they take 9. They hardly overlap at all.</p>
+<p>The code shows why. A block loads its pieces, waits at the barrier until <em>all</em> of them have arrived, computes, waits, and loads the next. Inside one block the phases cannot overlap. They could overlap between blocks: one computes while another loads. But only two blocks of this size fit on an SM. When both happen to load, the multipliers stand still.</p>
+<p>Two cures follow. More, smaller blocks per SM: the next lesson. Or a second pair of pieces in shared memory, which is filled while the first is being used. This is <em>double buffering</em>, listed under "Pipelining" in the CUTLASS document. Boehm names it as the next thing to try, and we leave it there too.</p>
+
+<h3>The scoreboard</h3>
+<table><thead><tr><th>Kernel, $N=4096$</th><th>What changed</th><th>Predicted, ms</th><th>Measured, ms</th><th>TFLOP/s</th><th>Share of cuBLAS</th><th>Boehm, A6000</th></tr></thead><tbody>
+<tr><td>1</td><td>naive, warp along rows</td><td>1360</td><td>1327-1350</td><td>0.10</td><td>1.3%</td><td>1.3%</td></tr>
+<tr><td>2</td><td>warp along columns</td><td>160</td><td>172-178</td><td>0.77-0.80</td><td>10%</td><td>8.5%</td></tr>
+<tr><td>3</td><td>block tile $32$, $K=32$</td><td>120-160</td><td>142-144</td><td>0.97</td><td>12%</td><td>12.8%</td></tr>
+<tr><td>4</td><td>register strip $8\times1$, block tile $64$</td><td>50</td><td>54-55</td><td>2.5</td><td>32%</td><td>36.5%</td></tr>
+<tr><td>5</td><td>register square $8\times8$, block tile $128$</td><td>15</td><td>23-25</td><td>5.5-5.9</td><td>73%</td><td>68.7%</td></tr>
+<tr><td>6</td><td>wide loads, 128 registers</td><td>10</td><td>20.0-21.2</td><td>6.5-6.9</td><td>87%</td><td>78.4%</td></tr>
+<tr><td>0</td><td>cuBLAS</td><td></td><td>17-18.5</td><td>7.5-8.0</td><td>100%</td><td>100%</td></tr>
+</tbody></table>
+<p>The predictions for kernels 5 and 6 are the longest of the three jobs, as if all overlapped. They are too low by a factor of 1.6 to 2, and Lab 2 says that waiting for global loads is the reason.</p>
+<p>It is striking that the shares agree so well with Boehm's. His card has the same compute capability, 8.6, with 84 SMs in place of our 28. The figures per SM should be nearly the same, and they are. Almost everything in these two lessons happens inside one SM.</p>
+<p>Note also what cuBLAS does not reach: 7.8 of 13.4 TFLOP/s, 58%. Boehm's cuBLAS stands at 23.2 of a nominal 38.7, or 60%. Its inner workings are not public, and we do not know what holds it back. The usual sentence "matmul runs at peak" is not true for FP32 on this generation at this size.</p>
+
+<h3>The method, without matrices</h3>
+<p>The steps of this lesson carry over to any kernel in which the same input serves many outputs.</p>
+<ul>
+<li><strong>Give a thread more than one output,</strong> if the outputs share inputs. One thread that computes the means over 5, 20, 60 and 250 days of the same series loads each return once. Four threads load it four times.</li>
+<li><strong>Choose the outputs so that they share as much as possible.</strong> The square beats the strip, because it shares on both sides. Eight parameter sets of a strategy that use the same signal belong into one thread. Eight unrelated ones do not.</li>
+<li><strong>Load wide.</strong> Four fields of one stock-date (open, high, low, close) stored together are one <code>float4</code>.</li>
+<li><strong>Predict, then switch parts off.</strong> If the prediction from loads fails, remove the loads and see what is left.</li>
+</ul>
+<div class="ex"><p><strong>A covariance kernel for three thousand stocks.</strong> $C=X^\top X$ with $X$ of 2520 dates by 3000 stocks. The traffic is $2N^2T_{\text{dates}}/t$ words for block tiles of side $t$. The arithmetic is $2\cdot3000^2\cdot2520=45$ GFLOP, or $3.4$ ms at 13.4 TFLOP/s. $C$ is symmetric, so a kernel that computes only the blocks on and above the diagonal does about half of it. The balance conditions (3) do not change, since they compare transfers and arithmetic of the same tile.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>A thread that owns an $m\times n$ tile of outputs loads $1/m+1/n$ words per multiply-add. For a given number of registers a square is best. A strip never gets below 1.</li>
+<li>Loads from shared memory cost 2 cycles per word if narrow and 1 if wide (64 or 128 bits per lane), on this card.</li>
+<li>With these prices the rule $\kappa=1/n+2/m$ predicted seven of eight tall and square tiles to about 10%. It failed for wide strips.</li>
+<li>Balance needs $t\ge4F/\beta$ at each level: 8 for registers and 112 to 160 for blocks on the RTX 3060.</li>
+<li>Arrays stay in registers only if all indices are known after unrolling. Check <code>local_size_bytes</code>.</li>
+<li>A cast to <code>float4*</code> promises 16-byte alignment. Nobody checks it.</li>
+<li>Switching parts off showed that shared loads overlap with the arithmetic and global loads do not, because a block waits for its whole piece.</li>
+<li>Kernel 6 reached 6.5-6.9 TFLOP/s, 87% of cuBLAS, from 0.10. Its first version was slower than kernel 5, because it used too many registers.</li>
+</ul>

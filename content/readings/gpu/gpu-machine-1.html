@@ -1,0 +1,172 @@
+<p>This lesson follows NVIDIA's <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/introduction.html">CUDA Programming Guide</a> 13.5, §1.1.2 (The Benefits of Using GPUs), the second half of Stanford CS149 (fall 2025) <a href="https://gfxcourses.stanford.edu/cs149/fall25/lecture/multicore1/">lecture 2</a> (slides 62-95, accessing memory and hardware multi-threading), and two short papers: <a href="http://www.johngustafson.net/pubs/pub13/amdahl.htm">Gustafson (1988)</a> and the sidebar "Amdahl's Law" in <a href="https://research.cs.wisc.edu/multifacet/papers/ieeecomputer08_amdahl_multicore.pdf">Hill &amp; Marty (2008)</a>. Optional and paid: <em>Programming Massively Parallel Processors</em>, the introduction.</p>
+<p><strong>The machine.</strong> All measurements in this module are our own, on one PC: an RTX 3060 with 12 GB, an Intel i5-14500 (14 cores, 20 threads, DDR4-2666 memory), Windows 11, CuPy 14.3. To run the labs, install <code>pip install "cupy-cuda12x[ctk]" numba</code>; the extra <code>[ctk]</code> brings the CUDA runtime and the kernel compiler, so no toolkit is needed. Your numbers will differ. The predictions should be made with your card's figures.</p>
+
+<h3>Two ways to be fast (CUDA guide §1.1.2, CS149 lecture 2)</h3>
+<div class="thm"><p><strong>Definition (latency, throughput).</strong> The <em>latency</em> of an operation is the time from its start to its result. The <em>throughput</em> of a machine is the number of operations it completes per unit of time. One is measured in seconds, the other in operations per second.</p></div>
+<p>If a machine did one thing at a time, throughput would be one over latency. Real machines overlap work, so the two can be improved separately, and they compete for the same silicon.</p>
+<p><strong>A CPU core is built for latency.</strong> It runs a few instruction streams, and each must finish soon. Much of its area goes into large caches, branch prediction and out-of-order execution. None of these computes anything. They make sure that one stream waits as little as possible.</p>
+<p><strong>A GPU is built for throughput.</strong> It accepts that a single thread is slow. The area goes into arithmetic units and into registers for thousands of threads. When one thread waits for memory, another one runs. The guide says it in one line: a CPU executes a few tens of threads as fast as possible, a GPU executes thousands in parallel and gives up single-thread performance for total throughput.</p>
+<p>The trade can be measured. Each latency below is the time per step of a chain in which every step needs the result of the one before, so that nothing can overlap.</p>
+<table><thead><tr><th>Measured on our PC</th><th>CPU</th><th>GPU</th><th>Better by</th></tr></thead><tbody>
+<tr><td>One dependent multiply and add</td><td>1.4 ns (FP64)</td><td>2.1 ns (FP32)</td><td>CPU, 1.5×</td></tr>
+<tr><td>One dependent load from main memory</td><td>93 to 97 ns</td><td>270 ns</td><td>CPU, 2.8× to 2.9×</td></tr>
+<tr><td>FP32 arithmetic, whole chip</td><td>850 GFLOP/s</td><td>13,200 GFLOP/s</td><td>GPU, 16×</td></tr>
+<tr><td>Reading main memory, whole chip</td><td>17 to 33 GB/s</td><td>330 GB/s</td><td>GPU, 10× to 19×</td></tr>
+</tbody></table>
+<p>(The CPU's arithmetic rate is a NumPy matrix product on all cores, its latencies are Numba loops on one core. The GPU figures come from labs in the next lessons.) For one task after another, the GPU is the slower machine, by a factor of 1.5 to 3. For ten thousand tasks at once it is ten to twenty times faster. Everything in this module is about reaching the second situation and recognising the first.</p>
+
+<h3>Start-up cost and rate</h3>
+<p>The simplest useful model of a batch of $n$ independent operations on a machine has two numbers:</p>
+$$t(n)=a+\frac nr.\tag{1}$$
+<p>Here $a$ is the cost of starting (calling the library, launching the work, waiting for the end) and $r$ the throughput once running. For the GPU both $a$ and $r$ are larger than for the CPU.</p>
+<div class="thm"><p><strong>Result (break-even size).</strong> Let the CPU have $(a_c,r_c)$ and the GPU $(a_g,r_g)$ with $a_g\gt a_c$ and $r_g\gt r_c$, and let (1) hold for both. The GPU is faster exactly when</p>
+$$n\gt n^\star=\frac{a_g-a_c}{\frac1{r_c}-\frac1{r_g}}.$$</div>
+<p><em>Proof.</em> $a_g+n/r_g\lt a_c+n/r_c$ is the same as $a_g-a_c\lt n\,(1/r_c-1/r_g)$, and the bracket is positive because $r_g\gt r_c$. $\blacksquare$</p>
+<div class="ex"><p><strong>Lab 1: from which array length does the GPU win?</strong></p>
+<p><em>Question.</em> For <code>y = 1.5 * x</code> on $n$ float32 values already in the right memory, where is the break-even?</p>
+<pre><code class="language-python">import time, numpy as np, cupy as cp
+sync = cp.cuda.Device().synchronize
+def best(f, reps):
+    f(); t = 9.0
+    for _ in range(reps):
+        sync(); t0 = time.perf_counter(); f(); sync(); t = min(t, time.perf_counter() - t0)
+    return t * 1e6
+for n in (1, 10_000, 100_000, 300_000, 1_000_000, 10_000_000, 100_000_000):
+    x = np.ones(n, np.float32); y = np.empty_like(x); gx, gy = cp.asarray(x), cp.empty(n, cp.float32)
+    r = 1000 if n &lt;= 100_000 else 100 if n &lt;= 1_000_000 else 10
+    c, g = best(lambda: np.multiply(x, 1.5, out=y), r), best(lambda: cp.multiply(gx, 1.5, out=gy), r)
+    print(f"{n:11,d}  CPU {c:9.1f} us  GPU {g:8.1f} us  ratio {c / g:5.2f}")</code></pre>
+<p><em>Prediction.</em> A launch with a wait costs a few microseconds, call it 9 µs. A NumPy call costs 1.5 µs. The GPU reads and writes 4 bytes per element at about 330 GB/s, which is $41{,}000$ elements per µs. While the arrays fit into the core's own cache, one CPU core manages about $15{,}000$ per µs. Then $n^\star=(9-1.5)/(1/15{,}000-1/41{,}000)\approx180{,}000$ elements.</p>
+<p><em>Result.</em> Best of 10 to 1,000 repeats after one warm-up call, waiting for the GPU before each clock reading; three runs on different occasions.</p>
+<table><thead><tr><th>$n$</th><th>CPU</th><th>GPU</th><th>CPU / GPU</th></tr></thead><tbody>
+<tr><td>1</td><td>1.5 µs</td><td>8.7 to 8.8 µs</td><td>0.17</td></tr>
+<tr><td>10,000</td><td>2.1 to 2.4 µs</td><td>8.6 to 8.8 µs</td><td>0.24 to 0.28</td></tr>
+<tr><td>100,000</td><td>7.7 to 8.9 µs</td><td>9.3 to 9.7 µs</td><td>0.8 to 0.96</td></tr>
+<tr><td>300,000</td><td>41 to 43 µs</td><td>12.5 to 12.7 µs</td><td>3.2 to 3.5</td></tr>
+<tr><td>1,000,000</td><td>130 to 134 µs</td><td>33 µs</td><td>4</td></tr>
+<tr><td>10,000,000</td><td>5.2 to 5.8 ms</td><td>0.25 ms</td><td>21 to 23</td></tr>
+<tr><td>100,000,000</td><td>55 to 60 ms</td><td>2.4 ms</td><td>23 to 25</td></tr>
+</tbody></table>
+<!--fig gpu-machine-1-cross-->
+<p><em>The gap.</em> The break-even lies between 100,000 and 300,000, as predicted. The GPU row follows (1) closely. The CPU row does not: its rate falls when the two arrays outgrow the core's cache (300,000 elements are 2.4 MB) and again when they leave the last-level cache (10 million are 80 MB). A CPU has several rates, one per cache level. So the ratio of 23 to 25 at the end is a statement about one NumPy thread against main memory. It is not "the speed of a GPU".</p></div>
+<p>For a panel this is a useful size to remember. One day of returns for 3,000 stocks is far below the break-even: a loop over dates that sends each cross-section to the GPU separately will lose to NumPy. Ten years at once, 7.5 million values, are far above it.</p>
+
+<h3>Amdahl's law: the part you did not speed up</h3>
+<p>Whole programs are not one array operation. Some part of a backtest runs in order, in Python, whatever hardware you buy. Gene Amdahl's 1967 argument was in words; the article contains no equation. The usual form is the following (Hill &amp; Marty state it for a fraction $f=1-s$).</p>
+<div class="thm"><p><strong>Result (Amdahl's law).</strong> A program takes time $1$ on a reference machine. Assume:</p>
+<ul><li>(a) a part taking time $s$, $0\lt s\le1$, runs at the same speed as before;</li>
+<li>(b) the rest, taking $1-s$, runs $S\ge1$ times faster;</li>
+<li>(c) the two parts do not overlap in time, the amount of work is the same, and nothing new is added.</li></ul>
+<p>Then the speed-up of the whole is</p>
+$$A(s,S)=\frac1{s+\dfrac{1-s}S}\le\frac1s,$$
+<p>it increases with $S$, and $A(s,S)\to1/s$ as $S\to\infty$. To reach a fraction $\varphi\in(s,1)$ of the limit $1/s$ one needs $S=\dfrac{1-s}{s}\cdot\dfrac{\varphi}{1-\varphi}$.</p></div>
+<p><em>Proof.</em> By (c) the new time is the sum of the new times of the parts, $s$ by (a) and $(1-s)/S$ by (b). The speed-up is old time over new time. Since $(1-s)/S\ge0$, the denominator is at least $s$; it falls as $S$ grows and tends to $s$. For the last claim solve $\frac1{s+(1-s)/S}=\frac\varphi s$: this gives $\frac{1-s}S=s\big(\frac1\varphi-1\big)=s\,\frac{1-\varphi}\varphi$. ($\varphi\gt s$ makes $S\gt1$.) $\blacksquare$</p>
+<p>With $p$ equal processors, $S\le p$ if no processor can do more than its own share, and the law bounds the speed-up on any number of processors.</p>
+<div class="ex"><p><strong>By hand: a backtest with 10% serial code.</strong> $s=0.1$, so no hardware gives more than $1/0.1=10\times$. A parallel part that is $25\times$ faster gives $1/(0.1+0.9/25)=1/0.136=7.4\times$. To get to $9\times$, 90% of the limit, the parallel part must be $S=\frac{0.9}{0.1}\cdot\frac{0.9}{0.1}=81$ times faster. Going from 25 to 81 costs a great deal of work and brings $7.4\to9$. Halving the serial part instead brings $1/(0.05+0.95/25)=11.4\times$ with the same GPU code.</p></div>
+<p><strong>Added costs count as serial.</strong> Assumption (c) forbids new work. Moving to a GPU adds some: copies over the bus, launches, waiting. If they take a fraction $c$ of the original time, the same argument gives $1/(s+c+(1-s)/S)\le1/(s+c)$. A transfer that costs 10% of the old run time caps the gain at ten, even when nothing in the program is serial.</p>
+<!--fig gpu-machine-1-amdahl-->
+
+<h3>Gustafson's law: what if the problem grows?</h3>
+<p>In 1988 John Gustafson reported speed-ups above 1,000 on 1,024 processors for programs whose serial share was 0.4 to 0.8%. Read naively, Amdahl's law caps these at 125 to 250. His explanation: nobody buys a larger machine to solve the same problem. The run time stays constant and the problem grows, and mostly its parallel part does.</p>
+<div class="thm"><p><strong>Result (Gustafson's law).</strong> A program runs on the fast machine in time $1$, of which $s'$ is spent in the serial part and $1-s'$ in the parallel part. Assume that the reference machine runs the serial part equally fast and the parallel part $S$ times slower, with no overlap and no added costs. Then the reference machine needs</p>
+$$G(s',S)=s'+(1-s')S=S-(S-1)s'$$
+<p>times as long for the same problem.</p></div>
+<p><em>Proof.</em> The serial part takes $s'$ on both machines, the parallel part $(1-s')$ on the fast one and $S(1-s')$ on the reference machine. Add. $\blacksquare$</p>
+<p>The function is linear in $s'$ and looks far more generous than Amdahl's. Yet the two laws make the same assumptions about the machine, so they cannot contradict each other. They measure the serial share on different clocks.</p>
+<div class="thm"><p><strong>Result (one law, two clocks).</strong> For one and the same problem, let $s$ be the serial share of the time on the reference machine and $s'$ on the fast machine. Then $G(s',S)=A(s,S)$.</p></div>
+<p><em>Proof.</em> Let $D=s+(1-s)/S$ be the time on the fast machine when the reference machine takes $1$. The shares on the fast machine are $s'=s/D$ and $1-s'=\frac{(1-s)/S}D$. Hence $G=s'+(1-s')S=\frac{s+(1-s)}D=\frac1D=A$. $\blacksquare$</p>
+<p>In the example above, $s=0.1$ and $S=25$ give $D=0.136$ and $s'=0.735$. The program that is 10% serial on the CPU is 74% serial on the GPU, and $G=25-24\cdot0.735=7.4$ again. When a paper or a vendor quotes a serial share, ask on which machine it was measured.</p>
+<p>What Gustafson adds is a different question. Enlarge only the parallel part, by a factor $g$. The speed-up at the larger size is</p>
+$$\frac{s+g(1-s)}{s+g(1-s)/S}\longrightarrow S\qquad(g\to\infty).\tag{2}$$
+<p>With $s=0.1$, $S=25$ and $g=10$ it is $9.1/0.46=19.8$ in place of $7.4$. So before quoting a limit $1/s$, ask what will grow. In the lab below, ten times as many stocks enlarge only the parallel part. Ten times as many parameter sets enlarge the serial part as well, by the same factor: then $s$ does not change, and Amdahl's limit stays.</p>
+
+<h3>A backtest, taken apart</h3>
+<div class="ex"><p><strong>Lab 2: predict the speed-up of a program from the speed-up of a part.</strong> The program evaluates a momentum rule with 20 look-backs on 2,520 days × 3,000 stocks (simulated noise), and for each look-back 50 stop levels: the strategy is switched off while its drawdown exceeds the stop. That makes 1,000 variants.</p>
+<pre><code class="language-python">import time, numpy as np, cupy as cp, numba as nb
+T, N = 2520, 3000                                       # 10 years of days x 3,000 stocks
+looks, stops = range(5, 105, 5), np.linspace(0.005, 0.1, 50)    # 20 look-backs x 50 stop levels
+R = np.random.default_rng(0).normal(0, 0.02, (T, N)).astype(np.float32)
+
+def signal_pnl(xp, R):                                  # parallel part: independent over dates and stocks
+    c = xp.cumsum(R, axis=0, dtype=xp.float64); out = []
+    for L in looks:
+        m = (c[L:] - c[:-L]) / L                        # rolling mean of returns
+        w = xp.tanh(m[:-1] * 100).astype(xp.float32)    # position held over the next day
+        out.append((w * R[L + 1:]).mean(axis=1))
+    return out
+
+def stop_rule(pnl, stop):                               # serial part: today depends on yesterday
+    eq = peak = total = 0.0; on = True
+    for r in pnl:
+        if on: total += r
+        eq += r; peak = max(peak, eq); on = eq &gt; peak - stop
+    return total
+
+def run(xp, R, rule=stop_rule):
+    t0 = time.perf_counter(); p = signal_pnl(xp, R)
+    if xp is cp: p = [cp.asnumpy(v) for v in p]         # the copy also waits for the GPU
+    if rule is stop_rule: p = [v.tolist() for v in p]
+    t1 = time.perf_counter(); res = [rule(v, s) for v in p for s in stops]
+    return t1 - t0, time.perf_counter() - t1, res
+
+G = cp.asarray(R); run(cp, G); fast = nb.njit(stop_rule); fast(np.ones(3, np.float32), 0.1)
+c = min((run(np, R) for _ in range(3)), key=lambda t: t[0] + t[1])
+g = min((run(cp, G) for _ in range(5)), key=lambda t: t[0] + t[1])
+h = min((run(cp, G, fast) for _ in range(5)), key=lambda t: t[0] + t[1])
+s = c[1] / (c[0] + c[1]); S = c[0] / g[0]
+for name, r in (("CPU", c), ("GPU", g), ("GPU + Numba loop", h)): print(f"{name:17s} parallel {r[0]*1e3:7.1f} ms   serial {r[1]*1e3:6.1f} ms   total {(r[0]+r[1])*1e3:7.1f}")
+print(f"s = {s:.3f}, parallel part {S:.0f}x, Amdahl {1/(s+(1-s)/S):.1f}x, limit {1/s:.1f}x, measured {(c[0]+c[1])/(g[0]+g[1]):.1f}x")
+print("same answer:", np.allclose(c[2], g[2], atol=1e-5), np.allclose(c[2], h[2], atol=1e-4))</code></pre>
+<p>The signal and the daily profit are the parallel part: every element can be computed without knowing any other result of the same step. (The cumulative sum along dates is an exception, and a parallel one exists; a later module, <em>Parallel patterns</em>, explains it.) The stop rule is serial: whether we trade today depends on the path up to yesterday.</p>
+<p><em>Prediction.</em> The CPU profile gives $s\approx0.09$, so the limit is about 11. If the parallel part becomes 25 times faster, $A(0.087,25)=1/(0.087+0.913/25)=8.1$.</p>
+<p><em>Result.</em> Best of 3 CPU runs and best of 5 GPU runs, repeated four times.</p>
+<table><thead><tr><th>Version</th><th>Parallel part</th><th>Serial part</th><th>Total</th></tr></thead><tbody>
+<tr><td>NumPy and a Python loop</td><td>2,173 to 2,254 ms</td><td>210 to 220 ms</td><td>2,393 to 2,468 ms</td></tr>
+<tr><td>CuPy and the same loop</td><td>89 to 90 ms</td><td>211 to 222 ms</td><td>300 to 310 ms</td></tr>
+<tr><td>CuPy and the loop compiled by Numba</td><td>88 to 89 ms</td><td>3 ms</td><td>91 to 92 ms</td></tr>
+</tbody></table>
+<p>The serial share was 0.087 to 0.092, the parallel part became 24 to 25 times faster, and the whole program 7.8 to 8.2 times, against 7.7 to 8.1 from the formula. The results of all versions agree. Because $S$ is taken from the same run, this agreement tests assumption (c), that times add up, and not our ability to guess $S$.</p>
+<p><em>What to notice.</em> On the GPU, 70% of the time is a Python loop. Before touching the kernels, compile the loop: one line, and the total falls from 300 to 91 ms. No improvement of the 89 ms could have done that.</p></div>
+
+<p><strong>Where to work next.</strong> The law also ranks the candidates. If a part takes the share $u$ of the <em>present</em> time, then removing it altogether gives a speed-up of at most $1/(1-u)$: put $s=1-u$ and $S\to\infty$. After the move to the GPU the loop has $u\approx0.7$, so it is worth at most $1/0.3=3.3\times$, and we got $300/91=3.3$. The kernels have $u\approx0.3$, worth at most $1.4\times$, however clever they become. Do this calculation on every new profile, since the shares change after each improvement.</p>
+
+<h3>Which parts are really serial?</h3>
+<p>Amdahl's $s$ describes a program, not a problem. The stop rule is serial along time, but the 1,000 paths do not depend on each other. They could run as 1,000 threads. A later module, <em>Numbers, randomness and quant workloads</em>, does this for Monte Carlo paths. Ask of every loop: which iterations need which earlier results? Three cases cover most research code.</p>
+<ul>
+<li><strong>Independent iterations</strong>: stocks, dates of a cross-sectional regression, bootstrap samples, parameter sets. Parallel as they stand.</li>
+<li><strong>Dependent, with a known parallel form</strong>: sums, cumulative sums, exponentially weighted averages, sorting. They need a different algorithm.</li>
+<li><strong>Dependent through a decision</strong>: stops, inventory limits, order queues. Serial along time; look for another axis (paths, parameters, stocks) that is independent.</li>
+</ul>
+
+<h3>A fair baseline</h3>
+<p>The factor 25 in Lab 2 compares a GPU with one thread of NumPy that allocates a new array for every step. That is a weak opponent. Here is the parallel part again, written as loops and compiled for all cores.</p>
+<pre><code class="language-python">import time, numpy as np, numba as nb
+R = np.random.default_rng(0).normal(0, 0.02, (2520, 3000)).astype(np.float32)
+@nb.njit(parallel=True, fastmath=True)
+def signal_pnl_cpu(R, looks, parts=8):
+    T, N = R.shape; c = np.empty((T, N)); out = np.zeros((len(looks), T))
+    c[0] = R[0]
+    for t in range(1, T):
+        for j in range(N): c[t, j] = c[t - 1, j] + R[t, j]
+    for job in nb.prange(len(looks) * parts):            # one job = one look-back, one eighth of the dates
+        k, p = job // parts, job % parts; L = looks[k]
+        for t in range(max(T * p // parts, L + 1), T * (p + 1) // parts):
+            s = 0.0
+            for j in range(N): s += np.tanh((c[t - 1, j] - c[t - 1 - L, j]) / L * 100) * R[t, j]
+            out[k, t] = s / N
+    return out
+looks = np.arange(5, 105, 5); signal_pnl_cpu(R[:200], looks); best = 9.0
+for _ in range(5):
+    t0 = time.perf_counter(); signal_pnl_cpu(R, looks); best = min(best, time.perf_counter() - t0)
+print("%d threads: %.0f ms" % (nb.get_num_threads(), best * 1e3))</code></pre>
+<p>It returns the same daily profits and takes 145 to 153 ms with 20 threads (best of 5, three runs). Against this version the GPU's parallel part is 1.7 times faster, not 25. Most of the famous factor was the distance between NumPy and compiled, multi-threaded, cache-friendly code. The CuPy version is not tuned either: it also creates temporary arrays, and it computes in FP64, at which this card is weak. A fair statement names both programs. "25 times faster than our old script" is true and useful. "The GPU is 25 times faster than the CPU" is false here.</p>
+<p>The habit to keep is the order of work. Measure the profile. Compute $1/s$. If the limit is too low, remove serial work first. Then compare a decent CPU version with a decent GPU version. The rest of this module supplies the means to predict both.</p>
+
+<h3>Summary</h3>
+<ul>
+<li>Latency is time per operation, throughput is operations per time. CPUs spend silicon on the first, GPUs on the second. On our PC the GPU is 1.5 to 3 times slower per dependent step and 10 to 20 times faster in bulk.</li>
+<li>With $t(n)=a+n/r$, the GPU wins above $n^\star=(a_g-a_c)/(1/r_c-1/r_g)$: one to three hundred thousand elements for a simple array operation, if the data are already there.</li>
+<li>Amdahl: speed-up $1/(s+(1-s)/S)\le1/s$ for a fixed problem. 10% serial code means at most $10\times$. Transfers and launches count as serial.</li>
+<li>Gustafson: the same identity with the serial share measured on the fast machine. It is more favourable only when the problem grows in its parallel part.</li>
+<li>In our backtest, compiling a Python loop was worth more than any improvement of the GPU code, and a compiled CPU version came within a factor of 1.7 of the GPU.</li>
+</ul>

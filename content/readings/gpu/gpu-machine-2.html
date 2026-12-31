@@ -1,0 +1,161 @@
+<p>This lesson follows the <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html">CUDA Programming Guide</a> 13.5, §1.2 (Programming Model), <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-kernel-programming.html">§3.2.2</a> (Hardware Implementation) and the tables of <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html">§5.1.3</a> (Features and Technical Specifications), with the <a href="https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.pdf">GA102 white paper</a> for what lies inside an SM, chapter 12 of the <a href="https://jax-ml.github.io/scaling-book/gpus/">Scaling Book</a>, and Stanford <a href="https://github.com/stanford-cs336/lectures/blob/main/lecture_05.pdf">CS336 lecture 5</a>. The proof follows <a href="https://people.cs.umass.edu/~emery/classes/cmpsci691st/readings/OS/Littles-Law-50-Years-Later.pdf">Little (2011)</a>. Optional and paid: <em>Programming Massively Parallel Processors</em>, the chapter on GPU compute architecture.</p>
+
+<h3>One chip, 28 processors (guide §1.2.2, white paper)</h3>
+<p>The unit that repeats on an NVIDIA GPU is the <strong>streaming multiprocessor</strong> (SM). It has its own schedulers, registers, arithmetic units and first-level cache. Different SMs share only the second-level cache and the memory behind it. The RTX 3060 has 28 SMs.</p>
+<!--fig gpu-machine-2-chip-->
+<p>Work arrives in <strong>blocks</strong> of threads. A block is placed on one SM and stays there until it ends. The guide's limits for the generation of this card (compute capability 8.6) are the numbers to keep at hand:</p>
+<table><thead><tr><th>Per SM, compute capability 8.6</th><th>Value</th><th>Whole chip, 28 SMs</th></tr></thead><tbody>
+<tr><td>Resident warps (groups of 32 threads)</td><td>48</td><td>1,344</td></tr>
+<tr><td>Resident threads</td><td>1,536</td><td>43,008</td></tr>
+<tr><td>Resident blocks</td><td>16</td><td>448</td></tr>
+<tr><td>32-bit registers</td><td>65,536 (256 KB)</td><td>7 MB</td></tr>
+<tr><td>L1 cache and shared memory together</td><td>128 KB</td><td>3.5 MB</td></tr>
+<tr><td>FP32 lanes</td><td>128, in 4 partitions of 32</td><td>3,584</td></tr>
+<tr><td>L2 cache, one for the chip</td><td></td><td>2.25 MB (reported by the driver)</td></tr>
+</tbody></table>
+<p>The number of lanes comes from the white paper, which describes the GA10x family; it does not list the RTX 3060 itself, but $28\times128=3{,}584$ is the core count on the product page. Two things stand out. First, an SM keeps 1,536 threads resident and can compute for only 128 of them in one clock. Twelve times more threads than lanes: they are there to wait. Second, the largest on-chip memory is the register file, 7 MB, twice the L1 and three times the L2. On a CPU core the order is the opposite. The registers have to hold the state of all those waiting threads.</p>
+<p>"3,584 cores" therefore describes arithmetic lanes. A CUDA core fetches no instructions of its own. The counterpart of a CPU core is the SM, or at most one of its four partitions, and this chip has 28 or 112 of those.</p>
+
+<h3>The warp and its scheduler (guide §1.2.2.2, §3.2.2)</h3>
+<p>The hardware executes threads in <strong>warps</strong> of 32. The threads of a warp issue the same instruction at the same time, each on its own registers. This is close to a SIMD unit with 32 lanes, with one difference that matters to the programmer: you write the program of one thread, and the hardware forms the vector. NVIDIA calls it SIMT, single instruction, multiple threads. What happens when threads of a warp want different instructions belongs to a later module, <a href="#/m/gpu-cuda">The CUDA programming model</a>.</p>
+<p>Each of the four partitions of an SM has a scheduler. The guide describes its work in §3.2.2.2. The state of every resident warp (program counters, registers) stays on the chip for the warp's whole life. So <em>switching from one warp to another costs nothing</em>. At each issue time the scheduler looks for a warp whose next instruction is ready, and issues it. Instructions of one warp are issued in program order. There is no branch prediction and no speculative execution.</p>
+<p>Compare the ways to deal with a load that takes hundreds of clocks. A CPU core avoids it with caches, predicts it with a prefetcher, and works around it by executing later instructions out of order. A GPU does none of this for a single thread. It lets the warp wait and runs another one. The wait is as long as before; it is <em>hidden</em> as long as other warps have something to do. How many warps does that take? There is a theorem.</p>
+
+<h3>Little's law</h3>
+<div class="thm"><p><strong>Theorem (Little's law on a finite window).</strong> Items enter and leave a system during $[0,T]$. Assume:</p>
+<ul><li>(a) the system is empty at time $0$ and at time $T$;</li>
+<li>(b) $N\ge1$ items enter in between, and item $i$ stays for a time $W_i$, a single interval inside $[0,T]$.</li></ul>
+<p>Let $L$ be the time average of the number of items inside, $\lambda=N/T$ the rate of arrivals and $W=\frac1N\sum_iW_i$ the mean stay. Then</p>
+$$L=\lambda W.$$</div>
+<p><em>Proof.</em> Let $\mathbf 1_i(t)$ be $1$ while item $i$ is inside and $0$ otherwise. The number inside at time $t$ is $n(t)=\sum_{i=1}^N\mathbf 1_i(t)$. By (a) and (b) no stay is cut off by the ends of the window, so $\int_0^T\mathbf 1_i(t)\,dt=W_i$. Exchange the finite sum and the integral:</p>
+$$L=\frac1T\int_0^Tn(t)\,dt=\frac1T\sum_{i=1}^N\int_0^T\mathbf 1_i(t)\,dt=\frac1T\sum_{i=1}^NW_i=\frac NT\cdot\frac1N\sum_{i=1}^NW_i=\lambda W.\qquad\blacksquare$$
+<p>The proof is counting the same area in two ways, by columns (time) and by rows (items). Nothing is assumed about randomness, order of service, or independence. If the system is not empty at the ends, count only the parts of the stays inside the window; the identity still holds for these, and for a long window the difference is small.</p>
+<p>Now let the items be memory requests.</p>
+<div class="thm"><p><strong>Corollary (bandwidth from concurrency).</strong> Suppose every request carries $b$ bytes, at most $N_{\max}$ requests can be outstanding at any time, no request takes less than $W_0$ on average, and the memory delivers at most $B$ bytes per second. Then the bandwidth reached is at most</p>
+$$\min\Big(\frac{N_{\max}\,b}{W_0},\;B\Big),\tag{1}$$
+<p>and the full bandwidth $B$ needs at least $BW_0/b$ requests in flight.</p></div>
+<p><em>Proof.</em> The bandwidth is $\lambda b=Lb/W$ by Little's law, and $L\le N_{\max}$, $W\ge W_0$. It is also at most $B$. Setting $N_{\max}b/W_0\ge B$ gives the last claim. $\blacksquare$</p>
+<div class="ex"><p><strong>By hand: does this card have enough warps?</strong> The guide says that memory is fetched in 32-byte transactions, and that a warp whose 32 threads read 32 neighbouring floats needs four of them, 128 bytes (§2.3.4.1). Treat that as one warp load. The data-sheet bandwidth of 360 GB/s is then $360\cdot10^9/128=2.8\cdot10^9$ warp loads per second. NVIDIA does not publish a memory latency. <em>Assume</em> 0.5 µs for a loaded card. Then $2.8\cdot10^9\times0.5\cdot10^{-6}\approx1{,}400$ loads must be in flight. The chip holds $48\times28=1{,}344$ warps. So with one load outstanding per warp, about all of them are needed. The number of resident warps is no accident: it is what the memory requires.</p></div>
+<div class="ex"><p><strong>By hand: the same count for another chip.</strong> Turn (1) around: a chip whose warps have one 128-byte load each can hide a latency of up to $N_{\max}\cdot128/B$. For this card that is $1{,}344\cdot128/360=478$ ns (bytes over GB/s gives nanoseconds). Stanford's CS149 describes the V100, a data-centre card of 2017, with 80 SMs of 64 warps and 900 GB/s. It holds 5,120 warps, 163,840 threads, and hides $5{,}120\cdot128/900=728$ ns. Two chips with bandwidths a factor of 2.5 apart have similar tolerances. More bandwidth has to come with more resident threads, or it cannot be used.</p></div>
+<p>The assumed latency decides the answer, so it should be measured.</p>
+
+<h3>Lab 1: how far away is each memory?</h3>
+<p><em>Question.</em> How long does a warp wait for a load from L1, L2 and graphics memory?</p>
+<p><em>Method.</em> Pointer chasing. The array contains, at every place, the index of the next place to read. No load can start before the previous one has returned, so time divided by the number of loads is the latency. (It includes the few clocks in which the next address is formed from the loaded index; we do not subtract them.) The path is one random cycle through all 128-byte lines, which makes any pattern useless. All 32 lanes of a warp read the same line.</p>
+<pre><code class="language-python">import time, numpy as np, cupy as cp
+SRC = r'''
+extern "C" __global__ void chase(const unsigned* next, const unsigned* start, unsigned* last, int hops) {
+    int lane = threadIdx.x % 32, warp = blockIdx.x * (blockDim.x / 32) + threadIdx.x / 32;
+    unsigned i = start[warp] * 32 + lane;            // every warp starts on its own 128-byte line
+    for (int h = 0; h &lt; hops; h++) i = next[i];      // the next address is the value just loaded
+    last[warp * 32 + lane] = i;
+}'''
+kernel = cp.RawModule(code=SRC).get_function("chase")
+sync = cp.cuda.Device().synchronize; rng = np.random.default_rng(0)
+def ring(kb):                                        # one random cycle through all lines of the array
+    n = kb * 1024 // 128; order = rng.permutation(n).astype(np.uint32)
+    nxt = np.empty(n, np.uint32); nxt[order] = np.roll(order, -1)
+    return cp.asarray((nxt[:, None] * 32 + np.arange(32, dtype=np.uint32)).ravel()), order
+def per_hop(tab, order, warps, hops):                # seconds per hop, launch cost removed
+    start = cp.asarray(order[np.linspace(0, len(order), warps, endpoint=False).astype(int)])
+    last = cp.empty(warps * 32, cp.uint32); b = 3 if warps % 3 == 0 else 1; t = []
+    for h in (hops, 3 * hops):
+        best = 9.0
+        for _ in range(6):
+            sync(); t0 = time.perf_counter()
+            kernel((warps // b,), (32 * b,), (tab, start, last, np.int32(h))); sync()
+            best = min(best, time.perf_counter() - t0)
+            start = last[::32] // 32                 # walk on, so that no run finds its own old lines in L2
+        t.append(best)
+    return (t[1] - t[0]) / (2 * hops)
+if __name__ == "__main__":
+    for kb in (32, 64, 128, 256, 1024, 2048, 3072, 16384, 262144):
+        print(f"{kb:7d} KB, 1 warp: {per_hop(*ring(kb), 1, 20000) * 1e9:6.1f} ns per load")
+    tab, order = ring(262144)
+    for w in (1, 28, 84, 168, 336, 672, 1008, 1344):
+        t = per_hop(tab, order, w, 3000); print(f"{w:5d} warps: {t * 1e9:4.0f} ns per load, {w * 128 / t / 1e9:5.1f} GB/s")</code></pre>
+<p>Two details decide whether this measures what it claims. The time of a short run is subtracted from that of a run three times as long, which removes the launch. And every run continues where the last one stopped. In a first version each run started from the same place; it found its own lines from the previous run still in L2 and reported 117 ns for a 256 MB array.</p>
+<p><em>Prediction.</em> Three plateaus, with steps where the array outgrows 128 KB and 2,304 KB. The guide gives no latencies. An <a href="https://chipsandcheese.com/p/measuring-gpu-memory-latency">independent measurement</a> of a larger card of the same family found that going from L1 to L2 costs over 100 ns.</p>
+<p><em>Result</em> (three runs, best of 6 repeats each):</p>
+<table><thead><tr><th>Array</th><th>ns per load</th><th>Where the data are</th></tr></thead><tbody>
+<tr><td>32 to 64 KB</td><td>20 to 22</td><td>L1</td></tr>
+<tr><td>128 KB</td><td>69 to 75</td><td>partly L1</td></tr>
+<tr><td>256 KB to 2 MB</td><td>107 to 122</td><td>L2 (2,304 KB)</td></tr>
+<tr><td>3 to 16 MB</td><td>270</td><td>graphics memory</td></tr>
+<tr><td>256 MB</td><td>274 to 275</td><td>graphics memory</td></tr>
+</tbody></table>
+<!--fig gpu-machine-2-latency-->
+<p><em>The gap.</em> The steps are where they should be, except that the first begins early, between 96 and 112 KB. With random placement some sets of the cache overflow before the whole is full; that is a plausible reason, which we did not test. The driver reported a core clock of 1.92 GHz during such runs, so an L1 hit takes about 39 clocks and a trip to memory more than 500. (The Volta study cited below found 28 clocks for an L1 hit on that generation, with a different method.) On the CPU of the same PC an L1 hit takes 1.4 ns. Even the nearest cache of a GPU is slow for a single thread. GPU caches exist mainly to save bandwidth; a thread still waits.</p>
+
+<h3>Lab 2: bandwidth from loads in flight</h3>
+<p><em>Question.</em> The same kernel, now with $N$ warps, each with exactly one load outstanding, on a 256 MB array. How does bandwidth grow with $N$?</p>
+<p><em>Prediction.</em> Formula (1) with $b=128$ bytes, $W_0=274$ ns from Lab 1 and $B=360$ GB/s. It rises by $0.47$ GB/s per warp and reaches the roof at $N=360\cdot274/128=770$.</p>
+<table><thead><tr><th>Warps $N$</th><th>Bound (1)</th><th>Measured bandwidth</th><th>Measured latency</th></tr></thead><tbody>
+<tr><td>28</td><td>13 GB/s</td><td>12.5 to 12.6 GB/s</td><td>284 to 286 ns</td></tr>
+<tr><td>168</td><td>78</td><td>73 to 74</td><td>290 to 293</td></tr>
+<tr><td>336</td><td>157</td><td>142 to 144</td><td>300 to 302</td></tr>
+<tr><td>672</td><td>314</td><td>258 to 261</td><td>330 to 333</td></tr>
+<tr><td>1,008</td><td>360</td><td>323</td><td>400</td></tr>
+<tr><td>1,344</td><td>360</td><td>334</td><td>514 to 515</td></tr>
+</tbody></table>
+<!--fig gpu-machine-2-inflight-->
+<p><em>The gap.</em> With few warps the bound is almost reached. Bandwidth is then proportional to the number of threads, and the memory itself is nearly idle. From 500 warps on the measured curve bends down, because the latency is no longer 274 ns: requests queue behind each other. At full occupancy it has nearly doubled, to 0.51 µs. That is the 0.5 µs we assumed above.</p>
+<p>What did the experiment test? Not Little's law, which is an identity: the two measured columns always multiply to $128N$. It tested the claim that the latency stays at its idle value. That claim holds to within 10% up to about 400 warps and fails by a factor of 1.9 at the end.</p>
+<p>What if a warp has more than one load outstanding? In a variant with four independent chains per warp, 1,344 warps have 5,376 loads in flight. They reached 340 GB/s, 2% more, at a latency of 2.0 µs. Past the roof, concurrency buys only waiting time. Real kernels usually have several loads per warp in flight, so they fill the memory with fewer than 1,344 warps.</p>
+
+<h3>The same law inside the arithmetic units</h3>
+<p>Arithmetic has latency too. The result of a multiply-add can be used only some clocks after it was issued. If a warp computes a long dependent chain, it must wait after every instruction. One warp then uses its partition once per latency, and the scheduler needs others to fill the gaps.</p>
+<div class="thm"><p><strong>Corollary (warps to fill the lanes).</strong> Let an SM have $p$ schedulers, each issuing at most one warp instruction per clock, and let an instruction have a latency of $\ell$ clocks. If each warp has at most one instruction in flight, the SM issues at most $\min(p,\,w/\ell)$ instructions per clock with $w$ warps, and it needs $w\ge p\,\ell$ to issue $p$.</p></div>
+<p><em>Proof.</em> Little's law with instructions as items: $L\le w$, stay $\ell$, so the rate is at most $w/\ell$. The schedulers allow at most $p$. $\blacksquare$</p>
+<div class="ex"><p><strong>Lab 3: how many warps keep the lanes busy?</strong></p>
+<pre><code class="language-python">import time, numpy as np, cupy as cp
+SRC = r'''
+extern "C" __global__ void fma_only(float* out, float x, int loops) {
+    float a = x + threadIdx.x;
+    for (int r = 0; r &lt; loops; r++) {
+        #pragma unroll
+        for (int k = 0; k &lt; 256; k++) a = a * a + 0.25f;     // each FMA needs the previous one
+    }
+    out[blockIdx.x * blockDim.x + threadIdx.x] = a;
+}'''
+sync = cp.cuda.Device().synchronize
+f = cp.RawModule(code=SRC).get_function("fma_only"); out = cp.empty(28 * 1024, cp.float32)
+def secs(warps, loops, blocks=28):
+    best = 9.0
+    for _ in range(5):
+        sync(); t0 = time.perf_counter(); f((blocks,), (32 * warps,), (out, np.float32(0.1), np.int32(loops))); sync()
+        best = min(best, time.perf_counter() - t0)
+    return best
+for w in (1, 2, 4, 8, 12, 16, 20, 24, 32):
+    t = (secs(w, 60000) - secs(w, 20000)) / 40000 / 256       # seconds per FMA of one thread
+    print(f"{w:2d} warps/SM: {t*1e9:5.2f} ns per FMA, {28 * 32 * w * 2 / t / 1e12:6.2f} TFLOP/s", flush=True)</code></pre>
+<p><em>Prediction.</em> The guide does not state $\ell$. A study of the earlier <a href="https://arxiv.org/abs/1804.06826">Volta generation</a> measured 4 clocks for most FP32 instructions; assume the same here. Then one instruction takes $4/1.92=2.08$ ns, the rate is proportional to $w$ up to $4\times4=16$ warps, and there the chip does $28\cdot128\cdot2\cdot1.92\cdot10^9=13.8$ TFLOP/s.</p>
+<p><em>Result</em> (best of 5, two runs that agree to 1%):</p>
+<table><thead><tr><th>Warps per SM</th><th>1</th><th>4</th><th>8</th><th>12</th><th>16</th><th>20</th><th>24</th><th>32</th></tr></thead><tbody>
+<tr><td>ns per multiply-add of one thread</td><td>2.11</td><td>2.11</td><td>2.11</td><td>2.11</td><td>2.14</td><td>2.70</td><td>3.22</td><td>4.31</td></tr>
+<tr><td>TFLOP/s, whole chip</td><td>0.85</td><td>3.40</td><td>6.79</td><td>10.2</td><td>13.4</td><td>13.3</td><td>13.4</td><td>13.3</td></tr>
+</tbody></table>
+<p><em>The gap.</em> The knee is at 16, and $2.11$ ns are $4.1$ clocks. The assumption carries over to this card. The missing 3% at the top are plausibly the loop around the 256 multiply-adds. Read the first row again: up to 16 warps, a thread runs at the same speed whether it is alone or shares the SM with 511 others. Above 16, every added warp slows all the others down.</p></div>
+
+<h3>Occupancy</h3>
+<p>The guide defines <strong>occupancy</strong> as the number of active warps divided by the maximum, 48 here (§2.3.7). The labs show what it is good for. A kernel limited by arithmetic was full at 16 warps, an occupancy of a third. A kernel limited by memory, with one load per warp, still gained something between 1,176 and 1,344 warps, at almost full occupancy. So low occupancy is a possible cause of a slow kernel. It is not a fault in itself, and raising it helps only if warps are scarce compared with the waiting.</p>
+<p>Three things limit it. There may be too few threads: 3,000 threads are 94 warps, 7% of the places. The blocks may be too small: 16 blocks of 32 threads are only 16 warps per SM. Or threads need too many registers. The 65,536 registers are shared by the resident threads, so all 1,536 fit only if each uses at most $\lfloor65{,}536/1{,}536\rfloor=42$. A kernel that needs 80 can have at most 819 threads resident, 25 warps. A single thread may use up to 255 registers (some texts, the Scaling Book among them, say 256).</p>
+
+<p>The guide's phrase for all this is that high occupancy "hides latency". The word is exact. Latency is still there; each thread feels it in full. A single backtest path computed by a single thread is as slow as Lab 1 says. What disappears is its effect on the throughput of the chip, provided that there is other work. A GPU is therefore a machine that needs you to have too much to do.</p>
+
+<h3>What it means in practice</h3>
+<ul>
+<li><strong>Count your threads before anything else.</strong> A cross-section of 3,000 stocks with one thread each fills 94 of 1,344 warps. By the bound (1), if each warp waits for one load at a time, it reaches at most 44 GB/s, an eighth of the card. The same calculation over 250 dates at once has no such limit.</li>
+<li><strong>Do not expect the cache to make a thread fast.</strong> L1 at 20 ns against memory at 270 ns is worth having, but the usual reason to stay in L1 is that the shared 360 GB/s are not used up.</li>
+<li><strong>Ask which resource is full.</strong> Lanes, memory bandwidth or warps: a kernel has one of these at its limit. The roofline in a later lesson treats the first two. Little's law treats the third.</li>
+<li><strong>Dependent chains are the bad case.</strong> A linked structure, such as an order book kept as a linked list or a tree searched by one thread, costs a full latency per step: about 3.6 million steps per second and thread. It pays only with thousands of independent searches.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>The RTX 3060 has 28 SMs. Each holds up to 48 warps of 32 threads and computes for 4 warps per clock. Registers hold the state of all of them, so switching is free.</li>
+<li>Little's law, $L=\lambda W$, is an identity that needs no randomness. For memory it gives bandwidth $\le\min(N_{\max}b/W_0,B)$.</li>
+<li>Measured latencies: 20 ns for L1, 112 for L2, 270 for graphics memory when idle, and about 510 with all warps loading.</li>
+<li>With one 128-byte load per warp, the full bandwidth needs about all 1,344 warps. Arithmetic needs only 16 warps per SM, because a multiply-add takes 4 clocks and there are 4 schedulers.</li>
+<li>Occupancy is a means. Raise it when the waiting is not hidden; otherwise leave it.</li>
+</ul>

@@ -1,0 +1,212 @@
+<p>This lesson follows the Monte Carlo practical of Mike Giles' <a href="https://people.maths.ox.ac.uk/gilesm/cuda/">Oxford course on CUDA programming</a> (Practical 2 with its <a href="https://people.maths.ox.ac.uk/gilesm/cuda/prac2/MC_notes.pdf">mathematical notes</a>: paths, estimator, data layout, random numbers made inside the kernel) and chapter 37 of <a href="https://developer.nvidia.com/gpugems/gpugems3/part-vi-gpu-computing/chapter-37-efficient-random-number-generation-and-application"><em>GPU Gems 3</em></a>, "Efficient Random Number Generation and Application Using CUDA" (choice of the normal transform). The course prices an option on two assets. We simulate the maximum drawdown of a strategy, which a portfolio manager needs more often and which depends on the whole path. The random numbers come from the function <code>philox</code> of the previous lesson. For the theory of Monte Carlo see the <a href="stochastic-notes/">stochastic process notes</a>.</p>
+<p><strong>The machine</strong> is the PC of the first lesson, with the same helpers <code>kernels</code>, <code>best</code>, <code>i32</code> and <code>f32</code>.</p>
+
+<h3>The question</h3>
+<p>A strategy has an annual Sharpe ratio of 1. You run it for ten years. What is the worst loss from a peak that you should expect, and what loss would be a reason to doubt the Sharpe ratio?</p>
+<p>Take daily profits $r_t=\mu+z_t$ with independent standard normal $z_t$. The unit is one daily standard deviation, so $\mu=1/\sqrt{252}=0.063$. Let $W_t=\sum_{s\le t}r_s$ be the cumulative profit. The drawdown is the distance to the highest value so far, $D_t=\max_{0\le s\le t}W_s-W_t$, and it obeys a recursion with one number of memory:</p>
+$$D_t=\max(D_{t-1}-r_t,\;0),\qquad D_0=0,\qquad\text{MDD}=\max_{t\le n}D_t.\tag{1}$$
+<p>(If $r_t$ is larger than $D_{t-1}$, a new peak is reached and the distance is zero.) There is no simple formula for the distribution of the MDD with $\mu\gt0$. It is a job for simulation: $n=2{,}520$ steps that depend on one another, and as many paths as you like that do not.</p>
+
+<h4>A case with a known answer</h4>
+<p>Before trusting a simulation, find a case that can be checked. For $\mu=0$ and continuous time there is one.</p>
+<div class="thm"><p><strong>Result (drawdown without drift).</strong> Let $B$ be Brownian motion on $[0,n]$ and $D_t=\max_{s\le t}B_s-B_t$. Then $\mathbb E\max_{t\le n}D_t=\sqrt{\pi n/2}\approx1.2533\sqrt n$.</p></div>
+<p><em>Proof.</em> By a theorem of Lévy, which we use without proof, the process $D$ has the same distribution as $|B|$. So we need $\mathbb E\,M$ with $M=\max_{t\le n}|B_t|$. By scaling, $M$ is distributed as $\sqrt n\,M_1$, where $M_1$ is the maximum over $[0,1]$. Let $\tau$ be the first time that $|B|$ reaches 1. By scaling again, $P(M_1\ge a)=P(a^2\tau\le1)=P(\tau^{-1/2}\ge a)$, so $\mathbb EM_1=\mathbb E\,\tau^{-1/2}$.</p>
+<p>Two facts give this mean. First, $e^{-\lambda^2t/2}\cosh(\lambda B_t)$ is a martingale and bounded up to time $\tau$, and $\tau$ is finite with probability one, hence $\mathbb E\,e^{-\lambda^2\tau/2}=1/\cosh\lambda$. Second, $\int_0^\infty e^{-\lambda^2\tau/2}d\lambda=\sqrt{\pi/(2\tau)}$. Take expectations of the second and exchange the order of integration (all terms are positive):</p>
+$$\sqrt{\frac\pi2}\;\mathbb E\,\tau^{-1/2}=\int_0^\infty\frac{d\lambda}{\cosh\lambda}=\Big[2\arctan e^\lambda\Big]_0^\infty=\frac\pi2.$$
+<p>So $\mathbb E\,\tau^{-1/2}=\sqrt{\pi/2}$. $\blacksquare$</p>
+<p>Daily observation misses the exact top and the exact bottom. For the maximum of a random walk with normal steps, the expected loss against the continuous maximum tends to $0.5826$ steps (a known constant, $-\zeta(1/2)/\sqrt{2\pi}$). A drawdown has two ends, which suggests $\sqrt{\pi n/2}-1.165$. This second step is a heuristic, and the simulation has to decide. For $n=2{,}520$ it predicts $62.92-1.17=61.75$.</p>
+
+<h3>The memory budget</h3>
+<p>The textbook way is: generate all normal numbers, then compute the paths from them. In NumPy one writes <code>z = rng.standard_normal((n, P))</code>.</p>
+<div class="ex"><p><strong>By hand.</strong> One path needs $2{,}520\times4=10{,}080$ bytes. So $P=2^{20}\approx10^6$ paths need 10.6 GB, which just about fills the card, and $10^7$ paths need 101 GB. The state of a path, in contrast, is two numbers, $D_t$ and the maximum so far, and the result is one. For $2^{20}$ paths that is 4 MB of output.</p>
+<p>Two designs follow.</p>
+<ul>
+<li><strong>Store, in batches.</strong> With $2^{18}$ paths per batch the normals take 2.6 GB, and four batches give $2^{20}$ paths. Every normal is written once and read once: 8 bytes. For $2^{20}\cdot2{,}520=2.64\cdot10^9$ steps that is 21 GB of traffic, or <strong>63 ms</strong> at 334 GB/s.</li>
+<li><strong>Compute on the fly.</strong> The thread makes each number when it needs it, uses it and forgets it. No memory traffic except the result. The previous lesson measured $270\cdot10^9$ raw 32-bit numbers per second, so the integers alone need <strong>9.8 ms</strong>. The transformation to normals and the recursion come on top.</li></ul></div>
+<p>The second design is the last step of Giles' practical, in which the generator moves from a separate library call into the user's kernel. It is the general lesson about this machine again: arithmetic is cheap, memory is not. A number that costs less to compute than to fetch should not be stored.</p>
+
+<h3>From integers to normals</h3>
+<p>The generator gives integers $k$ with 32 random bits. Then $U=(k+\frac12)2^{-32}$ lies strictly between 0 and 1 in exact arithmetic. Chapter 37 of GPU Gems compares ways to turn uniform into normal numbers and prefers the oldest, <strong>Box-Muller</strong>:</p>
+$$Z_1=\sqrt{-2\ln U_1}\,\cos(2\pi U_2),\qquad Z_2=\sqrt{-2\ln U_1}\,\sin(2\pi U_2).\tag{2}$$
+<p>On a CPU one uses the ziggurat method, which needs a table and one comparison in most cases and a slow repair in about 2%. The chapter's argument is the divergence formula of an earlier module. If each lane needs the slow path with probability 2%, a warp needs it with probability $1-0.98^{32}=48\%$. (The chapter gives 47% next to the expression $(1-0.02)^{32}$. That expression is the probability that no lane needs the slow path, 52%; the 47% is one minus it, rounded down.) Box-Muller has no branch at all.</p>
+<p>One limit of (2) with 32 bits: the smallest $U_1$ is $2^{-33}$, so $|Z|\le\sqrt{66\ln2}=6.76$. A normal number exceeds this with probability $1.3\cdot10^{-11}$, which among our $2.6\cdot10^9$ draws would happen 0.04 times. For drawdowns that is harmless. For a study of events at 7 standard deviations it is not.</p>
+
+<h3>The kernel</h3>
+<pre><code class="language-python">import math
+MC = PHILOX + r'''
+__device__ void normals(u4 c, float* z) {                       // Box-Muller, four at a time
+  const float m = 2.3283064e-10f; float s, k, r;                // 2^-32
+  r = sqrtf(-2.0f * logf(c.x * m + 0.5f * m)); sincospif(2.0f * m * c.y, &amp;s, &amp;k); z[0] = r * k; z[1] = r * s;
+  r = sqrtf(-2.0f * logf(c.z * m + 0.5f * m)); sincospif(2.0f * m * c.w, &amp;s, &amp;k); z[2] = r * k; z[3] = r * s;
+}
+__global__ void mdd(float* out, int P, int first, int n, float mu, unsigned seed) {     // one thread = one path
+  int i = blockIdx.x * blockDim.x + threadIdx.x; if (i &gt;= P) return;
+  float d = 0, worst = 0, z[4];
+  for (int t = 0; t &lt; n; t += 4) {
+    u4 c = { (unsigned)(first + i), (unsigned)t, 0, 0 };        // (path, day): the address of these numbers
+    normals(philox(c, seed, 0), z);
+    for (int j = 0; j &lt; 4; j++) { d = fmaxf(d - mu - z[j], 0.0f); worst = fmaxf(worst, d); }    // (1)
+  }
+  out[i] = worst;
+}
+__global__ void store(float* Z, int P, int n, int bystep, unsigned seed) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x; if (i &gt;= P) return; float z[4];
+  for (int t = 0; t &lt; n; t += 4) { u4 c = { (unsigned)i, (unsigned)t, 0, 0 }; normals(philox(c, seed, 0), z);
+    for (int j = 0; j &lt; 4; j++) Z[bystep ? (size_t)(t + j) * P + i : (size_t)i * n + t + j] = z[j]; }
+}
+__global__ void mdd_read(const float* Z, float* out, int P, int n, int bystep, float mu) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x; if (i &gt;= P) return; float d = 0, worst = 0;
+  for (int t = 0; t &lt; n; t++) { d = fmaxf(d - mu - Z[bystep ? (size_t)t * P + i : (size_t)i * n + t], 0.0f); worst = fmaxf(worst, d); }
+  out[i] = worst;
+}'''
+K, n, mu, u32 = kernels(MC), 2520, 1 / math.sqrt(252), np.uint32
+def mdd(P, mu=mu, seed=1, first=0, out=None):
+    out = cp.empty(P, cp.float32) if out is None else out
+    K("mdd")(((P + 255) // 256,), (256,), (out, i32(P), i32(first), i32(n), f32(mu), u32(seed))); return out</code></pre>
+<p>Read it as a reviewer. One thread owns one path, so there is no race. The loop is a dependent chain in time; the parallelism lies across paths. The counter names path and day, so path 17 has the same numbers whether it is computed in a batch of a thousand or a million, and in any block. All 32 lanes of a warp execute the same instructions, as <code>fmaxf</code> is not a branch. All constants carry an <code>f</code>. The number of days must be a multiple of 4, which 2,520 is; for other lengths the kernel would simulate up to three days too many without saying so.</p>
+
+<h3>Lab 1: compute or store?</h3>
+<pre><code class="language-python">P, q = 1 &lt;&lt; 20, 1 &lt;&lt; 18; out = cp.empty(P, cp.float32)
+print("on the fly, 2^20 paths: %.1f ms" % best(lambda: mdd(P, out=out), 6))
+x = mdd(P, mu=0.0).astype(cp.float64); print("check, mu = 0: %.2f +- %.2f" % (x.mean(), x.std() / P**0.5))
+Z = cp.empty(q * n, cp.float32); g = (q // 256,)                 # 2.6 GB
+for by in (1, 0):
+    a = best(lambda: K("store")(g, (256,), (Z, i32(q), i32(n), i32(by), u32(1))), 4)
+    b = best(lambda: K("mdd_read")(g, (256,), (Z, out, i32(q), i32(n), i32(by), f32(mu))), 4)
+    print("stored by", "step" if by else "path", "- per 2^20 paths: write %.0f + read %.0f ms" % (4 * a, 4 * b))
+del Z; cp.get_default_memory_pool().free_all_blocks()</code></pre>
+<table><thead><tr><th>$2^{20}$ paths × 2,520 days</th><th>Predicted</th><th>Measured</th></tr></thead><tbody>
+<tr><td>On the fly</td><td>above 9.8 ms</td><td>25.9-26.6 ms</td></tr>
+<tr><td>Stored, by step: <code>Z[t * P + i]</code></td><td>63 ms</td><td>32 + 31 = 63 ms</td></tr>
+<tr><td>Stored, by path: <code>Z[i * n + t]</code></td><td>about 8 times 63 = 500 ms</td><td>775 + 330 to 350 = 1,100 ms</td></tr>
+</tbody></table>
+<p><em>The gap.</em> The stored version is limited by memory and hits the prediction to the millisecond. The version on the fly is 2.4 times faster, and it needs 4 MB in place of 10.6 GB. The integers take about 40% of its time and the rest, normals and recursion, 60%; we had no way to predict that part before measuring.</p>
+<p>The last row is the experiment of Giles' practical, "Version 1" against "Version 2". The numbers are the same, only their order in memory changes. With storage by path, the 32 lanes of a warp are $4n$ bytes apart and touch 32 sectors in place of 4. That explains a factor of 8. Reading was about 11 times slower and writing 24 times. For reading this is what the module <a href="#/m/gpu-cuda/learn/1">The CUDA programming model</a> found for a panel stored by stock: a ratio of 10 once every SM is full of threads, each with its own cache line, and there too the count of sectors did not explain the last part. The larger factor for writing we have not explained. In NumPy terms: the array must have the shape (days, paths), which is not the shape in which most people think of paths.</p>
+<p>The check gives $61.72\pm0.03$, against $61.75$ from the formula with its correction and $62.92$ without. With $2^{22}$ paths and other lengths we got $18.750\pm0.004$ for 252 days (formula 18.731) and $38.636\pm0.008$ for 1,008 (38.626). The heuristic is good to 0.1%. It is not exact: at 252 days the gap of 0.019 is five standard errors.</p>
+
+<h3>Lab 2: a CPU that tries</h3>
+<p>How much faster is the GPU? The answer depends on what it is compared with, so we wrote four CPU versions. All use FP32.</p>
+<ol>
+<li><strong>NumPy.</strong> An array of normals from <code>rng.standard_normal</code>, a Python loop over days, array operations over paths.</li>
+<li><strong>Numba, the obvious way.</strong> <code>prange</code> over paths, an inner loop over days, <code>np.random.standard_normal()</code> inside. Twenty threads.</li>
+<li><strong>Numba, side by side.</strong> Each thread advances 64 paths together, so that every inner loop is over 64 independent lanes and becomes AVX2 instructions. Same Philox numbers as on the GPU. The compiler does not vectorise calls to <code>log</code>, <code>sin</code> and <code>cos</code> here, so we replaced them by short polynomials.</li>
+<li><strong>The same with a generator that suits a CPU</strong>, xoshiro128+. It has a state, which costs nothing here, and uses only shifts, additions and exclusive-or.</li>
+</ol>
+<p>Here is version 4 in full. The order of the loops carries the idea; the polynomials are the usual ones for a logarithm near 1 and for sine and cosine on an eighth of the circle.</p>
+<pre><code class="language-python">import numba as nb
+L = 64; I, F = nb.int32, nb.float32; fast = dict(fastmath=True, error_model="numpy")
+@nb.njit(inline="always")
+def box_muller(a, b, z0, z1, x, xi):                 # 64 pairs of integers to 128 normals; xi: the bits of x
+    for l in range(L): x[l] = F(a[l]) * F(2.0**-32) + F(2.0**-33)
+    for l in range(L): k = (xi[l] - I(0x3F3504F3)) &gt;&gt; 23; xi[l] -= k &lt;&lt; 23; z0[l] = F(k)     # x = 2^k m, 0.7 &lt; m &lt; 1.42
+    for l in range(L):
+        v = x[l] - F(1); w = v * v
+        p = (((((((F(.070376836) * v - F(.11514610)) * v + F(.11676999)) * v - F(.12420141)) * v + F(.14249323)) * v
+               - F(.16668058)) * v + F(.20000715)) * v - F(.24999994)) * v + F(.33333331)
+        r = math.sqrt(max(F(-2) * (v + (p * v * w - F(.5) * w) + z0[l] * F(.69314718)), F(0)))             # sqrt(-2 ln U)
+        i = I(b[l]); q = (i + I(0x20000000)) &gt;&gt; 30; t = F(i - (q &lt;&lt; 30)) * F(math.pi / 2**31); w = t * t   # quarter turn q, rest t
+        s = t + t * w * (F(-.16666655) + w * (F(.0083321609) - w * F(.00019515296)))
+        c = F(1) - F(.5) * w + w * w * (F(.041666646) + w * (F(-.0013887316) + w * F(.000024433157)))
+        odd = (q &amp; 1) != 0; co = s if odd else c; si = c if odd else s
+        z0[l] = r * (-co if ((q + 1) &amp; 2) != 0 else co); z1[l] = r * (-si if (q &amp; 2) != 0 else si)
+@nb.njit(parallel=True, **fast)
+def cpu_mdd(out, n, mu, state):                      # state: uint32 (groups, 4, 64), random, not all zero
+    mu = F(mu)
+    for g in nb.prange(out.size // L):               # threads: groups of 64 paths
+        s0, s1, s2, s3 = state[g, 0].copy(), state[g, 1].copy(), state[g, 2].copy(), state[g, 3].copy()
+        a = np.empty(L, np.uint32); b = np.empty(L, np.uint32); x = np.empty(L, np.float32); xi = x.view(np.int32)
+        z0 = np.empty(L, np.float32); z1 = np.empty(L, np.float32); d = np.zeros(L, np.float32); worst = np.zeros(L, np.float32)
+        for t in range(0, n, 2):                     # days: must stay in order
+            for o in (a, b):
+                for l in range(L):                   # lanes: these loops become vector instructions
+                    o[l] = nb.uint32(s0[l] + s3[l]); q = nb.uint32(s1[l] &lt;&lt; nb.uint32(9)); s2[l] ^= s0[l]; s3[l] ^= s1[l]; s1[l] ^= s2[l]
+                    s0[l] ^= s3[l]; s2[l] ^= q; s3[l] = nb.uint32((s3[l] &lt;&lt; nb.uint32(11)) | (s3[l] &gt;&gt; nb.uint32(21)))
+            box_muller(a, b, z0, z1, x, xi)
+            for l in range(L):
+                e = max(d[l] - mu - z0[l], F(0)); w = max(worst[l], e); d[l] = max(e - mu - z1[l], F(0)); worst[l] = max(w, d[l])
+        out[g * L:(g + 1) * L] = worst
+Pc = 1 &lt;&lt; 17; o = np.empty(Pc, np.float32); st = np.random.default_rng(0).integers(1, 2**32, (Pc // L, 4, L), dtype=np.uint32)
+cpu_mdd(o, n, mu, st); t = 9
+for _ in range(8): t0 = time.perf_counter(); cpu_mdd(o, n, mu, st); t = min(t, time.perf_counter() - t0)
+print("CPU, version 4: %.0f ms per 2^20 paths, mean %.2f +- %.2f" % (8e3 * t, o.mean(), o.std() / Pc**0.5))</code></pre>
+<p>It is the design of the kernel: 64 lanes in step instead of 32. A CPU is a small GPU with large caches, if one writes for it in this way.</p>
+<table><thead><tr><th>$2^{20}$ paths</th><th>Time</th><th>GPU is faster by</th></tr></thead><tbody>
+<tr><td>1. NumPy</td><td>18-20 s</td><td>700 times</td></tr>
+<tr><td>2. Numba, 20 threads, path by path</td><td>3.4-3.6 s</td><td>130 times</td></tr>
+<tr><td>3. Numba, 64 lanes, Philox</td><td>0.68 s</td><td>26 times</td></tr>
+<tr><td>4. Numba, 64 lanes, xoshiro128+</td><td>0.37-0.38 s</td><td><strong>14 times</strong></td></tr>
+<tr><td>GPU, on the fly</td><td>0.026 s</td><td></td></tr>
+</tbody></table>
+<!--fig gpu-quant-3-baseline-->
+<p>(Rows 1 and 2 are measured on $2^{14}$ paths, 3 and 4 on $2^{17}$, and scaled.) The same card is "700 times faster" or "14 times faster". Both statements are correct. Only the second says something about the hardware. It is close to the ratio of the compute roofs, 12 to 1, that an earlier module measured. If your code is version 1, then a week spent on version 3 buys a factor of 27 without a GPU.</p>
+<p>All versions agree. Version 3 uses the same random numbers as the kernel; path by path the results differ by at most 0.003, on values around 28, because of the polynomials and the rounding order.</p>
+
+<h3>Time to a given standard error</h3>
+<p>Paths per second is still the wrong measure. The user of the result asks for an accuracy.</p>
+<div class="thm"><p><strong>Theorem (time to accuracy).</strong> An estimator averages $m$ independent outputs with variance $v$. An output costs time $c$, and there is a fixed cost $a$. Then the time to reach a standard error $\varepsilon$ is</p>
+$$T(\varepsilon)=a+\frac{c\,v}{\varepsilon^2}\tag{3}$$
+<p>(up to rounding $m$ to an integer). If fixed costs are negligible, one combination of machine and method beats another at every accuracy if and only if its product $c\,v$ is smaller.</p></div>
+<p><em>Proof.</em> The mean of $m$ independent outputs has variance $v/m$, so the standard error is $\varepsilon$ when $m=v/\varepsilon^2$. This costs $a+cm$. With $a=0$ the accuracy cancels in the ratio of two such times. $\blacksquare$</p>
+<p>The machine changes $c$. The method changes $v$. They count equally.</p>
+<div class="ex"><p><strong>By hand: the value of common random numbers.</strong> How much does the expected drawdown shrink if the Sharpe ratio is 1.1 instead of 1.0? Let $X$ and $Y$ be the MDD in the two cases. From a pilot run the standard deviations are 8.86 and 8.19.</p>
+<ul>
+<li><strong>Independent paths:</strong> $v=8.86^2+8.19^2=145.6$. For a standard error of $0.01$ we need $145.6/10^{-4}=1.46$ million paths of each kind.</li>
+<li><strong>The same normals for both:</strong> $v=145.6-2\rho\cdot8.86\cdot8.19$. The pilot gives a correlation of $\rho=0.9954$, so $v\approx1.1$. (The difference is sensitive to the last digit of $\rho$. Measured directly, the standard deviation of the difference in the pilot is 1.049, so $v=1.10$.) We need 11,000 pairs, a factor of 132 fewer.</li></ul>
+<p>With a generator that is a function of path and day, "the same normals" means: use the same seed. Nothing else has to be arranged.</p></div>
+<pre><code class="language-python">def difference(P, common):
+    x, y = mdd(P, 1.0 / math.sqrt(252), seed=1), mdd(P, 1.1 / math.sqrt(252), seed=1 if common else 2)
+    d = x - y; return d.mean(), d.std() / P**0.5                 # independent paths: this is also the right error
+for P, common in ((1456256, False), (11008, True)):
+    t = best(lambda: difference(P, common), 5); m, s = difference(P, common)
+    print(f"common={common}: {P} pairs, {m:.3f} +- {s:.3f}, {t:.2f} ms")</code></pre>
+<table><thead><tr><th>Target: standard error 0.01</th><th>Paths of each kind</th><th>Difference</th><th>Time</th></tr></thead><tbody>
+<tr><td>GPU, independent paths</td><td>1,456,256</td><td>$1.420\pm0.010$</td><td>73-75 ms</td></tr>
+<tr><td>CPU (version 4), common numbers</td><td>11,008</td><td>$1.437\pm0.010$</td><td><strong>8.3 ms</strong></td></tr>
+<tr><td>GPU, common numbers</td><td>11,008</td><td>$1.448\pm0.010$</td><td>0.83-0.88 ms</td></tr>
+</tbody></table>
+<p>The CPU with the better estimator beats the GPU with the worse one by a factor of 9. Hardware gave us 14, one line of thought gave 132. (A run with a million pairs gave $1.425$; the last value lies 2.3 standard errors away from it, a bit unlucky, and we show it as it came out.)</p>
+
+<h3>Batches</h3>
+<p>More paths than fit into one launch are no problem, because the state that has to be kept is small.</p>
+<div class="thm"><p><strong>Result (merging batches).</strong> Let batch $b$ report $m_b$, $S_b=\sum x$ and $Q_b=\sum x^2$ over its outputs. The mean and the variance over all outputs are functions of $\sum m_b,\sum S_b,\sum Q_b$. If the random numbers are addressed by path index, then every output, and hence the set of all outputs, is the same for any division into batches.</p></div>
+<p><em>Proof.</em> With $m=\sum m_b$ and so on, the mean is $S/m$ and the variance $Q/m-(S/m)^2$, and sums over batches are sums over all outputs. The second claim: output $i$ depends only on the seed, on $i$ and on the parameters. $\blacksquare$</p>
+<p>We checked it: four launches of $2^{18}$ paths with <code>first</code> set to $0,2^{18},\dots$ gave the same bits as one launch of $2^{20}$. With a generator that keeps a state on the card, this would have to be arranged with care, as the previous lesson showed.</p>
+<p>Three things limit the size of a batch.</p>
+<ul>
+<li><strong>Memory</strong>, if something is stored per step. Here nothing is.</li>
+<li><strong>The watchdog of the operating system.</strong> Windows resets a graphics card that does not respond. According to Microsoft's <a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/display/tdr-registry-keys">documentation of the TDR registry keys</a> the default limit is 2 seconds. Our card reports that a run-time limit applies to its kernels (the device attribute <code>KernelExecTimeout</code> is 1). At 25 ns per path 2 seconds are 79 million paths in one launch. We stay below 0.2 s, since the desktop shares the card and freezes while a kernel runs.</li>
+<li><strong>The lower end.</strong> A small batch does not fill the machine.</li></ul>
+<table><thead><tr><th>Paths in one launch</th><th>$2^{10}$</th><th>$2^{12}$</th><th>$2^{14}$</th><th>$2^{16}$</th><th>$2^{18}$</th><th>$2^{20}$</th><th>$2^{22}$</th></tr></thead><tbody>
+<tr><td>Time, ms</td><td>0.25-0.27</td><td>0.25-0.27</td><td>0.59-0.63</td><td>1.8-2.0</td><td>6.6-7.1</td><td>26-28</td><td>104-106</td></tr>
+</tbody></table>
+<!--fig gpu-quant-3-paths-->
+<p>(Three runs.) A single path takes 0.22 ms, 0.09 µs per day, and a thousand paths take 0.26, hardly more. That is latency: a chain of 2,520 dependent steps. From about 10,000 paths on the time is proportional to the work. If a study needs 500 paths for each of 200 parameter values, put all 100,000 into one launch, with the parameter as an array indexed by path. As 200 launches they would take $200\cdot0.26=52$ ms, in one about 2.6.</p>
+
+<h3>What the numbers say to a portfolio manager</h3>
+<p>The run with a Sharpe ratio of 1 and 2,520 days, $2^{20}$ paths, in units of daily standard deviations. A year has $\sqrt{252}=15.9$ of them, so we also give the loss for a strategy with 10% annual volatility.</p>
+<table><thead><tr><th>Maximum drawdown in ten years</th><th>Mean</th><th>Median</th><th>95%</th><th>99%</th></tr></thead><tbody>
+<tr><td>Daily standard deviations</td><td>28.28 ± 0.01</td><td>26.5</td><td>45.1</td><td>57.2</td></tr>
+<tr><td>At 10% annual volatility</td><td>17.8%</td><td>16.7%</td><td>28.4%</td><td>36.0%</td></tr>
+</tbody></table>
+<p>A strategy with a true Sharpe ratio of 1 will lose, at some point in ten years, about 1.8 times its annual volatility. A stop at 15% for a strategy with 10% volatility would end most <em>good</em> strategies of this kind. The error bars are tiny, and they are the least important uncertainty: the model has independent normal days, constant volatility and a known Sharpe ratio. With volatility clusters or fat tails the drawdown would be different. The simulation is now fast enough to try them, which is a better use of a GPU than a fourth digit.</p>
+<p>Is FP32 good enough? A path adds 2,520 numbers of size 1. The rounding error of $D$ is of the order of $10^{-5}$ to $10^{-4}$, against a spread between paths of 8.9. By the argument of the first lesson it disappears in the noise.</p>
+
+<h3>What it means in practice</h3>
+<ul>
+<li><strong>Improve the estimator first,</strong> then the baseline, then the hardware. In our example the factors were 132, 50 (from version 1 to version 4) and 14.</li>
+<li><strong>Do not store random numbers.</strong> On this card a stored normal costs more than a computed one.</li>
+<li><strong>If you must store paths, store them by day.</strong> One thread per path wants the layout (days, paths).</li>
+<li><strong>Fill the launch.</strong> Put parameters, seeds and paths into one index of at least some ten thousand threads.</li>
+<li><strong>Do it on the CPU if it takes a second there.</strong> A million paths in 0.4 s are enough for most questions.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>One thread per path, state in registers, random numbers as a function of (path, day), one number out.</li>
+<li>Storing $2.6\cdot10^9$ normals costs 63 ms and 10.6 GB; computing them on the fly 26 ms and 4 MB. The wrong layout costs a factor of 17.</li>
+<li>Box-Muller fits a GPU because it has no branch. With 32-bit input its tails end at 6.76.</li>
+<li>The time to a standard error $\varepsilon$ is $cv/\varepsilon^2$. The machine lowers $c$, the method $v$.</li>
+<li>The GPU was 700 times faster than NumPy and 14 times faster than a vectorised CPU version of the same algorithm.</li>
+<li>Counters by path index make results independent of batches. A launch should last less than the watchdog allows and have more than 10,000 paths.</li>
+<li>Test on a case with a known answer: for $\mu=0$ the expected maximum drawdown is $\sqrt{\pi n/2}-1.165$ to within 0.1%.</li>
+</ul>

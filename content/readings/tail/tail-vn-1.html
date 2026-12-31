@@ -1,0 +1,230 @@
+<p>This lesson covers Nguyen, <a href="https://mikenguyen13.github.io/tidy_finance_vn/55_price_limits_and_volatility.html"><em>Applying Tidy Finance with Python to Vietnam</em></a>, chapter 39 (Price Limits and Volatility), §39.1, §39.3, §39.4, §39.5.2 and §39.8.2, and Das, <a href="https://arxiv.org/abs/2608.08625"><em>Retained hidden excess generates memory in price-limited markets</em></a> (August 2026), §II–V. The chapter's code is shown but not executed and its data are not public, so we quote no result from it. Returns under price limits were modelled as censored data at least since Wei, <a href="https://ideas.repec.org/p/cor/louvco/1998015.html"><em>A censored-GARCH model of asset returns with price limits</em></a>; we read only the abstract, which does not say how the paper treats the move that is carried over. The theorems with proofs, the two likelihoods, the simulations and all numbers are our own.</p>
+<p><strong>Notation.</strong> All returns are log returns, so that days add up. $X_t$ is the <em>true</em> move of day $t$: what the price would have done without a limit. The $X_t$ are independent with density $f$, mean $\mu$ and variance $\sigma^2$. $R_t$ is the observed return. The largest daily fall is $\ell\gt0$ and the largest daily rise is $u\gt0$. A day is <em>limit-down</em> if $R_t=-\ell$, <em>limit-up</em> if $R_t=u$, and <em>free</em> otherwise. A limit of $7\%$ on simple returns gives $\ell=-\log0.93=7.26\%$ and $u=\log1.07=6.77\%$.</p>
+
+<h3>The rules, with their dates (chapter §39.1)</h3>
+<p>Rules change. Here is what we could read on 31 December 2026, and where. The two decisions of 2022 were read in full, as copies on a broker's site. Everything about 2026 rests on press reports: we found no page of an exchange that states it. Check the current rule before you rely on any line of this table.</p>
+<table><thead><tr><th>Market</th><th>Daily limit</th><th>Reference price</th><th>Where we read it</th></tr></thead><tbody>
+<tr><td>HOSE</td><td>±7%</td><td>last closing price</td><td><a href="https://mbs.com.vn/files/uploads/2025/04/17_qd-hdtv_quy-che-niem-yet-va-giao-dich-ck-niem-yet.pdf">Decision 17/QĐ-HĐTV</a> of the Vietnam Exchange, 31 March 2022 (text on a broker's site); the decision that replaced it, 22/QĐ-HĐTV of 16 March 2026, keeps 7% according to a <a href="https://24hmoney.vn/news/co-phieu-hnx-co-thuc-su-rui-ro-hon-hose-c1a2857834.html">news report of 12 November 2026</a> (press only)</td></tr>
+<tr><td>HNX, listed shares</td><td>±10% until 23 December 2026</td><td>last closing price</td><td>same decision for the ±10%. According to press reports the 299 listed stocks had their last HNX session on 23 December, did not trade on 24 and 25 December, and trade on HOSE at ±7% since 28 December 2026, with the HNX close of 23 December as the first reference price (<a href="https://vietnamnet.vn/hose-don-712-ma-quy-mo-moi-co-phieu-nao-hut-tien-phien-28-12-2589166.html">VietNamNet, 28 December 2026</a>; several other papers report the same; no exchange notice was read)</td></tr>
+<tr><td>UPCoM</td><td>±15%</td><td><em>volume-weighted average</em> price of the last session</td><td><a href="https://mbs.com.vn/files/uploads/2025/04/34_qd-hdtv_quy-che-dang-ky-va-quan-ly-giao-dich-ck-chua-niem-yet.pdf">Decision 34/QĐ-HĐTV</a> of 16 November 2022 (text on a broker's site); a newer version exists that we could not read; ±15% is confirmed by an <a href="https://topi.vn/bien-do-gia-viet-nam-co-the-hoc-gi-tu-han-quoc-va-dai-loan.html">article of 3 December 2026</a></td></tr>
+<tr><td>VN30 index futures</td><td>±7%</td><td>settlement price of the previous day</td><td>a <a href="https://www.phs.vn/en/products/regulations-on-vn30-vn100-index-futures-contracts/170">broker's contract table</a>, undated; no exchange page could be read</td></tr>
+</tbody></table>
+<p>Unconfirmed: the text of the 2026 decisions, and with it whether the details below (rounding, ticks, the wider limits) still hold as written in 2022. A stock on its first trading day, or back after a halt of $25$ trading days or more, has a wider limit (±20% on HOSE, ±30% on HNX in the 2022 text; ±40% on UPCoM). Elsewhere: Taiwan has ±10% since June 2015 and Korea ±30% since the same month (same article of 3 December). In Tokyo the limit is set in yen and is widened after two days in a row on which the price sits at the limit without trading (<a href="https://www.jpx.co.jp/english/equities/trading/domestic/06.html">JPX rules</a>).</p>
+<p>Two details spoil code that tests <code>r == -0.07</code>. The floor price is rounded <em>up</em> to the tick and the ceiling <em>down</em> (Decision 17, Article 31). With a reference of 15,350 dong and a tick of 50, the floor is not 14,275.5 but 14,300: a return of $-6.84\%$. Compare prices with the published floor and ceiling, not returns with a constant. And on UPCoM the reference is an average price, so close-to-close returns can exceed 15%.</p>
+
+<h3>What is observed (Das §II)</h3>
+<p>In the simplest model the part of a move that does not fit into today's band is not lost: the orders are still there tomorrow. Let $G_t$ be the <em>hidden gap</em>: the log of the true price minus the log of the observed price at the close of day $t$. With $G_0=0$,</p>
+$$R_t=\operatorname{clip}(G_{t-1}+X_t,\,-\ell,\,u),\qquad G_t=G_{t-1}+X_t-R_t.\tag{1}$$
+<p>Here the whole gap is carried over. Das lets only a fraction $\lambda\lt1$ survive the night: $R_t=\operatorname{clip}(\lambda G_{t-1}+X_t)$. We take $\lambda=1$, the case in which a limit delays prices and changes nothing else, and come back to $\lambda$ in the lab.</p>
+<div class="ex"><p><strong>One shock, four days.</strong> True moves from day 3 on, in percent: $-25,\ 0.6,\ -0.4,\ 1.0$. Limit $\ell=7.257$.</p>
+<ul>
+<li>Day 3: wanted $-25$, observed $-7.257$, gap $-17.743$.</li>
+<li>Day 4: wanted $-17.743+0.6=-17.143$, observed $-7.257$, gap $-9.886$.</li>
+<li>Day 5: wanted $-10.286$, observed $-7.257$, gap $-3.029$.</li>
+<li>Day 6: wanted $-2.029$, observed in full. Gap $0$.</li></ul>
+<p>The sum of the four observed returns is $-23.8$, and so is the sum of the true moves. The data show three limit days. There was one shock.</p></div>
+<!--fig tail-vn-1-run-->
+<div class="thm"><p><strong>Lemma (free days reset the process).</strong> Under (1), $G_t=0$ if and only if day $t$ is not beyond a limit; in particular after every free day. If days $s$ and $t$ are free, $s\lt t$, then $\sum_{i=s+1}^tR_i=\sum_{i=s+1}^tX_i$. If $\mathbb E|X|\lt\infty$ and $-\ell\lt\mu\lt u$, every limit-down or limit-up run ends with probability one.</p></div>
+<p><em>Proof.</em> On a free day the clip does nothing, so $R_t=G_{t-1}+X_t$ and $G_t=0$. By (1) $R_i=X_i-(G_i-G_{i-1})$; sum, and use $G_s=G_t=0$. If a limit-down run that starts with gap zero never ended, then $G_j=\sum_{i\le j}X_i+j\ell\le0$ for all $j$. But $G_j/j\to\mu+\ell\gt0$ by the law of large numbers. The same argument works for limit-up. $\blacksquare$</p>
+
+<h3>The daily variance is too small, the long-run variance is right (chapter §39.4)</h3>
+<p>The chapter shows by simulation that clipping lowers the variance. For a normal move and a symmetric limit there is a closed form.</p>
+<div class="thm"><p><strong>Result (variance of a clipped move).</strong> For $X$ with mean zero and a finite variance, and $c\gt0$,</p>
+$$\sigma^2-\mathbb E\min(X^2,c^2)=\int_c^\infty2x\,\Pr(|X|\gt x)\,dx.\tag{2}$$
+<p>If $X\sim N(0,\sigma^2)$ and $a=c/\sigma$, the clipped move has variance $\sigma^2v(a)$ with</p>
+$$v(a)=2\Phi(a)-1-2a\,\varphi(a)+2a^2\,\bar\Phi(a).$$</div>
+<p><em>Proof.</em> $\mathbb EY=\int_0^\infty\Pr(Y\gt y)dy$ with $Y=X^2$ and with $Y=\min(X^2,c^2)$; the difference is $\int_{c^2}^\infty\Pr(X^2\gt y)dy$, and $y=x^2$ gives (2). For the normal law put $\sigma=1$: $\mathbb E[X^2;|X|\le a]=2\Phi(a)-1-2a\varphi(a)$ by parts, and the rest contributes $a^2\Pr(|X|\gt a)=2a^2\bar\Phi(a)$. A clipped symmetric variable has mean zero. $\blacksquare$</p>
+<div class="ex"><p><strong>By hand.</strong> A daily volatility of $3.5\%$ and a limit of $7\%$: $a=2$. $v(2)=0.9545-4\times0.05399+8\times0.02275=0.9545-0.2160+0.1820=0.9205$. The volatility is understated by a factor $\sqrt{0.9205}=0.959$, that is by $4\%$. Now a $t_3$ move of volatility $3\%$: the clipped variance is $66\%$ of the true one, and the volatility is $19\%$ too low.</p></div>
+<p>So under normality a limit at two standard deviations hardly matters, and with a heavy tail it does: the missing part is the part beyond the limit, and (2) puts most of the variance of $t_3$ out there.</p>
+<p>But the observed return is not a clipped $X_t$. It is a clipped $G_{t-1}+X_t$. What the limit cuts off today comes back tomorrow, and this has an exact consequence.</p>
+<div class="thm"><p><strong>Theorem (nothing is lost in the long run).</strong> Let $\sigma^2\lt\infty$ and $-\ell\lt\mu\lt u$, and let $G_0=0$. Then</p>
+$$\frac1{\sqrt n}\Big(\sum_{t=1}^nR_t-n\mu\Big)\longrightarrow N(0,\sigma^2)\quad\text{in law}.\tag{3}$$
+<p>Moreover $\mathbb EG_n^2/n\to0$ and $\frac1n\operatorname{Var}(\sum_{t\le n}R_t)\to\sigma^2$. No moment beyond the second is needed.</p></div>
+<p><em>Proof.</em> Summing (1), $\sum_{t\le n}R_t=\sum_{t\le n}X_t-G_n$. The central limit theorem holds for the $X_t$, so (3) follows if $G_n/\sqrt n\to0$ in probability. We show more: the laws of $G_n$ are tight. If $y=G_{n-1}+X_n$, then $G_n^+=(y-u)^+\le(G_{n-1}^++X_n-u)^+$. Repeat this down to $G_0=0$:</p>
+$$G_n^+\le\max\big(0,\;X_n-u,\;X_n+X_{n-1}-2u,\;\dots,\;X_n+\dots+X_1-nu\big).$$
+<p>In law the right side is the maximum over the first $n$ steps of a random walk with steps $X_i-u$. Their mean $\mu-u$ is negative, so by the law of large numbers the walk tends to $-\infty$ and its overall maximum $M$ is finite. Hence $\Pr(G_n^+\gt x)\le\Pr(M\gt x)$ for every $n$, which is tightness. The negative part is bounded in the same way with steps $-X_i-\ell$.</p>
+<p>For the variance, $|\operatorname{sd}(\sum R_t)-\sigma\sqrt n|\le\operatorname{sd}(G_n)$ by the triangle inequality, so it is enough that $\mathbb EG_n^2/n\to0$. Tightness alone does not give this, so we bound the maximum once more. Put $a=u-\mu\gt0$ and fix $K$. Write $X_i-u=(Y_i-\frac a2)+(Z_i-\frac a2)$, where $Y_i$ is $(X_i-\mu)\mathbf 1\{|X_i-\mu|\le K\}$ minus its mean and $Z_i=X_i-\mu-Y_i$. Both have mean zero, $|Y_i|\le2K$, and $\varepsilon_K=\operatorname{Var}Z_i\le\mathbb E[(X-\mu)^2;|X-\mu|\gt K]\to0$ as $K\to\infty$, because $\sigma^2\lt\infty$. A maximum of sums is at most the sum of the maxima.</p>
+<ul><li>The walk with the bounded steps $Y_i-\frac a2$ has a negative mean, so $\mathbb Ee^{\theta(Y-a/2)}\le1$ for some small $\theta\gt0$. Then $e^{\theta\cdot\text{walk}}$ is a positive supermartingale and its overall maximum $M'$ satisfies $\Pr(M'\gt x)\le e^{-\theta x}$. So $c_K=\mathbb E(M'^+)^2$ is finite.</li><li>The walk with steps $Z_i-\frac a2$ lies below the walk with steps $Z_i$, whose maximal absolute value over $n$ steps has second moment at most $4n\varepsilon_K$ (Doob's inequality).</li></ul>
+<p>With $(x+y)^2\le2x^2+2y^2$ this gives $\mathbb E(G_n^+)^2\le2c_K+8n\varepsilon_K$, so $\limsup_n\mathbb E(G_n^+)^2/n\le8\varepsilon_K$ for every $K$. The negative part is the same. $\blacksquare$</p>
+<p>What the daily variance loses goes into the autocovariances: if the series is stationary and they are summable, $\sigma^2=\gamma_0+2\sum_{k\ge1}\gamma_k$, where $\gamma_k$ are those of $R$. In a simulation of $t_3$ moves with volatility $3\%$ (400 series of 20,000 days), the variance of $h$-day returns per day, divided by the true daily variance, is:</p>
+<table><thead><tr><th>$h$</th><th>1</th><th>5</th><th>20</th><th>250</th></tr></thead><tbody>
+<tr><td>observed / true</td><td>0.71</td><td>0.88</td><td>0.96</td><td>1.00</td></tr></tbody></table>
+<p>The first autocorrelations are $0.11$, $0.03$ and $0.02$, although the true moves are independent. Two warnings follow. Volatility from daily data is too low for a stock that hits its limit; volatility from 20-day returns is nearly right. And a momentum signal at one day computed from such returns contains this effect: the drift is measured from a limit-up close, at which a buy order is rarely filled.</p>
+<p><em>What fails without the assumptions.</em> With $\lambda\lt1$ part of each large move is never delivered, and the long-run variance is lower than $\sigma^2$: $76\%$ of it for $\lambda=\frac12$ in the same simulation. Without $-\ell\lt\mu\lt u$ the gap grows without bound. The theorem says that $\mathbb EG_n^2$ grows more slowly than $n$; it does not say that it stays bounded, and for a tail index of $3$ or less it does not (see below).</p>
+
+<h3>The likelihood of a limit run</h3>
+<p>Suppose day $0$ is free, days $1,\dots,k$ are limit-down, and day $k+1$ is free with return $r$. What is the likelihood of this block?</p>
+<div class="thm"><p><strong>Theorem (likelihood of a run).</strong> Let $s=-k\ell+r$ be the total return of the block. Its likelihood is</p>
+$$L_k(r)=\int_{\substack{s_1\le-\ell\\ \cdots\\ s_k\le-k\ell}}f(s_1)f(s_2-s_1)\cdots f(s_k-s_{k-1})\,f(s-s_k)\,ds_1\cdots ds_k.\tag{4}$$
+<p>The likelihood of the whole series is the product of $f(R_t)$ over free days that follow a free day and of one factor per run: (4) for a limit-down run, and its counterpart, described below, for limit-up and mixed runs. (The series is taken to start after a free day; a run that is not finished when the sample ends has no factor.)</p></div>
+<p><em>Proof.</em> Let $S_j=X_1+\dots+X_j$. As long as all earlier days of the block were limit-down, $G_{j-1}=S_{j-1}+(j-1)\ell$, so the wanted return on day $j$ is $S_j+(j-1)\ell$. Day $j$ is limit-down exactly if this is at most $-\ell$, that is $S_j\le-j\ell$. On day $k+1$ the return is free and equal to $r$ exactly if $S_{k+1}=r-k\ell=s$. Independence of the $X_i$ gives the density of $(S_1,\dots,S_{k+1})$ as the product in (4); integrate over what is not observed. After a free day the gap is zero by the lemma and the next moves are independent of the past, so blocks multiply. $\blacksquare$</p>
+<p>Limit-up runs replace $-\ell$ by $u$ and turn the inequalities. A run can also switch sides; one then follows the gap step by step. This is how the integral is computed in any case. Let $q_1(g)=f(g-\ell)$ for $g\le0$, the density of the gap after the first limit-down day. Then</p>
+$$q_{j+1}(g)=\int_{-\infty}^0q_j(h)\,f(g-h-\ell)\,dh\quad(g\le0),\qquad L_k(r)=\int_{-\infty}^0q_k(h)\,f(r-h)\,dh.\tag{5}$$
+<p>Each step is a matrix times a vector on a grid. (We checked (5) for $k=2$ against 30 million simulated blocks; the values agree within simulation error.)</p>
+<p><strong>Two shortcuts, both wrong.</strong></p>
+<ul>
+<li><em>Tobit on all days.</em> The chapter (§39.4 and eq. 39.5), like most code, gives each limit-down day the factor $\Pr(X\le-\ell)$ and each free day the factor $f(R_t)$. That treats the three limit days of the example as three shocks, and the return of the fourth day as a fresh move. The tail comes out too heavy.</li>
+<li><em>Only the total return of the run.</em> One adds up the block (§39.8.2 of the chapter calls this reconstruction) and uses the density of a sum of $k+1$ moves at $s$. The total is indeed the right <em>data</em>: (4) depends on the block only through $k$, the side, and $s$. But the density of the sum is not the likelihood. By (4)</li></ul>
+$$L_k(r)=f^{*(k+1)}(s)\cdot\Pr\big(S_1\le-\ell,\dots,S_k\le-k\ell\;\big|\;S_{k+1}=s\big),\tag{6}$$
+<p>and the second factor depends on the unknown parameters. It is the probability that the fall came early enough to lock the stock on each day. A heavy-tailed law makes this likely (one shock at the start), a light-tailed one does not. Dropping the factor throws this evidence away and biases the tail towards light.</p>
+<div class="ex"><p><strong>A case you can do by hand.</strong> Let the daily losses be exponential with mean $b$ (losses only, to keep it simple) with a loss limit of $7$. Ten observed losses: $1,\,2,\,7,\,7,\,3,\,0.5,\,1.5,\,7,\,4,\,2$. The limit days are the third, fourth and eighth.</p>
+<ul>
+<li><em>Exact.</em> In (4) the product of densities is $b^{-(k+1)}e^{-s/b}$, the same at every point of the region. So $L_k=b^{-(k+1)}e^{-s/b}\times$ a volume free of $b$. The full likelihood is $b^{-10}e^{-35/b}$ times a constant and $\hat b=35/10=3.5$.</li>
+<li><em>Tobit on all days.</em> A limit day contributes $e^{-7/b}$ without the factor $1/b$. The likelihood is $b^{-7}e^{-35/b}$ and $\hat b=35/7=5$, too large by the ratio of all days to free days. More data do not repair this: with a true mean of $3.5$ it settles at $4.39$ (4 million simulated days; a problem of this module derives the value).</li></ul>
+<p>The exponential law is special: its likelihood sees only the total, so the second factor of (6) is free of $b$, and even the plain mean is right. For a law with an unknown shape it is not.</p></div>
+
+<h3>Restart days: a likelihood that needs less</h3>
+<p>The exact likelihood trusts (1) completely, including full carry-over. There is a way to trust it less.</p>
+<div class="thm"><p><strong>Theorem (restart days).</strong> Call day $t$ a restart day if day $t-1$ was free. Suppose the true moves $X_t$ are independent with density $f$, each independent of everything that happened before its day, and the gap is zero after a free day; nothing is assumed about how much of a gap survives a limit day. Then the returns on restart days, in their order, are independent copies of $\operatorname{clip}(X,-\ell,u)$. The Tobit likelihood</p>
+$$\prod_{\text{restart},\,\text{free}}f(R_t)\;\cdot\;\Pr(X\le-\ell)^{\#\text{limit-down}}\;\Pr(X\ge u)^{\#\text{limit-up}}\tag{7}$$
+<p>over restart days only is therefore a correct likelihood for these observations. It is a partial likelihood of the whole series: the factors of the other days, which depend on what becomes of the gap, are left out.</p></div>
+<p><em>Proof.</em> Whether $t$ is a restart day is known at the close of day $t-1$. If it is, $G_{t-1}=0$ and $R_t=\operatorname{clip}(X_t)$, where $X_t$ is independent of everything up to day $t-1$. So, given the past and given that $t$ is a restart day, $R_t$ has the law of $\operatorname{clip}(X)$, always the same one. For bounded functions $\phi_1,\dots,\phi_m$ of the first $m$ restart returns, condition on the past of the last one, take out the constant $\mathbb E\phi_m(\operatorname{clip}(X))$, and repeat: the expectation of the product is the product of expectations. The number of restart days in a sample of fixed length is random, and it depends on the returns. That does not change the factors: each is the conditional density of $R_t$ given the past. $\blacksquare$</p>
+<p>The independence of the moves carries the proof. With volatility clustering the day after a free day is a calmer day than average, and the theorem fails; the lab measures by how much.</p>
+<p>The price: a limit day says only "at least $7\%$", not how much. The days after limit days, which know more, are thrown away. In the hand example the restart days are $1,2,7,\;0.5,1.5,7,\;2$: total $21$, five free days, $\hat b=4.2$. This is noise, not bias. In the lab the loss of precision is small.</p>
+
+<h3>Hill on observed returns is bounded by construction</h3>
+<p>The observed loss never exceeds $\ell$. In the strict sense of <a href="#/m/tail-evt/learn/1">the lesson on excesses</a> it has a finite end point, and no power tail. What does the <a href="#/m/tail-evt/learn/2">Hill estimator</a> $H_k$ make of it?</p>
+<div class="thm"><p><strong>Result.</strong> Let $L_{(1)}\ge L_{(2)}\ge\dots$ be the sorted observed losses and $N$ the number of limit-down days.</p>
+<ul><li>If $k\lt N$, then $H_k=0$. Always, $H_k\le\log(\ell/L_{(k+1)})$.</li>
+<li>If the true loss has an exact Pareto tail above $w\lt\ell$ with index $\alpha=1/\xi$, and $L=\min(X,\ell)$, then</li></ul>
+$$\mathbb E\Big[\log\frac Lw\,\Big|\,L\gt w\Big]=\xi\Big(1-\Big(\frac w\ell\Big)^\alpha\Big).\tag{8}$$
+<ul><li>In the same setting the maximum likelihood estimate of $\xi$ is $\sum\log(L_i/w)$ divided by the number of exceedances <em>below</em> the limit.</li></ul></div>
+<p><em>Proof.</em> If $k\lt N$ the $k+1$ largest losses all equal $\ell$ and all logarithms are zero. Each term of $H_k$ is at most $\log(\ell/L_{(k+1)})$. For (8), $y=\log(X/w)$ is exponential with mean $\xi$, and $\mathbb E\min(y,b)=\int_0^be^{-y/\xi}dy=\xi(1-e^{-b/\xi})$ with $b=\log(\ell/w)$. An exceedance below the limit has likelihood $\xi^{-1}e^{-y/\xi}$, one at the limit $e^{-b/\xi}$. With $m$ free exceedances the likelihood is $\xi^{-m}e^{-\sum y_i/\xi}$, maximal at $\sum y_i/m$. $\blacksquare$</p>
+<div class="ex"><p><strong>By hand.</strong> $\alpha=3$, threshold $w=5\%$, limit $7.26\%$: $(5/7.26)^3=0.327$, so $H$ is centred at $0.333\times0.673=0.224$. You would report an index of $4.5$, and the closer the threshold to the limit, the larger. In ten years of a stock with $t_3$ moves of volatility $3\%$ there are about $39$ limit-down days (simulation; $31$ of them start a run). Any Hill plot with $k\lt39$ is flat at zero.</p></div>
+<!--fig tail-vn-1-hill-->
+<p>The corrected estimate applies to restart days, for the reason given in the last section. On the simulated series with $k=100$ its median is $0.41$. The Hill estimate from the true moves is $0.40$ there, against a limit value of $0.33$: the correction removes the effect of the limit and leaves the usual bias of $t_3$ at 4% of the days.</p>
+<p>Returns over $h$ days have the same defect further out: they cannot exceed $h\ell$. With $h=5$ this is $36\%$, and most of the tail you want lies below it. Longer returns help. The cost is $h$ times fewer independent observations.</p>
+
+<h3>After a limit day (Das §IV–V)</h3>
+<p>With a power tail one big jump explains a run, as in the <a href="#/m/tail-evt/learn/0">first lesson of this subject</a>. Neglect the ordinary moves of the following days. A shock of size $y$ then produces a run of at least $k$ limit-down days if and only if $y\ge k\ell$. For a tail that is Pareto with index $\alpha$ from $\ell$ on,</p>
+$$\Pr(\text{day }k+1\text{ limit-down}\mid k\text{ limit-down days so far})\approx\Big(\frac k{k+1}\Big)^\alpha,\qquad\mathbb E[\text{hidden gap after day }1]\approx\frac\ell{\alpha-1}.\tag{9}$$
+<p>The second formula is the mean excess of a Pareto tail over $\ell$. With $\alpha=3$ a stock that closes limit-down for the first time has, on average, another $3.6\%$ to fall.</p>
+<table><thead><tr><th>limit-down days so far</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr></thead><tbody>
+<tr><td>probability of one more, (9) with $\alpha=3$</td><td>0.13</td><td>0.30</td><td>0.42</td><td>0.51</td><td>0.58</td></tr>
+<tr><td>simulation, $t_3$, volatility $3\%$</td><td>0.18</td><td>0.31</td><td>0.42</td><td>0.50</td><td>0.57</td></tr>
+<tr><td>simulation, normal, volatility $4\%$</td><td>0.09</td><td>0.12</td><td>0.14</td><td>0.15</td><td>too few</td></tr>
+</tbody></table>
+<p>(80 million simulated days for $t_3$, 100 million for the normal law.) In this model, the longer the run, the more likely it continues. Under a normal law the probabilities rise much less. “It has fallen three days in a row, it must turn” is the wrong instinct here: three locked days are evidence that the shock was large. Whether real runs behave like this is an empirical question that the model cannot answer.</p>
+<p><strong>How large can the gap be?</strong> We bounded $G^+$ by the maximum of a random walk with negative drift. For such a maximum NWZ (<a href="https://adamwierman.com/wp-content/uploads/2021/05/book-05-11.pdf"><em>The Fundamentals of Heavy Tails</em></a>, Theorem 7.4) prove: if the steps have tail $\bar F\in RV(-\alpha)$, $\alpha\gt1$, and mean $-a$, then $\Pr(M\gt x)\sim\frac1{a(\alpha-1)}x\bar F(x)$. The gap may thus have a tail one degree heavier than the moves: a shock of size $x+j\ell$ that came $j$ days ago still leaves a gap of $x$, and there are many such $j$. For $\alpha\gt3$ this bound gives $\sup_n\mathbb EG_n^2\lt\infty$. For $2\lt\alpha\le3$ the second moment of the gap grows without bound, like $n^{3-\alpha}$ (a question of this module; checked by simulation at $\alpha=2.5$). That is still slower than $n$, as the theorem on the variance requires. When $\lambda\lt1$, Das shows that the tail index of the unclipped return stays $\alpha$: old gaps fade.</p>
+
+<h3>How far off is the VaR?</h3>
+<p>One day, $t_3$ moves with volatility $3\%$, log losses in percent. The observed column is a simulation of 8 million days.</p>
+<table><thead><tr><th>measure</th><th>true move</th><th>observed return</th></tr></thead><tbody>
+<tr><td>VaR 95%</td><td>4.08</td><td>4.27</td></tr>
+<tr><td>VaR 97.5%</td><td>5.51</td><td>5.90</td></tr>
+<tr><td>ES 97.5%</td><td>8.73</td><td>6.97</td></tr>
+<tr><td>VaR 99%</td><td>7.86</td><td>7.26</td></tr>
+<tr><td>VaR 99.9%</td><td>17.7</td><td>7.26</td></tr>
+</tbody></table>
+<p>Inside the limit the observed quantiles are too <em>high</em>, because carried-over losses add bad days. At the limit they stop. An observed VaR equal to the limit means "at least the limit". It is a censored statement, not an estimate.</p>
+<p><strong>Ten days.</strong> The true ten-day VaR at $99\%$ is $23.3$. The square-root rule applied to the observed VaR gives $\sqrt{10}\times7.26=22.9$. That looks excellent and is an accident: the rule overstates independent $t_3$ days by $7\%$ (see <a href="#/m/tail-var/learn/1">the lesson on forecasting</a>), the limit understates them by $8\%$. At $99.9\%$ the true value is $42.4$ and the rule still says $22.9$. The best simple number is the quantile of observed ten-day returns, since most runs end within ten days; its median in ten-year samples is about $22$ ($21.7$ from the 250 separate ten-day blocks, $22.4$ from overlapping ones).</p>
+
+<h3>Lab: recover the tail</h3>
+<p>Simulated prices only: 40 stocks, ten years of 250 days each, after 200 days of warm-up, true moves $t_3$ with volatility $3\%$, seed 1. We fit a scale and a tail index in four ways, first with full carry-over and then with a market in which half of the gap disappears overnight. The mean is taken as zero. The code runs in about 45 seconds.</p>
+<pre><code class="language-python">import numpy as np
+from scipy.optimize import minimize
+from scipy.stats import t as student
+
+LO, UP = np.log(0.93), np.log(1.07)                      # HOSE limits as log returns: -7.26% and +6.77%
+rng = np.random.default_rng(1)
+X = 0.03 / np.sqrt(3) * rng.standard_t(3, (2700, 40))    # true daily moves: 40 stocks, t3, volatility 3%
+
+def limited(X, keep=1.0):                                # observed returns; keep = share of the hidden move carried over
+    gap, R = np.zeros(X.shape[1]), np.empty_like(X)
+    for i, x in enumerate(X):
+        want = keep * gap + x
+        R[i] = np.clip(want, LO, UP); gap = want - R[i]
+    return R
+
+side = lambda r: (r &gt;= UP - 1e-9).astype(int) - (r &lt;= LO + 1e-9)      # +1 limit-up, -1 limit-down, 0 free
+logf = lambda x, s, nu: student.logpdf(x / s, nu) - np.log(s)
+
+def tobit(p, r):                                         # every limit day counts as "at least the limit"
+    s, nu = np.exp(p); d = side(r)
+    return logf(r[d == 0], s, nu).sum() + (d &lt; 0).sum() * student.logcdf(LO / s, nu) + (d &gt; 0).sum() * student.logsf(UP / s, nu)
+
+def restart_days(r):                                     # keep only the days that follow a free day
+    return r[np.r_[True, side(r)[:-1] == 0]]
+
+D = 0.006; G = D * np.arange(200); W = np.full(200, D); W[0] = D / 2; I, J = np.ogrid[:200, :200]   # grid for the hidden gap
+
+def split(r):                                            # free days, and limit runs with the free day that ends them
+    d, free, runs, path = side(r), [], [], ()
+    for x, b in zip(r, d):
+        if b: path += (int(b),)
+        elif path: runs.append((path, x)); path = ()
+        else: free.append(x)
+    return np.array(free), runs                          # an unfinished run at the end is dropped
+
+def exact(p, free, runs):                                # theorem (4): density of the gap, day by day
+    s, nu = np.exp(p); f = lambda x: np.exp(logf(x, s, nu)); lim = {1: UP, -1: LO}
+    move = {(b, c): f(b * D * np.arange(-199, 399) + lim[b])[I - b * c * J + 199] * W for b in lim for c in lim}
+    first = {b: f(b * G + lim[b]) for b in lim}
+    def dens(path):
+        return first[path[0]] if len(path) == 1 else move[path[-1], path[-2]] @ dens(path[:-1])
+    return logf(free, s, nu).sum() + sum(np.log(W @ (dens(q) * f(x - q[-1] * G))) for q, x in runs)
+
+def fit(loglik, *data):                                  # returns scale and tail index
+    return np.exp(minimize(lambda p: -loglik(p, *data), np.log([0.015, 4]), method="Nelder-Mead", options={"xatol": 1e-3, "fatol": 1e-3}).x)
+
+def ten_day_var(s, nu, a=0.99):                          # quantile of the sum of ten days by FFT
+    dx = 0.0005; x = dx * (np.arange(2**15) - 2**14)
+    F = np.fft.fft(np.fft.ifftshift(np.exp(logf(x, s, nu)) * dx))
+    return x[np.searchsorted(np.cumsum(np.fft.fftshift(np.fft.ifft(F**10).real)), a)]
+
+print("truth: index 3, ten-day VaR", ten_day_var(0.03 / np.sqrt(3), 3).round(3))
+plain = lambda p, r: logf(r, *np.exp(p)).sum()
+for keep in (1.0, 0.5):
+    R = limited(X, keep)[200:]
+    print("carry-over", keep, " share of limit-down days", (R &lt;= LO + 1e-9).mean().round(4))
+    for name, f, data in (("limits ignored", plain, lambda r: (r,)), ("Tobit, all days", tobit, lambda r: (r,)),
+                          ("Tobit, restart days", tobit, lambda r: (restart_days(r),)), ("exact likelihood", exact, split)):
+        P = np.array([fit(f, *data(r)) for r in R.T])
+        print(f"  {name:20} index {np.median(P[:, 1]):.2f}  ten-day VaR {np.median([ten_day_var(*p) for p in P]):.3f}")</code></pre>
+<p>Output, medians over the 40 stocks:</p>
+<table><thead><tr><th>method</th><th>index, full carry-over</th><th>ten-day VaR</th><th>index, half carried over</th><th>ten-day VaR</th></tr></thead><tbody>
+<tr><td><em>truth</em></td><td>3</td><td>0.233</td><td>3</td><td>0.233</td></tr>
+<tr><td>limits ignored</td><td>4.24</td><td>0.202</td><td>4.45</td><td>0.194</td></tr>
+<tr><td>Tobit, all days</td><td>2.72</td><td>0.261</td><td>2.97</td><td>0.237</td></tr>
+<tr><td>Tobit, restart days</td><td>3.02</td><td>0.232</td><td>3.01</td><td>0.232</td></tr>
+<tr><td>exact likelihood</td><td>3.03</td><td>0.231</td><td>3.34</td><td>0.217</td></tr>
+</tbody></table>
+<p>"Truth" is the VaR of the ten-day sum of true moves. When half of the gap vanishes, the observed ten-day loss is smaller than that. A larger run with 200 series (the same code with 200 columns, seed 1) gives the errors for full carry-over.</p>
+<table><thead><tr><th>method</th><th>median index, 5% to 95%</th><th>relative error of the ten-day VaR (root mean square)</th></tr></thead><tbody>
+<tr><td>true moves, no limit</td><td>3.04 (2.73 to 3.47)</td><td>5%</td></tr>
+<tr><td>limits ignored</td><td>4.24 (3.76 to 4.99)</td><td>14%</td></tr>
+<tr><td>Tobit, all days</td><td>2.73 (2.38 to 3.18)</td><td>17%</td></tr>
+<tr><td>total return of runs, factor in (6) dropped</td><td>3.55 (3.10 to 4.11)</td><td>11%</td></tr>
+<tr><td>Tobit, restart days</td><td>3.01 (2.68 to 3.48)</td><td>6%</td></tr>
+<tr><td>exact likelihood</td><td>3.04 (2.70 to 3.46)</td><td>6%</td></tr>
+</tbody></table>
+<!--fig tail-vn-1-fits-->
+<p>How to read it.</p>
+<ul>
+<li>The usual correction (Tobit on all days) is no better than no correction. It errs in the other direction.</li>
+<li>The exact likelihood is nearly as good as if there were no limit: the total of the run contains almost all of the missing information.</li>
+<li>With half of the gap lost, the exact likelihood is biased, and restart days are not. Tobit on all days is close there by luck: fewer repeated limit days and a lower follow-up return offset each other. Run both good methods. If they disagree by more than their errors, the assumption of full carry-over is in doubt. A project of this module turns this into a test.</li>
+<li>The model assumed the right family. On real data the shape of $f$ below the limit decides what is extrapolated beyond it, and restart days say nothing about that. Only the totals of runs do.</li>
+</ul>
+<p><strong>Volatility clustering breaks the independence.</strong> After limit days volatility is high, and restart days leave out exactly these days. We repeated the fit on GARCH(1,1) moves ($\alpha=0.08$, $\beta=0.90$, $t_6$ shocks, volatility $3\%$, 40 series of 20,000 days). The fitted $99\%$ quantile of the true move (median over the series, seed 3) is $8.0$ from the true moves, $7.8$ from restart days, $8.5$ from Tobit on all days and $6.9$ when limits are ignored. Restart days are now $3\%$ too low. That is still the smallest error of the three methods that need no integral.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the sources.</em></p>
+<ul>
+<li>First count. If a stock has no limit day in your sample, nothing of this matters for its volatility. Report the number of limit days next to every tail number.</li>
+<li>Do not feed $-7\%$ days into a volatility recursion as if they were the news. A GARCH update after a limit-down close uses a shock that is too small on the first day, and then sees a second one that is not new.</li>
+<li>For the VaR of a portfolio by historical simulation, replace the returns of a run by one return on the first day (the total of the run) in your research data, and say so. Never do this in a backtest of trading: the total was not known on the first day.</li>
+<li>A sample across the reported change of 28 December 2026 mixes two limits for former HNX stocks. Keep the limit as a column of the data, by stock and date, and take it from the exchange's price files (floor and ceiling of the day), not from this page.</li>
+<li>The model has no overreaction and no selling caused by the limit itself. If you find that limit-down runs reverse, (1) is wrong in the direction of $\lambda\lt1$ or worse. Test it before you trade it: prices at the limit are often prices at which you could not trade.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Observed return = clip(hidden gap + true move). A free day sets the gap to zero, and between free days the sums of observed and true returns agree.</li>
+<li>The daily variance is too small (normal case: $v(a)$, only $4\%$ in volatility at two standard deviations; $19\%$ for a $t_3$ stock with volatility $3\%$). The long-run variance is right if all of the gap is carried over. The difference appears as positive autocorrelation.</li>
+<li>The likelihood of a run is an integral over paths that were below the limit on every day. It uses the run only through its length, side and total return, but it is not the density of that total.</li>
+<li>Tobit on all days counts one shock several times and makes the tail too heavy. Tobit on restart days is correct whatever fraction of the gap survives, as long as the true moves are independent.</li>
+<li>Hill on observed returns: zero when $k$ is below the number of limit days, $\xi(1-(w/\ell)^\alpha)$ in the mean otherwise.</li>
+<li>After $k$ limit-down days the chance of another is about $(\frac k{k+1})^\alpha$: it rises with $k$.</li>
+<li>An observed VaR that equals the limit is a lower bound.</li>
+</ul>

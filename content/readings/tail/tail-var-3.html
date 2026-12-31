@@ -1,0 +1,157 @@
+<p>This lesson covers Kupiec, <a href="https://fraser.stlouisfed.org/docs/publications/bog_feds/feds_1995-024.pdf"><em>Techniques for Verifying the Accuracy of Risk Measurement Models</em></a> (1995); Christoffersen's tests as presented in Lopez, <a href="https://www.newyorkfed.org/medialibrary/media/research/epr/98v04n3/9810lope.pdf"><em>Methods for Evaluating Value-at-Risk Estimates</em></a>; the <a href="https://www.bis.org/publ/bcbs22.htm">Basel backtesting framework of 1996</a>; Gneiting, <a href="https://arxiv.org/abs/0912.0902"><em>Making and Evaluating Point Forecasts</em></a>, Theorems 2.8 and 3.5; and Fissler &amp; Ziegel, <a href="https://arxiv.org/abs/1503.08123"><em>Higher order elicitability and Osband's principle</em></a>, Corollary 5.5. The tests of Acerbi and Szekely are described from later papers that use them (<a href="https://arxiv.org/abs/1709.01337">Moldenhauer &amp; Pitera</a>, §6.2, and <a href="https://arxiv.org/abs/2407.06619">CAESar</a>), because the original article could not be opened. The proofs and all numbers are our own.</p>
+<p><strong>Notation.</strong> Losses $L_t$, forecasts $\mathrm{VaR}_t$ and $\mathrm{ES}_t$ made at the close of day $t-1$ from the information $\mathcal F_{t-1}$, level $a$, $p=1-a$. An <em>exception</em> (or hit) is $I_t=\mathbf 1\{L_t\gt\mathrm{VaR}_t\}$, and $N=\sum_{t\le n}I_t$. $\varphi$ is the function $z+\mathbb E(L-z)^+/p$ of <a href="#/m/tail-var/learn/0">an earlier lesson</a>, whose minimum is the ES.</p>
+
+<h3>What a correct forecast implies</h3>
+<div class="thm"><p><strong>Result (hits are coin tosses).</strong> If for every $t$ the law of $L_t$ given $\mathcal F_{t-1}$ is continuous and $\mathrm{VaR}_t$ is its $a$-quantile, then $I_1,I_2,\dots$ are independent with $\Pr(I_t=1)=p$.</p></div>
+<p><em>Proof.</em> $\Pr(I_t=1\mid\mathcal F_{t-1})=1-a=p$, a constant. $I_1,\dots,I_{t-1}$ are known at $t-1$, so conditioning step by step gives $\Pr(I_1=i_1,\dots,I_n=i_n)=\prod_tp^{i_t}(1-p)^{1-i_t}$. $\blacksquare$</p>
+<p>No assumption was made on volatility, tails or stationarity: these are in the forecast. So one test can judge any model. The result has two halves, the right frequency and independence, and there is a test for each. A forecast can have the first without the second. "Loss tomorrow above the $99\%$ quantile of the last century" has the right frequency in the long run and is wrong on almost every single day.</p>
+
+<h3>The number of exceptions (Kupiec eq. 6)</h3>
+<p>Let $\hat\pi=N/n$. The likelihood of $N$ hits is $\pi^N(1-\pi)^{n-N}$, largest at $\hat\pi$. The likelihood ratio statistic for $\pi=p$ is</p>
+$$\mathrm{LR}_{uc}=2\Big[N\log\frac{\hat\pi}p+(n-N)\log\frac{1-\hat\pi}{1-p}\Big]=2n\,K(\hat\pi),\quad K(x)=x\log\frac xp+(1-x)\log\frac{1-x}{1-p}.\tag{1}$$
+<div class="thm"><p><strong>Theorem.</strong> If the hits are independent with probability $p\in(0,1)$, then $\mathrm{LR}_{uc}\to\chi_1^2$ in law as $n\to\infty$.</p></div>
+<p><em>Proof.</em> $K(p)=0$. $K'(x)=\log\frac xp-\log\frac{1-x}{1-p}$, so $K'(p)=0$. $K''(x)=\frac1x+\frac1{1-x}$, so $K''(p)=\frac1{p(1-p)}$. $K'''$ is bounded near $p$. Taylor's formula to second order gives, for $\hat\pi$ close to $p$,</p>
+$$\mathrm{LR}_{uc}=\frac{n(\hat\pi-p)^2}{p(1-p)}+R_n,\qquad|R_n|\le Cn|\hat\pi-p|^3.\tag{2}$$
+<p>By the central limit theorem $\sqrt n(\hat\pi-p)/\sqrt{p(1-p)}\to N(0,1)$, so the first term tends to $\chi_1^2$. And $n|\hat\pi-p|^3=n^{-1/2}\,|\sqrt n(\hat\pi-p)|^3\to0$ in probability. $\blacksquare$</p>
+<div class="ex"><p><strong>By hand, one year at 99%.</strong> $n=250$, $2.5$ exceptions expected.</p>
+<ul>
+<li>$N=0$: $\mathrm{LR}=-2\cdot250\log0.99=5.03$, above the $5\%$ critical value $3.84$. The test rejects a model for having <em>no</em> exception, an outcome of probability $0.99^{250}=8.1\%$ under a correct model.</li>
+<li>$N=6$: $3.56$, not rejected. $N=7$: $5.50$, rejected.</li>
+<li>So the test rejects for $N=0$ and $N\ge7$. Its true size is $9.5\%$, not $5\%$. The limit theorem is about $np\to\infty$, and here $np=2.5$. Use binomial probabilities for one-year samples.</li></ul></div>
+
+<h4>The traffic light (Basel 1996, Tables 1 and 2)</h4>
+<p>The supervisor's rule for a bank's $99\%$ one-day VaR counts exceptions in $250$ days: green for $0$ to $4$, yellow for $5$ to $9$, red for $10$ or more. The yellow zone begins where the cumulative binomial probability reaches $95\%$ ($\Pr(N\le5)=95.88\%$), the red zone where it reaches $99.99\%$. In the <a href="https://www.bis.org/bcbs/publ/d457.htm">2019 standard</a> the capital multiplier rises from $1.5$ in the green zone to $2.0$ in the red one. Our binomial computation:</p>
+<table><thead><tr><th>true exception rate</th><th>green</th><th>yellow</th><th>red</th></tr></thead><tbody>
+<tr><td>1% (correct)</td><td>89.2%</td><td>10.8%</td><td>0.03%</td></tr>
+<tr><td>1.5%</td><td>67.8%</td><td>31.7%</td><td>0.5%</td></tr>
+<tr><td>2%</td><td>43.9%</td><td>53.1%</td><td>3.0%</td></tr>
+<tr><td>3%</td><td>12.8%</td><td>65.1%</td><td>22.1%</td></tr>
+<tr><td>5%</td><td>0.5%</td><td>19.0%</td><td>80.5%</td></tr>
+</tbody></table>
+<!--fig tail-var-3-zones-->
+
+<h4>How much data does a verdict need?</h4>
+<p>Test $\pi=p$ against $\pi=p_1\gt p$, one-sided, size $5\%$, power $80\%$. With the normal approximation for $\hat\pi$ under both hypotheses,</p>
+$$n\approx\left(\frac{1.645\sqrt{p(1-p)}+0.842\sqrt{p_1(1-p_1)}}{p_1-p}\right)^2.\tag{3}$$
+<div class="ex"><p><strong>By hand.</strong> $p=1\%$: $\sqrt{0.0099}=0.0995$.</p>
+<ul>
+<li>$p_1=2\%$: $(0.1637+0.842\times0.1400)/0.01=28.15$, so $n\approx790$ days.</li>
+<li>$p_1=1.5\%$: $(0.1637+0.842\times0.1216)/0.005=53.2$, so $n\approx2{,}830$ days.</li></ul>
+<p>The normal approximation is optimistic, because $N$ is an integer and its law is skewed. The exact binomial test with size at most $5\%$ first reaches $80\%$ power at $905$ and $3{,}011$ days, and it keeps it for all larger $n$ only from $1{,}015$ and $3{,}295$ days on. Four years to find a VaR that is exceeded twice as often as promised; thirteen to find one that is wrong by half.</p></div>
+<p>Kupiec reached the same conclusion in 1995, and it has not been repealed. More tail days can come from a lower level ($97.5\%$ or $95\%$), a longer history, or many portfolios judged together. They cannot come from a cleverer count.</p>
+
+<h3>The order of exceptions (Christoffersen; Lopez, interval forecasts)</h3>
+<p>Take as alternative a two-state Markov chain: $\pi_{01}$ is the probability of a hit after a quiet day and $\pi_{11}$ after a hit. Let $n_{ij}$ be the number of days with state $j$ that follow a day with state $i$. The likelihood, given the first day, is</p>
+$$\Lambda(\pi_{01},\pi_{11})=(1-\pi_{01})^{n_{00}}\pi_{01}^{n_{01}}(1-\pi_{11})^{n_{10}}\pi_{11}^{n_{11}}.$$
+<p>It is a product of two binomial likelihoods, so its maximum is at $\hat\pi_{01}=\frac{n_{01}}{n_{00}+n_{01}}$, $\hat\pi_{11}=\frac{n_{11}}{n_{10}+n_{11}}$. Under independence both equal one $\pi$, estimated by $\hat\pi=\frac{n_{01}+n_{11}}{n_{00}+n_{01}+n_{10}+n_{11}}$. Define</p>
+$$\mathrm{LR}_{ind}=2\log\frac{\Lambda(\hat\pi_{01},\hat\pi_{11})}{\Lambda(\hat\pi,\hat\pi)},\qquad\mathrm{LR}_{cc}=2\log\frac{\Lambda(\hat\pi_{01},\hat\pi_{11})}{\Lambda(p,p)}.\tag{4}$$
+<div class="thm"><p><strong>Result.</strong> $\mathrm{LR}_{cc}=\mathrm{LR}_{uc}+\mathrm{LR}_{ind}$ when $\mathrm{LR}_{uc}$ is computed on days $2,\dots,n$. If the hits are independent with probability $p$, $\mathrm{LR}_{ind}\to\chi_1^2$ and $\mathrm{LR}_{cc}\to\chi_2^2$ (statement).</p></div>
+<p><em>Proof of the identity.</em> Multiply and divide by $\Lambda(\hat\pi,\hat\pi)=\hat\pi^{\,n_{01}+n_{11}}(1-\hat\pi)^{n_{00}+n_{10}}$. The factor $2\log\Lambda(\hat\pi,\hat\pi)/\Lambda(p,p)$ is (1). $\blacksquare$ <em>Idea of the limit.</em> $\hat\pi_{01}$ and $\hat\pi_{11}$ are two frequencies that become independent normal variables; one squared contrast between them gives one degree of freedom, and their common level gives the other. <em>What fails.</em> The number of days that follow a hit is about $np$, and among them $np^2$ hits are expected. For $n=1000$, $p=1\%$ that is $0.1$. In our simulation of independent hits the test with critical value $3.84$ rejects in $1.4\%$, $1.8\%$ and $2.0\%$ of samples of $250$, $1{,}000$ and $6{,}748$ days, not in $5\%$. In a year, $98\%$ of samples contain no pair of consecutive hits at all. The test is timid, and it sees only clusters on adjacent days. A cluster with one quiet day between the hits escapes it.</p>
+
+<h3>Which risk measures can be scored? (Gneiting §2.3, 3.4)</h3>
+<p>A test asks whether one forecast is acceptable. To rank two forecasts we need a <em>score</em> $S(x,L)$, small when the forecast $x$ was good, whose expectation is smallest for the correct forecast.</p>
+<div class="thm"><p><strong>Definition (elicitable).</strong> A risk measure $T$ is <em>elicitable</em> on a class of laws if there is a score $S$ such that for every law $F$ of the class, $x\mapsto\mathbb E_FS(x,L)$ is finite and has the unique minimiser $T(F)$.</p></div>
+<p>The mean is elicitable by squared error. VaR is elicitable by the pinball loss, on laws with a unique $a$-quantile; see <a href="#/m/hds-conf/learn/2">pinball loss</a>, or note that $p\,\varphi(z)$ is the expectation of $pz+(L-z)^+$ and use the minimum formula.</p>
+<div class="thm"><p><strong>Theorem (Osband).</strong> If $T$ is elicitable, its level sets are convex: if $T(F_0)=T(F_1)=x$ and the mixture $F_\lambda=(1-\lambda)F_0+\lambda F_1$ is in the class, then $T(F_\lambda)=x$.</p></div>
+<p><em>Proof.</em> $\mathbb E_{F_\lambda}S(y,L)=(1-\lambda)\mathbb E_{F_0}S(y,L)+\lambda\mathbb E_{F_1}S(y,L)$. Both terms are smallest at $y=x$ and only there, hence so is the sum. $\blacksquare$</p>
+<div class="ex"><p><strong>ES is not elicitable.</strong> Level $95\%$. Law A: loss $4$ with probability $10\%$, else $0$. Law B: loss $8$ with probability $2.5\%$, else $0$.</p>
+<ul>
+<li>ES of A: the worst $5\%$ are all $4$. ES $=4$.</li>
+<li>ES of B: $\frac{0.025\cdot8+0.025\cdot0}{0.05}=4$.</li>
+<li>A fair coin decides between A and B: loss $8$ with probability $1.25\%$, loss $4$ with probability $5\%$. The worst $5\%$ hold $1.25\%$ at $8$ and $3.75\%$ at $4$: ES $=\frac{0.10+0.15}{0.05}=5$.</li></ul>
+<p>Two laws with ES $4$ have a mixture with ES $5$. By the theorem no score exists for ES alone, on any class that contains such laws. (Gneiting gives the general statement. Smoothed versions with continuous laws behave in the same way.)</p></div>
+<!--fig tail-var-3-mixture-->
+<p>The figure shows why it always goes in this direction. $\mathrm{ES}(F)=\min_z\varphi_F(z)$ and $\varphi_F$ is linear in $F$. A minimum of linear functions is concave, so the ES of a mixture is at least the mixture of the ES. It is strictly larger when the two laws have no common quantile $z$. In words: not knowing which regime you are in adds tail risk.</p>
+<div class="thm"><p><strong>Theorem (VaR and ES together).</strong> On laws with finite mean, a unique $a$-quantile and $\mathrm{ES}_a\gt0$, the score</p>
+$$S(v,e;L)=\frac1e\Big(v+\frac{(L-v)^+}{p}\Big)+\log e-1,\qquad e\gt0,\tag{5}$$
+<p>has expectation uniquely minimised at $(v,e)=(\mathrm{VaR}_a,\mathrm{ES}_a)$.</p></div>
+<p><em>Proof.</em> $\mathbb ES=\varphi(v)/e+\log e-1$. For every $e\gt0$ this is smallest in $v$ exactly at $v=\mathrm{VaR}_a$, with value $m/e+\log e-1$, $m=\mathrm{ES}_a\gt0$. The derivative in $e$ is $(e-m)/e^2$, negative before $m$ and positive after. $\blacksquare$</p>
+<p>So the pair can be scored although ES alone cannot. (5) is one member of a family. <strong>Fissler and Ziegel</strong> (statement, in our loss convention): on laws with finite mean and unique quantiles, $S(v,e;L)=(\mathbf 1\{L\le v\}-a)G(v)-\mathbf 1\{L\le v\}G(L)+H(e)\big(v-e+\frac{(L-v)^+}{p}\big)+\mathcal H(e)$ plus any function of $L$, with $G$ increasing, $H$ positive and strictly decreasing and $\mathcal H'=H$, has its unique minimum over forecasts $v\le e$ at (VaR, ES), and under regularity conditions there are essentially no others. Score (5) is $G=0$, $H(e)=1/e$, $\mathcal H(e)=\log e$, up to the constant $-1$. (Fissler and Ziegel write the class for profits and the lower tail, with a function $G_2$ that is positive and increasing; our $H(e)$ is their $G_2(-e)$, which is why it decreases. The same two steps as in the proof above show why this sign is needed: the expected score at the true VaR has derivative $H'(e)(\mathrm{ES}_a-e)$ in $e$.) The score is not unique, and two scores can rank two <em>imperfect</em> forecasts differently. Choose it before looking. (5) has a practical advantage: if all numbers are multiplied by a constant, the score differences do not change.</p>
+
+<h3>Testing ES (Acerbi-Szekely; McNeil-Frey §4.3)</h3>
+<p>Not being elicitable does not mean not being testable. A test needs a statistic with a known mean under the null. For a continuous conditional law $\mathbb E[L_tI_t\mid\mathcal F_{t-1}]=p\,\mathrm{ES}_t$ and $\mathbb E[L_t/\mathrm{ES}_t\mid I_t=1]=1$. The first two Acerbi-Szekely statistics compare averages with these values:</p>
+$$Z_1=1-\frac1N\sum_{t}\frac{L_tI_t}{\mathrm{ES}_t},\qquad Z_2=1-\frac1{np}\sum_{t}\frac{L_tI_t}{\mathrm{ES}_t}.\tag{6}$$
+<p>Both have mean zero under a correct model (for $Z_1$, given $N\ge1$) and are negative when losses are larger than forecast. They are linked by $Z_2=1-\frac N{np}(1-Z_1)$. $Z_1$ sees only the size of the exceptions and needs a separate test of their number. $Z_2$ mixes number and size. The article has a third test, which uses the whole forecast distribution. The papers we could open do not describe it, so we leave it out.</p>
+<p>The laws of $Z_1,Z_2$ depend on the tail, so critical values come from simulation under the forecast model. Moldenhauer and Pitera, for $250$ days and $97.5\%$, use $-0.7$ and $-1.8$ for $Z_2$ (in our sign) as limits of a yellow and a red zone, and say that they follow the authors' suggestion. Our simulation of the $5\%$ quantile gives $-0.70$ for normal losses, $-0.76$ for $t_4$ and $-0.81$ for $t_3$. The value is stable because $Z_2$ is mostly a count: with exceptions of the right size, $Z_2=-0.7$ means $1.7\times6.25\approx11$ of them. For long samples a $t$-statistic is simpler: the terms $1-L_tI_t/(p\,\mathrm{ES}_t)$ have conditional mean zero, so their average divided by its standard error is close to $N(0,1)$ when the losses have finite variance.</p>
+<p>McNeil and Frey test the size alone: the values $(L_t-\mathrm{ES}_t)/\sigma_t$ on exception days should average zero, against a positive mean, with a bootstrap for the p-value.</p>
+
+<h3>Lab: the verdict on five forecasts</h3>
+<p>The forecasts are those of the <a href="#/m/tail-var/learn/1">previous lesson</a>: the US market, 31 March 1933 to 30 October 2026, one day ahead. VaR is tested at $99\%$, ES and the score at $97.5\%$. <strong>This code does not run on its own.</strong> Run the first code block of the previous lesson before it, in the same folder: its last lines write the file <code>oneday.pkl</code>, which is read here.</p>
+<pre><code class="language-python">import numpy as np, pandas as pd
+from scipy.stats import chi2
+from scipy.special import xlogy
+
+F = pd.read_pickle("oneday.pkl")                       # forecasts saved by the lab of the previous lesson
+
+def kupiec(hit, p):
+    n, N = len(hit), hit.sum()
+    return 2 * (xlogy(N, N / n / p) + xlogy(n - N, (1 - N / n) / (1 - p)))
+
+def independence(hit):                                 # Christoffersen: also returns P(hit | hit yesterday)
+    a, b = hit[:-1], hit[1:]; n = lambda i, j: np.sum((a == i) &amp; (b == j))
+    n00, n01, n10, n11 = n(0, 0), n(0, 1), n(1, 0), n(1, 1)
+    p, p0, p1 = (n01 + n11) / len(b), n01 / (n00 + n01), n11 / max(n10 + n11, 1)
+    ll = lambda q, bad, good: xlogy(bad, q) + xlogy(good, 1 - q)
+    return 2 * (ll(p0, n01, n00) + ll(p1, n11, n10) - ll(p, n01 + n11, n00 + n10)), p1
+
+def t_mean(x, lags=20):                                # t-statistic of a mean, Newey-West standard error
+    u, n = x - x.mean(), len(x)
+    s = u @ u / n + 2 * sum((1 - k / (lags + 1)) * (u[k:] @ u[:-k]) / n for k in range(1, lags + 1))
+    return x.mean() / np.sqrt(s / n)
+
+def score(v, e, x, p): return (v + np.maximum(x - v, 0) / p) / e + np.log(e) - 1
+
+for a, b in ((1933, 1999), (2000, 2026)):
+    g = F[(F.date.dt.year &gt;= a) &amp; (F.date.dt.year &lt;= b)]; x = g.L.to_numpy(); S = {}; print(a, b)
+    for k in ("HS", "normal", "t", "FHS", "EVT"):
+        q99, q975, es = np.array(g[k].tolist()).T; hit, hit2 = (x &gt; q99).astype(int), x &gt; q975
+        uc = kupiec(hit, 0.01); ind, p11 = independence(hit); m = len(hit) // 250 * 250
+        year = hit[:m].reshape(-1, 250).sum(1)         # exceptions per block of 250 days
+        w = 1 - x * hit2 / (0.025 * es); S[k] = score(q975, es, x, 0.025)
+        print(f"  {k:7} N {hit.sum():3}  LRuc {uc:5.1f} (p {chi2.sf(uc, 1):.3f})  P(hit|hit) {p11:.3f}  LRind {ind:4.1f} (p {chi2.sf(ind, 1):.3f})"
+              f"  LRcc p {chi2.sf(uc + ind, 2):.3f}  green {np.mean(year &lt;= 4):.2f} red {np.mean(year &gt;= 10):.2f}"
+              f"  Z1 {1 - np.mean(x[hit2] / es[hit2]):.3f}  Z2 {w.mean():.2f} (t {np.sqrt(len(w)) * w.mean() / w.std():.1f})  score {S[k].mean():.4f}")
+    for k in ("HS", "normal", "t", "EVT"):
+        print(f"    score of {k} minus score of FHS: {(S[k] - S['FHS']).mean():.4f}, t {t_mean(S[k] - S['FHS']):.1f}")</code></pre>
+<table><thead><tr><th></th><th>$N$ (99%)</th><th>$\mathrm{LR}_{uc}$, p-value</th><th>$\hat\pi_{11}$</th><th>$\mathrm{LR}_{ind}$, p-value</th><th>green / red years</th><th>$Z_1$</th><th>$Z_2$ ($t$)</th><th>score − FHS ($t$)</th></tr></thead><tbody>
+<tr><td colspan="9"><em>1933–1999, 17,612 days, 176 expected</em></td></tr>
+<tr><td>HS</td><td>243</td><td>22.9, 0.000</td><td>10.7%</td><td>65.7, 0.000</td><td>67% / 10%</td><td>−0.055</td><td>−0.20 (−3.4)</td><td>0.174 (7.3)</td></tr>
+<tr><td>normal</td><td>325</td><td>101.7, 0.000</td><td>2.5%</td><td>0.6, 0.43</td><td>47% / 1%</td><td>−0.159</td><td>−0.50 (−7.5)</td><td>0.032 (3.2)</td></tr>
+<tr><td>Student</td><td>229</td><td>14.7, 0.000</td><td>2.2%</td><td>1.2, 0.28</td><td>71% / 0%</td><td>−0.029</td><td>−0.26 (−4.6)</td><td>0.006 (1.0)</td></tr>
+<tr><td>FHS</td><td>175</td><td>0.0, 0.93</td><td>2.3%</td><td>2.2, 0.14</td><td>80% / 0%</td><td>−0.010</td><td>0.00 (0.1)</td><td>–</td></tr>
+<tr><td>EVT</td><td>160</td><td>1.5, 0.22</td><td>2.5%</td><td>3.1, 0.08</td><td>86% / 0%</td><td>−0.012</td><td>0.03 (0.5)</td><td>−0.001 (−1.5)</td></tr>
+<tr><td colspan="9"><em>2000–2026, 6,748 days, 67 expected</em></td></tr>
+<tr><td>HS</td><td>105</td><td>18.0, 0.000</td><td>7.6%</td><td>13.5, 0.000</td><td>62% / 12%</td><td>−0.072</td><td>−0.32 (−3.3)</td><td>0.262 (4.4)</td></tr>
+<tr><td>normal</td><td>130</td><td>46.0, 0.000</td><td>3.8%</td><td>2.1, 0.15</td><td>42% / 0%</td><td>−0.136</td><td>−0.62 (−5.8)</td><td>0.046 (3.1)</td></tr>
+<tr><td>Student</td><td>93</td><td>8.7, 0.003</td><td>4.3%</td><td>3.9, 0.05</td><td>65% / 0%</td><td>−0.033</td><td>−0.40 (−4.2)</td><td>0.017 (1.8)</td></tr>
+<tr><td>FHS</td><td>81</td><td>2.6, 0.11</td><td>3.7%</td><td>2.8, 0.09</td><td>69% / 0%</td><td>−0.016</td><td>−0.04 (−0.4)</td><td>–</td></tr>
+<tr><td>EVT</td><td>76</td><td>1.0, 0.31</td><td>3.9%</td><td>3.4, 0.07</td><td>73% / 0%</td><td>−0.005</td><td>−0.05 (−0.7)</td><td>0.002 (1.0)</td></tr>
+</tbody></table>
+<p>("Years" are blocks of $250$ days. A correct model is green in $89\%$ of them. The $t$-values of the scores use Newey-West standard errors with $20$ lags.)</p>
+<ul>
+<li><strong>HS fails on frequency and on order.</strong> After an exception the next day is an exception with probability $11\%$ or $8\%$. One block in ten is red, against $0.03\%$ for a correct model. And yet more than $60\%$ of its years are green: a supervisor who looks at one year at a time would mostly be satisfied.</li>
+<li><strong>GARCH-normal has nearly independent hits, but too many and too large.</strong> Losses on exception days exceed the ES forecast by about $15\%$ on average.</li>
+<li><strong>The Student version</strong> fails on the count. The score cannot separate it from FHS at the $5\%$ level in either period.</li>
+<li><strong>FHS and EVT pass, narrowly on independence.</strong> The only direct comparison of the two here is the score difference at $97.5\%$, and it is not significant in either period ($t=-1.5$ and $1.0$, with opposite signs). That is a statement about this level, this score and this sample, not a proof that the two are equally good. With $6{,}748$ days the two-sided test has power $96\%$ against a true rate of $1.5\%$, so passing means something here. A rate of $1.2\%$ is not excluded.</li>
+<li><strong>The ranking by score is dominated by volatility.</strong> The step from HS to any GARCH model is several times larger than the step from the normal to the empirical shock law.</li></ul>
+<p><strong>What the p-values ignore.</strong> The forecasts use estimated parameters, so the hits of even the correct model are not exactly independent coin tosses. Ten p-values per column invite selection. And we chose window lengths by habit, not by search; if you tune them on the same exceptions, the test is spent.</p>
+
+<h3>What it means in practice</h3>
+<p><em>This section is not from the sources.</em></p>
+<ul>
+<li>Report the number of exceptions with the binomial probability, the longest cluster, and the average loss relative to ES on exception days. Three numbers show frequency, order and size.</li>
+<li>One year at $99\%$ cannot validate a model. Backtest over the longest history, over many portfolios, or at $97.5\%$, and treat a pass over one year as weak evidence.</li>
+<li>Use tests to reject and scores to choose. "Not rejected" is no reason to prefer a model; a lower score with a $t$-value is.</li>
+<li>Look at exceptions by volatility regime. HS has a long-run frequency of $1.4\%$, which hides $0.5\%$ and $2.6\%$.</li></ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Under a correct conditional VaR the exceptions are independent Bernoulli variables with probability $p$, whatever the volatility does.</li>
+<li>Kupiec: $\mathrm{LR}_{uc}=2nK(\hat\pi)\to\chi_1^2$, by a two-term expansion. For one year at $99\%$ its real size is $9.5\%$; use the binomial law.</li>
+<li>Christoffersen: $\mathrm{LR}_{cc}=\mathrm{LR}_{uc}+\mathrm{LR}_{ind}$; it sees only consecutive hits.</li>
+<li>Basel zones: $0$–$4$, $5$–$9$, $10+$ in $250$ days. A model with a true rate of $2\%$ is green $44\%$ of the time. Detecting $2\%$ with power $80\%$ takes about $790$ days by the normal formula and about $900$ to $1{,}000$ exactly.</li>
+<li>Elicitable measures have convex level sets. Two laws with ES $4$ and a mixture with ES $5$ show that ES alone cannot be scored. ES is concave in the law.</li>
+<li>VaR and ES together can: $\frac1e(v+(L-v)^+/p)+\log e-1$, with a two-line proof from the minimum formula.</li>
+<li>ES can still be tested: $Z_1$ for size, $Z_2$ for number and size.</li>
+<li>On 93 years of the US market, HS fails by clustering and GARCH with normal or Student shocks by frequency. FHS and GARCH-EVT pass, and the joint score at $97.5\%$ does not separate them.</li>
+</ul>

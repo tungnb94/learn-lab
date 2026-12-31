@@ -1,0 +1,176 @@
+<p>This lesson covers warps and divergence in the NVIDIA <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html"><em>CUDA Programming Guide</em></a> (CPG, version 13.5): §2.3.1 "Basics of SIMT", §1.2.2.2 "Warps and SIMT" and §3.2.2.1 "SIMT Execution Model" with §3.2.2.1.1 "Independent Thread Scheduling"; and chapter 13, "Control Flow", of the <a href="https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html"><em>CUDA C++ Best Practices Guide</em></a>. The probability results are ours, with full proofs. Optional and paid: chapter 4 of <em>Programming Massively Parallel Processors</em> (not used).</p>
+<p><strong>The machine</strong> is the RTX 3060 of the earlier lessons, with the helpers <code>kernels</code>, <code>best</code>, <code>i32</code> and <code>f32</code> defined there.</p>
+
+<h3>One instruction, 32 threads (§1.2.2.2, §3.2.2.1)</h3>
+<p>You write a kernel as if each thread were free. The hardware is not built that way. A warp, 32 consecutive threads, executes <em>one common instruction at a time</em>. NVIDIA calls this SIMT: single instruction, multiple threads. On a CPU with AVX the closest thing is a vector instruction, with two differences. The width does not appear in your code. And each thread may take its own path through the code.</p>
+<p>How can threads take different paths if there is one instruction? By taking turns. Suppose a warp reaches</p>
+<pre><code>if (flag[i]) v = repair(v);      // path A, long
+y[i] = v;</code></pre>
+<p>and 3 of 32 threads have a flag. The warp executes <code>repair</code> with 3 lanes active and 29 switched off, and then goes on with all 32. The 29 do not finish early. They wait. A warp whose threads disagree is <em>divergent</em>.</p>
+<!--fig gpu-cuda-3-mask-->
+<p>Three facts fix the cost.</p>
+<ul>
+<li><strong>A path costs its full time as soon as one lane takes it,</strong> and no more if all 32 take it.</li>
+<li><strong>A path that no lane takes costs nothing</strong> (apart from evaluating the condition).</li>
+<li><strong>Divergence exists only within a warp.</strong> Two warps may do entirely different things at no cost.</li>
+</ul>
+<p>For an <code>if</code>/<code>else</code> with paths of cost $c_A$ and $c_B$ the warp pays</p>
+$$c_A\,\mathbf 1[\text{some lane takes }A]+c_B\,\mathbf 1[\text{some lane takes }B].\tag{1}$$
+<p>A sequential program pays $c_A$ or $c_B$ per element. A divergent warp pays both.</p>
+<p><strong>Lab.</strong> We gave path A 4000 dependent multiply-adds and path B 2000, on $2^{22}$ elements. All A: 2.95-2.96 ms. All B: 1.49-1.50 ms. A fair coin for each element: 4.42-4.43 ms, the sum, as (1) says (a warp in which all 32 coins agree has probability $2\cdot2^{-32}$).</p>
+
+<h3>How often does a warp pay? (proof)</h3>
+<p>Let the expensive path be rare. A share $p$ of the elements needs it. Which share of the warps pays?</p>
+<div class="thm"><p><strong>Result (independent flags).</strong> Let each of the 32 threads of a warp take the branch with probability $p$, independently. Then the warp pays for the branch with probability</p>
+$$q(p)=1-(1-p)^{32}.\tag{2}$$
+<p>Moreover $q(p)\le32p$ always.</p></div>
+<p><em>Proof.</em> The warp avoids the branch only if all 32 threads avoid it. By independence this has probability $(1-p)^{32}$. The complement is (2). The bound is the union bound: the probability that at least one of 32 events of probability $p$ happens is at most $32p$. $\blacksquare$</p>
+<table><thead><tr><th>Share $p$ of flagged elements</th><th>0.1%</th><th>1%</th><th>2.14%</th><th>5%</th><th>10%</th><th>20%</th></tr></thead><tbody>
+<tr><td>Share $q$ of warps that pay</td><td>3.1%</td><td>27.5%</td><td>50%</td><td>80.6%</td><td>96.6%</td><td>99.9%</td></tr>
+</tbody></table>
+<p>Half of the warps pay at $p=1-2^{-1/32}=2.14\%$. At $5\%$ the kernel does $80.6\%$ of the work it would do if every element were flagged. The intuition "the branch is rare, so it is cheap" comes from the CPU and is wrong here by a factor of $q/p$: $16$ at $p=5\%$, up to $32$ for very small $p$.</p>
+<p>The expected time of a kernel follows, if nothing else limits it. Let $t_0$ be the time when no thread takes the branch and $t_1$ when all do. Then</p>
+$$t\approx t_0+q\,(t_1-t_0).\tag{3}$$
+
+<h4>Lab: rare repairs</h4>
+<pre><code class="language-python">K = kernels(r'''
+__device__ float heavy(float v, int k) {
+  for (int j = 0; j &lt; k; j++) v = v * 0.999f + 0.001f;
+  return v;
+}
+__global__ void repair(const float* x, const unsigned char* flag, float* y, int k, int n) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x; if (i &gt;= n) return;
+  float v = x[i];
+  if (flag[i]) v = heavy(v, k);
+  y[i] = v;
+}''')
+n, B, k = 1 &lt;&lt; 22, 256, 4000
+rng = np.random.default_rng(1)
+x, y = cp.asarray(rng.standard_normal(n).astype(f32)), cp.empty(n, cp.float32)
+
+def run(flag):
+    F = cp.asarray(flag.astype(np.uint8))
+    return best(lambda: K("repair")((n // B,), (B,), (x, F, y, i32(k), i32(n))))
+def share(flag):                                    # warps with at least one flag
+    return flag.reshape(-1, 32).any(axis=1).mean()
+
+t0, t1 = run(np.zeros(n, bool)), run(np.ones(n, bool))
+for p in (0.001, 0.005, 0.01, 0.02, 0.05, 0.1, 0.5):
+    flag = rng.random(n) &lt; p
+    q = 1 - (1 - p)**32
+    print(p, "q", round(q, 3), "counted", round(share(flag), 3),
+          "predicted", round(t0 + q*(t1 - t0), 2), "ms, measured", round(run(flag), 2))</code></pre>
+<p><strong>Prediction.</strong> $t_0=0.12$-$0.13$ ms and $t_1=3.0$-$3.2$ ms are measured; the rest comes from (3).</p>
+<table><thead><tr><th>$p$</th><th>$q$, formula</th><th>Warps with a flag, counted</th><th>$(t-t_0)/(t_1-t_0)$, measured</th></tr></thead><tbody>
+<tr><td>0.1%</td><td>0.031</td><td>0.033</td><td>0.042-0.046</td></tr>
+<tr><td>0.5%</td><td>0.148</td><td>0.150</td><td>0.198-0.202</td></tr>
+<tr><td>1%</td><td>0.275</td><td>0.275</td><td>0.321-0.327</td></tr>
+<tr><td>2%</td><td>0.476</td><td>0.474</td><td>0.508-0.513</td></tr>
+<tr><td>5%</td><td>0.806</td><td>0.804</td><td>0.82-0.83</td></tr>
+<tr><td>10%</td><td>0.966</td><td>0.965</td><td>0.97</td></tr>
+<tr><td>50%</td><td>1.000</td><td>1.000</td><td>0.91-1.00</td></tr>
+</tbody></table>
+<!--fig gpu-cuda-3-share-->
+<p><strong>The gap.</strong> From $p=5\%$ on the formula is right to within a few per cent. More cannot be asked: $t_1$ itself moved between 2.95 and 3.2 ms from one call to the next, which shifts the shares near 1 by several hundredths. Below $p=5\%$ the kernel is slower than predicted, by more than that; at $p=0.5\%$ the measured share is a third too high. A possible reason is that few warps are then busy at the same time. Each step of <code>heavy</code> needs the result of the step before. Boehm's <a href="https://siboehm.com/articles/22/CUDA-MMM">worklog</a> gives a latency of 4 cycles for a multiply-add and four warp schedulers per SM (his card, an RTX A6000, is of the same generation as ours; NVIDIA's guides give no latencies). To issue an instruction in every cycle, an SM then needs about $4\cdot4=16$ busy warps. It holds 48, but at $p=0.5\%$ only $15\%$ of them, about 7, have work, and a block keeps its place until its slowest warp is done. This explanation fits the numbers; we have not tested it separately.</p>
+
+<h3>Real missing data is clustered (proof)</h3>
+<p>The independence assumption was the worst case. In a price panel flags come in runs: a stock is suspended for three weeks, a listing begins in the middle of the sample, a vendor misses a day for a whole exchange. Then the flagged threads sit together in few warps.</p>
+<p>A simple model of runs is a two-state Markov chain along the thread index. Let $a$ be the probability that an unflagged element is followed by a flagged one, and $1/L$ the probability that a flagged one is followed by an unflagged one. Run lengths are then geometric with mean $L$.</p>
+<div class="thm"><p><strong>Result (clustered flags).</strong> Let the chain be stationary with a share $p\lt1$ of flagged elements and mean run length $L\ge1$, where $p\le(1-p)L$ so that $a$ below is a probability. Then</p>
+$$a=\frac{p}{(1-p)L},\qquad q=1-(1-p)(1-a)^{31}.\tag{4}$$</div>
+<p><em>Proof.</em> In a stationary chain the flow from "unflagged" to "flagged" equals the flow back: $(1-p)\,a=p\cdot\frac1L$. This gives $a$. The warp avoids the branch if its first thread is unflagged, with probability $1-p$ by stationarity, and each of the 31 following threads is unflagged given that its predecessor is, with probability $1-a$ each. By the Markov property these probabilities multiply. $\blacksquare$</p>
+<p>Two checks. If the elements are independent, a run ends with probability $1-p$, so $L=1/(1-p)$, $a=p$ and (4) becomes (2). If $L\to\infty$, then $a\to0$ and $q\to p$: with very long runs the GPU pays for what is flagged and nothing more, like a CPU.</p>
+<div class="ex"><p><strong>Hand calculation.</strong> Five per cent missing in runs of 20 days on average. $a=0.05/(0.95\cdot20)=0.002632$. $(1-a)^{31}=0.9216$. So $q=1-0.95\cdot0.9216=0.1245$. Compared with $0.806$ for independent flags, the same number of missing values costs six and a half times less.</p></div>
+<table><thead><tr><th>Mean run $L$, at $p=5\%$</th><th>1.05 (independent)</th><th>5</th><th>20</th><th>60</th><th>250</th></tr></thead><tbody>
+<tr><td>$q$ from (4)</td><td>0.806</td><td>0.316</td><td>0.125</td><td>0.076</td><td>0.056</td></tr>
+<tr><td>Counted in our sample</td><td>0.803</td><td>0.318</td><td>0.122</td><td>0.076</td><td>0.056</td></tr>
+<tr><td>Time share, measured</td><td>0.76-0.83</td><td>0.34-0.36</td><td>0.13-0.14</td><td>0.06-0.07</td><td>0.03-0.04</td></tr>
+</tbody></table>
+<p>For the longest runs the measured share is below the share of paying warps, which formula (3) does not allow. The formula adds the two parts of the time. But the cheap part is limited by memory and the repair by arithmetic, and the card can do some of both at once. We have not tested this reading.</p>
+
+<h4>The layout decides again</h4>
+<p>Runs go along <em>time</em>. In a cross-section at one date the suspended stocks are scattered. So the same panel with the same flags is clustered or not depending on which index the warp covers. We took $4096$ series of $1024$ dates, 5% flagged in runs of mean length 20, independent across series, and ran the same kernel on the panel and on its transpose.</p>
+<table><thead><tr><th>A warp covers</th><th>Warps with a flag</th><th>Time, ms</th></tr></thead><tbody>
+<tr><td>32 dates of one stock</td><td>12.4%</td><td>0.54-0.56</td></tr>
+<tr><td>32 stocks at one date</td><td>80.8%</td><td>2.5</td></tr>
+</tbody></table>
+<p>A factor of 4.5 from a transpose. The previous lesson found that a warp should cover neighbours in memory; this one adds that it should cover elements that <em>behave alike</em>. For a panel stored by stock both wishes point to warps along time. For one stored by date they conflict. There is a third way.</p>
+
+<h4>Sort the stocks by how often they are missing (proof)</h4>
+<p>In a panel stored by date a warp covers 32 stocks. You are free to choose the order of the stocks. Some are missing far more often than others, and it helps to put those together.</p>
+<div class="thm"><p><strong>Result (grouping never hurts).</strong> Let warp $w$ consist of threads with flag probability $p_w$ each, independent, and let $\bar p$ be the average of the $p_w$. Then the average share of paying warps satisfies $\frac1W\sum_wq(p_w)\le q(\bar p)$, with equality only if all $p_w$ are equal.</p></div>
+<p><em>Proof.</em> $q(p)=1-(1-p)^{32}$ has second derivative $q''(p)=-32\cdot31\,(1-p)^{30}$, which is negative for $p\lt1$. So $q$ is strictly concave on $[0,1]$, and the claim is Jensen's inequality. $\blacksquare$</p>
+<div class="ex"><p><strong>Hand calculation.</strong> Let 1/16 of the stocks be illiquid and missing with probability $64\%$, the others with $1.067\%$. The average is $\frac{0.64}{16}+\frac{15}{16}\cdot0.01067=5\%$. If each warp holds one kind only, the illiquid warps practically always pay, and of the others $q(0.01067)=1-0.98933^{32}=29.1\%$. Together $\frac1{16}+\frac{15}{16}\cdot0.291=33.5\%$. In random order every thread is an illiquid stock with probability $1/16$, so its flag has probability $\bar p=5\%$ whatever its neighbours are, and the share is the $80.6\%$ of equal probabilities. (Exactly so if the kinds are drawn independently; for a random permutation, nearly.)</p></div>
+<p><strong>Lab.</strong> A panel of 1024 dates × 4096 stocks with these probabilities, independent across dates. Random order of the stocks: $81.6\%$ of the warps have a flag, time 2.46-2.70 ms. Sorted by the missing rate estimated from the first half of the dates: $33.4\%$ and 1.17-1.29 ms. Twice as fast for one permutation of the columns, which you compute once. Sorting by the true probabilities was not better.</p>
+
+<h3>Loops: the warp waits for the slowest lane (proof)</h3>
+<p>A loop with a data-dependent number of steps is a chain of branches: "continue or stop?". A lane that has stopped stays idle until the last lane of the warp stops. A warp therefore runs for $\max_jN_j$ steps, where $N_j$ is the number of steps of lane $j$. The <em>lane efficiency</em> is the useful share,</p>
+$$e=\frac{\text{mean of }N}{\text{mean over warps of }\max_jN_j}.\tag{5}$$
+<p>You can compute (5) in NumPy from any list of step counts, before writing a kernel: <code>N.mean() / N.reshape(-1, 32).max(1).mean()</code>. For one standard distribution there is a closed form.</p>
+<div class="thm"><p><strong>Result (exponential step counts).</strong> Let $X_1,\dots,X_m$ be independent exponential variables with mean $\mu$. Then $\mathbb E\max_jX_j=\mu\,H_m$ with the harmonic number $H_m=1+\frac12+\dots+\frac1m$.</p></div>
+<p><em>Proof.</em> For a nonnegative variable the mean is the integral of $\Pr(\cdot\gt x)$. By independence $\Pr(\max_jX_j\le x)=(1-e^{-x/\mu})^m$. Substitute $u=1-e^{-x/\mu}$, so that $dx=\mu\,du/(1-u)$:</p>
+$$\mathbb E\max_jX_j=\int_0^\infty\big[1-(1-e^{-x/\mu})^m\big]dx=\mu\int_0^1\frac{1-u^m}{1-u}\,du=\mu\int_0^1(1+u+\dots+u^{m-1})\,du=\mu\,H_m.\qquad\blacksquare$$
+<p>For a warp $H_{32}=4.058$, so the efficiency is $1/4.058=24.6\%$. Three quarters of the lane time is waiting.</p>
+<p><strong>Lab.</strong> We drew $2^{22}$ step counts from an exponential distribution with mean 3000, rounded, at least 1, and ran <code>heavy</code> with them.</p>
+<table><thead><tr><th>Step counts</th><th>Predicted, relative</th><th>Time, ms</th><th>Measured, relative</th></tr></thead><tbody>
+<tr><td>All equal to the mean</td><td>1</td><td>2.22-2.24</td><td>1</td></tr>
+<tr><td>Random order</td><td>4.06</td><td>9.08-9.13</td><td>4.02-4.08</td></tr>
+<tr><td>Same counts, sorted within groups of 1024</td><td>1.15</td><td>2.80-2.82</td><td>1.26</td></tr>
+<tr><td>Same counts, fully sorted</td><td>1.00</td><td>2.32-2.33</td><td>1.04</td></tr>
+</tbody></table>
+<p>Total work is the same in all rows. Sorting brings similar counts into the same warp. Sorting groups of 1024 is almost as good as sorting everything and needs no global sort. The prediction 1.15 for it is formula (5), evaluated on the actual counts.</p>
+<p>Where do such loops occur? In a root search for implied volatility, in a path simulated until it hits a barrier, in a backtest that stops when a drawdown limit is reached. You usually do not know the count in advance, but often you know something correlated with it: moneyness, distance to the barrier, volatility.</p>
+
+<h4>Lab: a backtest that stops at a drawdown limit</h4>
+<p>Take $2^{17}$ simulated strategies with 1008 daily returns each, stored by date. Annual volatility differs between strategies, uniformly from 5 to 40%, and the mean return is zero. One thread per strategy adds up returns and stops when the loss from the running maximum exceeds 10%:</p>
+<pre><code>float v = 0, top = 0; int t = 0;
+while (t &lt; T) {
+  v += R[(size_t)t*N + i]; t++;
+  if (v &gt; top) top = v;
+  if (top - v &gt; lim) break;
+}
+steps[i] = t;</code></pre>
+<p>In the data 98% of the strategies hit the limit. The mean number of days per strategy is 137, counting 1008 for those that never stop. That is 13.6% of the 1008 days, so a sequential program with the early exit does 13.6% of the work. How much does the GPU save?</p>
+<p>There are two ways to count. By <em>warp-steps</em>, each warp runs for as long as its longest lane. By <em>sectors</em>, a day's numbers for 8 neighbouring strategies share a sector, and the sector is not needed once all 8 have stopped. So traffic follows the longest of 8. Both can be computed from the step counts.</p>
+<table><thead><tr><th>Order of the strategies</th><th>Mean steps / T</th><th>Longest of 8 / T</th><th>Longest of 32 / T</th><th>Time, ms</th><th>Time / time without a stop</th></tr></thead><tbody>
+<tr><td>No stopping</td><td>1</td><td>1</td><td>1</td><td>1.87-1.88</td><td>1</td></tr>
+<tr><td>Random</td><td>0.136</td><td>0.494</td><td>0.828</td><td>1.50-1.51</td><td>0.80-0.81</td></tr>
+<tr><td>Sorted by volatility</td><td>0.136</td><td>0.291</td><td>0.379</td><td>0.62-0.63</td><td>0.33</td></tr>
+</tbody></table>
+<p>In random order the early exit saves only a fifth of the time, although it removes 86% of the steps. One quiet strategy among 32 keeps the whole warp going. The time follows the warp count, 0.83, and not the sector count, 0.49 (in sorted order, 0.33, it lies between the two). We have not tested why. One reading is that the number of requests matters here and not only their size. Another follows from the first lesson: a block keeps its place until its slowest warp is done, so with most lanes stopped fewer loads are in flight, and the memory is no longer kept busy.</p>
+<p>Sorting by volatility makes the kernel 2.4 times faster. Volatility is something you can estimate before the backtest. The sort is far from perfect: even among strategies of equal volatility the stopping time is random, and no ordering known in advance can remove that part. Knowing the step counts themselves would bring the efficiency close to 1.</p>
+<p>The practical reading: an early exit in a GPU backtest is worth writing only if neighbours stop at similar times. If you test a grid of parameters, let the threads of a warp run along the parameter that affects the stopping time least.</p>
+
+<h3>Short branches do not branch (Best Practices, §13.2)</h3>
+<p>Not every <code>if</code> is a branch in the machine. For a short body the compiler computes both results and selects one, or issues the instructions with a per-lane condition (a <em>predicate</em>) that suppresses the write. No lane waits and nothing diverges. We compiled a loop containing <code>if (v &gt; c) v = v - c;</code> and looked at the intermediate code (PTX). Each step became four instructions:</p>
+<pre><code>fma.rn.f32  %f6, %f5, ...        // v*1.01 + 0.001
+setp.gt.f32 %p3, %f6, %f1        // p = (v &gt; c)
+sub.f32     %f7, %f6, %f1        // v - c, always computed
+selp.f32    %f8, %f7, %f6, %p3   // v = p ? v - c : v</code></pre>
+<p>There is no jump. We then ran the kernel on data in which 0, 5, 50, 95 and 100% of the elements started above the threshold. The times were 0.154-0.159 ms in all cases. So clipping, winsorising, taking a sign, replacing a NaN by zero are safe inside a kernel. Do not rewrite them with arithmetic tricks. The cost of a select is that both sides are always computed, which is why the compiler uses it only for short bodies.</p>
+
+<h3>What to do about a divergent kernel</h3>
+<p>In the order in which we would try them:</p>
+<ol>
+<li><strong>Estimate first.</strong> Count $q$ or $e$ from the flags or step counts in NumPy. If $q(t_1-t_0)$ is small against $t_0$, do nothing.</li>
+<li><strong>Change what a warp covers,</strong> as with the panel above.</li>
+<li><strong>Split the kernel.</strong> Run the cheap path on everything. Collect the indices of the flagged elements into a list and launch a second kernel on the list, in which every lane has work. We did this for $p=5\%$ independent flags: 0.49-0.50 ms including building the list with <code>cp.flatnonzero</code>, against 2.5-2.6 ms for the simple kernel. The ideal by (3) with $q$ replaced by $p$ is 0.27-0.28 ms; the list costs the rest. Building such lists in parallel is called stream compaction, and a later module, "Parallel patterns", shows how it works.</li>
+<li><strong>Sort</strong> by the expected number of steps, globally or in groups.</li>
+<li><strong>Make the decision per warp.</strong> A condition that depends only on <code>threadIdx.x / 32</code> never diverges. We let half of the threads do 4000 steps. When threads alternate in groups of 1 or 16, every warp pays: 2.98 ms. When they alternate in groups of 32, half of the warps pay: 1.51-1.52 ms.</li>
+</ol>
+
+<h3>Do not rely on lockstep (§3.2.2.1.1)</h3>
+<p>The picture of 32 threads marching together is a model of cost, not a guarantee of order. Up to compute capability 6 a warp had one program counter. Since 7.0 the GPU keeps the state of each thread separately and may interleave the paths of a diverged warp. After an <code>if</code> the threads may also stay apart for longer than you expect. Code that lets lane 0 write a value and lane 1 read it "one instruction later" was common on old cards and is wrong today. If threads of a warp exchange data, they need <code>__syncwarp()</code>, and if threads of a block do, <code>__syncthreads()</code>. The next lesson is about the second.</p>
+<div class="ex"><p><strong>Reading an AI-written kernel for divergence.</strong> Mark each <code>if</code>, <code>while</code>, <code>break</code> and <code>return</code> whose condition depends on data. For each ask three questions. How long is the body: a few instructions, or a loop or a load? What share of the elements takes it, and are they neighbours in thread order? Is there an early exit, so that lanes wait for the slowest? The guard <code>if (i &gt;= n) return;</code> is harmless: it concerns one block at the end of the array.</p></div>
+
+<h3>Summary</h3>
+<ul>
+<li>A warp executes one instruction at a time. A path costs its full time if at least one lane takes it; an <code>if</code>/<code>else</code> on mixed data costs the sum of both.</li>
+<li>With independent flags of share $p$ a warp pays with probability $1-(1-p)^{32}$: 80.6% at $p=5\%$. Measured: 82%.</li>
+<li>With runs of mean length $L$ it pays with probability $1-(1-p)(1-a)^{31}$, $a=p/((1-p)L)$: 12.5% at $p=5\%$, $L=20$. Which index the warp covers decides whether real missing data looks clustered.</li>
+<li>Because $q$ is concave, putting elements with similar flag probabilities into the same warp lowers the share of paying warps.</li>
+<li>In a loop the warp waits for its slowest lane. Exponential step counts give an efficiency of $1/H_{32}=24.6\%$; sorting restores it.</li>
+<li>An early exit helps little when neighbours stop at different times. Our drawdown backtest did 13.6% of the steps in 80% of the time; sorted by volatility, in 33%.</li>
+<li>Short bodies become selects and do not diverge.</li>
+<li>SIMT describes cost. It does not promise lockstep; threads that exchange data must synchronise.</li>
+</ul>
