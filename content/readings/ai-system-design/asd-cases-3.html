@@ -1,0 +1,156 @@
+<p>Open this after your own document, the write-up and the debrief. It is one worked design for the same brief, ours and not Khan Academy's. Facts about Khan Academy come from its <a href="https://blog.khanacademy.org/how-khan-academy-is-building-a-better-ai-tutor-our-most-recent-learnings/">post of May 2026</a> ("the post") and from the <a href="https://arxiv.org/abs/2608.11259">conference paper</a> that the post announces, Udeshi et al., AIED 2026 ("the paper"). The paper answers several questions that the post leaves open, so read it as well. An <a href="https://edworkingpapers.com/sites/default/files/ai26-1551.pdf">independent school experiment</a> with the same tutor, by Oreopoulos and Low (August 2026), is used at the end. All were read on 30 December 2026. The rest are our assumptions.</p>
+
+<h3>Assumptions</h3>
+<table>
+<thead><tr><th>Quantity</th><th>Value</th><th>Origin</th></tr></thead>
+<tbody>
+<tr><td>Traffic</td><td>millions of threads a month</td><td>given in the brief</td></tr>
+<tr><td>Traffic used here</td><td>3 million threads of 5 turns, 1 million students a month</td><td>assumed</td></tr>
+<tr><td>Threads followed by an independent attempt at the next item</td><td>50%</td><td>assumed; neither text gives it</td></tr>
+<tr><td>Next item solved without help, today</td><td>60%</td><td>assumed</td></tr>
+<tr><td>Correlation of two threads of one student</td><td>0.1</td><td>assumed</td></tr>
+<tr><td>Published gains in next-item correctness</td><td>$+2.74\%\pm2.46$ (prerequisites), $+3.37\%\pm3.79$ (attempt history)</td><td>the paper, 95% intervals</td></tr>
+<tr><td>Judge for mathematical errors</td><td>flags 5% of correct threads, misses 41% of the errors</td><td>the paper</td></tr>
+<tr><td>True share of threads with a mathematical error</td><td>2%</td><td>assumed</td></tr>
+<tr><td>Model speeds</td><td>mid-size: 0.6 s, then 80 tokens per second; small: 0.4 s, then 120</td><td>assumed</td></tr>
+<tr><td>Prices per million tokens</td><td>small (Claude Haiku 5.5) USD 0.10 in, 0.50 out, half of that in batches; mid-size (Claude Sonnet 5.6) 2 in, 10 out, 2.50 cache write, 0.10 cache read</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">price list</a>, 30 December 2026</td></tr>
+</tbody>
+</table>
+
+<h3>A worked design</h3>
+<h4>1. Requirements</h4>
+<p>The users are the five or six people who decide whether a change ships. The product is a decision that is right often enough, every two weeks.</p>
+<ul>
+<li><strong>Primary outcome.</strong> The student solves the next item of the same skill, in the same session, without the tutor.</li>
+<li><strong>Second outcome, always shown with it.</strong> The same event counted over <em>all</em> threads, with "no independent attempt" as zero. The reason is in the data section.</li>
+<li><strong>Limits.</strong> Answer given away before submission: not more than 0.3 points worse. Threads with a mathematical error: not more than 0.5 points worse. Time to the first token at the 95th percentile: not worse by more than 5%. Each limit is a test that has to be passed, with its own sample size.</li>
+<li><strong>Speed.</strong> 14 days from start to decision, always full weeks.</li>
+<li><strong>The programme itself.</strong> After six months we state what all shipped changes together have brought, measured and not summed.</li>
+</ul>
+<p>Out of scope: test scores at the end of the year. They are the real goal, they cannot be reached in 14 days, and the design must say so.</p>
+<h4>2. Data</h4>
+<ul>
+<li><strong>Logged once per thread:</strong> a pseudonymous student key, skill and item, versions of all components, every experiment and arm, times per step, tokens.</li>
+<li><strong>Logged afterwards:</strong> whether a next item was attempted, whether the tutor was opened for it, the result, and the verdicts of the judges.</li>
+<li><strong>Context as it was.</strong> The learner history shown to the model is stored as sent. Rebuilding it later from today's tables would describe another student.</li>
+<li><strong>Privacy.</strong> The history goes to an outside vendor. It contains counts and skills, no name, school or free text from other lessons. In the United States the data of children under 13 fall under COPPA; the legal basis is settled with the school before the test, not after it. Details are in <a href="#/m/asd-infra-people/learn/8">the lesson on privacy</a>.</li>
+</ul>
+<p><strong>The trap in the main metric.</strong> It is computed only on students who try the next item alone, and the change can influence who does. Say in the control group 50% try and 60% of them succeed. The new version makes weaker students ask for help again, so 45% try and 64% succeed. The metric rises by 4 points. Over all threads, success without help has fallen from 30% to 28.8%. This is why the second outcome is on the same line.</p>
+<h4>3. Request path, and where each change acts</h4>
+<p>Today a turn takes, in our numbers: routing 0.1 s and moderation 0.3 s, then the checker, a mid-size model that writes 240 tokens in $0.6+240/80=3.6$ s, then the tutor with 1.0 s to its first token. Together 5.0 seconds.</p>
+<table>
+<thead><tr><th>Order</th><th>Change</th><th>Checker (mean)</th><th>First token (mean)</th><th>What it could damage</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>Same version twice (A/A test)</td><td>3.60 s</td><td>5.00 s</td><td>nothing; it tests assignment and logging</td></tr>
+<tr><td>1</td><td>Checker writes 80 tokens</td><td>1.60</td><td>3.00</td><td>mathematics, if the short form skips a step</td></tr>
+<tr><td>2</td><td>Small model as checker</td><td>1.07</td><td>2.47</td><td>mathematics</td></tr>
+<tr><td>3</td><td>Rule skips the checker on 40% of the turns</td><td>0.64</td><td>2.04</td><td>mathematics on the skipped turns</td></tr>
+<tr><td>4</td><td>Attempt history in the prompt, 300 tokens</td><td>0.64</td><td>2.09</td><td>privacy; labels a child as weak</td></tr>
+<tr><td>5</td><td>Unmastered prerequisites, with review</td><td>0.64</td><td>2.09</td><td>longer threads</td></tr>
+<tr><td>6</td><td>Earlier conversations of the last day, as text</td><td>0.64</td><td>measure</td><td>cost, privacy, old mistakes repeated</td></tr>
+</tbody>
+</table>
+<!--fig asd-cases-3-path-->
+<p>Speed comes first for a practical reason: these tests can be judged after offline checks of the mathematics and a short run, and they pay for the longer prompts that follow. Each new version starts from the last shipped one. A turn that skips the checker takes 1.4 seconds and one that uses it 2.47, so the mean of 2.04 describes nobody. The dashboard shows both groups.</p>
+<p><strong>What is built first.</strong> Version 0 of the experiment system is a feature flag with stable assignment by student, one table and one notebook with the fixed analysis. An experiment platform is worth buying when more than two tests overlap or more than one team runs them. The parts are explained in <a href="#/m/asd-deploy-monitor/learn/11">experiments in production</a>.</p>
+<h4>4. Evaluation</h4>
+<ul>
+<li><strong>Before any student sees it.</strong> 350 judged claims (from <a href="#/m/asd-cases/learn/1">the math tutor case</a>) and 100 conversations in which an answer was once given away. This can stop a bad version. It cannot show learning.</li>
+<li><strong>Size of a test.</strong> 14 days bring 1.4 million threads, 0.7 million of them with an independent next attempt. We give each arm 60,000 of these, 8.6% of the traffic per arm. The standard error of the difference is $\sqrt{2\cdot0.24\cdot1.2/60{,}000}=0.31$ points when students are assigned as a whole with three threads each, and the smallest difference with 80% power is 0.87 points, or 1.4% of the present 60% (two-sided test at 5%; with the one-sided ship rule below it is 0.77 points). Three counted threads per student in 14 days is on the high side, so this is a cautious figure.</li>
+<li><strong>Ship rule.</strong> One analysis on day 14. Ship if the one-sided 95% limit of the primary outcome is above zero, the second outcome is not negative, and every limit is passed. Changes for speed ship if primary outcome and limits are "not worse", with the margin written down before.</li>
+<li><strong>Errors of the judge.</strong> See below; they decide how much the mathematical limit is worth.</li>
+<li><strong>Long-term group.</strong> 5% of the students keep the October version for six months. That is about 50,000 students a month. The 75,000 counted threads of one month can show a total gain of 0.56 points against the other 95%. This is the only honest number for the programme.</li>
+</ul>
+<div class="ex"><p><strong>What the judge can see.</strong> A judge flags 5% of the correct threads and misses 41% of the errors. If 2% of the threads really contain an error, it flags $0.02\cdot0.59+0.98\cdot0.05=6.1\%$, and only 19% of the flags are real. Let a change raise the true rate from 2% to 3%. The flagged share rises from 6.08% to 6.62%, about half a point. Finding that with 80% power takes 32,000 threads per arm. With a perfect judge it would take 3,800. Correcting the rate for the known error rates, as the paper does, repairs the level and not the lost precision. "Math accuracy held steady" is therefore a weak statement unless the size comes with it.</p></div>
+<h4>5. Cost</h4>
+<p>15 million turns a month. The tutor costs USD 0.00525 per turn, as in the previous case, 78,750 in total. The checker today reads 1,500 and writes 240 tokens, USD 0.0054 per turn or 81,000 a month. Short output lowers this to 57,000, the small model to 2,850, the skip to 1,710. The history costs $300\cdot(2.5+4\cdot0.1)\cdot10^{-6}=0.0009$ per thread, 2,610 a month. Total before: 159,750, or USD 0.16 per student and month. After changes 1 to 4: 83,070, or 0.08.</p>
+<p>Three judges on every thread, 2,500 tokens in and 60 out each, with the small model in batches: USD 1,260 a month. People checking 400 of these verdicts at three minutes: 20 hours a month. People are the scarce part, so they go where the judges disagree with each other and into one random sample.</p>
+<h4>6. Risks</h4>
+<ul>
+<li><strong>The metric is gained and learning is not.</strong> Detection: long-term group; once a year an outside test with a partner school.</li>
+<li><strong>The average hides a loss.</strong> Report by grade, subject and earlier mastery, few groups fixed in advance.</li>
+<li><strong>History makes the tutor condescending</strong> to weak students. Detection: read 50 threads of the lowest group per test.</li>
+<li><strong>Tests disturb each other.</strong> Two tests on the checker never run on the same threads.</li>
+<li><strong>Personal data in the prompt log.</strong> Automatic search in a daily sample; deletion reaches the experiment tables too.</li>
+</ul>
+<h4>7. Monitoring</h4>
+<p>Daily, and only for harm: arms have the planned sizes (a chi-square test with alarm at $p\lt0.001$), error rate of the service, giveaways, time per step. A doubled giveaway rate stops the test. The primary outcome is not on the daily page. Monthly: the judges against new human labels, because a new tutor model changes the texts they read.</p>
+
+<h3>Two decisions that could go the other way</h3>
+<h4>First decision: assign students, or threads?</h4>
+<p>According to the paper most of Khan Academy's experiments assign single threads, so that a student may meet version A in one conversation and B in the next. We assign students. Both can be right, and the reason is a trade between bias and noise.</p>
+<div class="thm"><p><strong>Result 1 (student or thread).</strong> Student $i$ has $m\ge2$ threads. The outcome of thread $j$ is
+$$Y_{ij}=\mu+a_i+\delta\,T_{ij}+\kappa\,\bar T_{i,-j}+e_{ij},$$
+where $T_{ij}\in\{0,1\}$ is the version and $\bar T_{i,-j}$ the share of the student's other threads with the new version. The $a_i$ and $e_{ij}$ are independent of each other and of the assignment, with mean 0 and variances $\rho\sigma^2$ and $(1-\rho)\sigma^2$. Each arm has $N$ threads and each version has probability one half. We want the effect of a full launch, $\delta+\kappa$. The difference of the two means has</p>
+<ul>
+<li>with independent assignment of threads: mean $\delta$ and variance about $2\sigma^2/N$,</li>
+<li>with assignment of students: mean $\delta+\kappa$ and variance about $2\sigma^2\big(1+(m-1)\rho\big)/N$,</li>
+</ul>
+<p>for large $N$ and neglecting terms of order $\kappa^2/N$. The mean squared error is smaller with students exactly when</p>
+$$\kappa^2\;\gt\;\frac{2\sigma^2(m-1)\rho}{N}.$$</div>
+<p><em>Proof.</em> Threads: $T_{ij}$ is independent of $\bar T_{i,-j}$, so both arms have the same mean of $\kappa\bar T_{i,-j}$ and the difference has mean $\delta$. Write the difference as $\frac1N\sum(2T_{ij}-1)\,u_{ij}$ with $u_{ij}=a_i+e_{ij}$ plus centered terms in $\kappa$. The signs $2T_{ij}-1$ have mean 0 and are independent across threads, so products of two different threads have mean 0 even within one student. What remains is $2N$ terms of variance $\sigma^2$, divided by $N^2$. Students: if $T_{ij}=T_i$ for all $j$, then $\bar T_{i,-j}=T_i$, and the arms differ by $\delta+\kappa$. One student's sum has variance $m^2\rho\sigma^2+m(1-\rho)\sigma^2=m\sigma^2(1+(m-1)\rho)$. An arm has $N/m$ students, so its mean has variance $\sigma^2(1+(m-1)\rho)/N$. Add the two arms. The mean squared error is variance plus squared bias, and the bias is $-\kappa$ in the first case and 0 in the second. $\blacksquare$</p>
+<p>One point deserves attention: with threads assigned independently, the simple formula for the variance is right although a student's threads are correlated. Clustering becomes a problem when whole students are assigned and threads are analyzed as if they were independent.</p>
+<div class="ex"><p><strong>Where it flips.</strong> With $\sigma^2=0.24$, $m=3$ and $\rho=0.1$ the limit for the carry-over $\kappa$ is</p>
+<ul>
+<li>0.13 points with 60,000 threads per arm,</li>
+<li>0.4 points with 6,000,</li>
+<li>1.3 points with 600.</li>
+</ul>
+<p>For a faster checker, $\kappa$ is close to zero: a quick answer in one conversation hardly changes the next. Threads are the better unit. A review of prerequisites teaches something that is still there in the next thread, and a carry-over of a tenth of the effect is enough. Students are the better unit. The exam-prep provider with 600 threads per arm should assign threads unless it expects a carry-over above 1.3 points. The paper assigns by student when the interface changes, for consistency of the experience.</p></div>
+<h4>Second decision: twenty larger tests, or forty of half the size?</h4>
+<p>Traffic is fixed, so more tests mean noisier ones. The usual reflex is to protect the power of each test. For a programme it is the wrong unit.</p>
+<div class="thm"><p><strong>Result 2 (yield of a programme).</strong> The true effect of an idea is $\theta\sim N(0,\tau^2)$. A test shows $X\mid\theta\sim N(\theta,s^2)$, and the idea ships if $X\gt z\,s$. Let $v=\sqrt{\tau^2+s^2}$ and let $\varphi$ be the standard normal density. Per test, the expected true gain and the expected <em>reported</em> gain of what ships are</p>
+$$\mathbb E\big[\theta\,1_{\{X\gt zs\}}\big]=\frac{\tau^2}{v}\,\varphi\!\Big(\frac{zs}{v}\Big),\qquad \mathbb E\big[X\,1_{\{X\gt zs\}}\big]=v\,\varphi\!\Big(\frac{zs}{v}\Big).$$
+<p>The sum of the reported gains exceeds the sum of the true ones by the factor $1+s^2/\tau^2$, whatever the threshold.</p></div>
+<p><em>Proof.</em> $X\sim N(0,v^2)$. For $c=zs$, $\mathbb E[X1_{\{X\gt c\}}]=\int_c^\infty\frac{x}{v}\varphi(x/v)\,dx=v\,\varphi(c/v)$, because the derivative of $-v\,\varphi(x/v)$ is $\frac xv\varphi(x/v)$. The pair is jointly normal, so $\mathbb E[\theta\mid X]=\frac{\tau^2}{v^2}X$. The event depends on $X$ only; insert the conditional mean to get the first formula. The ratio is $v^2/\tau^2$. $\blacksquare$</p>
+<div class="ex"><p><strong>Numbers.</strong> The interval $\pm2.46\%$ of the prerequisite test means $s=1.25\%$ (in per cent of the base rate). Let ideas have $\tau=1.5\%$, our assumption, and ship at $z=1.645$, which is "chance to win above 0.95" with a flat prior.</p>
+<table>
+<thead><tr><th>Tests in the half-year</th><th>$s$</th><th>Shipped</th><th>True total gain</th><th>Reported total</th></tr></thead>
+<tbody>
+<tr><td>20</td><td>1.25%</td><td>2.9</td><td>5.3%</td><td>8.9%</td></tr>
+<tr><td>40, half the size</td><td>1.77%</td><td>4.2</td><td>7.1%</td><td>16.8%</td></tr>
+</tbody>
+</table>
+<p>Forty tests win by 1.8 points, and their reported total is the bigger lie. <strong>Flips:</strong></p>
+<ul>
+<li>An additional idea costs more than 0.09 points of gain, for instance because three engineers wait for it.</li>
+<li>The twenty additional ideas are weaker, with $\tau$ below 1.1% instead of 1.5%.</li>
+<li>The limits lose their power. Half the traffic makes every margin wider by $\sqrt2$. For a test that could raise the mathematical error rate this alone decides for the larger test.</li>
+</ul>
+<p>So: small tests for harmless changes of prompts, large ones for everything that touches correctness. This is the argument of breadth against skill, known from portfolios, with the same warning about costs.</p></div>
+<p>The factor also says how to read a sum. With $s=1.25$ and $\tau=1.5$ it is 1.69, so a reported total of 6.1% would correspond to about 3.6%. If ideas are typically smaller, the discount is larger. The general phenomenon is treated in <a href="#/m/hds-eb/learn/1">Tweedie's formula and selection bias</a>, and accounting for many tests in <a href="#/m/hds-mult/learn/1">FWER and FDR</a>.</p>
+
+<h3>What the write-up teaches that this design would have missed</h3>
+<ul>
+<li><strong>Length of an internal message is the largest lever.</strong> The post reports 0.3 seconds for a faster model and three seconds for a shorter output of the checker. The obvious order is the reverse, model first. The order in our table already uses this knowledge.</li>
+<li><strong>The format of the context matters.</strong> The conversation log as JSON from the current session did nothing measurable. As plain text, with all threads of the last day, engagement rose by 5.09%. Both were changed at once, so the credit cannot be divided. We would have tested the first version, found nothing and dropped the idea.</li>
+<li><strong>A plain rule was as good as a classifier.</strong> The paper compares a small model as gatekeeper with the course's subject. The time saved was about the same, 6% to 7%, and the team shipped the rule because it was simpler.</li>
+<li><strong>One outcome is not enough.</strong> A test in the paper that restricts the checker to the student's own steps cut giveaways by 85.5% and lowered cognitive engagement by 18.09% (margin 7.45). The authors think that students who no longer get the answer ask for it more often. The post seems to describe the same change, with 50% fewer giveaways, and does not mention the drop in engagement.</li>
+</ul>
+<p><strong>What the numbers do not carry.</strong></p>
+<ul>
+<li><strong>Threads are not the sample size.</strong> 1.36 million threads are given for the prerequisite test. If all of them counted in two equal arms at a base rate of 60%, the 95% margin would be about 0.27% and not 2.46%. The published margin corresponds to about 8,500 independent threads per arm, and to between 3,000 and 19,000 for base rates from 80% to 40%, if the percentages are relative and the test is a plain comparison of two shares. (If they are points, it is 3,000 at a base rate of 60%.) The attempt history test gives the same picture: its margin corresponds to about 3,600 per arm out of 608,000 threads, again a little over 1%. This is a reading of ours and not a number from Khan Academy. The metric uses only threads with an independent next attempt, the arms may have been unequal or a part of the traffic, and the platform may widen its intervals for repeated looks. Neither text says which of these applies. By Result 1 the correlation of a student's threads is not the reason, since threads were assigned.</li>
+<li><strong>One interval contains zero.</strong> For the attempt history the paper gives $3.37\%\pm3.79$. With a flat prior that is a chance to win of 95.9%, close to the ship limit. The post gives 97.5% for what appears to be the same test. For the prerequisites, 98.5% in the post agrees with the paper's margin.</li>
+<li><strong>"A total of 6.1%" is an addition.</strong> $2.7+3.4=6.1$. The two gains come from separate tests, both selected because they won, and no measurement of both together is reported. The introduction calls it six percentage points, which is something else than six per cent of a base rate. The paper's discussion adds a larger sum: over 40 experiments in five months, with cumulative gains of 10% in next-item correctness and 14% in cognitive engagement. It does not say whether these were measured against a group that kept the old version or added up from the winning tests.</li>
+<li><strong>The step to learning is open.</strong> In the independent experiment, in 18 middle schools over two years, assignment to Khan Academy with the tutor raised mathematics scores by 0.06 to 0.08 standard deviations over a school year. The authors find this similar to what earlier estimates predict for practice on the platform without AI. The median student wrote to the tutor in 17% of the sessions in which he or she made a mistake. A programme that improves threads does nothing for the threads that never start. Our design has the same gap, and "share of mistakes after which help is used" belongs among its outcomes.</li>
+</ul>
+
+<h3>Grading notes</h3>
+<table>
+<thead><tr><th>Row</th><th>Full marks for this case</th></tr></thead>
+<tbody>
+<tr><td>Requirements (3)</td><td>An outcome without the tutor's help, distinct from engagement. Limits with margins as numbers. The distance to real learning is stated.</td></tr>
+<tr><td>Data (3)</td><td>Assignment, version and next attempt logged. Selection into the metric noticed. Which part of the history leaves the house, and on what basis.</td></tr>
+<tr><td>Architecture (4)</td><td>Each change placed on the path with its effect on time. A sensible order. A simple first version of the experiment system.</td></tr>
+<tr><td>Evaluation (4)</td><td>Unit of assignment with a reason. Sample size. A ship rule fixed in advance. Expected false wins or an equivalent account of the whole programme.</td></tr>
+<tr><td>Cost (2)</td><td>Tokens of the added context and savings of the checker, per thread and per student.</td></tr>
+<tr><td>Risks (2)</td><td>A gain in the metric without learning, a hidden loss in a group, privacy of the history.</td></tr>
+<tr><td>Monitoring (2)</td><td>Harm daily, success only at the end. Check of arm sizes. Judges compared with people again and again.</td></tr>
+</tbody>
+</table>
+<p><strong>Three weak answers that look good.</strong></p>
+<ol>
+<li><em>"We use a bandit, so students get the best version sooner."</em> The outcome arrives quickly enough, but there are four limits and a delayed goal. A bandit follows one number. It also makes the later analysis of limits harder. It is a good tool for the wording of a button.</li>
+<li><em>"With millions of threads, power is no concern."</em> The published margins say the opposite. Ask how many threads enter the metric.</li>
+<li><em>"Guardrails show no significant change."</em> This sounds careful and rewards small tests. Full marks need a margin and the chance of noticing it, including the errors of the judge.</li>
+</ol>

@@ -1,0 +1,174 @@
+<p>This lesson starts from the section "Data Processing" (Inspect, Deduplicate, Clean and Filter, Format) of chapter 8 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025). The chapter names the tools; here we prove how the main one works, choose its parameters, and find where it fails on short texts. Assumed are word overlap and masked numbers from <a href="#/m/agt-finetune/learn/2">the lesson on the training set</a>, the effect of copies on a measured accuracy from <a href="#/m/asd-data/learn/6">the lesson on leakage</a>, and chat templates and loss masks from <a href="#/m/agt-finetune/learn/1">the lesson on supervised finetuning</a>. The proofs, calculations and runs are ours. Papers and library documentation were read on 30 December 2026. All data about the provider are invented.</p>
+
+<h3>The order of the steps</h3>
+<p>The provider has 20,000 raw records for the answer writer: old tutor answers, questions rewritten from logs, answers of a teacher model. Between them and a training file stand five steps. Huyen's advice is to run first what saves the most work, on a small sample before the full run, and never to overwrite the raw data. The first part can be made exact.</p>
+<div class="thm"><p><strong>Result 1 (cheapest order of filters).</strong> Step $i$ costs $c_i\gt0$ per record that reaches it and passes a share $p_i\lt1$ of them, whatever the other steps have done. Then the total cost is smallest if the steps run in increasing order of</p>
+$$\frac{c_i}{1-p_i},$$
+<p>the cost per removed record. The records that are left at the end are the same for every order.</p></div>
+<p><em>Proof.</em> Let step $i$ run directly before step $j$, with $R$ records arriving. The two cost $R(c_i+p_ic_j)$. In the other order they cost $R(c_j+p_jc_i)$. The first is smaller exactly when $c_i(1-p_j)\lt c_j(1-p_i)$, that is, when $c_i/(1-p_i)\lt c_j/(1-p_j)$. Both orders pass $R\,p_ip_j$ records on, so the cost of all other steps is unchanged. An order that is not sorted has two neighbors in the wrong order, and swapping them lowers the cost. So the best order is a sorted one, and all sorted orders cost the same, since they differ only in the order of equal ratios. $\blacksquare$</p>
+<div class="ex"><p><strong>Five steps for 20,000 records.</strong></p>
+<table>
+<thead><tr><th>Step</th><th>USD per record</th><th>Passes</th><th>Cost per removed record</th><th>Records after it</th></tr></thead>
+<tbody>
+<tr><td>Exact copies, by hash</td><td>0.00001</td><td>90%</td><td>0.0001</td><td>18,000</td></tr>
+<tr><td>Rules: length, format, language</td><td>0.0001</td><td>95%</td><td>0.002</td><td>17,100</td></tr>
+<tr><td>Near copies</td><td>0.001</td><td>85%</td><td>0.007</td><td>14,535</td></tr>
+<tr><td>Judge model</td><td>0.01</td><td>75%</td><td>0.04</td><td>10,901</td></tr>
+<tr><td>Tutor reads</td><td>2</td><td>80%</td><td>10</td><td>8,721</td></tr>
+</tbody>
+</table>
+<p>In this order the whole costs USD 21,970. With the tutor before the judge it is 29,200, and in the reverse order 40,200. Per usable record: 2.52, 3.35 and 4.61.</p></div>
+<p>The formula moves money, and it assumes that the steps are independent filters. Some are not, and then correctness decides before cost:</p>
+<ul>
+<li><strong>Personal data go first,</strong> before the records are copied into five intermediate files.</li>
+<li><strong>Normalize, then compare.</strong> Two records that differ in a line break or a non-breaking space have different hashes. Compare a normalized copy (lower case, single spaces, one Unicode form), and keep the original text for training.</li>
+<li><strong>Remove boilerplate, then look for near copies.</strong> The reason is a number further below.</li>
+<li><strong>Judge the copies before you choose one.</strong> If a cluster holds a clean and a damaged version, and the damaged one is kept by chance, the next step deletes the content altogether. If judging all copies is too expensive, choose by a cheap sign of quality and not at random.</li>
+<li><strong>Group, then split into training and test, then do everything that is fitted to data.</strong></li>
+</ul>
+<h4>Look first</h4>
+<p>Before any of this, read. Tabulate length, source, chapter, author and date, and look at both ends of each distribution. Then take 30 records at random and do the work yourself. A quarter of an hour of this finds faults that no filter was written for: answers that end in the middle of a sentence because an old system had a limit; a tutor who writes "see above"; 400 records whose question field holds the title of the page.</p>
+
+<h3>Why copies are harmful</h3>
+<p>To the loss, a record that occurs ten times is one with weight ten. For language models the effects have been measured at large scale:</p>
+<ul>
+<li><a href="https://arxiv.org/abs/2107.06499">Lee et al. (2022)</a> found one sentence of 61 words more than 60,000 times in C4, a standard web corpus. Models trained on the data without near copies emitted memorized text about ten times less often.</li>
+<li><a href="https://arxiv.org/abs/2202.06539">Kandpal et al. (2022)</a>: a sequence that occurs ten times in the training data is generated about 1,000 times as often as one that occurs once. For personal data this means that duplication and leakage are one problem.</li>
+<li><a href="https://arxiv.org/abs/2205.10487">Hernandez et al. (2022)</a> repeated 0.1% of the data 100 times. The performance of an 800-million-parameter model fell to that of one half its size.</li>
+<li>Copies cross the split. In the study of Lee et al., 4.6% of the validation examples of C4 and 14.4% of those of RealNews had a near copy in the training set.</li>
+</ul>
+<p>These are pretraining results. For a set of 2,000 examples the weights and the split are the concern. And a count can carry information: that 300 students asked the same thing says what matters to them. So remove the copies and store how many there were. The count belongs in the weights of the evaluation and in the allocation, not in the loss by accident.</p>
+
+<h3>How similar are two texts?</h3>
+<p>Cut a text into all runs of $s$ consecutive words, called shingles, and take the set of them. The Jaccard similarity of two texts is $J(A,B)=|A\cap B|/|A\cup B|$ for their shingle sets. It is 1 for equal sets and 0 for disjoint ones. The usual advice is to call two texts copies if $J\ge0.8$. Before using a threshold, find out what it means for your lengths.</p>
+<div class="thm"><p><strong>Result 2 (what a few changed words do).</strong> A text has $w$ words and $N=w-s+1$ different shingles. Replace $c$ words by new ones, at least $s$ apart and at least $s-1$ words from either end, so that the new shingles are all different and none occurs in the old text. Then</p>
+$$J=\frac{N-sc}{N+sc}.$$</div>
+<p><em>Proof.</em> A word in the interior is contained in exactly $s$ shingles, and by the distance condition no shingle contains two changed words. So $sc$ shingles disappear and $sc$ new ones appear. The intersection has $N-sc$ elements, the union $N+sc$. $\blacksquare$</p>
+<div class="ex"><p><strong>One changed number.</strong></p>
+<table>
+<thead><tr><th>Words in the text</th><th>1 change, $s=5$</th><th>3 changes, $s=5$</th><th>1 change, $s=3$</th><th>3 changes, $s=3$</th></tr></thead>
+<tbody>
+<tr><td>40 (an exam item)</td><td>0.76</td><td>0.41</td><td>0.85</td><td>0.62</td></tr>
+<tr><td>100</td><td>0.90</td><td>0.73</td><td>0.94</td><td>0.83</td></tr>
+<tr><td>400 (a passage)</td><td>0.98</td><td>0.93</td><td>0.99</td><td>0.96</td></tr>
+</tbody>
+</table>
+<p>A web pipeline with five-word shingles and a threshold of 0.8 lets an exam item pass as new if <em>one</em> word was changed. In a passage of 400 words the same settings tolerate eight changes, $(396-40)/(396+40)=0.82$, and miss the pair at nine.</p></div>
+<p><strong>The picture.</strong> Similarity against length for one, two and three changed words. Short texts fall below the line at once.</p>
+<!--fig asd-finetune-data-7-length-->
+<p>For items therefore mask the numbers, use shorter shingles, and set the threshold by looking at pairs. Take 100 pairs with a similarity between 0.4 and 0.9, let a person say "same item" or "different", and put the threshold where the errors are cheapest. For training data a missed copy costs little. Between training and test it costs the measurement.</p>
+<p>Boilerplate does the opposite. Two texts of 200 words that share a 150-word disclaimer and nothing else have 146 shingles in common out of $2\cdot196-146=246$, so $J=0.59$. Remove such blocks first. They are easy to find: a paragraph with the same hash in more than, say, 20 documents.</p>
+
+<h3>MinHash: comparing without comparing</h3>
+<p>The training set of this project has under 2,000 records, which is about two million pairs. A laptop compares them directly, and you should do just that. A hashing method is needed elsewhere: 300,000 logged answers give 45 billion pairs, a million news items 500 billion. Two ideas make this feasible. A short signature replaces the set, and a table replaces the pairs.</p>
+<div class="thm"><p><strong>Result 3 (MinHash).</strong> Let $h$ order all possible shingles in a uniformly random way, and let $h_{\min}(A)$ be the first element of the nonempty set $A$ in this order. Then for two nonempty sets</p>
+$$P\big(h_{\min}(A)=h_{\min}(B)\big)=J(A,B).$$
+<p>With $K$ independent orders, the share $\hat J$ of agreements has mean $J$ and standard deviation $\sqrt{J(1-J)/K}$.</p></div>
+<p><em>Proof.</em> Let $x$ be the first element of $A\cup B$. Every element of the union is equally likely to be $x$. If $x\in A\cap B$, it is the first element of both sets, and the two minima agree. If $x$ lies in only one set, say $A$, then $h_{\min}(A)=x$, while $h_{\min}(B)\ne x$ because $x\notin B$. So the minima agree exactly when $x\in A\cap B$, which has probability $|A\cap B|/|A\cup B|$. The number of agreements among $K$ independent orders is binomial with parameters $K$ and $J$; divide by $K$. $\blacksquare$</p>
+<p>In practice an order is made by a hash function, which gives each shingle a number, and the minimum of these numbers is stored. Real hash functions are only approximately uniform orders. The signature has $K$ numbers for any length of text. With $K=128$ and $J=0.8$ the standard error is $0.035$.</p>
+<p>The result has a useful by-product. Call $1-J$ the Jaccard distance.</p>
+<div class="thm"><p><strong>Result 4 (chains of copies).</strong> $1-J(A,C)\le\big(1-J(A,B)\big)+\big(1-J(B,C)\big)$. So if a chain has $m$ links and the two texts of each link have a similarity of at least $t$, its two ends have a similarity of at least $1-m(1-t)$.</p></div>
+<p><em>Proof.</em> If $h_{\min}(A)\ne h_{\min}(C)$, then $h_{\min}(A)\ne h_{\min}(B)$ or $h_{\min}(B)\ne h_{\min}(C)$. Take probabilities, use Result 3 and the union bound. Repeat along the chain. $\blacksquare$</p>
+<p>Clusters are usually formed by linking every pair above the threshold and taking everything that is connected. <a href="https://arxiv.org/abs/2406.17557">FineWeb</a>, a large open web corpus, links every pair that shares a bucket (defined in the next section) without a further check, takes what is connected, and keeps one random document per cluster. At $t=0.8$ the ends of a chain of two links are at least $0.6$ similar. After five links nothing is guaranteed. In a bank of exam items, where each one was once made from another, a whole chapter can become one cluster, of which one item would survive. So look at the largest clusters, and inside a big one compare each member with the one you keep.</p>
+
+<h3>From signatures to candidates: the S-curve</h3>
+<p>Signatures make one comparison cheap and leave the number of pairs as it was. The second idea is locality-sensitive hashing. Divide the $K=br$ numbers into $b$ bands of $r$ rows. For each band, put every text into a bucket named by its $r$ numbers. Two texts are candidates if they share a bucket in at least one band. Only candidates are compared.</p>
+<div class="thm"><p><strong>Result 5 (S-curve).</strong> For two texts of similarity $J$ and $br$ independent orders,</p>
+$$P(\text{candidate})=1-(1-J^r)^b .$$
+<p>At $J^*=(1/b)^{1/r}$ this probability is $1-(1-\tfrac1b)^b$. For $b\ge2$ it lies between $1-e^{-1}=0.632$ and $0.75$.</p></div>
+<p><em>Proof.</em> By Result 3 one row agrees with probability $J$, so a band agrees in all its rows with probability $J^r$, and none of the $b$ bands does with probability $(1-J^r)^b$. Buckets of different content that receive the same name are neglected. Insert $J^*$, for which $J^r=1/b$. The numbers $(1-\tfrac1b)^b$ increase in $b$, from $\tfrac14$ at $b=2$ toward $e^{-1}$. $\blacksquare$</p>
+<div class="ex"><p><strong>Bands and rows for 128 numbers.</strong> The probability that a pair becomes a candidate:</p>
+<table>
+<thead><tr><th>$b\times r$</th><th>$J^*$</th><th>$J=0.1$</th><th>$0.3$</th><th>$0.5$</th><th>$0.7$</th><th>$0.8$</th><th>$0.9$</th></tr></thead>
+<tbody>
+<tr><td>$32\times4$</td><td>0.42</td><td>0.0032</td><td>0.23</td><td>0.87</td><td>1.00</td><td>1.00</td><td>1.00</td></tr>
+<tr><td>$25\times5$</td><td>0.53</td><td>0.0002</td><td>0.06</td><td>0.55</td><td>0.99</td><td>1.00</td><td>1.00</td></tr>
+<tr><td>$16\times8$</td><td>0.71</td><td>0.0000</td><td>0.001</td><td>0.06</td><td>0.61</td><td>0.95</td><td>1.00</td></tr>
+<tr><td>$8\times16$</td><td>0.88</td><td>0.0000</td><td>0.0000</td><td>0.0001</td><td>0.03</td><td>0.20</td><td>0.81</td></tr>
+</tbody>
+</table>
+<p>More rows make the test stricter, more bands more generous. To find pairs from 0.8 upward, $8\times16$ is useless although its $J^*$ is the closest to 0.8. It misses four out of five of them. $16\times8$ misses 5%, $25\times5$ practically none.</p></div>
+<p><strong>The picture.</strong> Three curves for the same 128 numbers. The dots are our own run for $16\times8$: 1,000 pairs of random sets of 100 elements at each of eight similarities, seed 7.</p>
+<!--fig asd-finetune-data-7-scurve-->
+<p>A candidate that turns out to be different costs one comparison. A copy that never becomes a candidate is lost for good. So place the curve to the left of your threshold and check every candidate with the full signature or the texts. What does generosity cost? Take 40,000 passages, 800 million pairs, and suppose 1% of the pairs have $J=0.1$ because of common phrases. The setting $32\times4$ makes 25,600 of these 8 million pairs candidates, $25\times5$ makes 2,000 and $16\times8$ about one. All three are affordable. If boilerplate lifts the similarity of these pairs to 0.5, even $16\times8$ returns about 486,000. This is the reason for removing it first.</p>
+<p>Published settings can now be read. FineWeb uses five-word shingles and $14\times8$, which finds a pair at 0.75 with probability 0.77 and one at 0.9 almost surely. Lee et al. use 450 bands of 20 rows, 9,000 numbers per text, where a pair at 0.8 is caught with probability 0.995 and one at 0.7 with 0.30: a steep curve, paid for with a signature 70 times as long as our 128 numbers. The Python library <a href="https://ekzhu.com/datasketch/lsh.html">datasketch</a> takes a threshold and a number of permutations, and chooses $b$ and $r$ itself by balancing the area of wrong hits below the threshold against that of misses above it. Its own documentation reports $(14,9)$ for a threshold of 0.7 with 128 numbers. By Result 5 this finds a pair at exactly 0.7 with probability 0.44. If you mean "miss nothing above 0.7", pass a lower threshold, or raise the weight of misses, or set $(b,r)$ yourself.</p>
+
+<h3>Between training and test: more than copies</h3>
+<p>Near copies across the split inflate the score by the formula of <a href="#/m/asd-data/learn/6">the lesson on leakage</a>. If 6% of the test cases have a copy in training and the true accuracy is 70%, the report says 71.8%. After removing 95% of these copies it says 70.1%. Here deduplication has done its work.</p>
+<p>But for the answer writer the larger leak has low word overlap.</p>
+<ul>
+<li><strong>The same passage behind two questions.</strong> "When is a lease a finance lease?" and "Which test decides how the lessee books this contract?" share no shingle and the same answer.</li>
+<li><strong>The same item in other words.</strong> <a href="https://arxiv.org/abs/2311.04850">Yang et al. (2023)</a> trained a 13-billion-parameter model on paraphrased test questions of the MMLU benchmark. It scored 85.9, and the overlap of word sequences showed no contamination. They also found benchmark items in training sets written by language models.</li>
+<li><strong>The same exercise with other numbers.</strong> It is a different text and the same skill. Whether it is a leak depends on the claim you want to make.</li>
+</ul>
+<p>No threshold separates these. What does is a key that is known at creation: every example stores its source passage and its item family. Then split by chapter, or at least by passage, and use text similarity as an alarm. The check runs once per release of the data. For each test case find the nearest five training examples by masked word overlap and by embedding, and let a person read the 50 closest pairs overall. For 400 test cases and 1,830 examples that is 732,000 comparisons, a matter of seconds.</p>
+<p>If a copy is found, remove it from <em>training</em>. Lee et al. do the same. Removing it from the test set would delete precisely the cases that are typical, and the test set would shrink with each new purchase of data.</p>
+<h4>Copies in time</h4>
+<p>For the equity assistant a news archive holds the first report, syndicated versions and a correction. Two rules follow from the date T. An item may only be a copy of something <em>earlier</em>, so process the archive in the order of publication. And keep the first version with its time stamp. A pipeline that clusters the whole archive at once and keeps the longest version will often keep the corrected one. A backtest then reads on Monday what was known on Thursday. In annual reports the repetition itself is informative: a risk section that is 0.97 similar to last year's says little, and one at 0.6 deserves reading. Removing copies there would remove the signal, so store the similarity to the previous year as a field.</p>
+
+<h3>Cleaning: what a detector leaves behind</h3>
+<p>Personal data were the first step. The tools find patterns (e-mail addresses, numbers) and names, and each has a recall below one. <a href="https://github.com/data-privacy-stack/presidio">Presidio</a>, an open-source toolkit for this, warns in its own description that there is no guarantee to find everything. If a detector finds each identifier with probability $\rho$ and a record contains $k$ of them, then the record is clean with probability at least $1-k(1-\rho)$ by the union bound, and $\rho^k$ if the misses are independent. With $\rho=0.97$ and $k=4$ that is $0.88$ and $0.885$: about one record in nine still contains something.</p>
+<p>What can you claim after an audit? If $n$ records drawn at random are read and none contains anything, then a true rate of $\theta$ or more would have produced this with a probability of at most $(1-\theta)^n$. Set it to 5% and solve: $n=\ln0.05/\ln(1-\theta)\approx3/\theta$. A clean sample of 300 supports "below 1%", and "below 0.1%" takes 2,995. The number is large because the claim is. It is easier to have less to find: drop identifier fields before any text processing, and train on questions that tutors have rewritten, as <a href="#/m/asd-finetune-data/learn/4">the data plan</a> says.</p>
+<p>Every other filter has the same two questions: what does it leave in, and <em>whom</em> does it remove? A rule "drop questions with more than three spelling errors" removes the students who write in a second language. Compare the shares of kinds, chapters and language groups before and after each step. If a share falls by more than a fifth, read what was dropped.</p>
+
+<h3>Formatting: errors that raise no exception</h3>
+<p>The last step turns records into tokens. Masks, shifted labels and truncation are treated in <a href="#/m/agt-finetune/learn/1">the lesson on supervised finetuning</a>. Four further errors come from the template, the small program that writes messages as one string. We show two of them with the public tokenizer and template of <a href="https://huggingface.co/Qwen/Qwen3-4B">Qwen3-4B</a>. It is our own run of these two files; no model was loaded.</p>
+<ul>
+<li><strong>The space at the end.</strong> The training text <code>Answer: yes</code> becomes the tokens <code>Answer</code>, <code>:</code>, <code>&nbsp;yes</code>. The space belongs to the word. If the prompt in use ends with <code>Answer:&nbsp;</code>, it becomes <code>Answer</code>, <code>:</code>, and a token for a single space, after which the model would need <code>yes</code> without a space, a different token. In training it never saw this situation. End prompts without a space.</li>
+<li><strong>An earlier turn changes when a later one is added.</strong> We rendered a conversation whose first answer has a reasoning block. While it is the last answer, the block is there. After a follow-up question has been added, the template removes it from the first answer. So if a conversation with two answers is rendered once and the loss is put on both, the first is trained without its reasoning, and in use the model is asked to produce it. The remedy: one training row per answer, each rendered up to that answer, with the loss on the last one only.</li>
+<li><strong>Two start tokens.</strong> Some tokenizers add a start token by themselves, and the template contains one as well. The <a href="https://huggingface.co/docs/transformers/main/en/chat_templating">Transformers documentation</a> warns of this: text that was rendered first and tokenized later needs <code>add_special_tokens=False</code>.</li>
+<li><strong>A system message you did not write.</strong> Some templates insert a default one if yours is missing; the example template in the <a href="https://huggingface.co/docs/trl/main/en/chat_templates">TRL documentation</a> does. Training without a system message and serving with one then compares two different inputs.</li>
+</ul>
+<p>One test covers all four, and any others: let the <em>serving</em> code build the prompt, let the <em>training</em> code build the row, and compare tokens.</p>
+<pre>for ex in random_sample(rows, 200):
+    p = serve.prompt_tokens(ex.messages[:-1])      # what production sends
+    t = train.row(ex)                              # ids and labels
+    n = len(p)
+    assert t.ids[:n] == p                          # same prompt, token by token
+    assert all(l == -100 for l in t.labels[:n])    # prompt not graded
+    assert t.labels[n:] == t.ids[n:]               # whole answer graded
+    assert END_OF_TURN in t.ids[n:]                # it ends
+    assert t.ids.count(BOS) &lt;= 1                   # for models that have one
+print(tokenizer.decode(t.ids))                     # and read a few</pre>
+<p>Run it again when the library, the model or the serving engine changes its version. Store the template file with the model, because the template is a part of the model that lives outside its weights.</p>
+
+<h3>Design exercise: from 20,000 records to a training file</h3>
+<p><strong>Task.</strong> The 20,000 records come from three sources: 9,000 old tutor answers with page headers, 4,000 questions rewritten from logs, 7,000 answers of the teacher model. The target is the plan of the earlier lesson: 1,830 examples by kind. A test set of 400 cases exists. Decide the order of the steps, the parameters, what is measured at each step, and which numbers must be on the release sheet. Try it before you read on.</p>
+<div class="ex"><p><strong>A worked answer.</strong></p>
+<table>
+<thead><tr><th>Step</th><th>Decision</th><th>Measured</th></tr></thead>
+<tbody>
+<tr><td>0. Freeze</td><td>Raw files read-only, with hash and date. Every record gets an id, source, passage, item family, guide version</td><td>Records without a passage: must be 0</td></tr>
+<tr><td>1. Personal data</td><td>Drop identifier fields; two detectors on the 4,000 rewritten questions and on the tutor answers</td><td>300 records read; none may contain anything ("below 1%")</td></tr>
+<tr><td>2. Normalize, strip</td><td>Paragraphs that occur in more than 20 records are removed, after a person has read the list</td><td>Share of text removed by source</td></tr>
+<tr><td>3. Exact copies</td><td>Hash of the normalized question and answer; keep one, store the count</td><td>Copies by source</td></tr>
+<tr><td>4. Rules</td><td>At most 150 words, citations 1 to 8, parses</td><td>Loss by kind and source</td></tr>
+<tr><td>5. Test overlap</td><td>All pairs with the test set: same chapter, or masked three-word overlap above 0.5: out of training</td><td>The 50 closest remaining pairs, read by a tutor</td></tr>
+<tr><td>6. Near copies</td><td>About 15,000 records left, 112 million pairs. MinHash with 128 numbers, $25\times5$, three-word shingles, numbers masked; candidates checked exactly at 0.7. Per item family at most three variants</td><td>100 pairs between 0.5 and 0.9 judged by a person; the ten largest clusters read</td></tr>
+<tr><td>7. Judge</td><td>All that remain. In each cluster the best-rated version is kept</td><td>Precision and blind spots by <a href="#/m/asd-finetune-data/learn/5">the methods of the last lesson</a></td></tr>
+<tr><td>8. Select, then read</td><td>Draw by the planned shares of kinds, and let tutors read only those: $1{,}830/0.8\approx2{,}290$ readings, USD 4,580</td><td>Rejects by kind, with the reason</td></tr>
+<tr><td>9. Render</td><td>One row per answer; the token test above on 200 rows</td><td>Five assertions; longest row against the limit</td></tr>
+</tbody>
+</table>
+<p>Step 7 comes after the clusters are formed and before one member is chosen, against the pure cost order, for the reason given at the start. Step 8 is where the money is saved: reading all of the more than 10,000 records left at that point would cost over USD 20,000, and only 1,830 are needed.</p>
+<p><strong>Objections to expect.</strong> "Why not an embedding model for step 6?" It would also merge items that differ only in what is asked, and in training these are welcome. It is used in step 5, where a person looks at the result. "Three-word shingles at 0.7 with masked numbers will merge items from the same template." Yes, that is why three variants per family may stay. "Ten steps for 1,830 examples?" Most of them are a program that runs again, unchanged, for the next purchase.</p></div>
+
+<h3>For the design document</h3>
+<ul>
+<li><strong>Pipeline.</strong> "Ten steps, raw data frozen, every step writes its rejects with a reason. The order follows cost per removed record, with four exceptions, listed."</li>
+<li><strong>Copies.</strong> "Signature 128, bands 25, rows 5, three-word shingles, masked numbers, checked at 0.7. Threshold set on 100 judged pairs. Counts of copies stored."</li>
+<li><strong>Split.</strong> "By chapter. Copies leave training and never the test set. The 50 closest pairs are read at each release."</li>
+<li><strong>Release sheet.</strong> "Records in and out per step, shares of kinds before and after, audit size and claim, template version, result of the token test."</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Run independent filters in increasing order of $c/(1-p)$. Correctness comes before cost: personal data first, normalize before comparing, group before splitting.</li>
+<li>With $c$ changed words the overlap is $(N-sc)/(N+sc)$. One changed word takes a 40-word item below 0.8, so settings for web pages do not suit exam items.</li>
+<li>Two minimum hashes agree with probability $J$. The proof is one sentence about the first element of the union, and it also shows that similarity decays along chains.</li>
+<li>Bands and rows give $1-(1-J^r)^b$. Put the curve to the left of the threshold and check the candidates.</li>
+<li>Between training and test the passage and the item family are the key. Text similarity is the alarm.</li>
+<li>For dated texts keep the earliest version, and let a text be a copy only of earlier ones.</li>
+<li>No finding in $n$ records supports a rate below about $3/n$, no less.</li>
+<li>Compare the tokens of the serving prompt with those of the training row. Most template errors are invisible in the text and obvious in the tokens.</li>
+</ul>

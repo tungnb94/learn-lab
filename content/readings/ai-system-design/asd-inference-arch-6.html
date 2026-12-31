@@ -1,0 +1,146 @@
+<p>This lesson starts from the section "AI Engineering Architecture" of chapter 10 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025), which builds a system in five steps: context, guardrails, router and gateway, caches, agent patterns. Papers, documentation and prices were read on 30 December 2026 and are linked where they are used. Proofs, calculations and the synthetic example are ours. All data about the course provider are invented.</p>
+
+<h3>Start with one call</h3>
+<p>The provider's first assistant is a function: take the question, call a hosted model, show the answer. Everything else in an architecture diagram was added later, or should have been. Each addition removes one kind of failure or cost, and brings its own. So for each component we ask the same four questions: what does it add, what does it cost, what can it break, and what does the system do when it is down?</p>
+<p>The last question is the one most often left out. If five components sit in a row and each is available 99.9% of the time, independently, the chain is available $0.999^5=99.5\%$. That is 216 minutes of failure in a month of 30 days and not 43. A component that is allowed to fail without stopping the answer does not enter this product. For each one you have to choose. A cache or a router should <strong>fail open</strong>: if it is down, go on without it. A check that protects a student's data should <strong>fail closed</strong>.</p>
+<table>
+<thead><tr><th>Step</th><th>Adds</th><th>Costs</th><th>Can break</th></tr></thead>
+<tbody>
+<tr><td>1. Context</td><td>Facts the model does not have: passages, the student's level</td><td>Input tokens, an index to maintain</td><td>Wrong or old passage, text of strangers in the prompt, another person's data</td></tr>
+<tr><td>2. Guardrails</td><td>Checks before and after the model</td><td>Delay, false alarms, streaming</td><td>Blocks good questions, gives false confidence</td></tr>
+<tr><td>3. Gateway and router</td><td>One door to all models; a cheap model for easy questions</td><td>One more service in every request</td><td>Everything at once; wrong model for a hard question</td></tr>
+<tr><td>4. Caches</td><td>No second payment for the same work</td><td>Invalidation</td><td>Old, foreign or simply wrong answer</td></tr>
+<tr><td>5. Agent step</td><td>Several calls, tools, actions in other systems</td><td>Variable time and price</td><td>Acts wrongly, does not stop</td></tr>
+</tbody>
+</table>
+<p>The order is a sensible default and not a law. Follow your own failures. The provider needed step 1 on the first day, and step 3 only in its second year.</p>
+
+<h3>Step 1: context</h3>
+<p>For most applications this is the step that decides quality. What to retrieve and how to measure it is the subject of <a href="#/m/asd-prompt-rag-agents/learn/3">the lessons on retrieval</a>. In the architecture, one point matters: permissions. The component that builds the context is the last place where the system still knows <em>who</em> is asking. The filter "only courses this student is enrolled in" belongs into the search query, executed by code. An instruction in the prompt not to reveal other courses is a request, not a filter. For the equity-research assistant the same place holds the condition "published before $T$".</p>
+
+<h3>Step 2: guardrails</h3>
+<p>An <strong>input guardrail</strong> looks at the question before the model sees it: personal data that should not leave the house, topics out of scope, attacks. An <strong>output guardrail</strong> looks at the answer: format, sources, forbidden content. How much a checker is worth when it shares the blind spots of the model is worked out in <a href="#/m/asd-deploy-monitor/learn/4">Designing for mistakes</a>. Here are the three problems of placing it in the path.</p>
+<p><strong>Masking needs a way back.</strong> A student writes "I am Mai Example, student number 90210, may I postpone the exam?" The filter replaces the name and number by <code>[NAME_1]</code> and <code>[ID_1]</code>, keeps the table of replacements on the provider's side, and puts the originals back into the answer. This works only if the model returns the placeholder unchanged, so test that. And a filter finds patterns. "The only girl in the evening group from the village by the lake" passes.</p>
+<div class="ex"><p><strong>False alarms are paid by honest users.</strong> The assistant receives 120,000 questions a month. Suppose 0.2% of them, 240, try to misuse it. A filter finds 90% of these and wrongly stops 1% of the others. It stops 216 bad and 1,198 good questions. Only 15% of the stopped questions are bad. Put three such filters in a row, each with 1% independent false alarms, and 3% of all honest questions are stopped. Therefore a filter with a weak signal should not block. It may switch tools off for this answer, or send the question down a path that quotes sources only.</p></div>
+<p><strong>Streaming and checking are in conflict.</strong> A student reads the first sentence before the last one exists. For an answer of 400 tokens at 40 tokens per second:</p>
+<table>
+<thead><tr><th>Design</th><th>Extra wait for the first word</th><th>What a student may see</th></tr></thead>
+<tbody>
+<tr><td>Check the full answer, then show</td><td>10 s plus the check</td><td>Only checked text</td></tr>
+<tr><td>Hold back blocks of 50 tokens</td><td>1.25 s plus the check of a block</td><td>Checked blocks; an error that shows only in the whole answer passes</td></tr>
+<tr><td>Show at once, check behind</td><td>none</td><td>Unchecked text until the check has caught up</td></tr>
+</tbody>
+</table>
+<p><a href="https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-streaming.html">Amazon's documentation for Bedrock Guardrails</a> offers the last two as "synchronous", the default, and "asynchronous". The choice depends on the harm. For a formula in a wrong format, correcting it afterwards is fine. For another student's grade, one second on the screen is too much, and such data should never have entered the context.</p>
+<p>When a check fails, the usual reaction is to try again. In sequence this doubles the wait of exactly the slowest answers. Two attempts at once keep the wait short and double the price of every answer. Set a maximum of one retry, and then a prepared answer that says what the assistant can offer.</p>
+
+<h3>Step 3: gateway and router</h3>
+<p>A <strong>gateway</strong> is one service through which all calls to models go. It holds the keys, counts cost per team and feature, applies limits, writes the log, and can switch to a second provider. For one application a small module in the code does the same. The separate service pays when several applications share keys and budgets. The gateway sees every question and holds every key, so it deserves the care you give to a password store. And "switch to a second provider" is a feature only if your prompts have been tested on that provider's model.</p>
+<p>A <strong>router</strong> decides who answers. Before any choice of model it can recognize intentions: a question about an invoice goes to a form, not to a language model. For the choice between a small and a large model there are two designs. A router predicts from the question. A <strong>cascade</strong> lets the small model answer, checks the answer, and asks the large one if the check fails. <a href="#/m/asd-deploy-monitor/learn/2">The model inside a system</a> derives when each saves money. Here we put errors and prices together, and then add an effect that the simple formula misses.</p>
+<div class="ex"><p><strong>Router and cascade with one set of numbers.</strong> A question has 2,000 cached and 3,500 new input tokens and 350 output tokens. At the <a href="https://platform.claude.com/docs/en/about-claude/pricing">prices of 30 December 2026</a> it costs 1.070 cents on Claude Sonnet 5.6 (per million tokens USD 2 for input, 0.10 for cached input, 10 for output) and 0.0545 cents on Claude Haiku 5.5 (0.10, 0.01 and 0.50). The following error rates are assumptions and no property of these models.</p>
+<table>
+<thead><tr><th></th><th>Easy questions (60%)</th><th>Hard questions (40%)</th></tr></thead>
+<tbody>
+<tr><td>Small model wrong</td><td>3%</td><td>40%</td></tr>
+<tr><td>Large model wrong</td><td>2%</td><td>15%</td></tr>
+<tr><td>Large model wrong where the small one is wrong</td><td>20%</td><td>30%</td></tr>
+</tbody>
+</table>
+<p>The router recognizes easy and hard with 90% accuracy each. The check in the cascade accepts 90% of the right and 20% of the wrong small answers; its own cost is ignored.</p>
+<table>
+<thead><tr><th>Design</th><th>Answered by the small model</th><th>Wrong answers</th><th>Cost of 120,000 questions</th></tr></thead>
+<tbody>
+<tr><td>Always large</td><td>0%</td><td>7.2%</td><td>USD 1,284</td></tr>
+<tr><td>Router</td><td>58%</td><td>8.7%</td><td>USD 577</td></tr>
+<tr><td>Cascade</td><td>78%</td><td>7.9%</td><td>USD 354</td></tr>
+<tr><td>Always small</td><td>100%</td><td>17.8%</td><td>USD 65</td></tr>
+</tbody>
+</table>
+<p>For the cascade: it keeps $0.9\cdot0.822+0.2\cdot0.178=77.5\%$ of the small answers, and pays the small model always and the large one in 22.5% of the cases.</p>
+<p>Now compare money with mistakes. The router saves USD 707 a month and causes 1,848 more wrong answers. It is worth it if a wrong answer costs less than 38 cents. For the cascade it is USD 930 and 830 more, so the limit is USD 1.12. In the weeks before the exam, with 70% hard questions, the limits fall to 17 and 39 cents. A router tuned in a quiet month is wrong in the important one.</p></div>
+<p>The cascade wins this table and has a cost that is not in it. The 22.5% of students whose first answer is rejected wait for both models. And it cannot stream its first answer, because that answer may be discarded.</p>
+<h4>Switching inside a conversation</h4>
+<p>The missing effect is the cache. A model cannot read another model's cached prefix. If the router changes the model in the fourth question, the new model reads the whole conversation at the price of a cache write.</p>
+<div class="ex"><p><strong>Six questions.</strong> 4,000 tokens of rules are already cached for both models. Each question brings 3,100 new tokens and each answer 600, and all of it stays in the conversation. New input is written to the cache at 1.25 times the input price. Caches do not expire between questions. S is the small model and L the large one.</p>
+<table>
+<thead><tr><th>Route</th><th>Cost, cents</th><th>Forecast if caching is ignored</th></tr></thead>
+<tbody>
+<tr><td>LLLLLL</td><td>9.8</td><td>23.2</td></tr>
+<tr><td>SLSLSL</td><td>7.9</td><td>13.2</td></tr>
+<tr><td>SSSSSL</td><td>6.5</td><td></td></tr>
+<tr><td>SSSSSS</td><td>0.5</td><td>1.2</td></tr>
+</tbody>
+</table>
+<p>A forecast without caches promises that sending every other question to the small model saves 43%. It saves 19%. And in SSSSSL the one large answer costs 6.0 cents. As sixth answer in a conversation that was large from the start it would have cost 1.7.</p></div>
+<p><strong>The picture.</strong> The same routes, question by question. The steep segments are where the large model reads what the small one already knew.</p>
+<!--fig asd-inference-arch-6-switch-->
+<p>Measurements point the same way, but do not give one rule. In <a href="https://arxiv.org/abs/2605.07112">a 2026 study of routing for agents that use tools</a>, caching reduced the cost of routing at each turn by 65%. A policy that preferred to keep the current model cost 7.3% more at similar accuracy. Routing only the first turn saved 19% and lost 5.7 points of accuracy. So neither "always stick" nor "always switch" is right: compute with the real cache prices, and include the length of the conversation in the router's decision.</p>
+
+<h3>Step 4: caches</h3>
+<p>Three things are called a cache. A <strong>prefix cache</strong> reuses the reading of the prompt; the answer is still generated, and nothing can become wrong (<a href="#/m/asd-inference-arch/learn/4">Batching, disaggregation, prefix caching and parallel serving</a>). An <strong>exact cache</strong> returns a stored answer if the request is identical. A <strong>semantic cache</strong> returns a stored answer if the question is <em>similar</em>. Only the last two can serve a wrong answer.</p>
+<p>For an exact cache, all the work is in the key. It must contain everything on which the answer depends: question, language, course and version of its material, model, prompt version, and the permissions of the person. If something is missing, the cache serves last year's exam date, or, if the student's name went into the context, serves it to the next student. The rule is: store only answers whose context contained nothing personal, and decide this in code from the parts of the context.</p>
+<h4>When is a similar question the same question?</h4>
+<p>A semantic cache turns each question into a vector, finds the nearest stored question, and returns its answer if the similarity exceeds a threshold. "Can I pause my subscription?" and "Can I cancel my subscription?" are close in most vector spaces, and the wrong answer is expensive. The cache is a classifier, and one can compute like for any other.</p>
+<div class="thm"><p><strong>Result 1 (when a semantic cache pays).</strong> For a random question let $\pi$ be the probability that the nearest stored question has the same correct answer. Given that, the cache fires with probability $\tau$; otherwise it fires with probability $f$. A hit saves $c$. A wrong hit causes a loss of $\ell$, beyond what would have happened without the cache. A lookup costs $k$ and is made for every question. Assume that $\pi\tau+(1-\pi)f\gt0$.</p>
+<ol>
+<li>The share of wrong answers among the hits is $\varphi=\dfrac{(1-\pi)f}{\pi\tau+(1-\pi)f}$.</li>
+<li>With the hit rate $h=\pi\tau+(1-\pi)f$, the expected value per question is $V=h\,(c-\varphi\ell)-k$. For $k=0$ the cache pays exactly if $\varphi\lt c/\ell$.</li>
+<li>Let the similarity have continuous densities $p$ (same answer) and $q$ (another answer), both positive. At an interior threshold that maximizes $V$, the share of wrong matches among questions with exactly this similarity is $c/\ell$. If this share is above $c/\ell$ at every similarity, no threshold gives a cache with $V\gt0$.</li>
+</ol></div>
+<p><em>Proof.</em> (1) is Bayes' rule: $(1-\pi)f$ is the probability of a wrong hit and $h$ of any hit. (2) A question brings $c$ with probability $h$, loses $\ell$ with probability $h\varphi$ and always costs $k$. For $k=0$ and $h\gt0$ the sign is that of $c-\varphi\ell$. (3) With threshold $t$ we have</p>
+$$V(t)=\int_t^{\infty}\Big(c\,\big[\pi p(u)+(1-\pi)q(u)\big]-\ell\,(1-\pi)q(u)\Big)du-k .$$
+<p>Write $\eta(u)=(1-\pi)q(u)/[\pi p(u)+(1-\pi)q(u)]$ for the share of wrong matches at similarity $u$. The integrand is $[\pi p(u)+(1-\pi)q(u)]\,(c-\ell\,\eta(u))$. At an interior maximum $V'(t)=0$, so the integrand is zero there, which means $\eta(t)=c/\ell$. If $\eta(u)\gt c/\ell$ everywhere, the integrand is negative everywhere, and $V(t)\le-k\le0$ for each $t$. $\blacksquare$</p>
+<div class="ex"><p><strong>The assistant.</strong> A saved answer is worth $c=1.07$ cents. If a wrong one costs $\ell=$ USD 0.50, the limit is $c/\ell=2.1\%$ wrong among the hits. Take $\pi=0.6$, $\tau=0.8$ and $f=0.10$, a cache that sounds good. It fires for 52% of the questions, and $\varphi=0.04/0.52=7.7\%$. Per 1,000 questions it saves USD 5.56 and causes 40 wrong answers, a loss of USD 20.</p>
+<p>Note what $\pi$ does. With the same detector and $\pi=0.2$, one hit in three is wrong. A published error rate from a benchmark with many repeated questions says little about yours.</p></div>
+<p><strong>The picture.</strong> Value against threshold for a synthetic pair of densities. For a cheap mistake there is a clear best threshold, at 0.93, worth USD 1.79 per 1,000 questions. At USD 0.50 per mistake the best threshold is 0.98, where 2.7% of the questions hit and the gain is 4 cents per 1,000. At USD 2 no threshold helps.</p>
+<!--fig asd-inference-arch-6-semantic-->
+<p>The false alarm rate is not constant either. It grows with the cache.</p>
+<div class="thm"><p><strong>Result 2 (a full cache makes more mistakes).</strong> A question has no true match in the cache. For each of the $N$ stored questions the similarity exceeds the threshold with probability $\varepsilon$. Then the probability of a false hit is at most $N\varepsilon$. If the $N$ events are independent, it is $1-(1-\varepsilon)^N$.</p></div>
+<p><em>Proof.</em> A false hit needs at least one of $N$ events, each of probability $\varepsilon$. The probability of a union is at most the sum. With independence, none happens with probability $(1-\varepsilon)^N$. $\blacksquare$</p>
+<p>With $\varepsilon=10^{-6}$ the probability under independence is 0.1% at 1,000 entries, 1.0% at 10,000 and 9.5% at 100,000. A threshold tuned in the pilot does not hold for the full product. Real questions are not independent. They gather around the same topics, so measure $f$ again when the cache has grown.</p>
+<p>What do measurements say? <a href="https://arxiv.org/abs/2611.40702">A study from November 2026</a> found that a loose fixed threshold served a wrong answer on 11% to 34% of requests. The authors add that labels in these benchmarks are unreliable for very similar questions, so absolute error rates are overstated. Checking each hit with a second model could gain 20 to 28 points of hit rate at equal error if that model were perfect. An existing one, used without training, gained 0.9 to 3.1 points on one dataset and lost on another. <a href="https://arxiv.org/abs/2502.03771">vCache</a> takes a different way: it learns a separate threshold for each stored question from feedback, to respect an error limit set by the user. Its guarantee assumes that questions are independent draws from one distribution, which the weeks before an exam are not.</p>
+<h4>How to audit one</h4>
+<p>Run the cache in the shadow first: look up, log the hit, but answer with the model. Then let a person compare. If none of $n$ audited hits is wrong, the wrong share is below about $3/n$ with 95% confidence. To show $\varphi\lt c/\ell$ you need at least $3\ell/c$ hits without an error: 141 for $\ell=$ USD 0.50, and 561 for USD 2. That is an afternoon or two, and cheaper than the alternative. In operation, give each entry an expiry date, delete entries when the course material changes, and let "this did not answer my question" remove the entry. One wrong entry is served to everybody who asks something similar.</p>
+
+<h3>Step 5: the agent step</h3>
+<p>The last step closes the loop: the output of the model goes back into the system, as a search, a tool call, or an action in another system. <a href="#/m/asd-prompt-rag-agents/learn/5">Agent or workflow</a> treats the choice. For the architecture, separate reading from writing. A search that goes wrong wastes money. A wrong booking changes the world.</p>
+<ul>
+<li>Every loop has a maximum number of steps, a maximum cost and a time limit, enforced by code outside the model.</li>
+<li>Every tool gets the rights of the student who asks, not those of the assistant.</li>
+<li>Writing actions carry a unique key, so that a retry does not book twice. Anything that cannot be undone needs a person's confirmation that shows the exact action.</li>
+<li>The components from the earlier steps now see several calls per question. A gateway limit of "one call per second per student" that was harmless before now stops the assistant in the middle of its work.</li>
+</ul>
+<p>The book remarked in early 2025 that gateways for tools were still rare. However common they are when you read this, the question for your design stays: where is the one place at which a tool call can be refused and recorded?</p>
+
+<h3>Design exercise: which steps, and in which order?</h3>
+<p><strong>Task.</strong> The provider's assistant now consists of one call with retrieval. It gets 120,000 questions a month and the model costs USD 1,284 a month. Two engineers have six weeks. Five wishes are on the table: a semantic cache, since "students always ask the same"; a router to a small model; a filter against attacks; a gateway, because a second application is planned; and an agent step that books tutoring sessions. A wrong answer is estimated at USD 0.50, in time of tutors and lost trust. Decide on order, on what to refuse, and on the behavior of each part when it fails. Try it before you read on.</p>
+<div class="ex"><p><strong>A worked answer.</strong></p>
+<ol>
+<li><strong>First, a log and a thin gateway (week 1).</strong> A module in the code, not a service: one function for all model calls, with key, limit, cost per feature and a record of each call. Without it, none of the other decisions can be checked. If the log cannot be written, the answer is still given and an alarm is raised.</li>
+<li><strong>Output checks that are code (week 2).</strong> Does each cited passage exist, was it in the context, does the student have access? These have almost no false alarms and fail closed: no valid source, no answer, but a list of passages.</li>
+<li><strong>Input filter with a mild consequence (week 3).</strong> Contact data is masked. A suspected attack does not block. It removes tools and personal context for this answer. With the numbers above, a blocking filter would turn away 1,198 honest questions a month.</li>
+<li><strong>Booking with confirmation (weeks 4 to 6).</strong> This is the only wish that gives students something new. The model proposes, the student sees course, tutor, time and price, and a button calls the booking system. The model never holds the right to book.</li>
+<li><strong>Router: not now.</strong> It would save USD 707 a month, but the limit is 38 cents per wrong answer and the estimate is 50. The cascade is below its limit in normal months: it saves USD 930, and 830 wrong answers cost USD 415. Before the exam it is above. The best case is about USD 500 a month, on assumed error rates. Measure these rates first, by running the small model in the shadow on 500 logged questions.</li>
+<li><strong>Semantic cache: no.</strong> In the synthetic example its value at USD 0.50 is about USD 5 a month. Better: take the 50 most frequent questions from the log, let a tutor write the answers, and show them as suggestions the student can click. That is an exact cache, with a human check of each entry.</li>
+</ol>
+<p>What would change the plan: a hundred times the traffic. Then the cascade's USD 500 become 50,000 a month, and a team that measures error rates and trains a router pays for itself.</p></div>
+
+<h3>For the design document</h3>
+<p>One line per component, including the ones you decided against. A filled-in example:</p>
+<blockquote>
+<p><strong>Citation check.</strong> Prevents invented sources. Code, 5 ms, all answers. Fails closed: shows passages without an answer. Metric: share of answers stopped, alarm above 4%.</p>
+<p><strong>Input filter.</strong> Masks contact data; suspected attacks lose tools, are not blocked. Fails closed for masking, open for attack detection. Metric: stopped or limited questions per 1,000, 50 read per month.</p>
+<p><strong>Cascade.</strong> Not built. Saves USD 930 a month at 830 more wrong answers, under assumed error rates. Reopened after a shadow test with 500 questions, or above 500,000 questions a month.</p>
+<p><strong>Semantic cache.</strong> Not built. A wrong hit costs 47 times what a hit saves. Instead 50 written answers, reviewed at each new version of the course.</p>
+<p><strong>Switches.</strong> Each part can be turned off without a release. Last tested: 1 December.</p>
+</blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Add components one at a time, each for a failure or cost you have seen. Say for each what it costs, what it breaks, and whether it fails open or closed.</li>
+<li>Permissions belong into the code that builds the context.</li>
+<li>With rare attacks, most of what a filter stops is honest. Weak signals should limit, not block. Streaming and checking the whole answer exclude each other.</li>
+<li>Judge a router or cascade by money saved per additional wrong answer, for the mix of questions in the important weeks. Include the lost prefix cache when a conversation changes its model.</li>
+<li>An exact cache is as good as its key. A semantic cache is a classifier: it pays only if the wrong share among its hits is below $c/\ell$, and this share depends on your traffic and grows with the size of the cache.</li>
+<li>For actions: limits in code, the rights of the user, a key against repetition, and confirmation for what cannot be undone.</li>
+</ul>

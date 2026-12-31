@@ -1,58 +1,58 @@
 {
- "asd-inference-arch-1": {
-  "problem": "You rent a card with twice the arithmetic speed to make a local model write faster, and the output speed hardly changes. For one request at a time, generation waits for weights to be read from memory, and the new card has the same bandwidth.",
-  "use": "Divide the bytes of the weights by the memory bandwidth and you have a floor on time per token before buying anything. For overnight work, such as summarising an archive of filings, batch many documents or use a provider's batch endpoint; latency is irrelevant there. If you only call hosted models, the lesson still explains why long inputs and long outputs behave differently in price and speed.",
-  "leads": "<a href=\"#/m/asd-inference-arch/learn/1\">Performance metrics and AI accelerators</a> adds the measurements. <a href=\"#/m/asd-inference-arch/learn/4\">Inference service optimization</a> shows how batching spreads each memory read. <a href=\"#/m/asd-inference-arch/projects\">Serving lab</a> measures the floor on a real card.",
-  "level": "idea",
-  "know": "Do the bandwidth estimate for a given model and card, and explain why prefill and decode have different limits."
- },
- "asd-inference-arch-2": {
-  "problem": "A provider advertises high tokens per second. Your tutor still feels slow, because students wait for the first word, and that number is not in the advertisement.",
-  "use": "Write separate targets: time to first token for a conversation, total time per document for a pipeline, cost per completed task for both. For agents add the hidden reasoning and tool calls that come before anything visible. Goodput is the number to compare servers with if you host. When you do not, log these figures per request, because a provider's speed can change during the day.",
-  "leads": "<a href=\"#/m/asd-inference-arch/learn/4\">Inference service optimization</a> trades these metrics against each other. <a href=\"#/m/asd-inference-arch/projects\">Serving lab</a> measures goodput. <a href=\"#/m/asd-cases/learn/6\">The platform-assistant case</a> shows a latency budget going wrong under load.",
-  "level": "idea",
-  "know": "Compute the cost per million tokens from an hourly price and a throughput, and explain how throughput can rise while goodput falls."
- },
- "asd-inference-arch-3": {
-  "problem": "A local model writes too slowly for interactive use. Forums suggest a 4-bit version, a pruned one, or speculative decoding, and all three are presented as free. One of them leaves the output distribution unchanged; the other two may change your answers.",
-  "use": "The distinction between methods that preserve outputs and methods that alter them is what to carry into practice. After a change of the second kind, rerun your evaluation set, with special attention to numbers and to languages other than English. You will mostly switch on an option in a serving library, or never see it.",
-  "leads": "<a href=\"#/m/asd-inference-arch/learn/3\">Attention, the KV cache and kernels</a> handles the memory that quantised weights do not touch. <a href=\"#/m/asd-inference-arch/projects\">Serving lab</a> provides the measurements.",
-  "level": "skim",
-  "know": "Explain draft-and-verify in three sentences and why its gain shrinks on a busy server. The expected-length formula is a short geometric sum: worth deriving once, not worth remembering."
- },
- "asd-inference-arch-4": {
-  "problem": "The model fits on the card, one user is fine, and with ten long conversations the server runs out of memory. The weights have not grown. The state kept for each past token has, and nobody included it in the plan.",
-  "use": "One formula does the work, $2Lh_{kv}d_hb$ bytes per token. Multiply by context length and parallel requests, and you know how many documents a local job can process side by side or how many learners one card can serve. This matters only if you host a model yourself; with an API, the provider pays for it and it reaches you as price and rate limits.",
-  "leads": "<a href=\"#/m/asd-inference-arch/learn/4\">Inference service optimization</a> schedules requests around this memory and reuses shared prefixes. <a href=\"#/m/asd-inference-arch/projects\">Serving lab</a> checks the budget on one GPU.",
-  "level": "skim",
-  "know": "Apply the formula to a model's published configuration and say why paging and fewer KV heads raise the number of parallel requests. Kernels, compilers and the attention variants are recognition only."
- },
- "asd-inference-arch-5": {
-  "problem": "An agent makes thirty calls per company, and each call repeats the same long instructions and tool list. The prompt starts with the current time, so no cached prefix ever matches. You pay full price for text the server could have reused.",
-  "use": "Order prompts from stable to changing: instructions, tools, documents, then the question and the date. That one rule applies to anybody who uses a hosted model. Continuous batching is a reason to choose a proper serving library for a local job and not to write your own loop. Splitting prefill and decode across machines is for large services, so read it to understand their engineering reports.",
-  "leads": "<a href=\"#/m/asd-inference-arch/learn/5\">The AI engineering architecture</a> places caches in the full request path. <a href=\"#/m/agt-harness/projects\">Context management ablation</a> measures how compaction interacts with caching.",
-  "level": "idea",
-  "know": "Rewrite a prompt so that its prefix can be cached and estimate the saving. Explain why a fixed batch suits outputs of very different lengths badly."
- },
- "asd-inference-arch-6": {
-  "problem": "A tutor launched as one prompt and one model call. In a month it gains a router, a semantic cache, two guardrails and an agent loop. Then a learner receives the answer to last year's version of a question, and nobody can say which part is responsible.",
-  "use": "Add one component at a time, and for each write what triggers it, what its two kinds of error cost, and how you would switch it off. A personal research assistant may need only retrieval, output checks and a log. Semantic caching deserves the most doubt where numbers, dates or negations change the answer; an exact cache with the right key is much safer.",
-  "leads": "<a href=\"#/m/asd-inference-arch/projects\">Semantic cache and router audit</a> measures false hits and misroutes. <a href=\"#/m/asd-inference-arch/learn/6\">Monitoring and observability</a> makes each component visible. <a href=\"#/m/asd-cases/learn/7\">The support copilot case</a> asks you to draw the whole path.",
-  "level": "thorough",
-  "know": "Draw the five steps from memory and compute the value of a cache from hit rate and false-hit cost."
- },
- "asd-inference-arch-7": {
-  "problem": "On Tuesday an extraction agent starts to return fewer risk factors per filing. Code and prompts are unchanged. Either the filings differ or the model behind the name was replaced, and the logs cannot tell you which.",
-  "use": "Log one trace per task with model version, prompt version, retrieved passages, tool calls, checks and cost, and run a small fixed set of inputs every day. For a signal built from model output this is as necessary as a data vintage, because a silent model change is a break in the series. A single table is enough at first, if you read some traces each week.",
-  "leads": "<a href=\"#/m/agt-harness/learn/0\">Orchestration and durable execution</a> uses event logs to restart agents. <a href=\"#/m/agt-evaluation/learn/2\">LLM-as-judge and evaluation infrastructure</a> scores sampled traces. <a href=\"#/m/asd-cases/projects\">A citation-grounded assistant with an eval you trust</a> needs all of it.",
-  "level": "thorough",
-  "know": "Specify the fields of a trace, choose metrics from a list of feared failures, and design the daily fixed set. Comparing orchestration frameworks can wait."
- },
- "asd-inference-arch-8": {
-  "problem": "Only 37% of ratings on an assistant are positive, and the team plans a rewrite. In the lesson's example the true satisfaction behind that number is 70%, because unhappy users answer four times as often.",
-  "use": "Model the response rate before reading any thumbs data, and prefer behaviour close to the goal: the next exercise solved without help, a figure kept unchanged by the analyst who checked it. For an internal research tool with a few users, skip the statistics and collect their edits, which are precise and free. Do not train on approval alone; pleasing answers and correct answers are different targets.",
-  "leads": "<a href=\"#/m/asd-cases/learn/2\">The case on experiments with a tutor</a> replaces ratings with a learning outcome. <a href=\"#/m/agt-optimization-data/projects\">A data flywheel with a validated judge</a> turns feedback into training or test data safely.",
-  "level": "idea",
-  "know": "Derive the observed share from the two response rates and invert it. Describe one feedback loop and the randomisation that would expose it."
- }
+  "asd-inference-arch-1": {
+    "problem": "You rent a card with twice the arithmetic speed to make a local model write faster, and the output speed hardly changes. For one request at a time, generation waits for weights to be read from memory, and the new card has the same bandwidth.",
+    "use": "Divide the bytes of the weights by the memory bandwidth and you have a floor on time per token before buying anything. For overnight work, such as summarizing an archive of filings, use a batch endpoint. If you only call hosted models, the lesson still explains why long inputs and long outputs behave differently in price and speed.",
+    "leads": "<a href=\"#/m/asd-inference-arch/learn/1\">Metrics and load</a> adds random arrivals. <a href=\"#/m/asd-inference-arch/learn/4\">Batching, disaggregation, prefix caching and parallel serving</a> shows how a server shares each memory read. <a href=\"#/m/asd-inference-arch/projects\">Serving lab</a> measures the floor on a real card.",
+    "level": "idea",
+    "know": "Do the bandwidth estimate for a given model and card, and explain why prefill and decode have different limits."
+  },
+  "asd-inference-arch-2": {
+    "problem": "A provider advertises high tokens per second. Your tutor still feels slow, because students wait for the first word, and that number is not in the advertisement.",
+    "use": "Write separate limits: first useful token for a conversation, total time per document for a pipeline, cost per good answer for both. If you host, goodput is the number to compare servers with. If you do not, log these times per request, because the speed of a provider can change during the day.",
+    "leads": "<a href=\"#/m/asd-inference-arch/learn/4\">Batching, disaggregation, prefix caching and parallel serving</a> trades these metrics against each other. <a href=\"#/m/asd-inference-arch/projects\">Serving lab</a> measures goodput. <a href=\"#/m/asd-cases/learn/6\">The platform-assistant case</a> shows a latency budget going wrong under load.",
+    "level": "idea",
+    "know": "Use $L=\\lambda W$ and $a/(1-\\rho)$ without looking them up, and explain how throughput can rise while goodput falls. The proof is worth reading once."
+  },
+  "asd-inference-arch-3": {
+    "problem": "A local model writes too slowly for interactive use. Forums suggest a 4-bit version, a pruned one, or speculative decoding, and all three are presented as free. One of them leaves the output distribution unchanged. The other two may change your answers.",
+    "use": "Carry the distinction into practice. After a change that alters the model, rerun your evaluation set in pairs, with special attention to numbers and to languages other than English. After the other kind, check speed at your load. You will mostly switch on an option in a serving library, or never see it.",
+    "leads": "<a href=\"#/m/asd-inference-arch/learn/3\">Attention and the KV cache</a> handles the memory that quantized weights do not touch. <a href=\"#/m/asd-inference-arch/projects\">Serving lab</a> provides the measurements.",
+    "level": "skim",
+    "know": "Explain draft-and-verify in three sentences and say when it slows a server down. The expected-length formula is a short geometric sum: worth deriving once, not worth remembering."
+  },
+  "asd-inference-arch-4": {
+    "problem": "The model fits on the card, one user is fine, and with ten long conversations the server runs out of memory. The weights have not grown. The state kept for each past token has, and nobody included it in the plan.",
+    "use": "One formula does the work, $2Lhdb$ bytes per token. Multiply by context length and parallel requests, and you know how many documents a local job can process side by side. This matters only if you host a model yourself. With an API the provider pays for it, and it reaches you as price and rate limits.",
+    "leads": "<a href=\"#/m/asd-inference-arch/learn/4\">Batching, disaggregation, prefix caching and parallel serving</a> schedules requests around this memory and reuses shared beginnings. <a href=\"#/m/asd-inference-arch/projects\">Serving lab</a> checks the budget on one GPU.",
+    "level": "skim",
+    "know": "Apply the formula to a published configuration and say why paging and fewer KV heads raise the number of parallel requests. Kernels, compilers and the attention variants are recognition only."
+  },
+  "asd-inference-arch-5": {
+    "problem": "An agent makes thirty calls per company, and each call repeats the same long instructions and tool list. The prompt starts with the current time, so no cached prefix ever matches. You pay full price for text the server could have reused.",
+    "use": "Order prompts from stable to changing: instructions, tools, documents, then the question and the date. That one rule applies to anybody who uses a hosted model. For a local job, take a serving library and do not write your own loop. Splitting prefill and decode across machines is for large services, so read it to understand their engineering reports.",
+    "leads": "<a href=\"#/m/asd-inference-arch/learn/5\">The AI engineering architecture</a> places caches in the full request path. <a href=\"#/m/agt-harness/projects\">Context management ablation</a> measures how compaction interacts with caching.",
+    "level": "idea",
+    "know": "Order a prompt so that its prefix can be reused and estimate the saving. Explain why a fixed batch suits outputs of very different lengths badly, and compute the load one question puts on a card."
+  },
+  "asd-inference-arch-6": {
+    "problem": "A tutor launched as one prompt and one model call. In a month it gains a router, a semantic cache, two guardrails and an agent loop. Then a learner receives the answer to last year's version of a question, and nobody can say which part is responsible.",
+    "use": "Add one component at a time, and for each write what triggers it, what its errors cost, and how to switch it off. A small assistant may need only retrieval, checks and a log. Semantic caching deserves the most doubt where numbers, dates or negations change the answer; an exact cache with the right key is much safer.",
+    "leads": "<a href=\"#/m/asd-inference-arch/projects\">Semantic cache and router audit</a> measures false hits and misroutes. <a href=\"#/m/asd-inference-arch/learn/6\">Monitoring and orchestration</a> makes each component visible. <a href=\"#/m/asd-cases/learn/7\">The support copilot case</a> asks you to draw the whole path.",
+    "level": "thorough",
+    "know": "Draw the five steps from memory, say for each how it should fail, and compute the value of a cache from hit rate and false-hit cost."
+  },
+  "asd-inference-arch-7": {
+    "problem": "On Tuesday an extraction agent starts to return fewer risk factors per filing. Code and prompts are unchanged. Either the filings differ or the model behind the name was replaced, and the logs cannot tell you which.",
+    "use": "Log one trace per task with model version, prompt version, retrieved passages, tool calls, checks and cost, and run a small fixed set of inputs every day. For a signal built from model output this is as necessary as a data vintage, because a silent model change is a break in the series. A single table is enough at first.",
+    "leads": "<a href=\"#/m/agt-harness/learn/0\">Orchestration and durable execution</a> uses event logs to restart agents. <a href=\"#/m/agt-evaluation/learn/2\">LLM-as-judge and evaluation infrastructure</a> scores sampled traces. <a href=\"#/m/asd-cases/projects\">A citation-grounded assistant with an eval you trust</a> needs all of it.",
+    "level": "thorough",
+    "know": "Specify the fields of a trace, choose metrics from a list of feared failures, and estimate how many wrong answers pass before an alarm. Comparing orchestration frameworks can wait."
+  },
+  "asd-inference-arch-8": {
+    "problem": "Only 37% of ratings on an assistant are positive, and the team plans a rewrite. In the lesson's example the true satisfaction behind that number is 70%, because unhappy users answer four times as often.",
+    "use": "Model the response rate before reading any thumbs data, and prefer behaviour close to the goal: the next exercise solved without help, a figure kept unchanged by the analyst who checked it. For an internal research tool with a few users, skip the statistics and collect their edits. Do not train on approval alone; pleasing answers and correct answers are different targets.",
+    "leads": "<a href=\"#/m/asd-cases/learn/2\">The case on experiments with a tutor</a> replaces ratings with a learning outcome. <a href=\"#/m/agt-optimization-data/projects\">A data flywheel with a validated judge</a> turns feedback into training or test data safely.",
+    "level": "idea",
+    "know": "Derive the observed share from the two response rates and invert it. Say what propensity weighting cannot repair, and describe one feedback loop with a test that would expose it."
+  }
 }

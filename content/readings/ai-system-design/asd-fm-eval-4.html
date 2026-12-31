@@ -1,0 +1,190 @@
+<p>This lesson starts from the sections "Understanding Language Modeling Metrics" and "Exact Evaluation" of chapter 3 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025). It proves the identities behind perplexity, shows which comparisons they allow, and then asks the same question of the "exact" metrics: what does a match prove, and what does it not? Documentation and papers were read on 30 December 2026 and are linked where they are used. The data about the course provider are invented. Results marked "our own run" were computed for this lesson.</p>
+
+<h3>The price of a wrong model</h3>
+<p>A language model gives a probability to every possible next token. Score it with the logarithm of the probability it gave to the token that came. This is the log score that you know from probabilistic forecasts, and its average is the cross-entropy. The first result says what that average is made of.</p>
+<div class="thm"><p><strong>Definitions.</strong> Let $P$ and $Q$ be probability distributions on a finite set, with $Q(x)\gt0$ wherever $P(x)\gt0$. With logarithms to base 2, in bits:</p>
+$$H(P)=-\sum_x P(x)\log_2P(x),\qquad H(P,Q)=-\sum_x P(x)\log_2Q(x),\qquad D(P\|Q)=\sum_x P(x)\log_2\frac{P(x)}{Q(x)}.$$
+<p>They are the entropy of $P$, the cross-entropy of $Q$ on data from $P$, and the Kullback–Leibler divergence. Terms with $P(x)=0$ count as zero.</p></div>
+<div class="thm"><p><strong>Result 1 (decomposition).</strong> $H(P,Q)=H(P)+D(P\|Q)$, and $D(P\|Q)\ge0$ with equality only for $Q=P$.</p></div>
+<p><em>Proof.</em> Write $-\log_2Q=-\log_2P+\log_2(P/Q)$ and take the mean under $P$. For the sign use $\ln u\le u-1$, with equality only at $u=1$. Over the $x$ with $P(x)\gt0$,</p>
+$$-D(P\|Q)\,\ln2=\sum_xP(x)\ln\frac{Q(x)}{P(x)}\le\sum_x\bigl(Q(x)-P(x)\bigr)\le1-1=0.$$
+<p>Equality needs $Q(x)=P(x)$ at every such $x$, and then nothing is left for the other $x$. $\blacksquare$</p>
+<p>So the score has a part that no model can remove, the unpredictability of the text, and a part that is the model's fault. For whole texts, take $x$ to be a sequence $x_1\dots x_n$. Both probabilities factor into conditionals, the logarithm turns products into sums, and the divergence of the sequences is the sum over positions of the average divergence of the next-token distributions. Nothing new is needed.</p>
+<div class="ex"><p><strong>Three outcomes.</strong> Next quarter's margin goes up, stays or falls with probabilities $P=(0.6,0.3,0.1)$. Forecaster A says $(0.4,0.4,0.2)$, forecaster B says $(0.5,0.3,0.2)$.</p>
+<ul>
+<li>$H(P)=1.295$ bits.</li>
+<li>A: $H(P,Q_A)=1.422$, so A pays $0.126$ bits for being wrong.</li>
+<li>B: $H(P,Q_B)=1.353$, so B pays $0.058$.</li>
+</ul></div>
+<p>In this example we know $P$. For real text nobody does. You can estimate $H(P,Q)$ by the average of $-\log_2Q$ over a sample, but you cannot split it. A cross-entropy of 1.4 bits may be a perfect model of a hard text or a poor model of an easy one. What you can learn is a difference. On the same text,</p>
+$$H(P,Q_A)-H(P,Q_B)=D(P\|Q_A)-D(P\|Q_B),$$
+<p>and the unknown entropy has gone. Here it is $1.422-1.353=0.126-0.058$, up to rounding. Two rules follow. Compare models only on the same text. And do not read the level of one model on one text as a grade.</p>
+
+<h3>Perplexity</h3>
+<p>Most software reports the mean loss $\ell$ per token in nats, that is, with natural logarithms. One bit is $\ln2=0.693$ nats. <strong>Perplexity</strong> is $e^{\ell}$, or equally $2^{H}$ with $H$ in bits:</p>
+$$\text{PPL}=\Bigl(\prod_{i=1}^{n}q(x_i\mid x_1\dots x_{i-1})\Bigr)^{-1/n}.$$
+<p>It is one over the geometric mean of the probabilities given to the actual tokens. For a uniform choice among $k$ tokens it equals $k$, which gives the usual reading: a perplexity of 8 is as uncertain as a fair choice among 8.</p>
+<p>That reading is about uncertainty, not about hits. A perplexity of 3 is often translated as "guesses the next token one time in three". By the inequality between geometric and arithmetic mean, the average probability of the actual token is <em>at least</em> $1/\text{PPL}$, and it can be much higher. The geometric mean is ruled by the worst tokens. Give 99 tokens probability 0.5 and one token probability 0.000001: the mean probability is 0.495, and perplexity rises from 2 to 2.28 because of a single surprise. For the same reason one strange table or one garbled page can move the perplexity of a whole document. Look at the distribution over tokens before you explain a change.</p>
+
+<h3>Why perplexities need the same tokenizer</h3>
+<p>A model does not read text. It reads tokens, and each model family cuts text in its own way. The mean "per token" therefore divides by a number that belongs to the tokenizer.</p>
+<div class="thm"><p><strong>Result 2 (what survives a change of tokenizer).</strong> Fix a string $s$ of $B$ bytes. A model with its tokenizer cuts it into $n$ tokens and gives it the probability $q(s)=\prod_i q(t_i\mid t_1\dots t_{i-1})$. Let $\ell$ be the mean loss in nats per token, $\bar b=B/n$ the bytes per token, and define the <strong>bits per byte</strong></p>
+$$\beta=\frac{-\log_2q(s)}{B}.$$
+<ol>
+<li>$\beta=\dfrac{\ell}{\bar b\,\ln2}$ and $\text{PPL}=2^{\beta\,\bar b}$.</li>
+<li>On the same string, a model has fewer bits per byte exactly when it gives the string a higher probability, whatever the tokenizers.</li>
+<li>If $\beta_A\lt\beta_B$, model A nevertheless has the higher perplexity exactly when $\bar b_A/\bar b_B\gt\beta_B/\beta_A$.</li>
+</ol></div>
+<p><em>Proof.</em> (1) $-\ln q(s)=n\ell$, so $\beta=n\ell/(B\ln2)=\ell/(\bar b\ln2)$. Then $\ell=\beta\,\bar b\ln2$, and $e^{\ell}=2^{\beta\bar b}$. (2) $B$ is the same for both models and $-\log_2$ is decreasing. (3) By (1), A has the higher perplexity if and only if $\beta_A\bar b_A\gt\beta_B\bar b_B$. Divide by the positive number $\beta_A\bar b_B$. $\blacksquare$</p>
+<p>Point 1 shows how strong the effect is, because $\bar b$ stands in the exponent. Take one model of strings and look at it through two tokenizers, one with 2 bytes per token and one with 4. The probability of every string is the same. The second perplexity is the square of the first.</p>
+<div class="ex"><p><strong>Two models on one chapter.</strong> The chapter has 60,000 bytes (invented numbers).</p>
+<table>
+<thead><tr><th></th><th>Model A</th><th>Model B</th></tr></thead>
+<tbody>
+<tr><td>Tokens</td><td>12,500</td><td>18,750</td></tr>
+<tr><td>Bytes per token</td><td>4.8</td><td>3.2</td></tr>
+<tr><td>Mean loss, nats per token</td><td>2.20</td><td>1.76</td></tr>
+<tr><td>Perplexity</td><td>9.03</td><td>5.81</td></tr>
+<tr><td>Total loss, nats</td><td>27,500</td><td>33,000</td></tr>
+<tr><td>Total loss, bits</td><td>39,674</td><td>47,609</td></tr>
+<tr><td>Bits per byte</td><td>0.661</td><td>0.793</td></tr>
+</tbody>
+</table>
+<p>B has the lower perplexity, and A is the better model of this text. A makes fewer and harder predictions. Point 3 as a check: $4.8/3.2=1.5$ is larger than $0.793/0.661=1.2$, so the order must flip.</p></div>
+<p><strong>The picture.</strong> Each curve holds the bits per byte fixed and lets the length of the tokens vary. A model can move along its curve without predicting anything better or worse. The two dots are the models of the example.</p>
+<!--fig asd-fm-eval-4-bytes-->
+<h4>Compression, the same thing in other words</h4>
+<p>Bits per byte has a second meaning. <strong>Arithmetic coding</strong> turns any model into a compressor. It gives each string of a fixed length its own interval inside $[0,1)$, of length $q(s)$, and stores a binary fraction that points into the interval. How many digits does it take? Let $k=\lceil\log_2(1/q(s))\rceil+1$ and cut $[0,1)$ into cells of length $2^{-k}$. Then $2^{-k}\le q(s)/2$, so an interval of length $q(s)$ contains at least one whole cell, and the $k$ digits that name the cell identify the string. The code has fewer than $\log_2(1/q(s))+2$ bits. For the chapter that is 39,676 bits with model A at the most, so the file shrinks to $0.661/8=8.3\%$ of its size.</p>
+<p><a href="https://arxiv.org/abs/2309.10668">Delétang et al.</a> used this to measure models on data that are not text. Chinchilla 70B, trained mainly on text, brought image patches down to 43.4% of their raw size, against 58.5% for PNG. The size of the model itself is not counted in that comparison. It would matter if you wanted to send files. It does not matter if you want to compare predictions.</p>
+<h4>What bits per byte does not repair</h4>
+<ul>
+<li><strong>Several ways to cut a string.</strong> The usual software scores only the standard tokenization. The model also gives some probability to unusual cuts of the same string, so the reported number is an upper bound on the bits per byte of the string. <a href="https://arxiv.org/abs/2306.17757">Chirkova et al.</a> estimated the gap for two models at under 0.5% in most cases, and between 1 and 2% for some noisy text and some less common languages.</li>
+<li><strong>Context.</strong> A chapter scored in windows of 512 tokens looks harder than the same chapter scored with everything before it. Fix the window and the overlap, and count them in bytes if the tokenizers differ.</li>
+<li><strong>The bytes themselves.</strong> Different Unicode forms, line endings or removed spaces change $B$ and the text. Normalize once, before any model sees it.</li>
+<li><strong>Other languages.</strong> Our own count: a statement about leases has 170 characters and 170 bytes in English. Its Vietnamese translation has 167 characters and 226 bytes, because letters with accents take two or three bytes. The tokenizer of Qwen3 cuts them into 35 and 45 tokens. Bits per byte compares two models on the Vietnamese text. It does not tell you whether a model is better in Vietnamese than in English, since the text and the byte count both changed.</li>
+</ul>
+
+<h3>What perplexity can do for an application</h3>
+<p>Two things must be said before anybody ranks chat models by perplexity.</p>
+<p><strong>Post-training changes the goal.</strong> A chat model has been tuned to write good replies, not to predict web pages. In terms of Result 1 its $Q$ was moved toward another $P$, so the divergence from ordinary text grows. A <a href="https://arxiv.org/abs/2503.23483">study of 2025</a> reports perplexities on the WikiText-103 corpus of 12.66 for Llama-2-7b and about 17.04 for its chat version. The two share a tokenizer, so the comparison is allowed: the chat model pays $\ln(17.04/12.66)=0.30$ nats more per token. For a student it is still the more useful of the two.</p>
+<p><strong>You often cannot compute it.</strong> Perplexity of a given text needs the probability of each token of the <em>input</em>. The <a href="https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create">OpenAI chat reference</a> offers log probabilities for the tokens that the model wrote. On <a href="https://platform.claude.com/docs/en/api/openai-sdk">Anthropic's compatibility page</a> the field is listed as ignored and the returned value as always empty. With a model that you host you can have it. The inference server <a href="https://docs.vllm.ai/en/latest/api/vllm/sampling_params.html">vLLM</a> has the option <code>prompt_logprobs</code>.</p>
+<p>What remains is useful. If you host a model and change its number format, its kernel library or its server, the tokenizer and the text stay the same. Then the loss on a fixed set of your own documents, before and after, is a cheap and sensitive alarm. A jump means that something broke. No jump does not prove that the answers are as good as before, and that needs the tests of the next sections.</p>
+
+<h3>Has the model seen the test?</h3>
+<p>A model gives high probability to text that it has memorized. So an unusually low perplexity on a benchmark is a hint that the benchmark was in the training data. How strong is the hint? Weaker than it sounds, for one reason: easy text has a low perplexity too.</p>
+<p>The evidence is sobering. <a href="https://arxiv.org/abs/2402.07841">Duan et al.</a> tested such methods on models whose training data are public. In most settings they barely beat random guessing. <a href="https://arxiv.org/abs/2406.16201">Das et al.</a> looked at eight published test collections on which detection had seemed to work. On all of them a rule that never looks at the model did better than the best published attack. On one collection the rule was to read the dates in the text: old texts were "in the training data" and new ones were not. That found 52.3% of the members at a false-alarm rate of 5%. The detectors had been rewarded for telling old text from new.</p>
+<p>So a level proves nothing, and a comparison must hold the difficulty fixed. Here is a design that at least tries.</p>
+<div class="ex"><p><strong>Old and new exam items.</strong> The provider suspects that its published items were in a model's training data. It measures bits per byte on 300 published items and on 300 new ones that nobody outside has seen, and repeats this with a reference model that was trained before the items were published (all numbers invented).</p>
+<table>
+<thead><tr><th></th><th>Published</th><th>New</th><th>Gap</th></tr></thead>
+<tbody>
+<tr><td>Suspected model</td><td>0.62</td><td>0.80</td><td>0.18</td></tr>
+<tr><td>Reference model</td><td>0.70</td><td>0.79</td><td>0.09</td></tr>
+</tbody>
+</table>
+<p>Half of the gap is there in a model that cannot have seen the items. The published ones are simply easier to predict. The remaining $0.09$ bits per byte are $54$ bits for an item of 600 bytes. This is a difference in differences, with its usual assumption: without contamination both models would show the same gap between old and new items. A larger model may profit more from formulaic text, so the assumption can fail. Bits per byte is needed because the two models may have different tokenizers.</p></div>
+<p>One test gives a guarantee. It uses the order of the items and not their level.</p>
+<div class="thm"><p><strong>Result 3 (the shuffle test, after <a href="https://arxiv.org/abs/2310.17623">Oren et al.</a>).</strong> Suppose the items of a test set are exchangeable, that is, every order was equally likely when the set was published, and the model was trained without the set. Compute the probability that the model gives to the whole set in the published order and in $m$ orders drawn at random, independently and each order equally likely. Let $r$ be the number of random orders with a probability at least as high as the published one. Then $p=(1+r)/(m+1)$ satisfies $\Pr(p\le\alpha)\le\alpha$.</p></div>
+<p><em>Proof.</em> Under the assumptions the published order is itself one random order, independent of the model. So the $m+1$ probabilities are exchangeable. Break ties at random; the rank of the published one, counted from the top, is then uniform on $1,\dots,m+1$. Counting ties against it, as $r$ does, can only make $1+r$ larger than this rank. Hence $\Pr(1+r\le j)\le j/(m+1)$ for every integer $j$. Now $p\le\alpha$ means $1+r\le j$ with $j=\lfloor\alpha(m+1)\rfloor$, and $j/(m+1)\le\alpha$. $\blacksquare$</p>
+<p>Notice what it detects: memory of the <em>order</em>. A model that was trained on the items in shuffled form, or on a translation, passes. A set sorted by topic is not exchangeable, and then the test may accuse an innocent model. And the test needs the probabilities of input tokens.</p>
+<p>In practice there is a better way than detection. Write new items and compare scores. For the GSM8k school problems, <a href="https://arxiv.org/abs/2405.00332">Zhang et al.</a> wrote 1,205 new ones in the same style. Accuracy fell by up to 8% for some model families and hardly at all for the leading ones. Across models, a higher probability of the old items went along with a larger drop, but only loosely (rank correlation 0.36). The authors measured the probability per character, since the models had different tokenizers. For the equity assistant the same rule means testing on events after the training cutoff, as in <a href="#/m/asd-data/learn/6">the lesson on leakage</a>.</p>
+
+<h3>Exact match is a classifier too</h3>
+<p>Now to the answers themselves. The attraction of an exact check is that the same input always gives the same verdict. That makes it repeatable. It does not make it right. <a href="#/m/agt-evaluation/learn/2">The lesson on judges</a> treats every grader as a classifier with false passes and false fails, and an exact check is no exception.</p>
+<p>Most exact checks begin with a normalizer, and there the errors enter. The reference is "1.25 million". Is "1,250,000" a match? "1.250.000", as a German student writes? "1,250 (in thousands)"? A rule that accepts any answer <em>containing</em> the reference is worse: if the answer is 12, a wrong reply that mentions the year 2012 passes. Ask the model for the number in a field of its own, with the unit in another field, and parse that. A schema makes the fields exist; it says nothing about their content, as <a href="#/m/asd-fm-eval/learn/2">the lesson on sampling and structured output</a> shows.</p>
+<p>Then comes the tolerance. Students and models round, so a small deviation must pass. How small?</p>
+<div class="ex"><p><strong>A tolerance that accepts the wrong method.</strong> A bond has face value 1,000, a coupon of 5% paid once a year, three years to run, and a yield of 6%. The correct price is 973.27.</p>
+<ul>
+<li>A correct solution with annuity and discount factors rounded to three decimals: $50\cdot2.673+1{,}000\cdot0.840=973.65$. It is off by $0.38$.</li>
+<li>A typical mistake is to treat the coupon as paid twice a year. This gives $972.91$, off by $0.36$.</li>
+</ul>
+<p>The wrong method is <em>closer</em> than the rounded right one. No tolerance separates them. The fault lies in the item and not in the grader.</p>
+<p>Change the item to ten years and a yield of 9%. Now the correct price is 743.29. Rounding to three decimals gives 742.90, off by $0.39$, and the mistake gives 739.84, off by $3.45$. A tolerance of 1.00 accepts the first and rejects the second.</p></div>
+<p>This gives a rule for writing numerical test items. List the mistakes that you know, compute the answer that each one produces, and choose the numbers so that every one of them lies well outside the tolerance, while the worst honest rounding lies inside. With a script it takes a minute per item. The same list then tells you <em>which</em> mistake the model made.</p>
+
+<h3>Running the answer</h3>
+<p>If the answer is a program or a database query, you can execute it and compare results. The wording no longer matters. But a result is compared on certain inputs, and equal results on those inputs do not prove equal programs. One different result proves that they differ. The check can refute and never confirm.</p>
+<div class="ex"><p><strong>Two queries, one count.</strong> The assistant answers "how many released items on leases are there?" by writing a query. The reference is</p>
+<pre><code>SELECT COUNT(*) FROM item WHERE topic = 'leases' AND released = 1</code></pre>
+<p>and the model forgets the last condition. In the test database all 14 items on leases are released. Both queries return 14, and the check passes. In production the forgotten condition tells students about items that are still secret.</p>
+<p>One extra row in the test database, an unreleased item on leases, makes the results 14 and 15.</p></div>
+<p>If a wrong program agrees with the right one on a random input with probability $a$, it survives $m$ independent random tests with probability $a^m$. For $a=0.9$ that is 35% after 10 tests and 0.5% after 50. For a rare case with $a=0.999$ it is still 90% after 100 tests. Random tests find frequent errors. Rare ones must be put into the tests on purpose, one row or one input for each mistake you can name.</p>
+<p>How much this matters was measured for code. <a href="https://arxiv.org/abs/2305.01210">Liu et al.</a> extended the tests of the HumanEval benchmark by a factor of 80. The pass rates fell by up to 19.3–28.9%, and some models changed places.</p>
+<h4>When the reference is wrong</h4>
+<p>The other input to an exact check is the reference answer. A <a href="https://arxiv.org/abs/2601.08778">study of 2026</a> had experts examine two well-known collections for turning questions into SQL and found errors in 52.8% and 62.8% of the examples. After correcting a part of one of them and running 16 systems again, systems moved by up to nine places.</p>
+<p>A wrong reference does more than lower all scores. Let $e$ be the share of wrong references, $a$ the share of questions that a system truly answers correctly, the same on both kinds of question, and $m$ the probability that it reproduces the wrong reference where there is one. If a correct answer never equals a wrong reference, the measured score is $(1-e)\,a+e\,m$.</p>
+<div class="ex"><p><strong>The worse system wins.</strong> With $e=0.10$:</p>
+<ul>
+<li>System A is right on 92% and reproduces a wrong reference on 2% of those questions: $0.9\cdot0.92+0.1\cdot0.02=0.830$.</li>
+<li>System B is right on 88%, but it was tuned on data from the same annotators and repeats half of their errors: $0.9\cdot0.88+0.1\cdot0.50=0.842$.</li>
+</ul></div>
+<p>So when a strong system "fails" an item, read the item before you blame the system. For the provider this is cheap, since only the failures and a sample of the passes need a tutor.</p>
+
+<h3>Similarity to a reference</h3>
+<p>Explanations have no single right wording. The old answer is to measure how similar the reply is to a reference text.</p>
+<p><strong>Similarity of words</strong> counts shared words or word sequences. BLEU and ROUGE belong here. Take as reference "The lessee records a liability at the present value of the unpaid lease payments", and score by the F1 value of the shared single words.</p>
+<table>
+<thead><tr><th>Reply</th><th>Shared words</th><th>F1</th><th>Correct?</th></tr></thead>
+<tbody>
+<tr><td>The <strong>lessor</strong> records a liability at the present value of the unpaid lease payments</td><td>13 of 14</td><td>0.93</td><td>No: the wrong party</td></tr>
+<tr><td>On day one the tenant books what it still owes, discounted to today</td><td>1</td><td>0.07</td><td>Yes</td></tr>
+</tbody>
+</table>
+<p>The same was found for code. When <a href="https://arxiv.org/abs/2107.03374">Chen et al.</a> compared BLEU scores of correct and incorrect programs, the two distributions overlapped so much that they called gains in BLEU no evidence of gains in correctness.</p>
+<p><strong>Similarity of meaning</strong> is supposed to repair this. An embedding model turns each text into a vector, and one takes the cosine of the angle between them. We tried it on five statements from finance courses. For each we wrote one correct rewording and one or two false versions that differ in a word or a number.</p>
+<div class="ex"><p><strong>Our own run.</strong> Cosine similarity to the original statement, with two small open embedding models, all-MiniLM-L6-v2 and bge-small-en-v1.5. Eleven pairs that we wrote ourselves: an illustration and not a benchmark.</p>
+<table>
+<thead><tr><th>Original</th><th>Compared with</th><th>MiniLM</th><th>bge</th></tr></thead>
+<tbody>
+<tr><td rowspan="3">Revenue rose 5% in the second quarter.</td><td>False: Revenue fell 5% …</td><td>0.87</td><td>0.87</td></tr>
+<tr><td>False: Revenue rose 50% …</td><td>0.83</td><td>0.87</td></tr>
+<tr><td>True: Sales were up by five percent in Q2.</td><td>0.64</td><td>0.89</td></tr>
+<tr><td rowspan="2">The lease must be recognized on the balance sheet.</td><td>False: The lease must not be …</td><td>0.88</td><td>0.90</td></tr>
+<tr><td>True: A lessee has to show the rental contract among its assets and liabilities.</td><td>0.49</td><td>0.74</td></tr>
+<tr><td rowspan="2">The bond trades at a premium because its coupon is above the market yield.</td><td>False: … below the market yield.</td><td>0.98</td><td>0.91</td></tr>
+<tr><td>True: Its price exceeds par since it pays more interest than investors currently demand.</td><td>0.46</td><td>0.74</td></tr>
+<tr><td rowspan="2">Duration is 7.2 years.</td><td>False: Duration is 2.7 years.</td><td>0.97</td><td>0.97</td></tr>
+<tr><td>True: The bond has a duration of slightly more than seven years.</td><td>0.68</td><td>0.83</td></tr>
+<tr><td rowspan="2">The company repaid the loan before maturity.</td><td>False: The company did not repay …</td><td>0.74</td><td>0.89</td></tr>
+<tr><td>True: The debt was settled early by the firm.</td><td>0.52</td><td>0.80</td></tr>
+</tbody>
+</table>
+<p>With the first model every false version is closer to its original than every true one. With the second a true version is closer than a false one in 3 of the 30 possible pairings.</p></div>
+<p><strong>The picture.</strong> The same numbers. If the score measured truth, the open circles would lie on the right.</p>
+<!--fig asd-fm-eval-4-cosine-->
+<p>A simple case shows why one word counts for so little.</p>
+<div class="thm"><p><strong>Result 4 (one word in an average).</strong> Let a sentence vector $v$ be the mean of $n$ word vectors of length 1, and let $v'$ be the mean after one of them was replaced by another vector of length 1. If $\|v\|=r$ and $2/(nr)\lt1$, then $\cos(v,v')\ge\sqrt{1-(2/(nr))^2}$.</p></div>
+<p><em>Proof.</em> The two means differ by the difference of two unit vectors divided by $n$, so $\|v-v'\|\le2/n\lt r$. Hence $2\langle v,v'\rangle=r^2+\|v'\|^2-\|v-v'\|^2\gt0$ and the angle $\theta$ between $v$ and $v'$ is below $90°$. The distance from $v$ to the line through $v'$ is $r\sin\theta$, and it is at most the distance to $v'$ itself. So $\sin\theta\le2/(nr)$. $\blacksquare$</p>
+<p>With 20 words and $r=0.7$ the cosine is at least 0.989, whichever word was changed. Real encoders are not simple averages: the vector of each word depends on its neighbors, so the bound does not apply to them and a model <em>can</em> learn that "not" matters. The table suggests how far these two have learned it. Larger studies point the same way. <a href="https://arxiv.org/abs/2504.00584">Cao (2025)</a> reports that modern general-purpose embeddings often rate a sentence and its negation as similar. For numbers, <a href="https://arxiv.org/abs/2509.05691">Deng et al. (2025)</a> tested 13 embedding models on synthetic financial statements in a task where guessing gives 0.50. The average accuracy was 0.54. Training can shift this: in <a href="https://arxiv.org/abs/2306.05083">an older comparison of 60 encoders</a>, those trained on pairs labeled as contradictions had learned to notice negation. So test your own model on your own false versions.</p>
+<p>What is similarity good for, then? For finding passages on the topic, and as an alarm: if the average similarity to the references drops after a change of prompt, something changed. It must not decide whether an explanation is right. For that, take out the parts that can be checked exactly (numbers, units, names of standards, direction words, cited passages), compare them exactly, and give the rest to a tutor or to a judge with a known error rate.</p>
+
+<h3>Design exercise: which check for which answer?</h3>
+<p><strong>Task.</strong> The study assistant gets four kinds of questions: calculations (30%), concepts (45%), questions about the student's own progress, answered by a database query (10%), and questions it should decline (15%). Give each kind the cheapest check that can prove an answer wrong. Say what the check misses, and what share of answers is covered. Try it before you read on.</p>
+<div class="ex"><p><strong>A worked answer.</strong></p>
+<table>
+<thead><tr><th>Kind</th><th>Exact check</th><th>What it misses</th><th>What covers the rest</th></tr></thead>
+<tbody>
+<tr><td>Calculation, 30%</td><td>Value and unit from their own fields, recomputed by a solver; tolerance set by the rule above; the result is matched to a list of known mistakes</td><td>A right number with a wrong explanation</td><td>Numbers in the text must appear in the solver's steps; tutors read a sample</td></tr>
+<tr><td>Concept, 45%</td><td>Cited passage exists and the quoted words occur in it; numbers and names of standards in the answer occur in a cited passage</td><td>A real quotation that does not support the claim; a negation</td><td>Judgment claim by claim, <a href="#/m/asd-fm-eval/learn/5">the lesson on criteria</a></td></tr>
+<tr><td>Progress, 10%</td><td>Run the query on a test database with one row for every known mistake and compare the rows as a set with repetitions, unless an order was asked for</td><td>Mistakes nobody listed; a misread question</td><td>Fixed query templates instead of free queries</td></tr>
+<tr><td>Decline, 15%</td><td>The field "declined" is set</td><td>Polite text that gives the answer away after all</td><td>Search the reply for the withheld answer; tutors read a sample</td></tr>
+</tbody>
+</table>
+<p><strong>Coverage.</strong> Every kind has some exact check, but only the 30% and the 10%, together 40% of the questions, have one that tests the answer itself. For the other 60% the exact checks test necessary conditions. Report the two groups separately. "Exact checks passed: 97%" over all of them would be read as 97% correct.</p>
+<p><strong>What is not in the answer.</strong> Perplexity, BLEU and a threshold on cosine similarity. None of them can prove an answer wrong. The checks that remain are cheap enough to run on every answer in production, before the student sees it, and not only in the test.</p></div>
+
+<h3>For the design document</h3>
+<p>Add a section "Exact checks": for each kind of answer the check, its normalizer and tolerance, what it cannot see, and when the references were last reviewed. A filled-in beginning:</p>
+<blockquote><p><strong>Calculations.</strong> Value and unit in separate fields. Tolerance: 1.00 on prices with face value 1,000; for each item all listed mistakes lie at least three tolerances away, checked by script. <strong>Queries.</strong> Test database with 11 trap rows, one per known mistake. <strong>Citations.</strong> Passage id exists, quoted words found after normalizing spaces. <strong>References.</strong> 400 items; 60 reviewed by a second tutor, 3 found wrong and corrected (5%); all items on which the strongest model fails are reviewed each term. <strong>Similarity.</strong> Logged as an alarm, never as a gate. <strong>Coverage.</strong> The answer itself is tested for 40% of the questions, necessary conditions for 60%.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Cross-entropy is the entropy of the text plus the divergence of the model from it. You cannot see the split, so only differences between models on the same text mean something.</li>
+<li>$\text{PPL}=2^{\beta\bar b}$: the bits per byte $\beta$ belong to the model and the string, the bytes per token $\bar b$ to the tokenizer. Compare perplexities only with the same tokenizer, and bits per byte otherwise.</li>
+<li>Bits per byte is also the size of the compressed text. It does not make different texts, languages or context windows comparable.</li>
+<li>Post-training raises the perplexity of ordinary text, and hosted models often do not reveal the numbers. Use the loss as an alarm for a model that you host.</li>
+<li>Low perplexity is a weak hint of contamination, because easy text has it too. Compare with new items and a reference model, use the shuffle test for order, or simply test on fresh items.</li>
+<li>An exact check is repeatable and can still be wrong: through its normalizer, its tolerance, its test inputs or its reference. Choose items so that known mistakes land outside the tolerance.</li>
+<li>Running an answer can refute it and never confirm it. Put one trap into the test for each mistake you can name.</li>
+<li>Similarity of words or vectors measures topic and wording. Changed numbers and negations may score higher than a correct rewording.</li>
+</ul>

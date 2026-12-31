@@ -1,0 +1,174 @@
+<p>This lesson starts from the section "Data Augmentation and Synthesis" of chapter 8 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025), with its parts on data verification, on the limitations of AI-generated data and on model distillation. How the faults of a teacher come back in a student, Bayes' rule for a single filter and the way a filter shifts the mix of questions are assumed from <a href="#/m/agt-finetune/learn/2">the lesson on the training set</a>. On-policy distillation is in <a href="#/m/agt-optimization-data/learn/0">the lesson on optimizing context and weights</a>. The proofs and simulations are ours. Papers and terms of use were read on 30 December 2026. All data about the provider are invented.</p>
+
+<h3>Generate what you can check</h3>
+<p>A model can write ten thousand training examples overnight. Whether they are worth anything depends on what happens to them before training. So choose the generation method by its check, and not the other way around. The methods of the chapter, sorted by the strength of the check they permit:</p>
+<table>
+<thead><tr><th>What is generated</th><th>Check</th><th>What passes the check and is still wrong</th></tr></thead>
+<tbody>
+<tr><td>Calculation item with its key</td><td>A program recomputes the key from the numbers in the item</td><td>The program and the item share one misreading of the rule</td></tr>
+<tr><td>Code with tests</td><td>Execution</td><td>The tests were written by the same model and are too weak</td></tr>
+<tr><td>Question for an existing, human-written text</td><td>The answer is the text; only the fit of the question is judged</td><td>A question that nobody would ask</td></tr>
+<tr><td>Refusal case, built by removing the passage with the answer</td><td>Known by construction</td><td>Another passage contains the same fact</td></tr>
+<tr><td>Cited answer to a question</td><td>A judge model compares each claim with its passage</td><td>A claim that is supported and misses the point</td></tr>
+<tr><td>Free explanation, tone, advice</td><td>A judge model or a person gives an opinion</td><td>Whatever the judge likes too much</td></tr>
+</tbody>
+</table>
+<p>In the first rows, the truth comes from somewhere else than the generator: from arithmetic, from an interpreter, from a book. In the last rows one model gives its opinion on another. The Llama 3 report shows what this difference is worth. <a href="https://arxiv.org/abs/2407.21783">Its authors</a> found that their largest model did not benefit from training on its own generated data, and could even get worse. After they added execution feedback, so that only dialogs whose code passed all checks were kept, about a million synthetic coding dialogs went into the training set.</p>
+
+<h3>The filter: how clean can it get?</h3>
+<p>Let a share $p$ of the raw examples be good. A check passes good examples with probability $a$ and bad ones with probability $f$. The step from one check to several is a multiplication, if you write it in odds.</p>
+<div class="thm"><p><strong>Result 1 (precision after several checks).</strong> Suppose $m$ checks are applied and an example is kept if it passes all of them. Check $j$ passes a good example with probability $a_j\gt0$ and a bad one with probability $f_j\gt0$. Given the quality of the example, the checks are independent. Then the odds of "good" among the kept examples are</p>
+$$\frac{P(\text{good}\mid\text{kept})}{P(\text{bad}\mid\text{kept})}=\frac{p}{1-p}\prod_{j=1}^m\frac{a_j}{f_j}.$$
+<p>Suppose instead that a share $\beta\gt0$ of the bad examples passes every check, and the checks are independent only on the other bad ones. Then, however many checks are used, the odds are at most</p>
+$$\frac{p}{(1-p)\,\beta}\,\prod_{j=1}^ma_j.$$</div>
+<p><em>Proof.</em> By independence, $P(\text{good, kept})=p\prod a_j$ and $P(\text{bad, kept})=(1-p)\prod f_j$. Divide. In the second case $P(\text{bad, kept})=(1-p)\big(\beta+(1-\beta)\prod f_j\big)\ge(1-p)\beta$, while the numerator is unchanged. $\blacksquare$</p>
+<div class="ex"><p><strong>More of the same judge.</strong> Let $p=0.8$, $a=0.9$, $f=0.1$ for each check, and compare no blind spot with $\beta=5\%$.</p>
+<table>
+<thead><tr><th>Checks</th><th>Bad share, no blind spot</th><th>Bad share, 5% blind spot</th><th>Raw examples kept</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>20%</td><td>20%</td><td>100%</td></tr>
+<tr><td>1</td><td>2.7%</td><td>3.9%</td><td>75%</td></tr>
+<tr><td>2</td><td>0.31%</td><td>1.80%</td><td>66%</td></tr>
+<tr><td>3</td><td>0.03%</td><td>1.72%</td><td>59%</td></tr>
+<tr><td>4</td><td>0.004%</td><td>1.87%</td><td>53%</td></tr>
+</tbody>
+</table>
+<p>The last column is for the 5% case. Without a blind spot two checks are enough. With one, the third check changes almost nothing and the fourth makes the set <em>worse</em>: it still removes a tenth of the good examples and finds almost no more bad ones.</p></div>
+<p><strong>The picture.</strong> The share of bad examples after filtering, on a logarithmic axis. The dashed line falls by the same factor with every check. The solid line stops falling after two.</p>
+<!--fig asd-finetune-data-6-filter-->
+<p>The blind spot is not a detail. The writer and the judge are often the same model, or were trained on the same text. A wrong rule that the generator believes is a wrong rule that the judge accepts. So the second check should differ in <em>kind</em>: a program after a judge, a person after a program, a search in the textbook after both. A different sampling temperature is not a different kind.</p>
+
+<h4>What is left? Measure it</h4>
+<p>The formula needs $a$, $f$ and $\beta$, and you do not know them. Two measurements replace them.</p>
+<p><strong>Planted errors.</strong> Take 200 examples known to be good and damage 100 of them on purpose: change a sign, cite the neighboring passage, swap a threshold. Run the filter. This gives $a$ and $f$ for the errors you thought of.</p>
+<p><strong>Two independent readers.</strong> For errors you did not think of, let two tutors read the same sample of kept examples without talking to each other.</p>
+<div class="thm"><p><strong>Result 2 (counting what both missed).</strong> A sample contains $E$ bad examples. Reader 1 finds each of them with probability $p_1$, reader 2 with probability $p_2$, independently of each other. Let $n_1$ and $n_2$ be the numbers they find and $m$ the number found by both. Then $\mathbb E[n_1]\,\mathbb E[n_2]/\mathbb E[m]=E$. If the chance of being found differs between bad examples so that what is easy for one reader is easy for the other, the same ratio is smaller than $E$.</p></div>
+<p><em>Proof.</em> $\mathbb E[n_i]=Ep_i$ and $\mathbb E[m]=Ep_1p_2$, which gives the first claim. For the second let bad example $k$ be found with probabilities $p_{1k}$ and $p_{2k}$, with means $\bar p_1,\bar p_2$ over $k$. Then $\mathbb E[m]=\sum_kp_{1k}p_{2k}=E(\bar p_1\bar p_2+c)$, where $c$ is the covariance of the two over the bad examples. If $c\gt0$, the ratio is $E\,\bar p_1\bar p_2/(\bar p_1\bar p_2+c)\lt E$. $\blacksquare$</p>
+<div class="ex"><p><strong>500 kept examples.</strong> Tutor A marks 18 as bad, tutor B 15, and 9 are marked by both. Together they found $18+15-9=24$. The estimate of all bad ones is $18\cdot15/9=30$, so about six were missed by both. The bad share is about 6% and not 4.8%. Hard errors are hard for both tutors, so read the 30 as a lower bound. The ratio of three small counts is itself noisy; with $m$ below about five it says little.</p></div>
+
+<h4>A property no filter sees</h4>
+<p>A filter reads the examples one by one, and some properties are not in any single example.</p>
+<ul>
+<li><strong>Variety.</strong> A teacher asked a thousand times for "an exam question on leases" writes thirty questions a thousand times. Every one passes. The remedy lies before generation: draw the topic, the kind of mistake and the wording style from a list, as in the allocation of <a href="#/m/asd-finetune-data/learn/4">the previous lesson</a>, and give the teacher a different passage each time.</li>
+<li><strong>Difficulty.</strong> Checks that ask several solutions to agree keep the easy questions. Compare the mix before and after.</li>
+<li><strong>Habits of the teacher.</strong> <a href="https://arxiv.org/abs/2507.14805">Cloud et al. (2025)</a> let a model with a planted preference, such as liking owls, write nothing but lists of numbers. A student tuned on these lists acquired the preference, even after everything that referred to it had been filtered out. The effect did not appear when teacher and student came from different base models. For the provider this is one more reason to test the student's behavior as a whole and not only the data.</li>
+</ul>
+
+<h3>Training on one's own output: what collapses, and when</h3>
+<p>The provider plans to retrain every quarter. The logs of the assistant contain its own earlier answers. Is this harmful? The debate about "model collapse" is about this loop, and much of the disagreement disappears once it is said what happens to the old data. The smallest example shows it completely.</p>
+<div class="thm"><p><strong>Result 3 (two protocols for a mean).</strong> The truth is a normal distribution with mean $\mu$ and known variance $\sigma^2$. Generation 1 fits the mean to $n$ real observations. In each later generation the current model produces $n$ new observations, and the mean is fitted again. After $t$ generations the estimate is unbiased, and its variance is</p>
+<ul>
+<li><strong>replace</strong> (fit only the newest $n$): $\;\dfrac{\sigma^2}{n}\,t$;</li>
+<li><strong>accumulate</strong> (fit everything so far, real data included): $\;\dfrac{\sigma^2}{n}\displaystyle\sum_{k=1}^t\frac1{k^2}\;\lt\;\frac{\pi^2}{6}\,\frac{\sigma^2}{n}.$</li>
+</ul></div>
+<p><em>Proof.</em> Let $m_t$ be the estimate after generation $t$, and let $\varepsilon_{t+1}$ be the error of the average of the $n$ new observations around $m_t$. It has mean 0 and variance $\sigma^2/n$ and is uncorrelated with everything before. Replace: $m_{t+1}=m_t+\varepsilon_{t+1}$, a random walk, and the variances add. Accumulate: the pool holds $t$ batches with average $m_t$, and a new one with average $m_t+\varepsilon_{t+1}$ joins, so</p>
+$$m_{t+1}=\frac{t\,m_t+m_t+\varepsilon_{t+1}}{t+1}=m_t+\frac{\varepsilon_{t+1}}{t+1}.$$
+<p>The step has variance $\sigma^2/(n(t+1)^2)$. Sum from the first generation on, and use $\sum_{k\ge1}1/k^2=\pi^2/6$. $\blacksquare$</p>
+<div class="ex"><p><strong>Numbers.</strong> With $n=100$ and $\sigma=1$ the first fit has a standard error of $0.10$. After 50 generations it is $0.71$ with replacement and $0.127$ with accumulation, and the limit is $0.128$. Our own simulation (20,000 repetitions, seed 3) gives $0.705$ and $0.127$.</p></div>
+<p><strong>The picture.</strong> The error over the generations: the formulas as lines, our simulation as dots.</p>
+<!--fig asd-finetune-data-6-loop-->
+<p>Two remarks on reading this correctly. Accumulation does not improve anything. After fifty generations the standard error is still 27% larger than with the 100 real observations alone. It merely stops the damage. And the share of real data tends to zero in this protocol, so the share is not what protects you. What protects is that the real data stay in the pool.</p>
+<p>The variance shows why the tails go first. If the spread is fitted as well, by maximum likelihood on $n$ values from the previous fit, each generation multiplies the expected variance by $1-\tfrac1n$. After 50 generations with $n=100$ it is $0.99^{50}=0.605$ of the truth, which is a spread of about 78%. In a normal distribution with this spread, an event at three true standard deviations has a probability of $0.00011$ in place of $0.0027$, less by a factor of about 23.5. The center still looks fine. For the assistant, the center is the usual question about discount rates, and the tail is the student who combines two rules in a way the book does not mention.</p>
+
+<h4>What has been found with real models</h4>
+<table>
+<thead><tr><th>Study</th><th>Protocol</th><th>Finding</th></tr></thead>
+<tbody>
+<tr><td><a href="https://www.nature.com/articles/s41586-024-07566-y">Shumailov et al. (2024)</a></td><td>A small language model, each generation tuned on text of the previous one</td><td>Perplexity on the original task rose from 20 to 28 without real data (five epochs per round); with a random 10% of the original data in every round, and ten epochs, only minor degradation</td></tr>
+<tr><td><a href="https://arxiv.org/abs/2404.01413">Gerstgrasser et al. (2024)</a></td><td>Replace against accumulate, language models, images, molecules</td><td>Replace tends to collapse, accumulate avoids it. For linear regression they prove the same factors $t$ and $\sum1/k^2$ as in Result 3</td></tr>
+<tr><td><a href="https://arxiv.org/abs/2410.04840">Dohmatob et al. (2024)</a></td><td>A fixed share of synthetic data, regression theory and experiments</td><td>Even a share of 1% can end the improvement from more data</td></tr>
+<tr><td><a href="https://arxiv.org/abs/2410.16713">Kazdan et al. (2025)</a></td><td>Finetuning a 2-billion-parameter model with fixed numbers of real and synthetic examples</td><td>With 1,024 real examples or fewer, some synthetic data helped; with more, it almost always hurt</td></tr>
+<tr><td><a href="https://arxiv.org/abs/2510.16657">Yi et al. (2025, revised July 2026)</a></td><td>Retraining on synthetic data that a verifier has filtered</td><td>Early gains; in the long run the model moves to what the verifier believes, right or not</td></tr>
+</tbody>
+</table>
+<p>These results do not contradict each other. Dohmatob et al. ask whether <em>unlimited</em> data still help when a part of them follows a wrong distribution. By Result 1 of the previous lesson, a systematic error sets a floor that no quantity removes. Gerstgrasser et al. ask whether the error stays bounded. Both can be true at once: bounded, and not improving. <a href="https://arxiv.org/abs/2503.03150">Schaeffer et al. (2025)</a> count eight different meanings of the word collapse in the literature, and argue that the catastrophic ones depend on conditions that are unlikely in practice.</p>
+<p>The last line of the table is the one that matters for a product. A verifier brings information from outside, and so filtered self-training can improve a model. It improves it toward the verifier. If the tutors' rubric undervalues short answers, ten rounds later there are none.</p>
+<p>Rules for the provider:</p>
+<ol>
+<li>Every example carries its origin: person, teacher model with version, or the assistant itself. Without this field none of the protocols can be followed.</li>
+<li>Real and expert-written examples stay in every training set.</li>
+<li>The assistant's own answers enter only after a check that does not come from the same model.</li>
+<li>The test set is real, and it has a slice for rare kinds, since that is where the loss shows first.</li>
+</ol>
+
+<h3>Distillation: what exactly the student learns</h3>
+<p>So far a model has written text and another one was trained on it. Distillation in the narrow sense uses more: the teacher's probabilities. <a href="https://arxiv.org/abs/1503.02531">Hinton, Vinyals and Dean</a> made this the standard form. At each position the teacher gives a distribution $p$ over the next token and the student a distribution $q$. If there is also a reference text, its label is a distribution $\pi$ that puts all mass on one token. The usual loss mixes the two:</p>
+$$\mathcal L(q)=-(1-\lambda)\sum_ip_i\log q_i-\lambda\sum_i\pi_i\log q_i,\qquad0\le\lambda\le1.$$
+<div class="thm"><p><strong>Result 4 (minimizer of the distillation loss).</strong> Put $r=(1-\lambda)\,p+\lambda\,\pi$ and let $H$ be the entropy. Then</p>
+$$\mathcal L(q)=H(r)+\mathrm{KL}(r\,\|\,q).$$
+<p>So over all distributions the loss has the single minimum $q=r$. For $\lambda=0$ this is the teacher itself, faults included.</p></div>
+<p><em>Proof.</em> The two sums have the common factor $\log q_i$, so $\mathcal L(q)=-\sum_ir_i\log q_i=-\sum_ir_i\log r_i+\sum_ir_i\log\frac{r_i}{q_i}$. The second sum is $\mathrm{KL}(r\|q)$. By Jensen's inequality it is nonnegative, and it is zero only for $q=r$. $\blacksquare$</p>
+<p>If several reference texts exist for the same context, $\pi$ is replaced on average by the true distribution of references. The student is then pulled to a mixture: partly what the teacher would say, partly what the references say. The number $\lambda$ states how much you trust the references over the teacher. With $p=(0.6,0.3,0.1)$, references $(0.9,0.1,0)$ and $\lambda=0.3$, the target is $(0.69,0.24,0.07)$.</p>
+<p><strong>The temperature.</strong> Hinton et al. divide the logits of teacher and student by a number $\tau$ before the softmax. For $\lambda=0$ the minimum is reached when the two softened distributions agree. A softmax determines its logits up to a common constant, so the logits agree up to a constant, and the student equals the teacher at $\tau=1$ too. The temperature thus changes nothing about the target of a perfect student. It changes which mistakes an imperfect one is punished for: a high $\tau$ gives weight to the ranking among unlikely tokens. The gradients shrink like $1/\tau^2$, and that is why the paper multiplies the soft part by $\tau^2$ when both parts are used.</p>
+
+<h4>Probabilities against samples</h4>
+<p>Hosted models usually give text and not the full distribution. Is something lost? Not the target. Training on tokens sampled from the teacher at temperature 1 has the same expected loss. What is lost is precision.</p>
+<div class="thm"><p><strong>Result 5 (the price of samples).</strong> In a fixed context let the student's logits give the distribution $q$. With the teacher's distribution as the label, the gradient with respect to the logits is $q-p$. With one sampled token $Y\sim p$ as the label it is $q-e_Y$, where $e_Y$ is the unit vector of $Y$. The second has the mean $q-p$, and its expected squared distance from this mean is $1-\sum_ip_i^2$.</p></div>
+<p><em>Proof.</em> For the label distribution $s$ the loss is $-\sum_is_i\log q_i$ and its gradient in the logits is $q-s$. Insert $s=p$ and $s=e_Y$. Since $\mathbb E[e_Y]=p$, the means agree. And $\mathbb E\|e_Y-p\|^2=\mathbb E\|e_Y\|^2-\|p\|^2=1-\sum_ip_i^2$. $\blacksquare$</p>
+<div class="ex"><p><strong>Late in training.</strong> The teacher says $p=(0.6,0.3,0.1)$ and the student already $q=(0.5,0.3,0.2)$. The signal $\|q-p\|^2$ is $0.02$, the noise of one sample $1-0.46=0.54$. One needs 27 sampled tokens in this context until the noise of their average is as small as the signal. The full distribution shows the direction at once. Where the teacher is certain, with $p$ close to $(1,0,0)$, the noise vanishes and text is as good as probabilities.</p></div>
+<p>So probabilities help most where several continuations are reasonable, and near the end. For the first thousand examples of a new format, text is enough.</p>
+<p>There is one trap. Teachers are often run at a temperature below 1, because the texts look better. Then the student learns the sharpened distribution $p_i^{1/T}/\sum_jp_j^{1/T}$ and not $p$. At $T=0.7$ the example becomes $(0.69,0.26,0.05)$. The third option has lost half its share before the loop has even started.</p>
+<h4>What imitation does not transfer</h4>
+<p>Result 4 is about a student that can represent the teacher, in contexts that occur in the data. Outside of them it says nothing. <a href="https://arxiv.org/abs/2305.15717">Gudibande et al. (2023)</a> tuned models of 1.5 to 13 billion parameters on the output of ChatGPT. Human raters judged the results competitive with the original. Targeted tests showed that little or nothing of the gap was closed on tasks that the training data did not cover well. The students had learned the tone of a competent answer.</p>
+<p>The provider's case is favorable, because the facts are in the passages and the student needs only to select, phrase and cite. Take the passages away, and the same training teaches the model to state rules from memory, with citations, whether it remembers them or not. So never include an example whose answer goes beyond its passages, even if the teacher's answer is correct.</p>
+<h4>Teachers from the future</h4>
+<p>For the equity assistant there is a leak that is easy to overlook. You want a small model whose knowledge ends in 2021, to test it on 2022. You take such a base model and distill a current teacher into it, on filings from before 2022. The dates of all inputs are right. But the teacher knows which of the described risks materialized, and it will weigh them accordingly. Its labels carry the outcome into the student. By Result 4 this is not an accident of training but its optimum. The cutoff of a distilled model is the latest date among its base, its inputs <em>and its teachers</em>, the judge that filtered the examples included.</p>
+
+<h3>May you use the teacher?</h3>
+<p>The book warns that many licenses forbid training on a model's output. This has become stricter and more specific since. The table gives the substance of the terms as we read them on 30 December 2026. It is not legal advice, and it will be out of date when you need it.</p>
+<table>
+<thead><tr><th>Source</th><th>What the terms say about training on outputs</th></tr></thead>
+<tbody>
+<tr><td><a href="https://openai.com/policies/services-agreement/">OpenAI Services Agreement</a> (January 2026) and <a href="https://openai.com/policies/usage-policies/">usage policies</a> (December 2026)</td><td>No models that compete. The policies forbid using models or outputs to generate, <em>select, filter or validate</em> training material for models meant as an alternative to or substitute for OpenAI's. The agreement has an exception for classifiers and embeddings that are not passed on to third parties</td></tr>
+<tr><td>Anthropic <a href="https://www.anthropic.com/legal/commercial-terms">commercial terms</a> (June 2025) and <a href="https://www.anthropic.com/legal/aup">usage policy</a> (8 December 2026)</td><td>No competing models. The policy lists training an AI model on outputs without prior authorization among the forbidden uses. A <a href="https://support.claude.com/en/articles/12326764-can-i-use-my-outputs-to-train-an-ai-model">help page</a> names classifiers, extraction and summarization tools as permitted and open-ended text generation as not. Where the texts differ, ask in writing</td></tr>
+<tr><td><a href="https://ai.google.dev/gemini-api/terms">Gemini API terms</a> (March 2026)</td><td>No models that compete with the services</td></tr>
+<tr><td><a href="https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html">DeepSeek platform terms</a> (April 2026)</td><td>Training other models, distillation included, is named as a permitted use</td></tr>
+<tr><td><a href="https://www.llama.com/llama3_3/license/">Llama 3.3 license</a></td><td>Allowed under conditions; a model trained with Llama or its outputs and then distributed or made available must have a name that begins with "Llama"</td></tr>
+<tr><td>Open weights under Apache 2.0, for example <a href="https://huggingface.co/Qwen/Qwen3-32B/blob/main/LICENSE">Qwen3-32B</a></td><td>The license contains no condition on outputs</td></tr>
+</tbody>
+</table>
+<p>Two consequences for the design. First, the judge falls under these terms too. A set written by an open model and filtered by a hosted one has used both. Second, the provider's answer writer generates text, and it would replace a hosted model. That comes close to what the three hosted vendors in the first rows forbid, so the plan below uses only models with open licenses for writing and for filtering. The hosted model may still be the baseline in the evaluation, which OpenAI's policy expressly allows as long as the results do not flow into training.</p>
+<p>A license says what the vendor allows. It does not say where the teacher's knowledge came from. If the teacher repeats a passage of a bought textbook, the right to that passage is not in the teacher's license. And if it has seen the public benchmark on which you test, your student's score is inflated without a single test question in your files. Search the generated texts for overlap with the licensed items and with the test set; <a href="#/m/asd-finetune-data/learn/6">the next lesson</a> shows how.</p>
+
+<h3>Design exercise: a pipeline for the answer writer</h3>
+<p><strong>Task.</strong> The provider needs 1,300 training examples with answers, and 500 refusals, as planned in the previous lesson. An open-weight teacher is available, and tutors for at most USD 5,000. Design the pipeline: what is generated, which checks run in which order, what is measured, and what happens a quarter later when the assistant has produced 300,000 answers of its own. Try it before you read on.</p>
+<div class="ex"><p><strong>A worked answer.</strong></p>
+<ol>
+<li><strong>Input.</strong> Draw a passage by the planned shares. The teacher writes a question that this passage answers, in one of six styles taken from real questions. The production retriever fetches eight passages. If the source passage is not among them, the example becomes a candidate for a refusal.</li>
+<li><strong>Answer.</strong> The teacher writes a cited answer at temperature 1, with the solution passage marked. Two answers per question; both go on.</li>
+<li><strong>Checks,</strong> cheapest first, with the assumed pass rates for good and bad answers. Assume 70% of the raw answers are good.
+<table>
+<thead><tr><th>Check</th><th>Good pass</th><th>Bad pass</th><th>Good left of 1,000 raw</th><th>Bad left</th></tr></thead>
+<tbody>
+<tr><td>Raw</td><td></td><td></td><td>700</td><td>300</td></tr>
+<tr><td>Program: format, citation numbers, length, numbers in the answer appear in the cited passage or are recomputed</td><td>0.95</td><td>0.50</td><td>665</td><td>150</td></tr>
+<tr><td>Judge from another model family, claim by claim</td><td>0.90</td><td>0.15</td><td>599</td><td>23</td></tr>
+</tbody>
+</table>
+The bad share is then $22.5/(598.5+22.5)=3.6\%$, and 62% of the raw answers are kept. For 1,300 kept answers about 2,100 raw ones are needed.</li>
+<li><strong>Refusals.</strong> 300 built by removing the source passage, after a search for the same fact in the other seven. 200 from real questions, read by tutors.</li>
+<li><strong>Tutors.</strong> USD 3 per reading. All 200 real refusals, 600. All calculation answers, 430, because an error there does most harm: 1,290. A sample of 300 from the rest, read twice: 1,800. Together 3,690. If the double reading estimates more than 5% bad in one kind, all of that kind is read; the remaining 1,310 pay for 436 readings.</li>
+<li><strong>Mix.</strong> Compare the shares of kinds and chapters before and after the checks, and generate again for the thin ones.</li>
+<li><strong>Training.</strong> On text first. If the teacher runs on the provider's own machine, its probabilities are free, and a second run uses them for the same examples. Compare both on the 400 real test cases.</li>
+<li><strong>A quarter later.</strong> The 300,000 answers do not become training data. They are the place to look for questions. Those where a student complained or a tutor corrected the answer are drawn, and tutors write the answers. The first 1,800 examples stay in the set, and the origin field separates the two.</li>
+</ol>
+<p><strong>Objections to expect.</strong> "The pass rates are invented." Yes. Step 5 and 100 planted errors replace them in the first week, and the table is recomputed. "Three hundred thousand free examples thrown away?" They would teach the model to be what it is, by Result 4 with itself as the teacher. "Why a second judge family, if the first one is better?" Because of $\beta$ in Result 1.</p></div>
+
+<h3>For the design document</h3>
+<ul>
+<li><strong>Origin.</strong> "Every example stores generator, version, temperature, date and license of the generator, and the list of checks it passed. Allowed generators: list of 30 December, reviewed each quarter."</li>
+<li><strong>Checks.</strong> "Program, then a judge of another family, then tutors. Measured with 100 planted errors and 300 double readings. Limit: 5% bad per kind."</li>
+<li><strong>Loop rule.</strong> "Expert-written and reviewed examples are never removed for synthetic ones. Own output enters only as questions."</li>
+<li><strong>Equity assistant.</strong> "Knowledge date of a model is the latest of base, inputs, teachers and judges."</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Choose what to generate by how it can be checked. The best checks take the truth from outside the model.</li>
+<li>Independent checks multiply the odds of "good" by $a/f$ each. A shared blind spot $\beta$ caps them, and further checks then only cost good examples.</li>
+<li>Two independent readers estimate what both missed by $n_1n_2/m$. If they share difficulties, the true number is higher.</li>
+<li>Replacing real data lets the error grow in proportion to the generations. Accumulating keeps it below $\pi^2/6$ times the first one. Neither improves the model without information from outside, and a verifier pulls it toward its own beliefs.</li>
+<li>The distillation loss has its minimum at the mixture of teacher and references. Samples have the same target as probabilities, with noise $1-\sum p_i^2$. Sampling below temperature 1 changes the target.</li>
+<li>Imitation transfers form. For facts, give the student the passages.</li>
+<li>Terms of use bind the writer and the judge. Read them on the day, and store the date.</li>
+</ul>

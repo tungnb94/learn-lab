@@ -1,0 +1,164 @@
+<p>This lesson starts from the section "Inference Service Optimization" of chapter 9 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025). It assumes the cost of a decoding step (<a href="#/m/asd-inference-arch/learn/0">Where the time goes</a>), the latency metrics (<a href="#/m/asd-inference-arch/learn/1">Metrics and load</a>) and the size of the KV cache (<a href="#/m/asd-inference-arch/learn/3">Attention and the KV cache</a>). Papers and the documentation of the vLLM server were read on 30 December 2026 and are linked where they are used. Proofs, calculations and simulations are ours. All data about the course provider are invented.</p>
+
+<h3>One card, one step at a time</h3>
+<p>The techniques of this lesson leave the model alone. They decide which requests share a step, which work is not repeated, and which card does what. Even a team that never runs a server meets them: they explain why a hosted model is slow at noon, why the price list has a line for cached tokens, and what a vendor means by "dedicated capacity".</p>
+<p>One set of numbers serves for the whole lesson. The model has 8 billion parameters in 16-bit precision, so 16 GB of weights, and stores 131,072 bytes of KV cache per token. The card has 80 GB of memory and reads 3.35 TB per second, as <a href="https://www.nvidia.com/en-us/data-center/h100/">NVIDIA states for the H100 SXM</a>. A question has 3,000 input tokens and gets 400 back, so a sequence holds about 3,400 tokens, or 0.446 GB. A decoding step gives each of $B$ sequences one token. It must read the weights once and every sequence's cache:</p>
+$$t(B)=a+bB,\qquad a=\frac{16\ \text{GB}}{3.35\ \text{TB/s}}=4.78\ \text{ms},\qquad b=\frac{0.446\ \text{GB}}{3.35\ \text{TB/s}}=0.133\ \text{ms}.$$
+<table>
+<thead><tr><th>Sequences in the step</th><th>Step, ms</th><th>Tokens per second, all together</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>4.9</td><td>204</td></tr>
+<tr><td>8</td><td>5.8</td><td>1,370</td></tr>
+<tr><td>32</td><td>9.0</td><td>3,543</td></tr>
+<tr><td>128</td><td>21.8</td><td>5,871</td></tr>
+</tbody>
+</table>
+<p>This is a lower limit on time: it counts memory reads only, at the full rated speed. Real servers are slower. The shape is what matters. The first sequences travel almost free, because the weights are read anyway. Later ones pay for their own cache.</p>
+
+<h3>Waiting for the longest answer</h3>
+<p>So requests should be processed together. The question is when a request may join and leave. In <strong>static batching</strong> the server collects $B$ requests, runs them until all are finished, and only then takes the next group. (With a time limit on the collecting, it is called dynamic batching. That shortens the wait at the start and changes nothing afterwards.) A model that classifies images needs the same work for each input, and there this is fine. Answers have different lengths. Take four of 100, 200, 300 and 1,000 tokens. The group occupies four slots for 1,000 steps, 4,000 places, and produces 1,600 tokens. 60% of the places are empty, and the first student waits for the last one's answer.</p>
+<p><strong>Continuous batching</strong> decides after every step. A finished sequence leaves and a waiting one takes its place. The idea is from the system <a href="https://www.usenix.org/conference/osdi22/presentation/yu">Orca (Yu et al., 2022)</a>, which calls it iteration-level scheduling. There was a technical obstacle: sequences of different lengths do not fit into one rectangular attention computation. Orca batches the operations that use weights and handles attention separately for each request. This gives up little, for the reason seen above: attention reads the sequence's own cache, and there is nothing to share.</p>
+<div class="thm"><p><strong>Result 1 (what static groups lose).</strong> Let answer lengths be independent with the same distribution as $N$, and let $M_B$ be the longest of $B$ of them. Suppose requests are always waiting.</p>
+<ol>
+<li>If every step takes equally long, static groups fill the share $\mathbb E[N]/\mathbb E[M_B]$ of the slots in the long run. Continuous batching fills all of them, so it produces $\mathbb E[M_B]/\mathbb E[N]$ times as many tokens per second.</li>
+<li>If a step with $j$ unfinished sequences takes $a+bj$, the factor is
+$\dfrac{a\,\mathbb E[M_B]+bB\,\mathbb E[N]}{(a+bB)\,\mathbb E[N]}$.</li>
+</ol></div>
+<p><em>Proof.</em> A static group produces $N_1+\dots+N_B$ tokens and lasts $M_B$ steps. Groups are independent and alike, so by the law of large numbers the tokens per step tend to $B\,\mathbb E[N]/\mathbb E[M_B]$. With continuous batching there are $B$ tokens in every step. The ratio is the first claim. For the second, add the duration over the steps of a group: $a$ is paid $M_B$ times, and $b$ once for each token produced. So the group lasts $aM_B+b\sum_iN_i$, on average $a\,\mathbb E[M_B]+bB\,\mathbb E[N]$, for $B\,\mathbb E[N]$ tokens. Continuous batching needs $(a+bB)/B$ per token. Divide. $\blacksquare$</p>
+<div class="ex"><p><strong>Two length distributions, groups of 32.</strong></p>
+<table>
+<thead><tr><th>Lengths</th><th>Mean</th><th>Mean of the longest of 32</th><th>Factor, equal steps</th><th>Factor, our $a$ and $b$</th></tr></thead>
+<tbody>
+<tr><td>Uniform from 1 to 128</td><td>64.5</td><td>124.6</td><td>1.9</td><td>1.5</td></tr>
+<tr><td>Geometric, mean 400</td><td>400</td><td>1,622</td><td>4.1</td><td>2.6</td></tr>
+</tbody>
+</table>
+<p>The gain comes from the spread of the lengths and not from the hardware. If all answers had 400 tokens, it would be zero. And point 2 shows a limit: once reading the caches dominates, empty slots cost little, because an empty slot reads nothing.</p></div>
+<p><strong>The picture.</strong> Twelve answers in four slots. In fixed groups the white space behind the short answers is lost, and the last group has not even started when the continuous server is done.</p>
+<!--fig asd-inference-arch-5-slots-->
+<p>Published factors vary because baselines vary. Orca reports 36.9 times the throughput of an older system at equal latency, for a model of 175 billion parameters. That compares two whole systems under a latency limit, and is not Result 1. A <a href="https://arxiv.org/abs/2412.04504">study of batching policies</a> measured 1,348 against 534 tokens per second in a controlled test and 1,200 against 274 on a set of real instructions, factors of 2.5 and 4.4. That is the size to expect. In practice you do not choose: every current serving library works this way. The decision for you is not to write your own loop around <code>generate()</code> for a job with 50,000 documents. If you must use fixed groups, sort by expected length first.</p>
+
+<h3>A new prompt stops everybody</h3>
+<p>The newcomer has to be read before it can write. This <em>prefill</em> of its prompt is limited by arithmetic and not by memory. At 2 operations per parameter and token, 3,000 tokens need $4.8\cdot10^{13}$ operations. We assume that the card achieves 40% of a peak of $10^{15}$ per second, so it reads $R=25{,}000$ prompt tokens per second. Then the prefill takes 120 ms. If it runs in one piece, 32 students who are reading a stream with a token every 9 ms see a gap of 129 ms.</p>
+<p><a href="https://arxiv.org/abs/2403.02310">Sarathi-Serve (Agrawal et al., 2024)</a> cuts the prompt into chunks and adds one chunk to each decoding step, up to a fixed token budget. With 512 tokens per chunk, a step takes $9.0+20.5=29.5$ ms, six times in a row. The gap has shrunk from 129 to 30 ms. The newcomer pays: its first token comes after $6\cdot9.0+120=174$ ms and not after 129.</p>
+<p>The chunk size is therefore a dial between the smoothness of running streams and the first word of new ones. Two pieces of evidence for setting it:</p>
+<ul>
+<li>The <a href="https://docs.vllm.ai/en/stable/configuration/optimization/">vLLM documentation</a> says that chunking is on by default where possible and that running streams are served first. Its dial is <code>max_num_batched_tokens</code>: small values such as 2,048 for even streams, above 8,192 for throughput, especially with small models on large cards.</li>
+<li>Small chunks waste some arithmetic and read the already cached part of the prompt again. Sarathi-Serve measured at most 25% more prefill time with chunks of 512 for a model of 34 billion parameters, and almost nothing with 2,048.</li>
+</ul>
+<p>What the dial cannot do is make the prefill disappear. It redistributes the same work, so it changes the worst gap and hardly the average one. The average has a simple formula, and it is the most useful one of this lesson.</p>
+<div class="thm"><p><strong>Result 2 (load of a card).</strong> Let $\lambda$ questions arrive per second, each with $P_u$ prompt tokens that must be computed and $O$ output tokens on average. Prefill proceeds at $R$ tokens per second and pauses decoding for that time. A decoding step for $B$ sequences takes $a+bB$. Treat all quantities as constant at their long-run averages. A steady state exists exactly when</p>
+$$\rho=\lambda\left(\frac{P_u}{R}+b\,O\right)\lt1,$$
+<p>and then the average time per output token is $t=\dfrac{a}{1-\rho}$.</p></div>
+<p><em>Proof.</em> In each second $\lambda P_u/R$ seconds go into prefill. The remaining share $1-\lambda P_u/R$ is available for steps, so a sequence receives a token every $t=(a+bB)/(1-\lambda P_u/R)$ seconds. A sequence spends $Ot$ seconds decoding. By Little's law $B=\lambda Ot$ sequences are decoding at a time. Insert this and collect $t$: $t\,(1-\lambda P_u/R-\lambda bO)=a$. A positive solution exists if and only if the bracket, $1-\rho$, is positive. $\blacksquare$</p>
+<div class="ex"><p><strong>How many questions can one card take?</strong> A question costs $3{,}000/25{,}000=0.120$ seconds of prefill and $0.133\cdot400=53$ ms of cache reads, together 0.173 seconds. The limit is $1/0.173=5.8$ questions per second. At 3 per second, $\rho=0.52$ and $t=4.78/0.48=9.9$ ms.</p></div>
+<p>Three things can be read off. The weights are not in $\rho$. They set the level $a$ and not the limit, because with enough sequences their cost per token goes to zero. So smaller weights make a quiet server faster and, in this model, a full one no larger. Second, prefill is more than two thirds of the load here, although each question's 120 ms look harmless next to 400 steps. Third, whatever removes prompt tokens raises the limit. That is the next section.</p>
+<p>The formula ignores random arrivals. We checked it with a simulation of the same model: Poisson arrivals, geometric answer lengths, chunks of 512, 3,700 simulated seconds. Up to 70% load the simulated average was 3% to 9% above the formula. The tail is another matter. At 3 questions per second, 1% of the gaps exceeded 29 ms with chunks and 127 ms without, at the same average of 10.6 ms.</p>
+<p>The simulation also showed a trap. At 5 per second the streams still ran at 34 ms per token, and new students waited 24 seconds for the first word, with the queue still growing. With one chunk of 512 tokens per step, a slow step also means slow reading of prompts. The reason can be computed. When prompts are waiting, every step carries a chunk of $c$ tokens, and a prompt needs $P_u/c$ steps, each of which reads the weights once. So with chunks the load of a question is</p>
+$$\frac{P_u}{R}+b\,O+\frac{a\,P_u}{c},$$
+<p>here $0.173+4.78\ \text{ms}\cdot3{,}000/512=0.201$ seconds. The limit is 5.0 questions per second and not the 5.8 of Result 2, so 5 per second was already too much. Below this limit the average is that of Result 2. Small chunks buy even streams with capacity, and with them the weights do enter the limit. The dashboard of running streams looked healthy. Watch both metrics.</p>
+
+<h3>Reuse what has already been read</h3>
+<p>The keys and values of a token depend only on the tokens before it (<a href="#/m/agt-foundations/learn/1">LLMs for builders</a> has the proof). If two prompts begin with the same 1,000 tokens, the second can take over the cached rows of the first. What this means for the bill of a hosted model, and how often a cache is still warm, is worked out in <a href="#/m/asd-prompt-rag-agents/learn/3">the lesson on retrieval</a>. Here we look inside the server.</p>
+<p><strong>How a server recognizes a prefix.</strong> <a href="https://docs.vllm.ai/en/stable/design/prefix_caching/">vLLM</a> divides the cache into blocks of a fixed number of tokens. The key of a block is a hash of three things: the key of the block before it, the tokens in the block, and extras such as an image or an adapter. Because the previous key is included, equal keys mean, up to a hash collision, equal text from the very first token. A new prompt is looked up block by block until the first miss. Three consequences:</p>
+<ul>
+<li>One changed token invalidates its own block and all later ones, not the earlier ones.</li>
+<li>Only full blocks are stored, so the reuse is rounded down.</li>
+<li>Reuse saves prefill. It does not save decoding, since every sequence still reads its whole cache at each step.</li>
+</ul>
+<h4>In which order should the parts of a prompt stand?</h4>
+<p>"Stable parts first" is the usual advice. With several parts that are stable to different degrees, one can be exact.</p>
+<div class="thm"><p><strong>Result 3 (order of the parts).</strong> A prompt has parts $1,\dots,m$ in an order that we may choose. Part $i$ has $L_i$ tokens, and with probability $p_i\lt1$, independently of the others, it equals the corresponding part of the stored prompt it is compared with. The expected number of reused tokens is largest when the parts stand in decreasing order of</p>
+$$\frac{p_i\,L_i}{1-p_i}.$$
+<p>Parts that never change ($p_i=1$) come first.</p></div>
+<p><em>Proof.</em> The part in position $j$ is reused only if it and all parts before it match, so the expected reuse is $\sum_jL_jp_1p_2\cdots p_j$ in the chosen order. Swap two neighbors $i$ and $k$, and let $q$ be the product of the probabilities before them. The terms before them do not change, and neither do those after, which contain both $p_i$ and $p_k$. With $i$ first the two terms are $q(p_iL_i+p_ip_kL_k)$, with $k$ first $q(p_kL_k+p_kp_iL_i)$. The first is at least as large if and only if $p_iL_i(1-p_k)\ge p_kL_k(1-p_i)$ (or $q=0$), that is, if the index of $i$ is at least that of $k$. Any order that violates the rule has two neighbors in the wrong order, and swapping them does not reduce the reuse. After finitely many swaps the order is sorted, so the sorted order is optimal. For $p_i=1$ the inequality always holds with $i$ first. $\blacksquare$</p>
+<div class="ex"><p><strong>The assistant's prompt.</strong></p>
+<table>
+<thead><tr><th>Part</th><th>Tokens</th><th>Chance to match</th><th>Index</th></tr></thead>
+<tbody>
+<tr><td>Rules, tools, examples</td><td>1,000</td><td>1</td><td>first</td></tr>
+<tr><td>Outline of the course</td><td>900</td><td>0.40</td><td>600</td></tr>
+<tr><td>Student's level and language</td><td>100</td><td>0.60</td><td>150</td></tr>
+<tr><td>Retrieved passages</td><td>900</td><td>0.02</td><td>18</td></tr>
+<tr><td>Question</td><td>88</td><td>0</td><td>0</td></tr>
+<tr><td>Date</td><td>12</td><td>0</td><td>0</td></tr>
+</tbody>
+</table>
+<p>In this order the expected reuse is $1{,}000+0.4\cdot900+0.24\cdot100+0.0048\cdot900=1{,}388$ of 3,000 tokens. Other orders:</p>
+<ul>
+<li>Level before outline, because it matches more often: 1,280.</li>
+<li>Passages directly after the rules: 1,026.</li>
+<li>Level at the very top: 880.</li>
+<li>Date in line one: 0.</li>
+</ul>
+<p>The outline goes before the level although it matches less often. It is longer.</p></div>
+<p>The assumption of independence is not harmless. If the students of one course share one level, the two parts match together. For nested parts (a match of the second implies a match of the first) the coarser one belongs first in any case: the finer part cannot be reused more often in front, and the coarser one is no longer limited by it. The formula also ignores quality. A model may answer better with the question at the end; here both wishes agree.</p>
+<p>Effect on the card: $P_u$ falls from 3,000 to 1,612, a question costs $0.064+0.053=0.118$ seconds, and the limit rises from 5.8 to 8.5 questions per second (with chunks of 512, from 5.0 to 7.5). Ordering a text differently brought 47% more capacity.</p>
+<p><strong>The picture.</strong> Result 2 with and without reuse, and the simulation. Both servers are equally fast when nobody is there. The difference is where the wall stands.</p>
+<!--fig asd-inference-arch-5-load-->
+<h4>How long does an entry live?</h4>
+<p>Stored blocks sit in the same memory as the running sequences. vLLM hands out the least recently used free block when it needs space. So an entry that nobody touches survives for about the free memory divided by the rate at which new tokens are written.</p>
+<div class="ex"><p><strong>A student who thinks for two minutes.</strong> Allow 72 of the 80 GB to be used. After the weights, 56 GB remain, or 427,000 tokens. At 3 questions per second about 9 sequences decode and hold 30,000 tokens. New tokens come in at $3\cdot(1{,}612+400)=6{,}000$ per second. An untouched entry lives $397{,}000/6{,}000=66$ seconds. The rules are touched several times a second and stay forever. The student who reads an answer for two minutes comes back to an empty cache, and the conversation is read again.</p></div>
+<p>The usual cure is a second, larger store in the main memory of the machine. It helps when copying back is faster than recomputing. The other point to know is <strong>routing</strong>. With $n$ servers and random assignment, the next question of a conversation reaches the server that holds its cache with probability $1/n$. Send a conversation to the same server each time, unless that server is overloaded.</p>
+<p>Sharing leaks a little. A faster first word tells an observer that somebody has sent the same beginning before. vLLM therefore accepts a <code>cache_salt</code> that enters the first hash, so that only requests with the same salt share. The salt covers the prompt from its first token, so it cannot protect the student's part and share the rules. The provider chooses one salt per customer institution and accepts that the rules are stored once for each.</p>
+<p><strong>Hosted models</strong> do all this behind a price list, and the rules have changed since the book. In December 2026 <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Anthropic</a> charges between 2.5% and 10% of the input price for reading cached tokens, depending on the model (5% on Claude Sonnet 5.6), and 1.25 times the input price for writing them. It keeps separate caches for separate workspaces on its own platform and needs at least 512 tokens on the current models. <a href="https://platform.openai.com/docs/guides/prompt-caching">OpenAI</a> now charges 1.25 times the input price for writing on models from GPT-5.6 on, with a minimum of 1,024 tokens. With both, a prompt below the minimum is simply not cached. Anthropic's page says that no error is returned, so read the usage fields of the response.</p>
+
+<h3>Two kinds of work, two kinds of card?</h3>
+<p>Prefill needs arithmetic and decoding needs memory bandwidth. <strong>Disaggregation</strong> gives each its own cards: one group reads prompts, sends the finished KV cache over, and the other group writes. <a href="https://arxiv.org/abs/2401.09670">DistServe (Zhong et al., 2024)</a> reports up to 7.4 times more requests within given limits for both first token and time per token.</p>
+<p>The vLLM project says about the same technique, in bold letters, that it <a href="https://docs.vllm.ai/en/stable/features/disagg_prefill/">does not improve throughput</a>. Both are right. DistServe counts <em>goodput</em>, requests that keep both limits. If the limits are strict, a mixed server must run far below capacity to keep its tail short, and separation removes the interference. If they are loose, it removes nothing you needed. Result 2 says the same: moving prefill elsewhere does not reduce the sum of the two terms.</p>
+<div class="ex"><p><strong>The bill for separation.</strong></p>
+<ul>
+<li><strong>Transfer.</strong> The cache of 3,000 tokens has 393 MB. That takes 126 ms at 25 Gbit/s and 8 ms at 400 Gbit/s. At 3 questions per second it is a steady 9.4 Gbit/s.</li>
+<li><strong>Ratio.</strong> A question needs 0.120 card-seconds of prefill. At 32 sequences per step its 400 tokens need $400\cdot9.03/32$ ms $=0.113$. So the two groups should be about 1.1 to 1. With prefix reuse the first number is 0.064, and the ratio is 0.6 to 1. The right split changes with the length of the prompts, the reuse and the hour of the day.</li>
+<li><strong>Whole cards.</strong> With two cards the only split is 1 to 1, and each card is now a single point of failure.</li>
+</ul></div>
+<p>The book quotes ratios from 2:1 to 4:1 for long inputs with a strict limit on the first token. Take that as an example of how far the ratio can move, and compute your own. Recent work treats the fixed split as the problem. <a href="https://arxiv.org/abs/2607.02043">One paper of 2026</a> sends part of the prefill back to underused decoding cards, in chunks. <a href="https://arxiv.org/abs/2504.14489">Another</a> points out that two separate groups have two separate, smaller caches and therefore reuse fewer prefixes in conversations. For a few cards the order of preference is: prefix reuse, chunks, and separation only if the measured tail still breaks a limit that you really need.</p>
+
+<h3>More cards: copies, slices or stages</h3>
+<p>There are three ways to use four cards for one model. The general idea is in <a href="#/m/asd-modeling/learn/3">the lesson on distributed training</a>; serving changes the arithmetic, because nothing has to be averaged and somebody is waiting for each token.</p>
+<ul>
+<li><strong>Replicas.</strong> Four complete copies, each with its own requests.</li>
+<li><strong>Tensor parallelism.</strong> Every matrix is cut into four slices. All cards work on the same step and exchange partial results. In the scheme of <a href="https://arxiv.org/abs/1909.08053">Megatron-LM</a>, which vLLM uses, that is two exchanges per layer in a forward pass.</li>
+<li><strong>Pipeline parallelism.</strong> Each card holds a quarter of the layers and passes its result on.</li>
+</ul>
+<div class="ex"><p><strong>Four cards, 128 sequences, 32 layers.</strong> With slices, each card reads a quarter of $16+128\cdot0.446=73$ GB, which takes 5.45 ms. To this add 64 exchanges of $c$ microseconds.</p>
+<table>
+<thead><tr><th>Design</th><th>Time per token</th><th>Tokens per second</th><th>Memory for caches (72 GB usable per card)</th></tr></thead>
+<tbody>
+<tr><td>4 replicas, 32 sequences each</td><td>9.0 ms</td><td>14,200</td><td>$4\cdot56=224$ GB</td></tr>
+<tr><td>4 slices, $c=20$</td><td>6.7 ms</td><td>19,000</td><td>$288-16=272$ GB</td></tr>
+<tr><td>4 slices, $c=100$</td><td>11.9 ms</td><td>10,800</td><td>272 GB</td></tr>
+<tr><td>4 stages, 4 groups of 32 in rotation</td><td>9.0 ms plus 3 handovers</td><td>14,200</td><td>272 GB</td></tr>
+</tbody>
+</table>
+<p>Slices beat copies when the exchange takes less than $(9.03-5.45)/64$ ms $=56$ microseconds. The stage design works like this: a step of 32 sequences takes 9.03 ms split over four cards, and while card 1 handles one group, the others handle three more.</p></div>
+<p>The table says when each design is reasonable. Slices need a very fast connection inside one machine, and then they shorten the time per token, which copies never do. Stages survive slow connections, do not shorten anything, and save the memory of three copies of the weights. The rest is missing from a table of averages. If one of four cards fails, replicas lose a quarter of the capacity and the other two designs lose everything. Replicas can also be added one at a time. And the arithmetic side does not scale perfectly: Megatron's authors measured a speedup of 1.64 on two and 2.98 on eight cards when training a model of 1.2 billion parameters at a fixed batch size.</p>
+<p>This agrees with the <a href="https://docs.vllm.ai/en/stable/serving/parallelism_scaling/">advice of the vLLM project</a>. If the model fits on one card, use one card (and copies of it). If it fits in one machine, use slices, or stages if the cards lack a fast connection. If it needs several machines, use slices inside and stages between them.</p>
+
+<h3>Design exercise: the assistant on the customer's own machines</h3>
+<p><strong>Task.</strong> A group of hospitals wants the assistant for the training of its staff. No text may leave its data center, so the hosted model is out. Expected peak: 3 questions per second, with bursts of 6 for some minutes. First word within 500 ms for 95% of the questions, at most 40 ms between two tokens in 99% of the cases. One card may fail during working hours. Decide: model size, number of cards, batching, prefix reuse, separation, slices or copies, and what you would measure before signing. Try it before you read on.</p>
+<div class="ex"><p><strong>A worked answer.</strong></p>
+<ol>
+<li><strong>Is a small model good enough?</strong> This comes first, since it decides everything else. A model of 70 billion parameters in 8 bits has 70 GB of weights and 327,680 bytes of cache per token (80 layers, 8 KV heads of dimension 128, 16 bits). It needs two cards as slices. By the same arithmetic, without the exchanges, $a=10.4$ ms, $b=0.166$ ms and $R=5{,}700$. Even with the prompt order of Result 3, so 1,612 tokens to compute, a question costs $0.282+0.067=0.349$ seconds, and one pair carries 2.9 questions per second at 100% load. For bursts of 6 with a margin and one failure it takes four pairs, eight cards. The small model needs two. Test the small one on the provider's evaluation set first.</li>
+<li><strong>Two cards, two replicas.</strong> In normal operation each card has 1.5 questions per second, 18% load. With one card broken and a burst of 6, the other has 71% (80% of the limit of 7.5 that holds with chunks). In our simulation (five runs of 1,300 seconds, seeds 1 to 5) this load gives a mean of 17 to 18 ms per token, a gap of 35 ms at 99%, and 490 to 560 ms to the first word at 95%. The gaps are inside their limit. The first word is on its limit, and in some runs beyond it. So during a failure the assistant drops the course outline when the queue grows, which is the first step of its fallback plan.</li>
+<li><strong>Continuous batching with chunks of 512.</strong> Without chunks the largest gaps equal a whole prefill, 65 ms and more.</li>
+<li><strong>Prefix reuse with the order of Result 3,</strong> conversations bound to a card, one salt per hospital. Without reuse the burst of 6 exceeds the limit of 5.8 on a single card. So reuse is part of the capacity plan here, and its hit rate gets an alarm.</li>
+<li><strong>No separation, no slices.</strong> Separation would make both cards single points of failure. Slices would do the same, for a time per token that is already below what a person can read.</li>
+<li><strong>Measure before signing.</strong> Every number above comes from a model with an assumed $R$ and rated bandwidth. Replay an hour of logged traffic at 1, 2 and 4 times its speed on one rented card, with the real distribution of lengths. Fit $a$, $b$ and $R$. If the measured limit is below 7 questions per second, buy three cards.</li>
+</ol>
+<p>What would change the plan: documents of 30,000 tokens in the prompt. Then prefill is about 70% of the load and lasts more than a second even when nobody else is there, and separation becomes interesting.</p></div>
+
+<h3>For the design document</h3>
+<p>If you host a model, add a capacity page. If you do not, write only the third line. A filled-in example:</p>
+<blockquote><p><strong>Load.</strong> 0.118 card-seconds per question: 0.064 prefill, 0.053 cache reads. Limit 8.5 per second on one card by calculation, 7.5 with chunks of 512; measured limit: open. <strong>Peak.</strong> 3 per second, bursts of 6; two cards as replicas, one may fail. <strong>Prompt order.</strong> Rules, outline, level, passages, question, date. Expected reuse 46%, alarm below 35%. <strong>Server.</strong> Standard library, continuous batching, 512 tokens per step for prompts, salt per customer. <strong>Not used.</strong> Separate prefill cards, slices. Reconsidered if the 99% gap exceeds 40 ms in a replay. <strong>Dashboard.</strong> First word and time per token as percentiles, waiting questions, reused share, cache memory, preempted sequences.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>A decoding step costs $a+bB$: the weights once, and a cache read for each sequence. That is why requests are processed together.</li>
+<li>Static groups lose the factor $\mathbb E[M_B]/\mathbb E[N]$ to the longest answer. Continuous batching refills slots after each step. The gain grows with the spread of the lengths and shrinks when cache reads dominate.</li>
+<li>Chunks spread a prefill over several steps. They cut the worst gap, delay the newcomer a little, and do not change the average below the limit. The limit itself falls, because every chunk pays for a read of the weights.</li>
+<li>The load of a card is $\rho=\lambda(P_u/R+bO)$, the mean time per token $a/(1-\rho)$. Weights set the level, prompts and caches the limit.</li>
+<li>A prefix is reused up to the first difference. Order the parts of a prompt by $pL/(1-p)$, bind conversations to a server, and know how long an entry survives.</li>
+<li>Separating prefill and decoding helps to keep strict limits, not to raise throughput. Its best ratio moves with the traffic.</li>
+<li>Replicas for a model that fits, slices for one that does not or for a shorter time per token, stages across slow connections.</li>
+</ul>

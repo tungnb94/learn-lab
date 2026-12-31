@@ -1,0 +1,159 @@
+<p>Open this after your own design document, your misses log and the debrief. It is one worked answer to the brief of the video call case, to be compared with yours. The write-up is <a href="https://blog.duolingo.com/ai-and-video-call">Duolingo's post of April 2025</a>; one number comes from the <a href="https://blog.duolingo.com/video-call">announcement of September 2024</a>. Both were reopened on 30 December 2026. Everything that is not attributed to these two pages is our own, including all volumes, and says nothing about how Duolingo built its system.</p>
+
+<h3>Assumptions</h3>
+<table>
+<thead><tr><th>Input</th><th>Value</th><th>Where from</th></tr></thead>
+<tbody>
+<tr><td>Purpose, level, character, end, memory</td><td>as in the brief</td><td>given</td></tr>
+<tr><td>Length of a call</td><td>about 1 minute early in a course, up to 3 minutes later</td><td>announcement of 2024</td></tr>
+<tr><td>Users and use</td><td>100,000 subscribers with 4 calls a month, so 400,000 calls</td><td>assumed</td></tr>
+<tr><td>Reference call</td><td>3 minutes, 10 exchanges; the character says 80 characters (30 tokens) per turn, the learner 25 tokens</td><td>assumed</td></tr>
+<tr><td>Instructions</td><td>1,800 tokens on character and teaching, 400 on this learner and this call</td><td>assumed</td></tr>
+<tr><td>Language model</td><td>Claude Sonnet 5.6: USD 2 per million input tokens, 10 output, 2.50 cache write, 0.10 cache read. Claude Haiku 5.5: 0.10 and 0.50</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">price list</a></td></tr>
+<tr><td>Speech to text, streaming, several languages</td><td>USD 0.0058 per minute</td><td><a href="https://deepgram.com/pricing">price list</a>, Nova-3 multilingual</td></tr>
+<tr><td>Text to speech</td><td>USD 0.030 per 1,000 characters</td><td>same list, Aura-2</td></tr>
+<tr><td>Speech-to-speech model</td><td>USD 0.05 per minute of active audio, backend model extra</td><td><a href="https://developers.openai.com/api/docs/pricing">price list</a>, gpt-live-1.2</td></tr>
+<tr><td>Component times</td><td>see the budget below</td><td>assumed; measure yours</td></tr>
+</tbody>
+</table>
+<p>Prices were read on 30 December 2026. The vendors are examples with a public price. Whether their voices suit the character and their models cover the languages has to be tested first.</p>
+
+<h3>A worked design</h3>
+<h4>Requirements</h4>
+<p>The user is a subscriber who can already form sentences but avoids speaking. The decision the system makes, every few seconds, is what the character says next and whether the learner has finished.</p>
+<ul>
+<li><strong>Business metric.</strong> Share of subscribers who start another call within seven days of a call. A nice first call that nobody repeats teaches nothing.</li>
+<li><strong>Model metrics that should move it.</strong> Level: at least 95% of the character's turns contain at most one word outside the word list of the learner's level. Purpose: at least 90% of the calls use the planned words, unless the learner changed the subject.</li>
+<li><strong>Latency.</strong> From the end of the learner's speech to the first sound of the answer: median at most 1.5 seconds, 95th percentile at most 3. For beginners it may be longer on purpose, as shown below.</li>
+<li><strong>Guardrails.</strong> Interruptions of the learner at most 0.15 per turn at any level. Wrong hang-ups in at most 0.2% of calls. No unsafe sentence in any audited call.</li>
+<li><strong>Cost.</strong> At most USD 0.10 per call of three minutes.</li>
+<li><strong>Out of scope.</strong> Grammar correction, scoring of pronunciation, free calls without a plan.</li>
+</ul>
+<p>People leave a very short gap between turns: 208 milliseconds on average before the answer to a yes-or-no question, in <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2705608/">a comparison of ten languages</a>. We do not try to match that. A learner in a foreign language forgives a slow partner sooner than one who interrupts.</p>
+
+<h4>Data</h4>
+<p><strong>At request time:</strong> level, course, the words of the last units, the plan of this call, the fact list, the transcript so far. <strong>Reference material:</strong> 300 calls written by learning designers and played by staff, with the level of each turn marked. <strong>Stored after a call:</strong> transcript for 30 days, audio not at all unless the learner agrees, facts until the learner deletes them or 180 days after they were last used.</p>
+<p>A fact has a category from a fixed list (pets, hobbies, studies or work, food, travel, learning goal) and a value of at most 60 characters. Health, religion, politics, sexuality, other people's names, addresses: no category exists, so nothing is stored. The learner sees the list and can delete lines. The fixed form has a second purpose. The facts go into the instructions of the next call, so a learner could otherwise dictate instructions to the character. The general argument is in <a href="#/m/asd-prompt-rag-agents/learn/2">the lesson on untrusted text</a>.</p>
+<p><strong>Data risk.</strong> The transcript is wrong more often for beginners and strong accents. Every measure computed from transcripts is therefore worst for the people the feature is meant to help. Report speech recognition errors by level and first language on 200 hand-transcribed calls before trusting anything else.</p>
+
+<h4>Architecture</h4>
+<p><strong>While it rings.</strong> A preparation step writes the plan as structured output: opener, first question, three words to use, two follow-up questions, closing line. Code checks length and vocabulary. If the check fails twice, a question from a hand-written list is used. The caller waits for the ringing anyway, so this costs no visible time.</p>
+<p><strong>During the call.</strong> Code holds the state: opening, conversation, closing. It counts exchanges and time. In the last exchange it tells the model to use the closing line. The model never decides when the call ends, with one exception, the safety path.</p>
+<p>One turn, for a learner who speaks fairly fluently:</p>
+<table>
+<thead><tr><th>Step</th><th>Seconds</th><th>Done at</th></tr></thead>
+<tbody>
+<tr><td>Silence noticed, work starts</td><td>0.30</td><td>0.30</td></tr>
+<tr><td>Transcript final</td><td>0.15</td><td>0.45</td></tr>
+<tr><td>Answer model, first token</td><td>0.50</td><td>0.95</td></tr>
+<tr><td>First sentence, 13 tokens at 15 ms</td><td>0.20</td><td>1.15</td></tr>
+<tr><td>Code check: word list, length, blocked words</td><td>0.05</td><td>1.20</td></tr>
+<tr><td>First sound from text to speech</td><td>0.20</td><td>1.40</td></tr>
+<tr><td>Network and playback</td><td>0.10</td><td>1.50</td></tr>
+</tbody>
+</table>
+<p>Beside this path, a small model reads the learner's sentence from 0.45 on and returns one label: go on, confused, wants another topic, unsafe. It needs 0.45 seconds and is done at 0.90, before any sound is made. "Unsafe" discards the prepared answer and plays a fixed sentence. "Confused" replaces it with a simpler repetition, which is heard about half a second later than a normal answer.</p>
+<p><strong>The picture.</strong> The steps of one turn on a time axis. The label from the small model arrives while the answer is still being written. The two marks show when a fluent learner and a beginner get the floor back.</p>
+<!--fig asd-cases-6-turn-->
+<p>Note the word "starts" in the first line. After 0.3 seconds of silence the system <em>begins</em> to work but does not yet speak. If the learner goes on talking, the prepared answer is thrown away. When it may speak is the first decision below.</p>
+<p><strong>After the call,</strong> as a batch job: extract facts, compute the level and vocabulary measures, delete the audio buffers.</p>
+<p><strong>Version 0.</strong> One language, one level (A2), one call type (a question about a hobby), no memory, fixed opener, a visible button "I'm done speaking" and no automatic turn-taking. That is enough to learn whether people call twice. Memory comes when at least 30% make a second call, because before that hardly anyone would notice it. Automatic turn-taking comes when the pause lengths of 2,000 button turns have been measured.</p>
+
+<h4>Evaluation</h4>
+<p><strong>Offline.</strong> The 300 staff calls are replayed turn by turn: same history, new answer. Code measures vocabulary and length on every turn. Two learning designers rate 150 of them for character and for purpose, and a judge model takes over only the ratings where it agrees with them as well as they agree with each other (<a href="#/m/agt-evaluation/learn/2">validating a judge</a>).</p>
+<p><strong>The hang-up needs its own test.</strong> At 400,000 calls and 10 learner turns each, small rates become many people. A label "unsafe" that is wrong in 0.1% of the turns ends $1-0.999^{10}=1.0\%$ of all calls, almost 4,000 a month. The target of 0.2% of calls means 0.02% of turns. To support that with the <a href="#/m/asd-deploy-monitor/learn/9">rule of three</a> you need $3/0.0002=15{,}000$ harmless turns without a single false alarm. They exist, since they are ordinary traffic in shadow mode, and only the alarms have to be read by a person. The other direction needs written material, because unsafe turns are rare in traffic: 300 unsafe sentences composed by staff, at each level, with no miss, support a miss rate below 1%.</p>
+<p><strong>Online.</strong> Randomize by learner. Primary: a second call within seven days. A quicker measure is the share of calls that reach the closing line. Suppose it is 70% and we want to see a change to 72%. The <a href="#/m/asd-deploy-monitor/learn/11">two-proportion formula</a> gives $7.85\cdot(0.21+0.2016)/0.02^2=8{,}078$ independent calls per group. Calls of one learner resemble each other. With 4 calls each and a correlation of 0.3 the factor is $1+3\cdot0.3=1.9$, so 15,348 calls or 3,837 learners per group. That is available within a month.</p>
+
+<h4>Cost</h4>
+<table>
+<thead><tr><th>Part of a 3-minute call</th><th>Arithmetic</th><th>USD</th></tr></thead>
+<tbody>
+<tr><td>Text to speech</td><td>12 utterances of 80 characters</td><td>0.0288</td></tr>
+<tr><td>Speech to text</td><td>3 minutes, the stream stays open</td><td>0.0174</td></tr>
+<tr><td>Answers</td><td>2,200 tokens written to the cache once and read 9 times, history of 55 new tokens per turn, 300 tokens of output</td><td>0.0121</td></tr>
+<tr><td>Discarded answers</td><td>pauses that outlast 0.45 s cost a model call of 0.0006, those that outlast 1.2 s also a spoken sentence of 0.0024; average of the two learners below</td><td>0.0087</td></tr>
+<tr><td>Facts after the call</td><td>1,450 in, 150 out</td><td>0.0044</td></tr>
+<tr><td>Preparation</td><td>1,200 in, 150 out</td><td>0.0039</td></tr>
+<tr><td>Label for each learner turn</td><td>10 times 600 in, 10 out, small model</td><td>0.0007</td></tr>
+<tr><td><strong>Sum</strong></td><td></td><td><strong>0.076</strong></td></tr>
+</tbody>
+</table>
+<p><strong>Discarded answers</strong> depend on the learner, with the pauses assumed in the first decision below. Work starts after 0.3 seconds of silence, the model is called at 0.45 and the first sentence goes to the voice at 1.2. A fluent learner makes $10\cdot0.8\,e^{-0.45/0.4}=2.6$ pauses per call that outlast 0.45 seconds and 0.4 that outlast 1.2, which costs USD 0.0025. A beginner makes 9.1 and 4.0, which costs 0.0149. The table takes the mean. A call of a beginner then costs 0.082 and one of a fluent learner 0.070, both below the target.</p>
+<p>Four calls a month are USD 0.30 per subscriber, 30,400 for all. The voice is the largest item, not the reasoning. The growing history, which many people worry about, adds little: ten turns of 55 tokens. It would matter in a conversation of an hour. The main lever is therefore the number of characters spoken, and short sentences are also what a beginner needs.</p>
+
+<h4>Risks</h4>
+<table>
+<thead><tr><th>What goes wrong</th><th>Mitigation</th><th>How we notice</th></tr></thead>
+<tbody>
+<tr><td>Something unsuitable is said to a minor</td><td>Label before sound, blocked words in code, fixed closing sentence, age setting</td><td>Every "unsafe" label and 200 random calls a week are read</td></tr>
+<tr><td>A learner in distress says something serious</td><td>Fixed sentence with a pointer to help, never a joke in character, never a hang-up</td><td>Separate label, reviewed daily by a named person</td></tr>
+<tr><td>Language too hard</td><td>Word list check on every sentence, one retry, then a simpler prepared line</td><td>Share of turns over the limit, by level</td></tr>
+<tr><td>A wrong or painful memory ("How is your dog?")</td><td>Facts are used at most once per call, as a question; list visible and deletable</td><td>Deletions per 1,000 facts</td></tr>
+</tbody>
+</table>
+<h4>Monitoring</h4>
+<p>Log per turn: the times of the table, label, words over level, whether the learner spoke while the character was speaking. Alerts: 95th percentile over 3 seconds for ten minutes, response: switch to the smaller model. False hang-ups over 0.2% of calls on a day, response: hang-up off, fixed sentence instead. Interruptions over 0.15 per turn at any level, response: raise the threshold of that level. The owner is the feature team during the day and nobody at night. So the automatic response must be safe on its own.</p>
+
+<h3>Two decisions that could go the other way</h3>
+<h4>1. How long to wait before the character speaks</h4>
+<p>A learner stops talking. Is that the end of the turn or a search for a word? A short waiting time interrupts people, a long one makes the character slow. Most designs set one number for everybody.</p>
+<p>Let a turn contain on average $m$ pauses inside the sentence, whose lengths are exponential with mean $\mu$. The system takes the floor after a silence of $\tau$. The expected number of pauses that are cut off is then $m\,e^{-\tau/\mu}$. An interruption annoys as much as $c$ seconds of waiting. The answer is ready $W$ seconds after the end of speech, and playback adds $d$. The wait at the true end is $d+\max(\tau,W)$, because the work runs during the silence. The expected cost of a turn in seconds is</p>
+$$J(\tau)=d+\max(\tau,W)+c\,m\,e^{-\tau/\mu}.$$
+<div class="thm"><p><strong>Result (waiting time).</strong> Let $W\ge0$ and $cm\gt\mu$. Then $J$ has exactly one minimum on $[0,\infty)$, at</p>
+$$\hat\tau=\max(\tau^*,W),\qquad \tau^*=\mu\ln\frac{c\,m}{\mu}.$$
+</div>
+<p><em>Proof.</em> On $[0,W]$ the wait is constant and the interruption term falls strictly, so every $\tau\lt W$ is worse than $W$. On $[W,\infty)$ we have $J(\tau)=d+g(\tau)$ with $g(\tau)=\tau+cm\,e^{-\tau/\mu}$. This function is strictly convex and $g'(\tau)=1-\frac{cm}{\mu}e^{-\tau/\mu}$ is zero only at $\tau^*$, which is positive because $cm\gt\mu$. If $\tau^*\ge W$, the minimum on this part is $\tau^*$. If $\tau^*\lt W$, $g$ is increasing there and the minimum is $W$. $\blacksquare$</p>
+<p>Two things follow. Patience up to $W$ is free, so a threshold below the working time of the system makes no sense. And the threshold belongs to the learner, since $\mu$ and $m$ do, while $c$ enters only through a logarithm.</p>
+<div class="ex"><p><strong>Numbers.</strong> $W=1.4$, $d=0.1$, $c=8$. Pauses are assumed: a beginner has $m=1.5$ with $\mu=0.9$ seconds, a fluent learner $m=0.8$ with $\mu=0.4$.</p>
+<table>
+<thead><tr><th></th><th>$\tau^*$</th><th>Used $\hat\tau$</th><th>Cut off per turn</th><th>Cost $J$</th><th>With 0.8 s for all: cut off</th><th>Cost</th></tr></thead>
+<tbody>
+<tr><td>Beginner</td><td>2.33</td><td>2.33</td><td>0.11</td><td>3.33</td><td>0.62</td><td>6.43</td></tr>
+<tr><td>Fluent</td><td>1.11</td><td>1.40</td><td>0.02</td><td>1.69</td><td>0.11</td><td>2.37</td></tr>
+</tbody>
+</table>
+<p>One number for everybody interrupts the beginner 0.62 times per turn, more than once in two turns. If $c$ is 16 instead of 8, $\tau^*$ rises only by $\mu\ln2$, which is 0.62 seconds for the beginner. So the badly known $c$ matters less than $\mu$, which can be measured.</p></div>
+<p><strong>The alternative</strong> is a button. The learner taps when finished; no silence has to be waited for, so the answer comes $1.2$ seconds after the tap in our budget, plus a cost $b$ for having to tap, which makes the thing less of a conversation. The button wins if $1.2+b\lt J(\hat\tau)$: for the beginner if $b\lt2.1$, for the fluent learner if $b\lt0.5$ seconds. With $b=1$ the answer flips at an average pause of about 0.5 to 0.6 seconds, depending on $m$. Our choice: automatic turns with a threshold per level, and on the two lowest levels also a visible button that ends the wait at once. The button turns have a side benefit. In them the true end of the turn is known, so the pauses before it can be measured. In automatic turns the last silence is either the end or a pause that was cut off, and the data do not say which.</p>
+<p>The exponential distribution is a convenience. With real data, plot $\tau+c\cdot(\text{pauses longer than }\tau\text{ per turn})$ from the button turns and take the minimum.</p>
+
+<h4>2. Three components, or one model that hears and speaks</h4>
+<p>A speech-to-speech model replaces transcription, answer and voice. It is simpler, usually faster, and hears hesitation and intonation that a transcript loses. At USD 0.05 per minute of audio a call of three minutes costs at least 0.15, against 0.076. Over 400,000 calls that is 60,000 against 30,400 a month. On price alone the answer flips when a minute of the single model costs less than $0.076/3=0.025$ dollars, about half of the list price read today. It also flips with a more expensive voice: at more than about USD 0.095 per 1,000 characters, other things equal, our design is the dearer one.</p>
+<p>We would not decide by price, though. In the three-part design every sentence exists as text before it is heard. Code can check level and safety and hold it back. With a single model the check can only run alongside, so a bad sentence is cut off after it has begun. For a product used by teenagers that is the stronger argument. It loses its force if the vendor lets you hold the audio until your own check has passed, or if pronunciation feedback enters the scope, since that needs the sound itself.</p>
+
+<h3>What the write-up teaches</h3>
+<p>Things in <a href="https://blog.duolingo.com/ai-and-video-call">the post</a> that a design like this one easily misses:</p>
+<ul>
+<li><strong>The learner who wants to talk about something else.</strong> The post gives the example of a learner who reports a personal success, after which the character returns to its planned topic. The team added a check for it. We have the label only because we read the post. A plan with purposes and target words creates exactly this failure, and no measure in our first list would have shown it: the vocabulary score is best when the learner is ignored.</li>
+<li><strong>Why the first question is written separately.</strong> We moved it for latency. Their reason is quality: with all instructions in one prompt the sentences became too complex and given words were left out.</li>
+<li><strong>Designers write the instructions.</strong> The coach in the system prompt is the learning designers' text. In our document the author of the 1,800 tokens is not named, and that is a gap in ownership.</li>
+<li><strong>Character is a requirement.</strong> A cycle of openers for each level is cheap and avoids the most audible sign of a machine, the same first sentence every day.</li>
+</ul>
+<p>What it claims without evidence: that the structure brings good calls, that the separate question is better, and that the new check for learners who want to lead helps (the post itself speaks of high hopes). No rate, no comparison and no learning result is given. Latency, models, the price, the handling of stored facts and what happens after a hang-up are not mentioned. The post is written for learners, so this is no reproach. It only means that it shows a design and not its effect.</p>
+
+<h3>Grading notes</h3>
+<table>
+<thead><tr><th>Row</th><th>Full marks in this case</th></tr></thead>
+<tbody>
+<tr><td>Requirements (3)</td><td>A level measure that code can compute, a time from end of speech to first sound, a rate of interruptions or wrong hang-ups, and what a good call is good for.</td></tr>
+<tr><td>Data (3)</td><td>What is remembered, by whom it is extracted, what may never be stored, deletion. The transcript named as an error source.</td></tr>
+<tr><td>Architecture (4)</td><td>Preparation outside the live turn; code ends the call; a budget that includes the detection of silence; a version 0 without memory.</td></tr>
+<tr><td>Evaluation (4)</td><td>Level measured on all turns and character on a rated sample; the safety label tested in both directions; randomization by learner with clustered calls.</td></tr>
+<tr><td>Cost (2)</td><td>Audio priced as well as tokens; the largest item named.</td></tr>
+<tr><td>Risks (2)</td><td>Minors, distress, personal facts, each with a signal.</td></tr>
+<tr><td>Monitoring (2)</td><td>Times per step, thresholds by level, and a safe automatic response.</td></tr>
+</tbody>
+</table>
+<p><strong>Three weak answers that look good.</strong></p>
+<ul>
+<li><strong>"Latency: the model's first token arrives in 0.5 seconds, well under the target."</strong> The learner waits for silence detection, transcript, sentence and voice too. In our budget the model's first token is a third of the time.</li>
+<li><strong>"A judge model rates every call for level, character and engagement."</strong> Level can be counted, so a judge adds noise. Character needs people first. Engagement is what the learner does next week. And nobody has said how the judge was checked.</li>
+<li><strong>"The full transcript of all earlier calls is given to the model, so it remembers everything."</strong> It is affordable and that is the trap. It keeps what the learner would have deleted, carries old instructions into new calls and has no answer to "what do you know about me?".</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Move work out of the live turn: plan while it rings, extract facts afterwards, let code end the call.</li>
+<li>The waiting time is $\max(\mu\ln(cm/\mu),W)$. It depends on the learner, so one threshold for all interrupts the beginners.</li>
+<li>A label that is wrong once in a thousand turns ends one call in a hundred.</li>
+<li>Voice costs more than reasoning. Text before sound is worth paying for because it can be checked.</li>
+</ul>

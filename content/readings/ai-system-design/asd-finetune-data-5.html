@@ -1,0 +1,217 @@
+<p>This lesson starts from the section "Data Curation" (Data Quality, Data Coverage, Data Quantity, Data Acquisition and Annotation) of chapter 8 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025). What a training example teaches, how faults in the examples come back in the replies, and the nested learning-curve experiment are assumed from <a href="#/m/agt-finetune/learn/2">the lesson on the training set</a>; agreement between annotators and majority votes from <a href="#/m/asd-data/learn/3">the lesson on labeling</a>. Here the subject is the purchase: which examples to buy, how many of each kind, from whom, and with which rights. The proofs and calculations are ours. Papers, license guides and product pages were read on 30 December 2026. All data about the course provider are invented.</p>
+
+<h3>The purchase order</h3>
+<p>The provider considers a small open-weight model for one step of the study assistant. It receives a question and eight passages from the provider's own books, and writes a short answer in which every claim carries the number of a passage. If the passages do not contain the answer, it says so and names the chapter to read. A large hosted model does this today. The question whether a small one should take over belongs to <a href="#/m/asd-finetune-data/learn/0">the lesson on when finetuning is right</a>. Assume the answer was yes.</p>
+<p>First comes the form of the data, which follows from the training method. The table is short because most teams need only its first two rows.</p>
+<table>
+<thead><tr><th>Method</th><th>One example</th><th>What the annotator has to do</th></tr></thead>
+<tbody>
+<tr><td>Supervised finetuning</td><td>input, good answer</td><td>write or repair an answer</td></tr>
+<tr><td>Preference training</td><td>input, better answer, worse answer</td><td>choose between two answers, usually drawn from the model itself</td></tr>
+<tr><td>Training on a computed reward</td><td>input, a program that checks</td><td>write tasks with a checkable result</td></tr>
+<tr><td>Continued pretraining</td><td>plain text</td><td>nothing; collect and clean</td></tr>
+</tbody>
+</table>
+<p>For the answer writer, one example is a question, eight passages, and a cited answer or a refusal. If the product allows follow-up questions, some examples must contain earlier turns, because a model trained only on first questions has never seen "and the other one?".</p>
+<p>Huyen lists six properties of good data: relevant, aligned with the task, consistent, correctly formatted, sufficiently unique, compliant. As words they convince everybody and exclude nothing. They become useful when each one is a test that an example can fail.</p>
+<table>
+<thead><tr><th>Property</th><th>Test for the answer writer</th><th>Who or what runs it</th></tr></thead>
+<tbody>
+<tr><td>Relevant</td><td>The question is one a student could ask in the product, and the passages come from the retriever in use</td><td>source field</td></tr>
+<tr><td>Aligned</td><td>Every claim is supported by the cited passage; refusal if and only if the passages do not contain the answer</td><td>judge model, then a tutor</td></tr>
+<tr><td>Consistent</td><td>Two tutors who follow the guide reach the same verdict on "acceptable"</td><td>double reading of a sample</td></tr>
+<tr><td>Formatted</td><td>Parses; citation numbers between 1 and 8; at most 150 words</td><td>program</td></tr>
+<tr><td>Unique</td><td>At most two examples per source passage; none from a chapter used for testing</td><td>program</td></tr>
+<tr><td>Compliant</td><td>Source has an entry in the rights register with "training: yes"; no personal data</td><td>program, spot check</td></tr>
+</tbody>
+</table>
+<p>Four of the six need no judgment. So run them on everything, and keep the expensive readers for the two that do.</p>
+
+<h3>Quality against price: a few careful labels or many cheap ones</h3>
+<p>The provider can have an answer written by a tutor for USD 6, or drafted by a model and glanced at for USD 0.50. Twelve cheap examples for one good one. Which is the better purchase? The usual reply is that quality beats quantity. The precise reply depends on what is wrong with the cheap ones.</p>
+<p>Look at one kind of question. A model trained on many similar examples ends up close to their average behavior. Take one feature of that behavior, for instance the probability of refusing when a passage is ambiguous, and call its right value $\mu$. A label from source $i$ has mean $\mu+\beta_i$, so $\beta_i$ is its systematic error, and variance $\sigma^2$, its careless error.</p>
+<div class="thm"><p><strong>Result 1 (cheap and biased, or expensive and right).</strong> Let source 1 cost $c_1$ per label and have no systematic error. Let source 2 cost $c_2\lt c_1$ and have the systematic error $\beta\ne0$. The labels are independent with variance $\sigma^2$. Spend a budget $B$ on one source and use the average (fractions of a label are ignored). Then the mean squared errors are</p>
+$$M_1=\frac{\sigma^2c_1}{B},\qquad M_2=\beta^2+\frac{\sigma^2c_2}{B},$$
+<p>and the cheap source is better exactly when</p>
+$$B\;\lt\;B^*=\frac{\sigma^2\,(c_1-c_2)}{\beta^2}.$$</div>
+<p><em>Proof.</em> The mean squared error of an average of $n$ independent labels is the square of its bias plus $\sigma^2/n$. Insert $n=B/c_i$. Then $M_2\lt M_1$ means $\beta^2\lt\sigma^2(c_1-c_2)/B$. $\blacksquare$</p>
+<div class="ex"><p><strong>Numbers.</strong> For a yes/no feature take $\sigma^2=0.25$, the largest possible value. With $c_1=6$ and $c_2=0.50$:</p>
+<table>
+<thead><tr><th>Systematic error of the cheap source</th><th>Budget up to which it is better</th></tr></thead>
+<tbody>
+<tr><td>10 points</td><td>USD 138</td></tr>
+<tr><td>5 points</td><td>USD 550</td></tr>
+<tr><td>2 points</td><td>USD 3,438</td></tr>
+</tbody>
+</table>
+<p>With USD 2,000 for this kind of question the tutors give 333 labels and a typical error (root mean square) of 2.7 points. The cheap source with 10 points of bias gives 4,000 labels and a typical error of 10.0 points. The last 3,700 labels have bought nothing.</p></div>
+<p><strong>The picture.</strong> Typical error against budget. The careful source falls without end. Each cheap source falls faster at first and then runs into a floor, which is its bias. The dots are the budgets $B^*$.</p>
+<!--fig asd-finetune-data-5-bias-->
+<p>What to take from it:</p>
+<ul>
+<li>Cheap labels with only careless errors are a bargain at any budget, as long as their variance per dollar, $\sigma_i^2c_i$, is the smaller one. Here the variances were taken equal; a cheap source with twelve times the variance would only tie. "Noisy" is not the problem. "Wrong in the same way" is.</li>
+<li>The comparison is made per kind of question, since the bias of a model or an annotator sits in particular places. Drafts can be fine for definitions and hopeless for refusals.</li>
+<li>You cannot see $\beta$ in the cheap labels, however many you have. So the first use of expert money is a sample that both sources label. It measures $\beta$, and <a href="#/m/asd-data/learn/3">the lesson on labeling</a> shows how it can also correct an average. Correcting the <em>examples</em> is harder: for that somebody has to read them.</li>
+</ul>
+<p>The model of the lesson is an average. A real model shares what it learns between kinds of questions, and this can dilute an error or spread it. The direction of the conclusion remains.</p>
+
+<h3>Coverage: how many of each kind</h3>
+<p>Suppose usage looks like this: 45% concept questions, 30% calculations, 20% questions about a rule, and 5% that the material cannot answer. Should the training set have the same shares? Huyen gives matching the real usage as the simple approach. It is a sensible default. It is also not optimal, and we can say by how much.</p>
+<p>Describe each kind $g$ by four numbers. Its weight $w_g$ is the share of usage times the harm of an error. Its price per example is $c_g$. And its error after training on $n_g$ examples follows a learning curve $e_g(n)=a_g+b_g\,n^{-\alpha}$, where $a_g$ is what remains with unlimited data.</p>
+<div class="thm"><p><strong>Result 2 (allocation).</strong> Assume $w_g,b_g,c_g\gt0$, the same exponent $\alpha\gt0$ for all kinds, and that examples of one kind do not help another. Among all allocations with $\sum_gc_gn_g=B$, the weighted error $\sum_gw_ge_g(n_g)$ is smallest for</p>
+$$n_g\;\propto\;\Big(\frac{w_g\,b_g}{c_g}\Big)^{\frac1{1+\alpha}},$$
+<p>and this is the only minimum.</p></div>
+<p><em>Proof.</em> The terms $w_ga_g$ do not depend on the allocation. The function $n\mapsto n^{-\alpha}$ is strictly convex for $n\gt0$ and tends to infinity as $n\to0$. So the objective is strictly convex on the set of positive allocations with $\sum c_gn_g=B$, which is bounded, and it explodes toward the boundary. Hence there is exactly one minimum, and it is interior. There the Lagrange condition holds: $\alpha\,w_gb_g\,n_g^{-\alpha-1}=\lambda\,c_g$ for all $g$ with one $\lambda\gt0$. Solve for $n_g$; the factor $(\alpha/\lambda)^{1/(1+\alpha)}$ is common to all kinds and is fixed by the budget. $\blacksquare$</p>
+<div class="ex"><p><strong>Dividing USD 9,000.</strong> Wrongly answering a question that the material does not cover is counted four times as harmful as another error, because the student gets an invented rule with a citation next to it. Take $\alpha=\tfrac12$, so the exponent is $\tfrac23$.</p>
+<table>
+<thead><tr><th>Kind</th><th>Usage</th><th>Harm</th><th>$b_g$</th><th>Price</th><th>Same shares as usage</th><th>Best allocation</th></tr></thead>
+<tbody>
+<tr><td>Concept</td><td>45%</td><td>1</td><td>0.8</td><td>4</td><td>743</td><td>611</td></tr>
+<tr><td>Calculation</td><td>30%</td><td>1</td><td>1.6</td><td>9</td><td>495</td><td>431</td></tr>
+<tr><td>Rule</td><td>20%</td><td>1</td><td>0.6</td><td>4</td><td>330</td><td>294</td></tr>
+<tr><td>Not in the material</td><td>5%</td><td>4</td><td>1.0</td><td>3</td><td>83</td><td>500</td></tr>
+</tbody>
+</table>
+<p>The part of the weighted error that data can remove is $0.0634$ with usage shares and $0.0536$ with the best allocation, 15% less. To reach the same value with usage shares, one would have to spend 40% more, since the budget enters as $B^{-1/2}$ and $(0.0634/0.0536)^2=1.40$.</p></div>
+<p>The rare kind goes from 83 examples to 500. Two reasons push it up: the harm, and the exponent below one. With $\alpha=\tfrac12$ and equal harm, price and difficulty, a kind that is nine times rarer gets not a ninth but $9^{-2/3}=0.23$ of the examples. Diminishing returns are an argument for the rare case.</p>
+<p>Nobody knows $b_g$ in advance, and it hardly matters. If the plan is made with $\alpha=0.3$ or with $\alpha=1$ while the truth is $\tfrac12$, the reducible error rises by 0.1% or less. If one $b_g$ is wrong by a factor of two, it rises by at most 2%. Even equal numbers, 450 of each kind, lose only 2% here. The optimum is flat. What costs real money is leaving a kind nearly empty.</p>
+<p>The assumption to doubt is that kinds do not help each other. They do: an example of a cited concept answer also teaches the format of a cited rule answer. With full sharing only the total would matter, and the cheapest kind would win. The truth lies between, so check it. Train once without one kind and see how much its error grows.</p>
+<p>A published mix shows the same thinking at another scale. Llama 3 was trained in stages, and <a href="https://arxiv.org/abs/2407.21783">its report</a> gives the shares for each. General English is 52.7% of the examples for supervised finetuning and 82.0% of the preference pairs. Code falls from 14.9% to 6.9%, reasoning and tools from 21.2% to 5.9%. The mix belongs to the training stage and not to the model. Do not copy one from a paper about another stage.</p>
+<p>Kinds of question are only one axis. Others for the answer writer: section of the syllabus, length of the question, typing errors, a second language, follow-up or first question, passages that contradict each other. Do not multiply them into a grid with 500 cells. Allocate on the axis where the harm differs, and for the others only check that no value is missing.</p>
+
+<h3>Quantity: from a curve to a decision</h3>
+<p>How many examples are enough? Two published anchors, both easily misread:</p>
+<ul>
+<li>LIMA tuned a 65-billion-parameter model on 1,000 hand-picked examples. <a href="https://arxiv.org/abs/2305.11206">Its human raters</a> found the replies equivalent to or better than those of GPT-4 in 43% of the comparisons. The model already had the knowledge, and the examples taught the form.</li>
+<li><a href="https://arxiv.org/abs/2402.17193">Zhang et al. (2024)</a> tuned models of 1 to 16 billion parameters on translation and summarization. The loss followed $E+A\,n^{-\gamma}$ in the number of examples, and the size at which one tuning method overtakes another did not carry over from one task to the next.</li>
+</ul>
+<p>Another often-quoted anchor has lost its product. OpenAI's guide, now archived, says that improvements appear with 50 to 100 examples and that one should rethink the task or the prompt if 50 good ones change nothing. The advice is still sound. The service is gone: <a href="https://developers.openai.com/api/docs/deprecations">self-serve finetuning was switched off on 15 December 2026</a>, and existing tuned models run only until their base models are retired. Whoever had only the tuned model has nothing to move. Whoever had the data and the guide starts again elsewhere. The dataset is the asset.</p>
+<p>So measure your own curve. The experiment with nested subsets, and how to read a slope from noisy points, is in <a href="#/m/agt-finetune/learn/2">the lesson on the training set</a>. Two questions are left: what does the curve say about sizes you have not bought, and when is the next example not worth its price?</p>
+<h4>Extrapolation</h4>
+<p>Take the curve $e(n)=a+b\,n^{-\alpha}$ and three sizes that double: $n$, $2n$, $4n$. The differences are $e(n)-e(2n)=b\,n^{-\alpha}(1-2^{-\alpha})$ and $e(2n)-e(4n)=2^{-\alpha}$ times that. So their ratio is $2^\alpha$, and three points determine the curve:</p>
+$$\alpha=\log_2\frac{e(n)-e(2n)}{e(2n)-e(4n)},\qquad a=e(4n)-\frac{e(2n)-e(4n)}{2^\alpha-1}.$$
+<div class="ex"><p><strong>Three measurements.</strong> Errors of 30.0%, 25.6% and 22.5% at 500, 1,000 and 2,000 examples give the ratio $4.4/3.1=1.42$, so $\alpha=0.51$. The next doubling brings $3.1/1.42=2.2$ points, to 20.3%. And the limit is $a=15.1\%$.</p></div>
+<p>This looks exact, and it is almost useless. The formula divides by a small difference of two noisy numbers. We simulated it: the true curve is $0.15+3.35\,n^{-1/2}$, which gives the three values above, and each measurement has an independent error of 1.2 points. (That is what a test of 400 questions gives when two neighboring models disagree on 12% of them; the noise common to all sizes is left out.) In 200,000 repetitions, seed 0:</p>
+<ul>
+<li>In 37% the three points do not fall at a slowing pace, and the formula has no sensible answer.</li>
+<li>In the rest, the middle 80% of the estimated exponents run from 0.19 to 2.7, and those of the limit $a$ from below zero to 23%.</li>
+<li>If the exponent is fixed at $\tfrac12$ and only $a$ and $b$ are fitted, every repetition has an answer. The forecast gain from 2,000 to 4,000 examples is $2.2\pm0.5$ points (one standard deviation).</li>
+</ul>
+<p>So fix the exponent, fit two numbers, and repeat with other exponents to see what you have assumed. Here $\alpha=0.3$ predicts a gain of 2.7 points for the next doubling and $\alpha=0.8$ a gain of 1.6.</p>
+<p><strong>The picture.</strong> The three measured sizes and the forecasts for two more doublings. The long thin bars are the middle 80% of the simulated forecasts when the exponent is estimated too, the short thick ones when it is fixed.</p>
+<!--fig asd-finetune-data-5-curve-->
+<p>The forecast is about more data <em>of the same kind</em>. If the 2,000 examples came from three chapters, the curve flattens because the chapters are exhausted. New chapters start a new curve.</p>
+<h4>When to stop buying</h4>
+<div class="thm"><p><strong>Result 3 (the last example worth buying).</strong> Let one unit of error cost $V$ over the life of the model, and one example cost $k$. The total $V(a+b\,n^{-\alpha})+k\,n$ is smallest at</p>
+$$n^*=\Big(\frac{\alpha\,b\,V}{k}\Big)^{\frac1{1+\alpha}}.$$</div>
+<p><em>Proof.</em> The total is strictly convex in $n\gt0$. Its derivative $-\alpha bV\,n^{-\alpha-1}+k$ vanishes only at $n^*$. $\blacksquare$</p>
+<div class="ex"><p><strong>The answer writer.</strong> There are 1.44 million questions a year. One point of error is 14,400 worse answers. The provider puts USD 0.25 on each, in tutor time and complaints, so a point is worth USD 3,600 and $V=360{,}000$. With $k=6$, $b=3.35$ and one year of life, $n^*=(0.5\cdot3.35\cdot360{,}000/6)^{2/3}\approx2{,}160$.</p>
+<table>
+<thead><tr><th>Step</th><th>Gain</th><th>Worth</th><th>Price</th></tr></thead>
+<tbody>
+<tr><td>500 to 1,000</td><td>4.4 points</td><td>15,800</td><td>3,000</td></tr>
+<tr><td>1,000 to 2,000</td><td>3.1 points</td><td>11,200</td><td>6,000</td></tr>
+<tr><td>2,000 to 4,000</td><td>2.2 points</td><td>7,900</td><td>12,000</td></tr>
+</tbody>
+</table>
+<p>Stop near 2,000. The curve is still falling at that point. "The model would still improve" is not a reason to buy.</p></div>
+<p>Because of the exponent $\tfrac23$, a value $V$ that is wrong by a factor of two moves $n^*$ by a factor of 1.6. That is good enough for a decision between 1,000 and 4,000. The weak number is the 25 cents. It belongs in the plan, with a name next to it.</p>
+
+<h3>Where the examples come from</h3>
+<p>The best source is the product itself, because its questions have the right distribution. It has three gaps, and all three are about what is missing.</p>
+<ul>
+<li><strong>The answers are those of the present system.</strong> Accepted answers tell you what the old model could already do. Questions where it failed have no good answer yet, and these are the ones you need. They have to be written.</li>
+<li><strong>The rare kind is rare.</strong> To find 500 questions that the material does not cover at a rate of 5%, somebody must read 10,000. Suppose a judge model marks 8% of all questions as "passages not sufficient" and half of its marks are right. Then 1,000 marked questions yield the 500. But it has found $0.08\cdot0.5/0.05=80\%$ of them, and the missing fifth is the dangerous one: passages that look right. So draw a small random sample as well. <a href="#/m/asd-data/learn/2">The lesson on sampling</a> shows how to combine the two.</li>
+<li><strong>Consent and purpose.</strong> A question typed to get help was not given to train a model. More on this below.</li>
+</ul>
+<p>The rare kind can also be built. Take a question whose answer is known to sit in one passage, remove this passage from the eight, and put in the next one from the ranking. Now the right output is a refusal, and nobody had to judge it. Two checks are needed. Another passage may contain the same fact, so a judge looks for it. And real gaps are different from removed passages, so the <em>test</em> set should contain only real ones.</p>
+<p>Count the whole path and not the price of the last step. Suppose 1,000 logged questions are drawn. Of these 600 have consent, 540 of those are free of personal details after cleaning, 430 are not near copies of others, and for 350 a tutor accepts or repairs the drafted answer. If the tutor's reading costs USD 3 for each of the 430, then one usable example costs $3\cdot430/350=3.69$, and the 570 lost before that were nearly free. If the duplicates had been removed after the reading, it would have been $3\cdot540/350=4.63$. The order of the steps is a subject of <a href="#/m/asd-finetune-data/learn/6">the lesson on processing</a>.</p>
+
+<h3>The annotation guide</h3>
+<p>Huyen calls the guide the hardest part, and it is the part that cannot be bought. It is also not extra work: the same document is the rubric of <a href="#/m/asd-fm-eval/learn/5">the evaluation criteria</a> and the prompt of the judge model. If the three differ, the model is trained on one standard and graded on another.</p>
+<p>A usable guide has one page of rules and several pages of cases. For the answer writer a rule and its cases look like this:</p>
+<pre>Rule 4 (v3). Refuse if the passages do not contain the answer.
+  refuse   The passages define the ratio but give no threshold,
+           and the question asks for the threshold.
+  answer   The rule is stated in general form and the question
+           asks for one case of it. Apply it, cite the rule.
+  answer   Two passages disagree. Say so, cite both, and name
+           the newer edition.
+  decided  12 Nov: a passage that only repeats the question
+           is not support. (was: unclear, 6 of 50 split)</pre>
+<p>The last line carries the most information. It records a disagreement, how often it occurred, and how it was settled. Every example stores the version of the guide under which it was written, so that a change of rule 4 leads to a list of examples to read again and not to a new project.</p>
+<p>The way to such a guide is a loop: two tutors do the same 50 cases without talking, they compare, the guide gets the missing rule, and they do 50 new cases. Fifty is enough to find the frequent quarrels. It is not enough to prove agreement: an observed 80% on 50 cases has a 95% interval of $\pm11$ points. For a claim in a report take 200, which gives $\pm5.5$. How to correct agreement for chance is in <a href="#/m/agt-evaluation/learn/2">the lesson on judges</a>.</p>
+<p>The form in which annotators see the case matters too. <a href="https://arxiv.org/abs/2311.14212">Kern et al. (2024)</a> had the same tweets labeled in five versions of the annotation screen, with annotators assigned at random. The shares of positive labels differed considerably, and so did the predictions of the models trained on them. So do not change the tool in the middle of the work. And let part of the examples be written from an empty page. A tutor who sees a fluent draft corrects its commas and overlooks its missing exception. Compare 50 answers made each way before the draft becomes the standard method.</p>
+
+<h3>Rights: license, contract, privacy</h3>
+<p>This section is a checklist for a conversation with counsel and no legal advice. Three different questions are often answered with one glance at a license tag.</p>
+<h4>May this text be used for training?</h4>
+<p>Tags on hosting sites are weak evidence. The <a href="https://arxiv.org/abs/2310.16787">Data Provenance Initiative</a> traced more than 1,800 finetuning datasets back to their origins. On GitHub, Hugging Face and Papers with Code the license was unspecified for 69% to 72% of them, and 16% to 29% of the entries showed a more permissive category than the original. That audit is from 2023. Its method is what to copy: follow the dataset to the place where it was first published, and through every dataset it was made from.</p>
+<p>For Creative Commons works, <a href="https://creativecommons.org/using-cc-licensed-works-for-ai-training-2/">the organization's own guide</a> gives a cautious reading, meant for those who want to follow the license even where the law may not require it:</p>
+<ul>
+<li>BY: name the source; a link to the dataset can do.</li>
+<li>SA: if a model or its output is based on the work and shared publicly, share it under the same license.</li>
+<li>NC: no commercial purpose at any stage, from copying the data to sharing the model.</li>
+<li>ND: do not use it as training data.</li>
+</ul>
+<p>The guide adds that the licenses apply only where copyright permission is needed at all, and that this differs between countries.</p>
+<h4>What does the contract say?</h4>
+<p>The provider's own library is the least obvious case. Part of the textbooks and item explanations was written by employees, part was bought. A purchase "for display to enrolled students" does not say "for training". The exam body may forbid any derived use of its sample questions. Output of a hosted model comes with the terms of its vendor, which are a topic of <a href="#/m/asd-finetune-data/learn/5">the next lesson</a>.</p>
+<h4>Whose data is it?</h4>
+<p>Student questions are personal data when they can be linked to a person, and a purpose has to be stated before they are used. What this means, why removing names is not enough, and why a model tuned on raw messages cannot simply forget one student, is in <a href="#/m/asd-infra-people/learn/8">the lesson on privacy</a>. The consequence for the plan is simple. Take the topic and the mistake from the logs, let a tutor write a new question with them, and do not train on the original text.</p>
+<p>All of this goes into one register, with one row per source. A build step refuses every example whose source has no row or a "no".</p>
+<table>
+<thead><tr><th>Source</th><th>Origin</th><th>Training</th><th>Evidence</th><th>If the right ends</th></tr></thead>
+<tbody>
+<tr><td>Textbooks A to F</td><td>written by staff</td><td>yes</td><td>employment contract, clause noted</td><td>-</td></tr>
+<tr><td>Textbook G</td><td>bought, display only</td><td>no</td><td>contract of 2023</td><td>-</td></tr>
+<tr><td>Student questions</td><td>product logs</td><td>rewritten only</td><td>notice v5, consent flag</td><td>drop by question id</td></tr>
+<tr><td>Drafted answers</td><td>open-weight model</td><td>yes</td><td>license file and date</td><td>drop by generator id</td></tr>
+</tbody>
+</table>
+<p>The last column is why each example stores its source. Without it, one withdrawn right means throwing away the whole set.</p>
+
+<h3>The same plan with an analysis date</h3>
+<p>For the equity assistant every example gets one more field, the date T as of which the answer is written. "What are the main risks to this company's margin?" has a different right answer in each year. Three leaks are typical, and all of them enter through curation and not through training.</p>
+<ul>
+<li>The passages are dated before T, but the annotator writing today knows how the story ended. The answer names the one risk that materialized. Repair: every claim must cite a passage dated before T, and a claim without one is removed however true it is.</li>
+<li>The <em>cases</em> were chosen with hindsight. "Interesting" companies are those that later collapsed. Draw companies from the list that existed at T.</li>
+<li>The base model has read the later news. Curation cannot repair this. It can only be measured, as described in <a href="#/m/asd-fm-eval/learn/6">the lesson on evaluation plans</a>.</li>
+</ul>
+
+<h3>Design exercise: the data plan</h3>
+<p><strong>Task.</strong> Write the data plan for the answer writer on one page. The budget is USD 9,000 for training examples and USD 2,400 for the test set. State what will be bought first, what is decided after the first purchase, and what would stop the project. Try it before you read on.</p>
+<div class="ex"><p><strong>A worked answer.</strong></p>
+<table>
+<thead><tr><th>Item</th><th>Decision</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>Test set, first</td><td>400 cases from chapters that training never touches: 280 drawn at random from usage, 120 real "not in the material" cases, all written by tutors from an empty page. USD 2,400</td><td>Without it nothing below can be decided. The rare kind is oversampled and weighted back</td></tr>
+<tr><td>Guide</td><td>Two rounds of 50 cases by two tutors, then version 1</td><td>Finds the frequent quarrels before money is spent</td></tr>
+<tr><td>First purchase</td><td>460 examples, a quarter of the full plan in each kind, about USD 2,250</td><td>Enough to see whether the format is learned</td></tr>
+<tr><td>Bias check</td><td>For 50 of the 460, a tutor also writes the answer from an empty page</td><td>Shows where drafts are wrong in the same way</td></tr>
+<tr><td>Gate 1</td><td>The tuned model beats the prompted one on the 400 cases, interval above zero, and refusals are no worse. Otherwise read 30 failures and look for a fault in labels or format before buying</td><td>More data does not repair a wrong template</td></tr>
+<tr><td>Second purchase</td><td>Up to 600 concept, 430 calculation, 300 rule, 500 not in the material: 1,830 in total, USD 8,970</td><td>Result 2, rounded. 200 of the 500 refusals from logs, 300 built by removing a passage</td></tr>
+<tr><td>Gate 2</td><td>Curve at 460, 915 and 1,830 with the exponent fixed. Buy more only if the gain of a doubling is worth its price for $\alpha=0.3$ as well as for $0.8$</td><td>Result 3; the forecast must not hang on the exponent</td></tr>
+<tr><td>Rights</td><td>Register complete before the first example is written; textbook G excluded; student text only rewritten</td><td>Removing a source later costs a retraining</td></tr>
+<tr><td>Stop</td><td>The base model with a better prompt reaches the target, or tutors agree on fewer than 75% of cases after round three</td><td>In the second case the task is not defined, and no model can learn it</td></tr>
+</tbody>
+</table>
+<p><strong>Objections to expect.</strong> "The test set eats a fifth of the money." It is also the only part that survives a change of model. "Why not 1,830 at once?" Because Gate 1 catches the errors that cost most, and they show at 460. "Three hundred built refusals are artificial." Yes, and the 120 in the test set are real for that reason. If the model refuses well on built cases and badly on real ones, the test shows it.</p></div>
+
+<h3>For the design document</h3>
+<ul>
+<li><strong>Data specification.</strong> "One example: question, 8 passages, cited answer or refusal. Six properties, each with a test and an owner. Guide version 3."</li>
+<li><strong>Allocation.</strong> "600 / 430 / 300 / 500 by kind. Weights: usage times harm; a wrong answer outside the material counts four times. Owner of this factor: head of teaching."</li>
+<li><strong>Stopping rule.</strong> "One point of error is worth USD 3,600 a year. Curve with fixed exponent; stop when a doubling costs more than it brings."</li>
+<li><strong>Rights register.</strong> "One row per source: origin, training yes or no, evidence, what to drop if the right ends. The build fails for sources without a row."</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Turn each property of good data into a test that an example can fail. Most of them can be run by a program.</li>
+<li>Cheap labels beat careful ones only up to the budget $B^*=\sigma^2(c_1-c_2)/\beta^2$. Careless errors average out, systematic ones do not.</li>
+<li>The best number of examples per kind is proportional to $(w_gb_g/c_g)^{1/(1+\alpha)}$. Rare and harmful kinds get more than their share of usage. The optimum is flat, so avoid empty kinds and do not polish the rest.</li>
+<li>Three noisy points cannot determine a learning curve with a free exponent. Fix the exponent, vary it, and compare the next doubling with its price. The last example worth buying is $n^*=(\alpha bV/k)^{1/(1+\alpha)}$.</li>
+<li>Product logs have the right questions and the wrong answers. Rare kinds can be built, but should be tested on real cases.</li>
+<li>The guide is the rubric and the judge's prompt. Store its version with every example, and store the source, so that a changed rule or a lost right removes rows and not the project.</li>
+</ul>

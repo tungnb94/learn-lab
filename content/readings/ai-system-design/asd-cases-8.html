@@ -1,0 +1,155 @@
+<p>Open this after your own design document, your misses log and the debrief. It is one worked answer to the brief of the support copilot. The write-up is <a href="https://www.uber.com/lt/en/blog/genie-ubers-gen-ai-on-call-copilot/">Uber's post on Genie of 2024</a>, reopened on 30 December 2026. Uber has published a later post on improving the answers. We could not open it that day, so nothing here rests on it. Volumes, minutes and rates below are ours unless they are marked, and say nothing about Uber.</p>
+
+<h3>Assumptions</h3>
+<table>
+<thead><tr><th>Input</th><th>Value</th><th>Where from</th></tr></thead>
+<tbody>
+<tr><td>Chat channels, scattered documents, access rules, cost tracking</td><td>as in the brief</td><td>given</td></tr>
+<tr><td>Questions</td><td>45,000 a month</td><td>write-up</td></tr>
+<tr><td>Load</td><td>21 working days of 10 hours: 214 questions an hour, about 430 in the busiest</td><td>assumed spread</td></tr>
+<tr><td>Corpus</td><td>200,000 documents of 1,500 tokens, cut into 600,000 passages of 500</td><td>assumed</td></tr>
+<tr><td>A right answer</td><td>saves 12 minutes of the on-call engineer</td><td>assumed</td></tr>
+<tr><td>A wrong answer</td><td>costs 15 minutes, of the asker who follows it and of the engineer who repairs it</td><td>assumed</td></tr>
+<tr><td>Any answer</td><td>costs 1 minute of reading</td><td>assumed</td></tr>
+<tr><td>Answer model</td><td>Claude Sonnet 5.6: USD 2 per million input tokens, 10 output, 0.10 cache read. Claude Haiku 5.5 for scoring: 0.10 and 0.50</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">price list</a></td></tr>
+<tr><td>Embedding and reranking</td><td>USD 0.12 and 0.05 per million tokens (voyage-4-large, rerank-3)</td><td><a href="https://docs.voyageai.com/docs/pricing">price list</a></td></tr>
+</tbody>
+</table>
+<p>Prices were read on 30 December 2026.</p>
+
+<h3>A worked design</h3>
+<h4>Requirements</h4>
+<p>Two people use this system. The asker wants to continue working. The engineer on call wants fewer interruptions. The system decides, for each question, whether to post an answer or to stay silent and prepare the handover.</p>
+<ul>
+<li><strong>Business metric.</strong> Minutes of on-call work per 100 questions, compared with questions for which the copilot was silenced at random.</li>
+<li><strong>Quality.</strong> At least 80% of the posted answers are right and supported by the linked page, by audit. Answers are posted for at least 40% of the questions, so 18,000 a month.</li>
+<li><strong>Solved</strong> means: the asker marks it, or no human reply and no repeated question in 48 hours <em>and</em> the audit of a sample agrees. Silence alone is not a solution. It may be resignation.</li>
+<li><strong>Latency.</strong> 95th percentile at most 15 seconds. The alternative is a person who answers in half an hour, so seconds are cheap here and checks are affordable.</li>
+<li><strong>Safety.</strong> No answer uses a page that someone in the channel could not open.</li>
+<li><strong>Cost.</strong> At most USD 0.03 per question, booked to the channel that asked.</li>
+<li><strong>Out of scope.</strong> Actions such as restarting a service or granting access. Incidents: in a channel with an open incident the copilot is silent.</li>
+</ul>
+<p>A wrong confident answer costs less here than in a product for students. The asker is an expert and can open the link. But he can also run a command on production. Answers that contain a command which changes something therefore always carry the link above the command and are checked in the strict class of the audit.</p>
+
+<h4>Data</h4>
+<p><strong>Index:</strong> the wiki, the internal question-and-answer site and design documents, restricted to spaces that every engineer can read. Each passage keeps document id, version, owner, date of last change and heading path. Design documents get a label "plan, may differ from what was built", because they are the most convincing source of outdated truth.</p>
+<p><strong>Questions with answers:</strong> two years of channel history, in which engineers answered by hand. From 400 threads, chosen at random over channels, we write a question, the correct answer and the page that supports it. Where no page supports the answer, we record that. This share is the ceiling for the whole project, and it is worth knowing in week one.</p>
+<p><strong>Data risk.</strong> The channel history contains secrets, names and customer data. It is used on our side for the test set and is not indexed. A scan for secrets runs over the wiki as well, before anything goes to an external embedding service.</p>
+
+<h4>Architecture</h4>
+<p>A batch path keeps the index. Every night a job reads the change feed of the three sources, embeds changed passages and marks deleted documents. The first full run embeds 300 million tokens for USD 36. A night with 1,000 changed documents costs 18 cents. The index needs about 2.5 GB for the vectors, in the database that already exists (<a href="#/m/asd-prompt-rag-agents/learn/3">how big is it?</a>).</p>
+<table>
+<thead><tr><th>Step for a question</th><th>Seconds</th><th>Done at</th></tr></thead>
+<tbody>
+<tr><td>Message arrives, small model decides whether it is a question</td><td>0.30</td><td>0.30</td></tr>
+<tr><td>Embedding, keyword and vector search, 50 candidates</td><td>0.25</td><td>0.55</td></tr>
+<tr><td>Reranking to 8 passages</td><td>0.25</td><td>0.80</td></tr>
+<tr><td>Ask the sources for the present version of these pages, drop or reread changed ones</td><td>0.20</td><td>1.00</td></tr>
+<tr><td>Small model scores: do the passages contain the answer?</td><td>0.50</td><td>1.50</td></tr>
+<tr><td>Answer: first token 0.70, then 300 tokens at 12 ms</td><td>4.30</td><td>5.80</td></tr>
+<tr><td>Check: every statement has a link from the list, commands occur literally in the page</td><td>0.40</td><td>6.20</td></tr>
+<tr><td>Post in the thread</td><td>0.20</td><td>6.40</td></tr>
+</tbody>
+</table>
+<p><strong>The picture.</strong> The path with its times, and the point at which a question leaves it towards the engineer. The version check takes a small part of the total and does the work of a second indexing system.</p>
+<!--fig asd-cases-8-path-->
+<p><strong>When to post.</strong> With probability $q$ of being right, an answer is worth $12q-15(1-q)-1$ minutes. This is positive for $q\gt16/27=0.59$. The general rule and its proof are in <a href="#/m/asd-modeling/learn/6">the lesson on calibration</a>. So the score of the small model has to be calibrated on audited answers, and below 0.6 the copilot does not answer. It then posts nothing to the channel and gives the engineer the three best links and similar earlier threads. An answer at the target of 80% is worth 5.6 minutes on average. If a copilot that is right on 49% of the questions answered them all, each answer would <em>cost</em> 2.8 minutes.</p>
+<p><strong>In the reply:</strong> answer, links with the date of the last change, buttons "solved", "wrong", "get a person". The last one hands over the question, the passages and what the asker has tried.</p>
+<p><strong>Version 0</strong> has no model that writes. For each question it posts the three best links, privately to the engineer on call, in five channels. That tests retrieval, and it is the baseline that a written answer has to beat. We go on when the right page is among the three in at least 60% of the questions for which a page exists.</p>
+
+<h4>Evaluation</h4>
+<p><strong>Offline.</strong> The 400 questions give rates with an interval of about $\pm4$ points at 80%. Three numbers are reported separately: the supporting page is among the 8 passages; the answer is right, given that it is; the copilot is silent, given that no page exists. The third needs at least 100 unanswerable questions in the set.</p>
+<p><strong>Online, by random silence.</strong> For 10% of the questions above the limit the copilot writes an answer, stores it and does not post it. The engineer sees a normal question. The difference in time to solution and in engineer minutes is the effect, without any model of what would have happened.</p>
+<div class="ex"><p><strong>How many?</strong> Times to solution are skewed, so compare logarithms, with a standard deviation of 1.2 (assumed). We want to see a fall of 20%, that is $\delta=-\ln0.8=0.223$. With $n$ silenced and $9n$ answered questions, 80% power needs $7.85\cdot1.2^2\cdot(1+\tfrac19)/\delta^2=252$ silenced ones. At 18,000 posted answers a month 10% are about 420 a week. Questions in one channel resemble each other, so draw within each channel and plan for a month. After the first decision the silence stays at 2%, as a permanent measurement.</p></div>
+<p><strong>Weekly audit.</strong> 100 random answers, graded by the owning teams, whatever the buttons say. Problem x5 of this module shows why the buttons cannot replace it.</p>
+
+<h4>Cost</h4>
+<table>
+<thead><tr><th>Part of a question</th><th>USD</th></tr></thead>
+<tbody>
+<tr><td>Question and 8 passages: 4,150 tokens</td><td>0.0083</td></tr>
+<tr><td>Answer: 300 tokens</td><td>0.0030</td></tr>
+<tr><td>Reranking: 50 passages of 500 tokens, and the question of 150 tokens counted 50 times</td><td>0.0016</td></tr>
+<tr><td>Scoring by the small model: 4,500 in, 20 out</td><td>0.0005</td></tr>
+<tr><td>Instructions: 1,200 tokens from the cache</td><td>0.0001</td></tr>
+<tr><td><strong>Sum</strong></td><td><strong>0.0135</strong></td></tr>
+</tbody>
+</table>
+<p>If all 45,000 questions went the full way, that would be USD 608 a month. Those that stop at the score cost a sixth of the sum. Against it stand $18{,}000\cdot5.6/60=1{,}680$ hours of net time saved, if the targets are met and the assumed minutes are right. The bill is no argument in any decision of this design. Minutes are. Each request carries an id through all steps into one cost table, as the brief asks, and its real use is to find the channel in which a script asks 500 questions a night.</p>
+
+<h4>Risks</h4>
+<table>
+<thead><tr><th>What goes wrong</th><th>Mitigation</th><th>How we notice</th></tr></thead>
+<tbody>
+<tr><td>Correct quotation of an outdated page</td><td>Date shown; pages without a change or a confirmation in 18 months lose rank; a "wrong" click opens a task for the page owner</td><td>Audit has a class "page was wrong"</td></tr>
+<tr><td>A restricted page appears in an open channel</td><td>Second decision below</td><td>Nightly comparison of the index with the sources' own rights</td></tr>
+<tr><td>Someone writes instructions into a wiki page</td><td>No tools with effects; links only from the retrieved list; output as plain text</td><td>Test pages in the regression set</td></tr>
+<tr><td>Engineers stop writing documentation</td><td>Answered threads without a page produce a draft page for the engineer</td><td>Share of questions without a supporting page, per quarter</td></tr>
+</tbody>
+</table>
+<h4>Monitoring</h4>
+<p>Log: question, passage ids and versions, score, answer, check result, clicks, first human reply, cost. Alerts: age of the index over 30 hours, response: rerun the job, post a note in the reply. Share of posted answers falls or rises by a third within a day, response: look at 20 answers, since usually a source or the score has changed. "Page was wrong" above 5% in the audit for one team, response: that team's space is taken out until it is repaired. The owner is the platform team that runs the copilot. The page belongs to the team that wrote it.</p>
+
+<h3>Two decisions that could go the other way</h3>
+<h4>1. Nightly index, or an index that follows every change</h4>
+<p>The brief worries about stale documents. The obvious answer is a stream: each edit triggers a new embedding within seconds. Is it worth it? Let answer-changing edits of passage $j$ arrive at random, as a Poisson process with rate $\lambda_j$ per day. The index is rebuilt every $\Delta$ days. A share $w_j$ of the questions rests on passage $j$, and questions come evenly over time, independently of the edits.</p>
+<div class="thm"><p><strong>Result (share of outdated answers).</strong> A random question meets a passage that has changed since the last build with probability</p>
+$$P=\sum_j w_j\,h(\lambda_j\Delta),\qquad h(x)=1-\frac{1-e^{-x}}{x},$$
+<p>and with $\bar\lambda=\sum_j w_j\lambda_j$ we have $P\le h(\bar\lambda\Delta)\le\bar\lambda\Delta/2$.</p></div>
+<p><em>Proof.</em> At time $u$ after a build, passage $j$ has changed with probability $1-e^{-\lambda_ju}$. The question falls evenly into the interval, so the average is $\frac1\Delta\int_0^\Delta(1-e^{-\lambda_ju})\,du=h(\lambda_j\Delta)$. Weight with $w_j$. For the bound write $h(x)=\int_0^1(1-e^{-xs})\,ds$. The integrand is concave in $x$ for each $s$, so $h$ is concave, and Jensen's inequality gives $P\le h(\sum_jw_j\lambda_j\Delta)$. Finally $1-e^{-xs}\le xs$, hence $h(x)\le x/2$. $\blacksquare$</p>
+<p>What matters is $\bar\lambda$, the rate weighted with <em>questions</em>. The average over documents is the wrong number: most pages are never asked about, and those that are asked about are edited more often.</p>
+<div class="ex"><p><strong>Numbers.</strong> 18,000 answers a month. An outdated passage turns a right answer into a wrong one, which costs $12+15=27$ minutes.</p>
+<table>
+<thead><tr><th>$\bar\lambda$ per day</th><th>Weekly build</th><th>Nightly</th><th>Every 4 hours</th></tr></thead>
+<tbody>
+<tr><td>0.0005 (once in 5.5 years)</td><td>14 hours a month</td><td>2</td><td>0.3</td></tr>
+<tr><td>0.004 (once in 250 days)</td><td>112</td><td>16</td><td>2.7</td></tr>
+<tr><td>0.02 (once in 50 days)</td><td>541</td><td>80</td><td>13</td></tr>
+</tbody>
+</table>
+<p>The table uses $h(\bar\lambda\Delta)$, so it is an upper bound under the model.</p></div>
+<p>Suppose a stream costs 20 engineer hours a month more to run than a nightly job. It is worth it if the nightly loss exceeds 20 hours, which happens from $\bar\lambda\approx0.005$: one answer-changing edit in 200 days on the passages people ask about. We estimate $\bar\lambda$ by taking the 200 most used passages and counting such edits in the last year.</p>
+<p>There is a cheaper way to the same end, and we choose it: the version check in the request path. Eight calls in parallel, 0.2 seconds, and a page that has changed is read again. Then the delivered text is never outdated, and what remains of the build interval affects only which pages are <em>found</em>. The answer flips to a stream if many questions concern pages that are less than a day old. That is typical for incidents and releases. It violates the assumption that questions are independent of edits, and the formula is then too optimistic. The logs show it as "supporting page younger than the index".</p>
+<p>None of this helps against a page that nobody has updated. An index can be as old as its source, never younger.</p>
+
+<h4>2. Only open documents, or all documents with a filter on rights</h4>
+<p>The write-up reports the first: only sources that most engineers can read are indexed. The alternative indexes everything and filters by rights. The usual form of the filter is wrong here. The reply is posted in a channel, so it is not enough that the <em>asker</em> may read the page. Everybody in the channel must be allowed to, and everybody who can join and scroll back. In a channel open to the company the filter returns the open documents and nothing else.</p>
+<p>So the gain is small. Say 15% of the questions need a restricted page, and for a fifth of those the page is open to the entire channel. That is $45{,}000\cdot0.15\cdot0.2=1{,}350$ questions a month and, at 5.6 minutes, 126 hours. Keeping rights in step costs 80 hours a month (assumed). The remaining 46 hours have to pay for the errors. If one leaked page costs 200 hours of work, the filter may be wrong in at most $46/(1{,}350\cdot200)=0.017\%$ of these answers, about one in 5,900.</p>
+<p>Our choice is open documents only. It flips if two things are true. First, private answers to the asker become the normal form, which raises the fifth to nearly one; then the net gain is 550 hours, the tolerable error rate is $550/(6{,}750\cdot200)=0.04\%$, and the filter is worth building. Second, the error rate can be shown. That is easier than it sounds. A right is a fact in the source system, so a nightly job can compare the filter with the source. The unit has to be the answer and not the pair of person and page, since an answer rests on up to 8 pages and leaks if the filter is wrong for one of them. So replay 20,000 logged questions and ask the source about the asker and every page the filter let through. By the rule of three, 20,000 answers without a disagreement support a rate below 0.015% per answer. Random pairs of person and page would give a flattering figure, as would a sample without recently changed rights. The check also says nothing about a right withdrawn since the last comparison. For that, the version check in the request path can ask the source with the asker's identity.</p>
+
+<h3>What the write-up teaches</h3>
+<ul>
+<li><strong>A judge for the documents.</strong> A separate job rates each page of the knowledge base and suggests improvements. Our design blames the page only after a wrong answer. Rating beforehand is cheaper, and it helps readers who never use the copilot.</li>
+<li><strong>"Not relevant" is a separate button.</strong> According to <a href="https://www.uber.com/lt/en/blog/genie-ubers-gen-ai-on-call-copilot/">the post</a> it means that the question needs a person, for instance for a code review. Our three buttons mix this with "wrong", and that would blame the answers for the traffic.</li>
+<li><strong>Teams can run their own evaluation.</strong> Users choose the metrics they need, such as hallucination or relevance. We planned one central audit, which will not fit 150 channels.</li>
+<li><strong>The id through the gateway</strong> ties cost to the caller from the beginning. That is easy on day one and tedious later.</li>
+</ul>
+<p>Now the claims. The post reports 154 channels, over 70,000 answered questions, a helpfulness rate of 48.9% and an estimated 13,000 engineering hours saved. A division helps to read them. 13,000 hours over 70,000 questions are 11 minutes for every answered question. If the rate held for all of them, it would be 23 minutes for each helpful one. That is possible, but the post does not say how the estimate was made, which buttons count as helpful, how many answers were rated, or whether time lost on unhelpful answers was subtracted. It also gives no retrieval or judge results. The statement that finetuning would have been slower is a reason and not a measurement, though a plausible one.</p>
+
+<h3>Grading notes</h3>
+<table>
+<thead><tr><th>Row</th><th>Full marks in this case</th></tr></thead>
+<tbody>
+<tr><td>Requirements (3)</td><td>"Solved" defined without relying on clicks; a price for a wrong answer; coverage and precision as two targets.</td></tr>
+<tr><td>Data (3)</td><td>Sources with owner and date; access decided before text reaches the model; the share of questions that no document answers.</td></tr>
+<tr><td>Architecture (4)</td><td>Batch path and question path separate; a condition for silence; handover with context; version 0 as search.</td></tr>
+<tr><td>Evaluation (4)</td><td>Audit of random answers; a comparison without the copilot; retrieval and answer measured apart.</td></tr>
+<tr><td>Cost (2)</td><td>Index and questions separate; the finding that people's minutes dominate.</td></tr>
+<tr><td>Risks (2)</td><td>Leak through the channel and outdated pages, each with a signal.</td></tr>
+<tr><td>Monitoring (2)</td><td>Age of the index with a threshold; share of posted answers; an owner for pages.</td></tr>
+</tbody>
+</table>
+<p><strong>Three weak answers that look good.</strong></p>
+<ul>
+<li><strong>"We filter the search by the rights of the user who asks."</strong> Correct for a private window. In a channel it publishes the page to everybody else.</li>
+<li><strong>"The bot answers every question and labels its confidence as low, medium or high."</strong> At 59% or less an answer costs more than it saves, with or without a label. The label moves the work to the asker.</li>
+<li><strong>"Each solved question saves 15 minutes, so 45,000 questions save 11,250 hours a month."</strong> Clean arithmetic with coverage and precision of 100%, no reading time and no comparison with silence.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>The unit of this design is the minute of a person, not the token. Post only if the chance of being right exceeds $16/27$ under our costs.</li>
+<li>The share of outdated answers is at most $\bar\lambda\Delta/2$ with the question-weighted edit rate. A version check at answer time replaces a streaming index.</li>
+<li>In a channel, the rights of all readers count.</li>
+<li>Random silence on a few percent of the questions measures the hours saved. Buttons and estimates do not.</li>
+</ul>

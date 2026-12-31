@@ -1,0 +1,145 @@
+<p>Open this after your own document, the write-up and the debrief. It is one worked design for the same brief, ours and not Duolingo's. Facts about Duolingo come from its <a href="https://blog.duolingo.com/large-language-model-duolingo-lessons">post of June 2023</a> ("the post") and, where said, from a <a href="https://blog.duolingo.com/scaling-duoradio/">post of March 2025</a> on generated audio lessons. Both were read on 30 December 2026. Everything else is an assumption and is marked as one.</p>
+
+<h3>Assumptions</h3>
+<table>
+<thead><tr><th>Quantity</th><th>Value</th><th>Origin</th></tr></thead>
+<tbody>
+<tr><td>Nothing ships without an expert; exercises are short and tightly specified</td><td>constraints</td><td>given in the brief</td></tr>
+<tr><td>Drafts shown and chosen in the example</td><td>10 and 3</td><td>the post</td></tr>
+<tr><td>Work to deliver</td><td>1,000 accepted exercises a month, planned as slots of 3</td><td>assumed</td></tr>
+<tr><td>Writing one exercise by hand, with own revision</td><td>8 minutes</td><td>assumed, measure it first</td></tr>
+<tr><td>Reading one draft; editing a usable one</td><td>0.4 minutes; 2 minutes</td><td>assumed</td></tr>
+<tr><td>Second reader</td><td>0.7 minutes, for both ways of writing</td><td>assumed</td></tr>
+<tr><td>Drafts that are usable after editing</td><td>30% of those that pass the code checks</td><td>assumed; in the post's example 3 of 10 are taken</td></tr>
+<tr><td>Prices per million tokens</td><td>drafts: Claude Sonnet 5.6, USD 2 in, 10 out; judge: Claude Haiku 5.5, 0.10 in, 0.50 out</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">price list</a>, 30 December 2026</td></tr>
+<tr><td>Expert time</td><td>USD 60 an hour</td><td>assumed</td></tr>
+</tbody>
+</table>
+
+<h3>A worked design</h3>
+<h4>1. Requirements</h4>
+<p>The user is the learning designer, not the learner. The system proposes text for a slot in a lesson plan. The designer decides.</p>
+<ul>
+<li><strong>Business metric.</strong> Expert minutes per accepted exercise, from the plan of the slot to the release. Today 8.7. Target: below 5.</li>
+<li><strong>Quality.</strong> Learners do as well later as with hand-written exercises: on a common test item for the same grammar point the success rate is not more than 3 points lower.</li>
+<li><strong>Errors.</strong> At most 15 of 1,000 released exercises contain a language error or a wrong key, by a later audit.</li>
+<li><strong>Hard rules, checked by a program.</strong> Length, number of options, exactly one key, the required word in some form, the required tenses, only vocabulary taught so far, no near-duplicate in the course.</li>
+<li><strong>Soft rules, judged by people.</strong> Natural, worth learning, right in tone, not dull.</li>
+<li><strong>Latency.</strong> First drafts within 10 seconds, or prepared overnight.</li>
+</ul>
+<p>Out of scope: the course plan, voices, languages for which no expert is on the team. The last one is a rule. Without a reader there is no release.</p>
+<h4>2. Data</h4>
+<ul>
+<li><strong>What fills the prompt.</strong> From the plan, automatically: language, level, theme, words taught so far. From the designer: exercise type, grammar focus, an optional remark. From the archive: six released exercises of the same type and level as examples.</li>
+<li><strong>What is stored.</strong> For every draft: prompt version, model, result of each check, rank, decision, the reason for rejection (one of seven), the edited text, minutes. Edits are the most valuable data in the system. They show what experts change without being asked.</li>
+<li><strong>Test set.</strong> 60 slots over types, levels and languages, with 300 old drafts that two experts have judged. It is used for each change of prompt or model. <a href="#/m/asd-prompt-rag-agents/learn/1">Prompts as versioned software</a> has the release rule.</li>
+<li><strong>Learner data.</strong> Success per exercise, and on the later common item. No learner text goes into the prompts.</li>
+<li><strong>Rights.</strong> Examples come from the own archive. Text of other publishers is not pasted into prompts, and a search for long identical passages runs before the release.</li>
+</ul>
+<h4>3. Path of an exercise, and its time</h4>
+<ol>
+<li><strong>Fill the template</strong> (0.05 s).</li>
+<li><strong>Draft 20 candidates</strong> (4.35 s): four calls at once with five drafts each, 0.6 s to the first token and 300 tokens at 80 per second. The four calls get different scenes, because one call with twenty drafts repeats itself.</li>
+<li><strong>Check by code</strong> (0.1 s). Failures are dropped and counted. If fewer than 12 remain, one more round runs in the background.</li>
+<li><strong>Judge</strong> (0.75 s, all drafts at the same time). A small model scores naturalness and level. It only sorts. It does not remove anything.</li>
+<li><strong>Show the list</strong> (0.1 s), best first. The designer reads from the top and stops with three usable exercises.</li>
+<li><strong>Edit, then a second reader.</strong> The second reader does not see that a machine wrote the draft, nor its rank.</li>
+</ol>
+<p>The machine needs $0.05+4.35+0.1+0.75+0.1=5.35$ seconds. The people need minutes, and that is the budget that counts.</p>
+<!--fig asd-cases-5-path-->
+<p><strong>Minutes.</strong> If each draft is usable with probability 0.3, independently and whatever its rank, a designer who stops at three reads 9.9 of the 20 on average and gets 2.96 exercises. That is $9.85\cdot0.4/2.96=1.33$ minutes of reading for each, plus 2.0 for editing and 0.7 for the second reader: 4.03 minutes. The assumption that the rank is worthless is deliberate. If the judge is any good, the number falls.</p>
+<p><strong>Why not ten drafts?</strong> Among ten there are three usable ones with probability 62%. Among twenty with 96%. A designer who runs out has to start again or, worse, accepts the third-best.</p>
+<p><strong>Version 0</strong> is the template and ten drafts in a table, for one language and two exercise types, with code checks for length, options and required word. No judge, no list. Two weeks. We go on if at least 15% of the drafts are usable and the designers' measured minutes fall, not only their impression. The judge is added when the reading takes more than a third of the time.</p>
+<h4>4. Evaluation</h4>
+<ul>
+<li><strong>The program.</strong> Each check against 100 released and 100 deliberately broken exercises.</li>
+<li><strong>The judge.</strong> Does it put usable drafts first? Measure the average number of drafts read, against a random order on every tenth slot.</li>
+<li><strong>The reviewers.</strong> Every month 40 exercises with a planted error go through the second reader, mixed with ordinary work. The readers know that this is done, but not when. That number tells a miss rate of 10% from one of 25%: the alarm is 8 or more missed, which happens with probability 4% at a miss rate of 10% and 82% at 25% (binomial, counted exactly). Afterwards they are removed. This needs a safeguard in code: a planted exercise has a mark that blocks its release.</li>
+<li><strong>The minutes.</strong> Four designers alternate by slot between hand and draft for a month. The order is drawn at random.</li>
+<li><strong>The learners.</strong> A test with 100 slots, each written in both ways. The reason for that design is the first decision below.</li>
+</ul>
+<h4>5. Cost</h4>
+<table>
+<thead><tr><th>Item</th><th>Per slot</th><th>Per accepted exercise</th></tr></thead>
+<tbody>
+<tr><td>Drafts: 1,200 tokens in, 1,200 out</td><td>USD 0.0144</td><td>0.0049</td></tr>
+<tr><td>Judge: 20 times 600 in, 60 out</td><td>USD 0.0018</td><td>0.0006</td></tr>
+<tr><td>Expert, 4.03 minutes</td><td></td><td>4.03</td></tr>
+<tr><td>For comparison: by hand, 8.7 minutes</td><td></td><td>8.70</td></tr>
+</tbody>
+</table>
+<p>The model is 0.14% of the cost. 1,000 exercises take 67 expert hours instead of 145. An exercise seen by 50,000 learners costs USD 0.00008 per learner. One consequence: a model at twice the price pays if it raises the usable share from 30.0% to 30.2%. Choose the best writer and do not save on tokens.</p>
+<h4>6. Risks</h4>
+<ul>
+<li><strong>Tired approval.</strong> The list always contains something acceptable. Limit: at most 60 minutes of review in a row, reasons for rejection by one click. Detection: planted errors, share of drafts accepted without an edit, by hour of the day.</li>
+<li><strong>Everything sounds the same.</strong> Each exercise is fine and the course is dull. Detection: count sentence openings, names and scenes per unit, against the hand-written part of the course. Code sees this and a reader of single items does not.</li>
+<li><strong>Errors in small languages.</strong> The model is weaker where the team is thinner. Limit: a separate usable share and separate release per language.</li>
+<li><strong>Offence and stereotype.</strong> A list of topics that need a second person; reports by learners go to a person within a day.</li>
+<li><strong>The experts lose practice,</strong> or their interest. 20% of the slots remain hand-written. They are also the comparison group.</li>
+</ul>
+<h4>7. Monitoring</h4>
+<p>Weekly per language and type: usable share, drafts read per slot, minutes, share failing each code check, acceptance without edit. After the release: learner reports per 1,000 answers and success far from the prediction. Alarms: usable share below 10% for a type (it goes back to hand-writing, see the second decision), miss rate on planted errors above 25%, reports above twice the level of hand-written exercises. The course can swap an exercise without a new app version.</p>
+
+<h3>Two decisions that could go the other way</h3>
+<h4>First decision: how to compare with hand-written content</h4>
+<p>A company with millions of users might say: release both kinds, compare the success rates, the numbers are huge. The alternative is our small test with pairs. The difference is what the sample consists of.</p>
+<div class="thm"><p><strong>Result (exercises are the sample).</strong> For $J$ slots drawn at random there is a hand-written and a drafted exercise. Their true success rates on the later test item have the same variance $\sigma_b^2$ across slots, and correlation $c$ within a slot. Different slots are independent. Each exercise is measured on $n$ learners of its own, with independent noise of variance $\sigma_w^2$ per learner. The difference of the averages has variance</p>
+$$\frac{2\sigma_b^2(1-c)}J+\frac{2\sigma_w^2}{Jn}\quad\text{(pairs)},\qquad \frac{2\sigma_b^2}J+\frac{2\sigma_w^2}{Jn}\quad\text{(}J\text{ other slots for each kind)}.$$
+<p>For $n\to\infty$ the first terms remain. More learners cannot replace more exercises.</p></div>
+<p><em>Proof.</em> In a pair the two rates are $H_j$ and $D_j$, and $\operatorname{Var}(D_j-H_j)=\sigma_b^2+\sigma_b^2-2c\sigma_b^2$. The average of $n$ learners adds $\sigma_w^2/n$ to each side, independent of the rates. Average over $J$ independent slots. If the kinds come from different slots, the covariance is zero, which is the case $c=0$. $\blacksquare$</p>
+<div class="ex"><p><strong>Numbers.</strong> Let success on the test item vary between exercises with $\sigma_b=0.12$ and be 75% on average, so $\sigma_w^2=0.1875$. We want to exclude a loss of 3 points or more, if in truth there is none, with a one-sided 5% test and 80% power. The variance has to be at most $0.03^2/6.18$.</p>
+<ul>
+<li><strong>Different slots, endless learners:</strong> $J=6.18\cdot2\cdot0.0144/0.0009=198$ exercises of each kind.</li>
+<li><strong>Pairs with $c=0.5$:</strong> 99. With 1,000 learners for each exercise it is 101. With 100 learners it is 125.</li>
+<li>With 50 exercises of each kind and any number of learners, only a loss of 6 points can be excluded.</li>
+</ul></div>
+<p><strong>Where it flips.</strong></p>
+<ul>
+<li>At $c=0$ the pairs bring nothing. That happens when the plan leaves so much open that the two exercises of a slot have nothing in common. Estimate $c$ from 30 pairs.</li>
+<li>Learners become the limit when $\sigma_w^2/n$ is larger than $\sigma_b^2(1-c)$, here below 26 learners per exercise. A course with 500 students and 100 pairs is in that region if each student sees few of the exercises.</li>
+<li>If hand-written twins are not needed for the course, a pair costs an additional 8.7 minutes, 14.5 hours for 100. With $c=0.5$ the pairs save about 100 slots of <em>each</em> kind, so they pay.</li>
+</ul>
+<p>The same accounting applies to any test of content, and to signals: a thousand days of one stock are not a thousand stocks.</p>
+<h4>Second decision: draft, or write by hand?</h4>
+<p>Let a designer read drafts one after the other until the quota is filled. If each draft is usable with probability $a$, independently, the expected number of drafts read per accepted one is $1/a$, the mean of a geometric waiting time. With reading time $r$, editing time $e$ and writing time $W$, and the same second reader for both, drafting is faster when</p>
+$$\frac ra+e\lt W\quad\Longleftrightarrow\quad a\gt a^*=\frac{r}{W-e}.$$
+<div class="ex"><p><strong>Numbers.</strong> $a^*=0.4/(8-2)=6.7\%$. At 30% usable drafts we are far on the safe side, at 5% drafting takes 10 minutes and writing 8. The answer changes by exercise type:</p>
+<table>
+<thead><tr><th>Type (invented figures)</th><th>$r$</th><th>$e$</th><th>$W$</th><th>$a^*$</th></tr></thead>
+<tbody>
+<tr><td>Short sentence, two options</td><td>0.4</td><td>2</td><td>8</td><td>6.7%</td></tr>
+<tr><td>Dialogue with three questions</td><td>3</td><td>12</td><td>30</td><td>17%</td></tr>
+<tr><td>Joke or pun</td><td>0.2</td><td>4</td><td>5</td><td>20%</td></tr>
+</tbody>
+</table>
+<p>Jokes are the instructive row. They are quick to read, but an expert who has a usable idea writes it down in five minutes, and a repaired joke takes nearly as long. The limit rises when editing comes close to writing. The time $e$ is therefore the number to watch, and it is the one that nobody reports.</p></div>
+<p>The formula leaves two things out. An expert who has read ten mediocre drafts writes worse afterward, and an expert with an empty page is slower than the average. The first argues against drafting, the second for it. The alternating month in the evaluation measures both together.</p>
+
+<h3>What the write-up teaches that this design would have missed</h3>
+<ul>
+<li><strong>The theme is chosen for the grammar.</strong> In the example the theme "nostalgic memories" is picked because it calls for the two past tenses. We treated theme and grammar as two independent fields. A bad pair lowers the usable share before the model has written a word. The plan should be checked, not only the drafts.</li>
+<li><strong>Who fills which field.</strong> Engineers fill language, level and theme automatically, designers the rest. It is a small thing that prevents errors, and it says who has to repair what.</li>
+<li><strong>Examples work better than more rules.</strong> This is from the post of 2025. Additional constraints in the prompt did not help. Sentences and exercises from the own curriculum did. We have six examples in the prompt, and would have reacted to bad drafts with more rules.</li>
+<li><strong>The human step can disappear.</strong> The post of 2023 gives the experts the last word. The one of 2025 describes audio lessons whose scripts are filtered by prompts that designers wrote, and which run without human work after the start. The company reports more than 15,000 episodes instead of 300 and costs 99% lower. So the constraint in our brief is a choice that a company may revise. Before revising it we would ask for the numbers of our evaluation section: errors after the filter, and a comparison on learners. The post of 2025 gives neither. It reports use.</li>
+</ul>
+<p><strong>Claimed without evidence.</strong> The post says that the tool brings convenience, speed and productivity, and gives no minutes, no usable share and no comparison. One of its claims can be checked by the reader. It prints ten sample outputs and says that all of them follow the rules, although some sound stilted. The rules of the printed prompt are: use the word <em>visitar</em>, two answer options, fewer than 75 characters, level A2, both past tenses. We counted, on the page as it stood on 30 December 2026, taking each numbered line as one exercise and counting spaces and punctuation. Eight of the ten are 78 to 94 characters long, and the other two have 70 and 71. Nine do not contain any form of <em>visitar</em>. None shows two answer options. All ten do contain both past tenses. Each line consists of two sentences, and if the limit is meant for a single sentence, all twenty are within it (the longest has 57 characters). The sample may also come from another version of the prompt or may have been shortened for the blog. But a check of ten lines would have found it, and people who read for naturalness did not mention it. That is the best argument in this case for giving the countable rules to a program.</p>
+
+<h3>Grading notes</h3>
+<table>
+<thead><tr><th>Row</th><th>Full marks for this case</th></tr></thead>
+<tbody>
+<tr><td>Requirements (3)</td><td>Expert minutes per accepted exercise as a number. Hard rules separated from soft ones. A quality bar that refers to learners.</td></tr>
+<tr><td>Data (3)</td><td>Fields of the prompt with their source. Decisions, reasons and edits stored. Rights to the examples.</td></tr>
+<tr><td>Architecture (4)</td><td>Code before judge before expert. A reason for the number of drafts. The judge sorts or removes, and the consequence is stated. A version 0 on a few types.</td></tr>
+<tr><td>Evaluation (4)</td><td>The review step is measured itself, with planted errors or double review. Comparison on learners with exercises as the unit. Judge against experts.</td></tr>
+<tr><td>Cost (2)</td><td>Minutes and tokens in one table, and the conclusion that minutes decide.</td></tr>
+<tr><td>Risks (2)</td><td>Tired approval, sameness across a course, weaker languages. Each with something that can be counted.</td></tr>
+<tr><td>Monitoring (2)</td><td>Usable share and minutes by type and language. A threshold at which a type returns to hand-writing.</td></tr>
+</tbody>
+</table>
+<p><strong>Three weak answers that look good.</strong></p>
+<ol>
+<li><em>"We produce ten times as many exercises."</em> That counts drafts. If experts read them all, the number of released exercises is limited by their hours. With a usable share below 7% it falls.</li>
+<li><em>"A strong model scores each draft from 1 to 10; we ship from 8."</em> The brief forbids it, the score was never compared with experts, and the threshold has no reason. A model also likes its own style, so sameness gets high marks.</li>
+<li><em>"A/B test with 200,000 learners: no difference in lesson completion."</em> The sample size of the table is the number of exercises, which is missing. And completion is not learning.</li>
+</ol>

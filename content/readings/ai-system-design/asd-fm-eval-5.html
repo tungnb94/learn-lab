@@ -1,0 +1,173 @@
+<p>This lesson starts from the section "Ranking Models with Comparative Evaluation" of chapter 3 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025). Its other half, "AI as a Judge", is covered by <a href="#/m/agt-evaluation/learn/2">the lesson on judges</a>: agreement, position and length bias, calibration against human labels. Here a verdict is given, by a person or by a judge model, and the question is what a pile of verdicts can tell you. The proofs and calculations are ours. Papers and documentation were read on 30 December 2026. All data about the course provider are invented.</p>
+
+<h3>When to ask "which is better?"</h3>
+<p>The provider has four versions of the study assistant that differ in how they explain. Ask a tutor to grade one explanation from 1 to 10, and the grade depends on the tutor, the day and the explanation before it. Show two explanations of the same item side by side and ask which one helps more, and the answer comes faster and is more stable. That is <strong>comparative evaluation</strong>: many verdicts on pairs, turned into one ranking.</p>
+<p>It fits questions of preference, and only if the voter can judge. Three cases where it does not fit:</p>
+<ul>
+<li><strong>There is a right answer.</strong> Whether a lease belongs on the balance sheet is not put to a vote. Check it (<a href="#/m/asd-fm-eval/learn/3">the previous lesson</a>).</li>
+<li><strong>The voter came because he does not know.</strong> A student who asks for the price of a bond cannot say which of two prices is right. He can say which explanation he understood, and even that only later.</li>
+<li><strong>The voter knows too much.</strong> In the equity assistant two research notes with the same analysis date T are compared by an analyst who knows what the stock did after T. He will tend to prefer the note that turned out right. Hide the date and the company if you can, and use events that the voter does not remember.</li>
+</ul>
+
+<h3>The model and what the votes determine</h3>
+<p>Give each system $i$ one number $\theta_i$, its rating. The <strong>Bradley–Terry model</strong> says that $i$ is preferred to $j$ with probability $\sigma(\theta_i-\theta_j)$, where $\sigma(t)=1/(1+e^{-t})$, independently for each comparison. Where the formula comes from is in <a href="#/m/agt-preference/learn/0">the lesson on reward models</a>, which uses it for single replies. For systems, three things matter: how to fit it, when a fit exists, and how exact it is.</p>
+<p>Let $n_{ij}$ be the number of comparisons between $i$ and $j$, $w_{ij}$ the number that $i$ won, and $w_i=\sum_jw_{ij}$ all wins of $i$. Draw two graphs with the systems as nodes. In the <em>comparison graph</em> an edge joins two systems that were compared. In the <em>win graph</em> an arrow goes from $i$ to $j$ if $i$ beat $j$ at least once.</p>
+<div class="thm"><p><strong>Result 1 (fitting the ratings).</strong></p>
+<ol>
+<li>A maximum of the likelihood satisfies $\sum_jn_{ij}\,\sigma(\theta_i-\theta_j)=w_i$ for every $i$: expected wins equal observed wins.</li>
+<li>Adding the same constant to all ratings changes no probability. If the comparison graph is connected, this is the only freedom: two different maxima differ by a constant.</li>
+<li>If the comparison graph is connected, a maximum exists if and only if the win graph is strongly connected, that is, if one can walk along arrows from every system to every other.</li>
+</ol></div>
+<p><em>Proof.</em> The log-likelihood is $L(\theta)=\sum_{i,j}w_{ij}\ln\sigma(\theta_i-\theta_j)$, over ordered pairs. (1) Since $(\ln\sigma)'=1-\sigma$, we get $\partial L/\partial\theta_i=\sum_jw_{ij}\bigl(1-\sigma(\theta_i-\theta_j)\bigr)-\sum_jw_{ji}\,\sigma(\theta_i-\theta_j)=w_i-\sum_jn_{ij}\,\sigma(\theta_i-\theta_j)$. Set it to zero.</p>
+<p>(2) The first sentence is clear, since only differences enter. $\ln\sigma$ is strictly concave, so $L$ is concave. If $\theta$ and $\theta'$ are both maxima, $L$ is constant on the segment between them. Then no term may be strictly concave along it, so $\theta_i-\theta_j=\theta'_i-\theta'_j$ for every compared pair. In a connected graph, $\theta-\theta'$ is therefore the same number for all systems.</p>
+<p>(3) Suppose the win graph is not strongly connected. Then there are $i$ and $j$ without a walk from $j$ to $i$. Let $R$ be the set of systems that can be reached from $j$, including $j$. No member of $R$ has ever beaten a system outside $R$, or that system would be in $R$. Raise the ratings of all systems outside $R$ by $t$. Every verdict between the two groups was won from outside $R$, so each of these terms grows with $t$, and there is at least one, because the comparison graph is connected. The other terms do not change. So from every $\theta$ there is something better, and no maximum exists.</p>
+<p>Now suppose it is strongly connected. Fix the free constant by $\sum_i\theta_i=0$. Take any direction $u\ne0$ with $\sum_iu_i=0$. Walk along arrows from a system with the smallest $u$ to one with the largest. At some arrow $i\to j$ the value rises, $u_i\lt u_j$. Along $\theta=tu$ the term $w_{ij}\ln\sigma\bigl(t(u_i-u_j)\bigr)$ goes to $-\infty$, and all other terms are at most zero. So $L\to-\infty$ along every ray. The set where $L(\theta)\ge L(0)$ is closed, convex and contains no ray, hence bounded, and $L$ has a maximum on it. $\blacksquare$</p>
+<p>The condition in point 3 goes back to Ford (1957), as reported in <a href="https://arxiv.org/abs/math/0412232">a review by Butler and Whelan</a>. In practice it means this. A new version that has won all of its 12 comparisons has no finite rating. A program that prints one anyway prints its stopping rule or its penalty. Report "12 of 12, so the win rate is above 77%" (the one-sided 95% bound is $0.05^{1/12}=0.779$) and collect more votes.</p>
+<p><strong>Units.</strong> Public leaderboards often use the Elo scale, $400/\ln10=173.7$ points per unit of $\theta$. A gap of 100 points is a win rate of 64%. The classical Elo <em>updates</em> after each game depend on the order of the games, while the fit above does not. An example is among the problems of this module.</p>
+
+<h3>How exact is a rating?</h3>
+<p>One comparison between two systems with win probability $p$ carries the information $p(1-p)$ about their gap. If $i$ and $j$ were compared directly $n$ times and nothing else is known, the standard error of the gap is about $1/\sqrt{n\,p(1-p)}$.</p>
+<p>Ratings also use indirect evidence, and there is a handy picture for it. Replace every compared pair by an electrical resistor with resistance $1/(n_{ij}\,p_{ij}(1-p_{ij}))$. Then the approximate variance of the estimated gap between any two systems is the resistance of the network between them. This is a statement about the matrix of second derivatives of $L$, which has the form of a network's conductance matrix. So the school rules apply: variances add along a path, and information adds over parallel paths.</p>
+<div class="ex"><p><strong>Four versions, by hand.</strong> A is live. B and C are candidates. D is newer and has only been compared with C.</p>
+<table>
+<thead><tr><th>Pair</th><th>Comparisons</th><th>Wins of the first</th><th>Gap $\ln\frac{p}{1-p}$</th><th>Information $np(1-p)$</th></tr></thead>
+<tbody>
+<tr><td>B against A</td><td>200</td><td>116 (58%)</td><td>0.323</td><td>48.7</td></tr>
+<tr><td>C against A</td><td>200</td><td>124 (62%)</td><td>0.490</td><td>47.1</td></tr>
+<tr><td>C against B</td><td>200</td><td>108 (54%)</td><td>0.160</td><td>49.7</td></tr>
+<tr><td>D against C</td><td>40</td><td>26 (65%)</td><td>0.619</td><td>9.1</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>C over A.</strong> Directly $0.490$ with information $47.1$. Through B: $0.323+0.160=0.483$ with variance $1/48.7+1/49.7=0.0407$, information $24.6$. Weighted by information: $0.487$, standard error $1/\sqrt{71.7}=0.118$.</li>
+<li><strong>D over A.</strong> The only path leads through C: $0.619+0.487=1.106$, variance $1/9.1+1/71.7=0.124$, standard error $0.352$. The 95% interval is $0.42$ to $1.80$, a win rate between 60% and 86%.</li>
+</ul>
+<p>A numerical maximum-likelihood fit gives the same values to three decimals. D was never compared with A, and the data still say that D is better, provided the model holds.</p></div>
+<h4>From ratings to a ranking</h4>
+<p>The fit ranks D, C, B, A. Which part of that is established?</p>
+<table>
+<thead><tr><th>Pair</th><th>Gap</th><th>Standard error</th><th>95% interval</th><th>Interval for all six at once</th></tr></thead>
+<tbody>
+<tr><td>B over A</td><td>0.325</td><td>0.117</td><td>0.10 to 0.55</td><td>0.02 to 0.63</td></tr>
+<tr><td>C over A</td><td>0.487</td><td>0.118</td><td>0.26 to 0.72</td><td>0.18 to 0.80</td></tr>
+<tr><td>C over B</td><td>0.162</td><td>0.117</td><td>−0.07 to 0.39</td><td>−0.15 to 0.47</td></tr>
+<tr><td>D over A</td><td>1.106</td><td>0.352</td><td>0.42 to 1.80</td><td>0.18 to 2.03</td></tr>
+<tr><td>D over B</td><td>0.781</td><td>0.351</td><td>0.09 to 1.47</td><td>−0.15 to 1.71</td></tr>
+<tr><td>D over C</td><td>0.619</td><td>0.331</td><td>−0.03 to 1.27</td><td>−0.26 to 1.49</td></tr>
+</tbody>
+</table>
+<p>The last column uses 2.64 standard errors instead of 1.96, Bonferroni's correction for six comparisons (<a href="#/m/hds-mult/learn/1">multiple testing</a> has better ones). The honest ranking is: A is last, and the order of B, C and D is open. D is on top of the list and is the version about which least is known. With fewer votes a rating scatters more, so the first and the last places of a leaderboard tend to be taken by systems with few votes.</p>
+<p><strong>The picture.</strong> First the ratings, each with its own interval. Then the six gaps. The intervals of A and B overlap in the first panel, although their gap is clearly different from zero in the second.</p>
+<!--fig asd-fm-eval-5-rank-->
+<p>This is the usual trap. The interval of a single rating depends on how the free constant was fixed. We used mean zero. If A is fixed at zero, A has no interval at all, and the others get wider ones. Only gaps have a meaning of their own, so test gaps. The <a href="https://news.lmarena.ai/ranking-method">Arena leaderboard</a> reports a "rank spread": the best and worst rank that is possible when the intervals of the single ratings are compared for overlap. By that rule A has rank 3 to 4 here, while the direct tests put it last. The rule is simple and here too cautious.</p>
+<h4>Votes are not independent</h4>
+<p>All formulas so far count each vote as new information. If five tutors vote on the same 100 questions, and two votes on the same question correlate with $\rho=0.4$, the 500 votes are worth $500/(1+4\cdot0.4)=192$. All intervals grow by the factor $\sqrt{2.6}=1.6$. The unit is the question. Resample whole questions, with all their votes and all their pairs, or use the clustered standard errors from <a href="#/m/agt-evaluation/learn/2">the lesson on judges</a>. More questions help more than more voters.</p>
+<p>Even then an interval covers only random error in the votes. <a href="https://arxiv.org/abs/2508.11847">Huang et al.</a> asked how few votes one must remove, chosen in the worst way, to change the first place. In one data set of the Chatbot Arena it took 2 of 57,477. The closer two ratings are, the more fragile is their order, and a list of ranks does not show how close they are.</p>
+
+<h3>Which pairs to compare</h3>
+<p>You have $k$ systems and can pay for $N$ comparisons. How should you spread them?</p>
+<div class="thm"><p><strong>Result 2 (three designs).</strong> Let all systems be nearly equal, so that each comparison carries the information $1/4$. The variance of an estimated gap is</p>
+<ul>
+<li><strong>chain</strong> ($1$–$2$–…–$k$, equal numbers per link): $4(k-1)^2/N$ between the two ends;</li>
+<li><strong>star</strong> (all others against one hub): $4(k-1)/N$ between the hub and any other, $8(k-1)/N$ between two others;</li>
+<li><strong>round robin</strong> (all pairs equally often): $4(k-1)/N$ for every pair.</li>
+</ul></div>
+<p><em>Proof.</em> Chain and star have $k-1$ links with $N/(k-1)$ comparisons each. There are no loops, so each link's gap is estimated from its own votes alone, with variance $4(k-1)/N$, independently of the others. The ends of the chain are $k-1$ links apart, two outer systems of the star are two links apart, and variances add. In the round robin each pair has the weight $c=\frac14N/\binom k2$. The information matrix has $c(k-1)$ on the diagonal and $-c$ elsewhere, so it multiplies every vector with sum zero by $ck$. The gap between $i$ and $j$ is the scalar product with $e_i-e_j$, which has sum zero. Its variance is $\|e_i-e_j\|^2/(ck)=2/(ck)=\frac{8}{kN}\binom k2=4(k-1)/N$. $\blacksquare$</p>
+<p>The result is a pleasant surprise. The round robin measures each candidate against the live version as exactly as the star does, and the candidates against each other with half the variance. Indirect evidence pays for the votes that were spent elsewhere. The chain is the worst of the three, and it is what teams produce without a plan: each new version is compared only with the one before. After five versions the first and the last have never met, and the gap between them has four times the variance that the same votes would have given in a round robin.</p>
+<p>The advantage rests on the model. If the ratings do not describe the pairs well, indirect evidence is biased evidence. A direct comparison needs no such assumption. So give extra votes to the one pair on which the decision depends.</p>
+
+<h3>Ties</h3>
+<p>"Both are equally good" is a frequent and honest verdict. Forcing a choice replaces it by a coin or, as we will see, by the position on the screen. Allow ties, and then decide how to count them. The simplest way gives half a win to each side. The Arena team <a href="https://lmsys.org/blog/2023-12-07-leaderboard/">described this</a> for its leaderboard in 2023.</p>
+<div class="thm"><p><strong>Result 3 (variance with ties).</strong> Let a comparison be won, tied or lost with probabilities $w$, $t$, $l$, and score it $1$, $\frac12$, $0$. The mean score is $p=w+t/2$ and its variance is $p(1-p)-t/4$.</p></div>
+<p><em>Proof.</em> The mean of the squared score is $w+t/4=p-t/4$. Subtract $p^2$. $\blacksquare$</p>
+<p>A program that treats half wins like ordinary wins uses $p(1-p)$ and overstates the noise. With 42% wins, 30% ties and 28% losses the mean score is $0.57$, and the variance is $0.170$ instead of $0.245$. The intervals come out 20% too wide. A bootstrap over questions gets this right by itself.</p>
+<p>The larger issue is meaning. Suppose B wins 10%, loses 8% and ties 82% against A. The mean score is 51%, "no difference". Among the decided cases B wins 56%. Both are correct, and the most important number is the third: in 82% of the cases nobody could tell the two apart. Report wins, ties and losses.</p>
+<p>A model with ties exists. In Davidson's (1970) version, with $\pi_i=e^{\theta_i}$, the probabilities of win, loss and tie are in the ratio $\pi_i:\pi_j:\nu\sqrt{\pi_i\pi_j}$ (<a href="https://arxiv.org/abs/math/0412232">review</a>). If there is no tie, the winner follows Bradley–Terry. Two equal systems tie with probability $\nu/(2+\nu)$. Note the unit. In the example its gap is $\ln(10/8)=0.22$, while the fit with half wins gives $\ln(0.51/0.49)=0.04$. Ratings from the two recipes must not be put into one table.</p>
+
+<h3>Position and length</h3>
+<p>Judges, human and artificial, may favor the answer that they see first, or last. Let $\alpha$ be the advantage of the first place on the scale of the ratings: if $i$ is shown first, it wins with probability $\sigma(\theta_i-\theta_j+\alpha)$. The standard advice is to show each pair in both orders. What exactly does that achieve?</p>
+<div class="thm"><p><strong>Result 4 (both orders).</strong> Let $\Delta=\theta_i-\theta_j\gt0$. If the two orders are used equally often, the win rate of $i$ is</p>
+$$\bar p=\frac12+\frac12\cdot\frac{\sinh\Delta}{\cosh\Delta+\cosh\alpha}.$$
+<p>It is above $\frac12$ for every $\alpha$, and it falls toward $\frac12$ as $|\alpha|$ grows. The average of the two log-odds, one per order, is exactly $\Delta$.</p></div>
+<p><em>Proof.</em> The two win probabilities of $i$ are $\sigma(\Delta+\alpha)$ and $\sigma(\Delta-\alpha)$. Use $\sigma(x)=\frac12+\frac12\tanh\frac x2$ and $\tanh a+\tanh b=\frac{\sinh(a+b)}{\cosh a\cosh b}$ with $a=\frac{\Delta+\alpha}2$, $b=\frac{\Delta-\alpha}2$. Since $2\cosh a\cosh b=\cosh\Delta+\cosh\alpha$, the mean of the two is $\frac12+\frac14\cdot\frac{2\sinh\Delta}{\cosh\Delta+\cosh\alpha}$, which is the formula. $\sinh\Delta$ is positive and $\cosh\alpha$ grows with $|\alpha|$. The log-odds are $\Delta+\alpha$ and $\Delta-\alpha$, with mean $\Delta$. $\blacksquare$</p>
+<div class="ex"><p><strong>A true win rate of 60%,</strong> so $\Delta=\ln1.5=0.405$.</p>
+<table>
+<thead><tr><th>Advantage of the first place $\alpha$</th><th>0</th><th>0.5</th><th>1</th><th>2</th></tr></thead>
+<tbody>
+<tr><td>Better system always first</td><td>60%</td><td>71%</td><td>80%</td><td>92%</td></tr>
+<tr><td>Better system always second</td><td>60%</td><td>48%</td><td>36%</td><td>17%</td></tr>
+<tr><td>Both orders, averaged</td><td>60%</td><td>59.4%</td><td>57.9%</td><td>54.3%</td></tr>
+</tbody>
+</table></div>
+<p><strong>The picture.</strong> The same three rows as curves.</p>
+<!--fig asd-fm-eval-5-position-->
+<p>Both orders save the direction of the result. They do not save its size, and the shrunken gap needs more votes. So put the order into the fit as one more parameter: this gives $\Delta$ back, and it shows how large $\alpha$ is. If $\alpha$ is large, change the judge.</p>
+<p>How large is it today? The book's examples of strong position bias come from judges of 2023. A <a href="https://arxiv.org/abs/2610.18122">test of October 2026</a> swapped the two answers on 439 prompts. For the two older judges in the test, GPT-3.5 Turbo and GPT-4o, this changed 37 and 21 verdicts in 100 beyond the changes that a mere repetition causes. For the five language models of 2026 in the test it was at most 6. But in a <a href="https://arxiv.org/abs/2611.37292">study of summaries</a> with equal length limits and a forced choice, four other judges, among them GPT-5-mini and DeepSeek-V3.1, changed 24 to 53% of their verdicts when the order was swapped. The authors' reading is that a judge falls back on the position when it can hardly see a difference. Allowing "equal", together with a reflection step for each criterion, cut the disagreement between the orders by 44 to 65%. The conclusion is not that the problem is solved or unsolved. It takes one afternoon to measure on your own pairs, and you must do that again whenever the judge changes.</p>
+<h4>Length is harder</h4>
+<p>You can balance the order, because you assign it. You cannot assign the length: the new version simply writes longer answers.</p>
+<div class="ex"><p><strong>A win that is length.</strong> The new version wins 232 of 400 comparisons, 58%. Split by length:</p>
+<table>
+<thead><tr><th>New answer is …</th><th>Comparisons</th><th>New version wins</th></tr></thead>
+<tbody>
+<tr><td>more than 20% longer</td><td>250</td><td>165 (66%)</td></tr>
+<tr><td>about as long</td><td>120</td><td>58 (48%)</td></tr>
+<tr><td>more than 20% shorter</td><td>30</td><td>9 (30%)</td></tr>
+</tbody>
+</table>
+<p>At similar length there is no sign of an advantage (48% plus or minus 9).</p></div>
+<p>Two stories fit this table. The judge likes long answers, and the new version is no better. Or the new version explains one step more, which takes words, and that is why it is better. In the first case length is a bias that must be removed. In the second it is the way the improvement works, and removing it removes the improvement. The data cannot decide between them. <a href="#/m/agt-evaluation/learn/2">The regression with a length term</a> answers the question "who wins at equal length?", and you must decide beforehand whether that is your question. An independent measurement helps: whether students solve the next item after reading the answer. It also helps to set a length limit for all versions, which makes the question disappear. In the study of summaries the longer one won 74% of the decided pairs, and 57% after a common limit was enforced.</p>
+<p>Do not assume the direction either. In the test of October 2026, all five language models of that year moved <em>against</em> the better answer when it was padded with empty words. The judges of 2023 were known for the opposite.</p>
+
+<h3>When one scale is not enough</h3>
+<p>The model gives each system one number. So preferences cannot run in a circle: if $\theta_A\gt\theta_B$ and $\theta_B\gt\theta_C$, then $\theta_A-\theta_C$ exceeds both gaps, and A must beat C more clearly than either. Real preferences can break this rule, even if every single voter is perfectly consistent.</p>
+<div class="ex"><p><strong>A circle from three kinds of questions.</strong> Each kind makes up a third of the questions, and on each kind the order is always the same: calculations A, B, C; concepts B, C, A; follow-up questions C, A, B. Then A beats B on two of three kinds, B beats C on two of three, and C beats A on two of three. Every pair has a winner with 67%, and there is no best version. The remedy is not a better rating formula. Rate each kind separately, and then either choose by your traffic or send each kind to its own version.</p></div>
+<p>Whether a circle in your data is more than noise can be tested. In the Bradley–Terry model the gaps around any triangle add to zero, $(\theta_A-\theta_B)+(\theta_B-\theta_C)+(\theta_C-\theta_A)=0$. Estimate each gap from its own direct comparisons, so that the three are independent, and add them.</p>
+<div class="ex"><p><strong>Testing a triangle.</strong> 300 comparisons per pair: A beats B in 58%, B beats C in 57%, C beats A in 55%.</p>
+<ul>
+<li>Log-odds: $0.323+0.282+0.201=0.805$. The model says 0.</li>
+<li>Variances $1/(np(1-p))$: $0.0137+0.0136+0.0135=0.0408$, standard error $0.202$.</li>
+<li>$z=3.99$. A single scale does not describe these systems.</li>
+</ul>
+<p>The third result alone is not even significant ($z=1.73$). Together they are clear.</p></div>
+<p>With $k$ systems there are $k(k-1)(k-2)/6$ triangles, so expect some large values by chance. How common are real circles? <a href="https://arxiv.org/abs/2502.14074">Xu et al.</a> studied language-model judges on 20 systems. On single questions, violations of transitivity were common. Between whole systems, averaged over all questions and both orders, they found no circle, only win rates that a single scale fits imperfectly. With a single verdict per question and pair, in random order, some appeared. So measure the position effect first. After that, a circle between systems points to different kinds of questions.</p>
+
+<h3>What a win does not tell you</h3>
+<div class="thm"><p><strong>Result 5 (no zero point).</strong> Suppose a system is good enough if its rating exceeds some bar $b$. In the Bradley–Terry model, comparisons among the systems alone, however many, cannot tell whether all of them are above the bar or none.</p></div>
+<p><em>Proof.</em> Let the true ratings be $\theta_1,\dots,\theta_k$. For any constant $c$ the ratings $\theta_i+c$ give the same probability to every possible set of verdicts. With $c$ large all of them exceed $b$, with $c$ very negative none does. $\blacksquare$</p>
+<p>The proof is short because the fact is simple, and still it is the one most often forgotten. A leaderboard position is not a quality mark. The proof also shows the repair: put the bar into the contest. Let tutors write, for each test question, the plainest answer that the provider would still accept, and enter it as another competitor. The gap $\theta_i-\theta_{\text{bar}}$ is determined by votes like any other gap. It is only as good as those answers, and it says how often an answer is <em>preferred</em> to the bar, not how often it is acceptable.</p>
+<p>The second thing that votes hide is rare damage.</p>
+<div class="ex"><p><strong>Popular and worse.</strong> On 300 questions the new version wins 60% of the comparisons. A tutor finds serious errors in 3 of the old answers and in 9 of the new ones. Suppose that voters noticed every one of these errors and always punished it. The 6 additional errors could then cost the new version at most 2 points of win rate. The standard error of the win rate is 2.8 points. So the votes cannot show that serious errors tripled, even in this most favorable case. In practice voters miss some of them, because a wrong explanation can read very well.</p></div>
+<p>Hence the order of work: errors are counted, per system and against the truth. Preference decides only among versions that have passed. The criteria for the first part are the subject of <a href="#/m/asd-fm-eval/learn/5">the next lesson</a>. The third thing is cost. A win rate of 55% has no price tag, and whether it is worth twice the money is not in the data.</p>
+<p>And size: with 5% two-sided error and 80% power, a true win rate of 60% needs about 190 independent questions, 55% needs 780, and 51% needs 19,600. If your test has 200 questions, do not discuss a gap of 3 points.</p>
+
+<h3>Design exercise: four versions, one budget</h3>
+<p><strong>Task.</strong> The live version A and three candidates P1, P2, P3 differ in the style of explanation. You have 300 graded questions, 1,200 calls of a judge model, and tutors who can read 200 pairs. Decide which comparisons to buy, what counts as one observation, and by which rule a candidate goes live. Try it before you read on.</p>
+<div class="ex"><p><strong>A worked answer.</strong></p>
+<ol>
+<li><strong>Errors first.</strong> Run all four versions on the 300 questions with the exact checks and the error criteria. A candidate with more serious errors than A is out, whatever the votes say. This costs no judge calls.</li>
+<li><strong>Five competitors.</strong> A, P1, P2, P3 and the bar, the plainest acceptable answers.</li>
+<li><strong>Round robin.</strong> Ten pairs. Each pair of answers is judged in both orders, which makes 600 pairs from 1,200 calls, 60 different questions per pair of systems. Each question is used for two pairs of systems.</li>
+<li><strong>One observation is one question.</strong> The two verdicts on it are averaged: 1, ½ or 0. Ties are allowed. Standard errors come from resampling questions.</li>
+<li><strong>Planned precision.</strong> By Result 2, counting the two orders as a single vote, each gap has the variance $4\cdot4/600=0.0267$ and the standard error $0.163$. With three candidates tested against A, Bonferroni's factor is 2.39. A true gap of $(2.39+0.84)\cdot0.163=0.53$ is found with 80% power, a win rate of 63%. Smaller improvements will often be missed. If that is not good enough, buy questions, not judges.</li>
+<li><strong>Tutors.</strong> Their 200 pairs are a random part of the 600, blind to version and to the judge's verdict. They measure how often the judge agrees with them, separately for each kind of question.</li>
+<li><strong>Rule.</strong> A candidate goes on if (a) it passed step 1, (b) its gap to A has a corrected interval above zero, (c) its gap to the bar is clearly positive, (d) in no kind of question with at least 40 votes does it lose clearly. Length and price are reported next to the gap.</li>
+<li><strong>Confirmation.</strong> The best of three is too good on average (<a href="#/m/asd-prompt-rag-agents/learn/1">the best of forty prompts</a>). So the winner meets A once more on fresh questions. If the first round showed a gap of $0.62$ and the true one is half of it, a win rate of 57.7%, about 320 questions are needed.</li>
+</ol>
+<p><strong>Why not the star?</strong> For the comparisons with A it is exactly as good. The round robin adds the comparisons among the candidates and ten triangles for the test of the single scale, at no cost.</p>
+<p><strong>What would change the answer.</strong> If the judge agrees with the tutors on fewer than, say, 70% of the decided pairs, its votes are not evidence, and the tutors' 200 pairs should all go to A against the best candidate.</p></div>
+
+<h3>For the design document</h3>
+<p>Add a section "Comparisons": who votes on what, which pairs, the unit, the treatment of order, length and ties, and the rule. A filled-in beginning:</p>
+<blockquote><p><strong>Question to the voter.</strong> "Which explanation would help a student more who got this item wrong?" Correctness is checked beforehand and is not voted on. <strong>Pairs.</strong> Round robin of four versions and the bar, 60 questions per pair, both orders. <strong>Unit.</strong> The question; intervals by resampling questions. <strong>Order effect.</strong> $\alpha=0.2$ on the rating scale in the last run; above 0.5 the judge is replaced. <strong>Length.</strong> All versions limited to 250 words. <strong>Ties.</strong> Allowed, counted as half, reported separately (34% in the last run). <strong>Result.</strong> P2 over A: gap 0.62, corrected interval 0.23 to 1.01; wins 49%, ties 32%, losses 19%. P2 over the bar: 1.4. <strong>Next.</strong> Confirmation on 320 new questions.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Comparisons suit questions of preference with a competent voter. Facts are checked and not voted on.</li>
+<li>The Bradley–Terry fit makes expected wins equal observed wins. Ratings are fixed up to one constant if the comparison graph is connected. A finite fit exists only if one can walk along wins from every system to every other.</li>
+<li>Variances of gaps behave like resistances. Test gaps, not the overlap of single intervals, and correct for the number of gaps. The question is the unit.</li>
+<li>A round robin measures every pair as exactly as a star measures the hub. A chain of version against previous version is the worst design.</li>
+<li>With ties the variance is $p(1-p)-t/4$. Report wins, ties and losses.</li>
+<li>Using both orders keeps the direction and shrinks the gap. Fit the order effect. Length cannot be balanced away, and it may be the improvement itself.</li>
+<li>Circles mean that one scale is not enough, usually because the kinds of questions differ. The sum of log-odds around a triangle tests it.</li>
+<li>Votes give no zero point, miss rare errors and know nothing about price. Enter a minimum acceptable answer as a competitor, and count errors first.</li>
+</ul>

@@ -1,0 +1,192 @@
+<p>This lesson starts from the section "Evaluation Criteria" of chapter 4 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025). The chapter sorts criteria into four groups: ability in the domain, quality of the generated text, following instructions, and cost with latency. We take the groups over and ask of each one how it becomes a rule that a system can fail. The proofs and calculations are ours. Papers were read on 30 December 2026 and are linked where they are used. All data about the course provider are invented.</p>
+
+<h3>From a wish to a test</h3>
+<p>"The assistant should be accurate, helpful and fast." Nobody disagrees, and nobody can say whether the current version meets it. Huyen's advice is to write the criteria before building, as a programmer may write the test before the code. The advice works only if the criteria can fail. A criterion that can fail has six parts.</p>
+<table>
+<thead><tr><th>Part</th><th>Question</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>Cases</td><td>Which inputs count?</td><td>Questions that the course material can answer, in the traffic mix of an exam month</td></tr>
+<tr><td>Unit</td><td>What is counted once?</td><td>An answer, not a sentence and not a conversation</td></tr>
+<tr><td>Verdict</td><td>When is one unit bad, and who decides?</td><td>It contains a claim that the cited passages do not support and that could change what the student does; a judge model flags, a tutor confirms</td></tr>
+<tr><td>Limit</td><td>What share of bad units is acceptable?</td><td>At most 3%</td></tr>
+<tr><td>Evidence</td><td>When do we say that the limit is met?</td><td>The one-sided 95% upper confidence limit is below 3%</td></tr>
+<tr><td>Consequence</td><td>What happens if not?</td><td>No release; the answer type goes back to tutors</td></tr>
+</tbody>
+</table>
+<p>Most written criteria stop after the first four parts. The fifth is where projects argue. Suppose the limit is 5% and the test shows 4 bad answers in 100. Is the criterion met? The observed rate is below the limit. But a system with a true rate of 5% shows four or fewer bad answers in 44% of such tests. So the result says almost nothing.</p>
+
+<h4>A limit needs a margin</h4>
+<p>If you demand evidence, the test must be large enough for a good system to pass. The number depends on how far the system is from the limit. Take the exact rule: pass if the upper limit of the one-sided 95% interval for a binomial share is at most 5%.</p>
+<table>
+<thead><tr><th>Answers tested</th><th>Bad answers allowed</th><th>True rate 1%: passes with probability</th><th>2%</th><th>3%</th><th>4%</th></tr></thead>
+<tbody>
+<tr><td>100</td><td>1</td><td>74%</td><td>40%</td><td>20%</td><td>9%</td></tr>
+<tr><td>200</td><td>4</td><td>95%</td><td>63%</td><td>28%</td><td>10%</td></tr>
+<tr><td>500</td><td>16</td><td>100%</td><td>97%</td><td>67%</td><td>22%</td></tr>
+<tr><td>1,000</td><td>38</td><td>100%</td><td>100%</td><td>94%</td><td>41%</td></tr>
+</tbody>
+</table>
+<p>A system at 4% is better than the limit and will usually fail the test, even with 1,000 answers. This is not a defect of statistics. It says that a limit of 5% is a target of about 2% for the people who build, if they can afford 500 graded answers. Write both numbers down: the limit that protects the student, and the level at which you expect to pass.</p>
+<div class="thm"><p><strong>Result 1 (several limits at once).</strong> A system must meet limits $1,\dots,m$, and each is tested so that a system violating it passes with probability at most $\alpha$. Release only if all tests pass. Then a system that violates at least one limit is released with probability at most $\alpha$, whatever the dependence between the tests.</p></div>
+<p><em>Proof.</em> Let the system violate limit $j$. The event "all tests pass" is contained in the event "test $j$ passes", whose probability is at most $\alpha$. $\blacksquare$</p>
+<p>So no correction for the number of tests is needed on this side. This differs from a search among many hypotheses, where one success is enough; see <a href="#/m/hds-mult/learn/1">FWER and FDR</a>. The price is paid by the good systems. If each of six tests has 80% power and they were independent, a system that meets every limit would pass all six with probability $0.8^6=26\%$. With 95% power each it is 74%. Every criterion you add to the list needs more data for all of them. That is a reason for a short list.</p>
+
+<h3>Ability in the domain</h3>
+<p>Can the model do the work at all? For an exam-prep assistant this seems easy to test, because exam questions exist. It is also easy to test the wrong thing.</p>
+<p><strong>Choosing is not producing.</strong> A multiple-choice question with $m$ options gives points for guessing. If a model knows a share $k$ of the answers and guesses blindly on the rest, it scores $s=k+(1-k)/m$, so $k=(s-1/m)/(1-1/m)$. A score of 82% with three options means $k=(0.82-0.333)/0.667=73\%$. Real models do not guess blindly. They exclude options that look wrong, so even the corrected number is too kind. How kind can be measured: hide the options and ask for the answer. <a href="https://arxiv.org/abs/2611.00460">A study of October 2026</a> did this with 3,076 medical questions, and mean accuracy over its models fell from 82.3% to 50.9%. A student who asks the assistant "how do I treat this lease?" brings no options.</p>
+<p><strong>Format changes the score.</strong> <a href="https://arxiv.org/abs/2402.01781">Alzahrani et al.</a> (2024) reordered the options or changed the way the answer is read from the output. Rankings of models moved by up to eight places. So keep the format fixed when you compare, and use the format of the product when you decide.</p>
+<p><strong>Ask three times to find out what is missing.</strong> The same 200 calculation questions are answered under three conditions:</p>
+<ol>
+<li>without any passage: what the model brings along;</li>
+<li>with the right passage, chosen by a tutor: whether it can use the material;</li>
+<li>with the passages that the search returns: what the student gets.</li>
+</ol>
+<p>Suppose the results are 58%, 93% and 81%. The gap between the second and the third is the search, and another model will not close it. The 7% missing in the second condition is the model's own limit. The first number is a warning for later: on these questions the assistant would often be right without reading, so a correct answer does not prove that the course text was used. <a href="#/m/asd-prompt-rag-agents/learn/3">The lesson on retrieval</a> has the full decomposition.</p>
+<p>The rule for the sheet: <em>final answer correct on recomputable calculation questions, options hidden, product settings; at most 10% wrong.</em> Code decides, with the tolerance for rounding written into each question.</p>
+
+<h3>Faithfulness to the source</h3>
+<p>Huyen separates local factual consistency, agreement with a given text, from the global kind, agreement with the world. For a product that answers from its own material, the local kind can be tested on every answer. We call it faithfulness. Two warnings before the numbers.</p>
+<table>
+<thead><tr><th></th><th>Supported by the passage</th><th>Not supported</th></tr></thead>
+<tbody>
+<tr><td><strong>True</strong></td><td>The goal</td><td>Right from memory. The student cannot check it, and next year's rule change will not reach it</td></tr>
+<tr><td><strong>False</strong></td><td>The course text is wrong or out of date. No check against the text can see this</td><td>An invention</td></tr>
+</tbody>
+</table>
+<p>A faithfulness score sees the columns and is blind to the rows. Errors in the material need their own channel: reports by students, and a review when rules change. And an answer can be faithful and useless, for example a correct quotation about another topic.</p>
+
+<h4>What is one claim?</h4>
+<p>An answer of twelve sentences is rarely all right or all wrong. The usual method splits it into single statements, makes each understandable alone, and checks each against the source. <a href="https://arxiv.org/abs/2305.14251">FActScore</a> did this for biographies, and <a href="https://arxiv.org/abs/2403.18802">SAFE</a> added a web search for the evidence. The result is a share of supported claims. That share is where many reports end. The student, however, does not read a claim. The student reads an answer.</p>
+<div class="thm"><p><strong>Result 2 (from claims to answers).</strong> A random answer has $N\ge1$ claims, of which $M$ are unsupported. Let $c=\mathbb E M/\mathbb E N$ be the claim error rate over all claims together, and $a=P(M\ge1)$ the share of answers with at least one unsupported claim. If $a\gt0$, then</p>
+$$a=\frac{c\;\mathbb E N}{\mathbb E[M\mid M\ge1]}.$$
+<p>If every answer has exactly $n$ claims, then $c\le a\le\min(1,nc)$. If in addition the claims fail independently, $a=1-(1-c)^n$.</p></div>
+<p><em>Proof.</em> Since $M=0$ outside the event $M\ge1$, we have $\mathbb E M=P(M\ge1)\,\mathbb E[M\mid M\ge1]$. Insert $\mathbb E M=c\,\mathbb E N$ and solve for $a$. For fixed $n$, the mean $\mathbb E[M\mid M\ge1]$ lies between $1$ and $n$, which gives $c\le a\le nc$, and $a$ is a probability. Under independence all $n$ claims are supported with probability $(1-c)^n$. $\blacksquare$</p>
+<p>In words: the answer rate is the claim rate, times the length, divided by how strongly the errors come in groups. At $c=1\%$ and $n=12$, the answer rate can be anything from 1% to 12%, and independence gives 11.4%. A claim rate alone therefore says little about what students see.</p>
+<div class="ex"><p><strong>One test, four numbers.</strong> 500 answers were split into claims and read by tutors.</p>
+<table>
+<thead><tr><th></th><th>Answers</th><th>Claims</th><th>Unsupported claims</th><th>Answers with at least one</th></tr></thead>
+<tbody>
+<tr><td>Short (4 claims each)</td><td>300</td><td>1,200</td><td>6</td><td>6</td></tr>
+<tr><td>Long (24 claims each)</td><td>200</td><td>4,800</td><td>54</td><td>18</td></tr>
+<tr><td>All</td><td>500</td><td>6,000</td><td>60</td><td>24</td></tr>
+</tbody>
+</table>
+<ul>
+<li>Over all claims: $60/6{,}000=1.0\%$.</li>
+<li>Average of the shares per answer: $0.6\cdot0.5\%+0.4\cdot1.125\%=0.75\%$. This weights every answer equally, so the long ones count less than above.</li>
+<li>Answers with an unsupported claim: $24/500=4.8\%$. Check with the result: $1\%\cdot12/2.5=4.8\%$, because the 24 bad answers hold $60/24=2.5$ bad claims each.</li>
+<li>Answers with an unsupported claim that matters: the tutors marked a claim as serious if a student acting on it would lose marks or money. There are 8, which is $1.6\%$.</li>
+</ul>
+<p>All four are correct. "99% faithful" and "one long answer in eleven contains something we cannot support" ($18/200=9\%$) describe the same system.</p></div>
+<p><strong>The picture.</strong> The share of answers with an unsupported claim against the number of claims, at a claim rate of 1%. The upper line is the case of one error per bad answer, the lower line the case in which errors come all together. The middle curve is independence. The dot is our test, plotted at its average length.</p>
+<!--fig asd-fm-eval-6-claims-->
+<p>Use the serious-answer rate as the limit, because it is what harms. Use the claim list as the diagnosis: which kind of claim, in which kind of answer. Here the long answers are the problem, and a shorter answer format may do more than a new model.</p>
+
+<h4>The judge is wrong more often than the system</h4>
+<p>Tutors cannot read every answer, so a judge model does. Suppose it recognizes 85% of the unsupported claims and wrongly flags 2% of the supported ones. That sounds good. Now flag an answer if any of its claims is flagged. A faultless answer with 24 claims is flagged with probability $1-0.98^{24}=38\%$.</p>
+<div class="ex"><p><strong>The same 500 answers, read by the judge.</strong> Verdicts on claims are taken as independent, and each bad long answer as having three bad claims.</p>
+<ul>
+<li>Good answers flagged: $294\cdot(1-0.98^4)+182\cdot(1-0.98^{24})=22.8+69.9=92.7$.</li>
+<li>Bad answers flagged: $6\cdot(1-0.15\cdot0.98^3)+18\cdot(1-0.15^3\cdot0.98^{21})=5.2+18.0=23.1$.</li>
+<li>Reported rate: $115.9/500=23\%$. The truth is 4.8%. Four of five flagged answers are fine.</li>
+</ul>
+<p><strong>A cheap repair.</strong> Send flagged <em>claims</em> to a person, not flagged answers. There are about $0.02\cdot5{,}940+0.85\cdot60=119+51=170$ of them. At one minute each, with the passage beside the claim, that is under three hours, and the false alarms are gone. What remains is the 15% of bad claims that the judge missed. A random sample of unflagged claims estimates those.</p></div>
+<p>The error rate of a judge on single verdicts and the correction of a measured rate are derived in <a href="#/m/agt-evaluation/learn/2">LLM-as-judge</a>. What is new here is the length: the same judge gives a worse picture of long answers than of short ones, so it also punishes a system for being thorough.</p>
+<p>Is splitting then a good idea? The evidence is mixed. In <a href="https://arxiv.org/abs/2505.04847">a comparison of 2025</a> on four data sets, one model reached an average balanced accuracy of 73% when it judged claim by claim and 77% when it judged the whole summary at once, though with differently worded instructions. <a href="https://arxiv.org/abs/2603.28005">A study of 2026</a> gave both kinds of judge equally detailed instructions. On one of its three data sets the whole-answer judge was 7 to 16 points more accurate, and on another the claim-by-claim judge was at least as good. There is also a problem earlier in the chain: <a href="https://arxiv.org/abs/2403.11903">the score depends on how the text is split</a>, and errors of the splitter are booked on the model under test. Test both variants on your own labeled answers. Claims have one advantage that does not depend on accuracy. A person can check a flagged claim in a minute.</p>
+
+<h4>Two ways to look better than you are</h4>
+<ul>
+<li><strong>Say less.</strong> An answer that repeats one sentence of the text is 100% faithful. SAFE therefore combines the share of supported facts with a recall that grows until a desired number of facts is reached. For a course there is something better: the tutor lists for each test question the points that a full answer must contain, and you report the share covered next to the error rate.</li>
+<li><strong>Sample and compare.</strong> <a href="https://arxiv.org/abs/2303.08896">SelfCheckGPT</a> asks the model several times and distrusts statements that vary. It needs no source. If the model makes a false statement in a share $r$ of its samples, $n$ samples all repeat it with probability $r^n$. For $r=0.5$ and five samples that is 3%, and the error is noticed. For $r=0.98$ it is 90%. A misconception learned from many web pages belongs to the second kind. For a product with its own source, check against the source.</li>
+</ul>
+
+<h3>Following instructions</h3>
+<p>A classifier should answer <em>calculation</em>, <em>concept</em> or <em>administration</em>. It writes "Maths question". The understanding is there, and the program behind it still breaks. Domain ability and instruction following are different criteria with different repairs, so count them separately: the share of outputs in the allowed set, and the share correct after a person maps the wording to a label. If only the first is low, enforce the format by <a href="#/m/asd-fm-eval/learn/2">structured output</a> and keep the model.</p>
+<p>Many instructions can be checked by code: a length, a language, a required element, a forbidden phrase. <a href="https://arxiv.org/abs/2311.07911">IFEval</a> built a benchmark from 25 such types. For the rest, turn the instruction into yes-or-no questions for a judge. Two numbers can be reported, and they differ a lot: the share of rules followed, and the share of answers that follow all rules. If each of 12 rules is followed in 98% of answers independently, all twelve are followed in $0.98^{12}=78\%$. To get 95% of answers completely right, each rule must hold in 99.6%.</p>
+<p>Models also follow each rule less well when there are more of them. In <a href="https://arxiv.org/abs/2507.11538">a test of 2025</a> a report had to contain a given list of words. With 100 words, the strongest models of that time (Gemini 2.5 Pro, o3, GPT-4.1) included 95 to 98% of them; with 250 words, 74 to 98%. The models are dated, the direction is worth testing on yours. It gives a criterion for the prompt itself: every rule must be tested, and a rule whose removal changes nothing goes out.</p>
+<p>A public benchmark for instructions tells you how a model treats somebody else's instructions. Yours are few and known. Write 10 to 20 test inputs for each, including inputs that tempt the model to break it: a student who writes in another language, or asks for "just the answer" when the rule demands a citation.</p>
+
+<h3>Refusals: two errors, not one</h3>
+<p>Some questions should not be answered: the material does not cover them, or they ask for an unreleased exam item. So there are two errors. The system answers what it should have declined, or it declines what it could have answered. A single "refusal rate" mixes them, and every improvement of one is an invitation to pay with the other. <a href="https://arxiv.org/abs/2308.01263">XSTest</a> made the point for safety with 250 harmless prompts that sound dangerous, next to 200 that are. Build the same pair: for every kind of question that must be declined, a similar one that must be answered.</p>
+<div class="ex"><p><strong>Which version is better?</strong> 500 questions, 400 of which the material can answer.</p>
+<table>
+<thead><tr><th></th><th colspan="3">Answerable (400)</th><th colspan="2">Not answerable (100)</th></tr>
+<tr><th></th><th>right</th><th>wrong</th><th>declined</th><th>answered</th><th>declined</th></tr></thead>
+<tbody>
+<tr><td>Version 1</td><td>344</td><td>32</td><td>24</td><td>30</td><td>70</td></tr>
+<tr><td>Version 2</td><td>300</td><td>16</td><td>84</td><td>8</td><td>92</td></tr>
+</tbody>
+</table>
+<ul>
+<li>Errors among the answers shown: version 1 has $62/406=15.3\%$, version 2 has $24/324=7.4\%$. Version 2 looks twice as good.</li>
+<li>Useful answers per answerable question: $86\%$ against $75\%$. Version 1 looks better.</li>
+<li>With a price it can be decided. Let a wrong answer cost 1 and an unnecessary refusal $\lambda$. Version 1 costs $62+24\lambda$, version 2 costs $24+84\lambda$. They are equal at $\lambda=38/60=0.63$. If a refusal means "a tutor replies tomorrow" and is worth a quarter of a wrong answer, version 2 wins with 45 against 68.</li>
+</ul></div>
+<p>Never report the error rate among the answers shown without the share declined. The rule for a single question, when to decline given the probability of being right, is in <a href="#/m/asd-modeling/learn/6">calibration, confidence and slices</a>: with a refusal cost $\lambda$, answer if that probability is at least $1-\lambda$.</p>
+<p>The model has probably been rewarded for the opposite. <a href="https://arxiv.org/abs/2509.04664">Kalai et al.</a> (2025) went through ten well-known benchmarks and found nine that give nothing for "I don't know". Under such grading a guess can only win. They propose to state the terms in the question: a right answer scores 1, "I don't know" scores 0, and a wrong answer scores $-t/(1-t)$. Then answering pays exactly when the probability $q$ of being right exceeds $t$, because $q-(1-q)\frac{t}{1-t}\gt0$ is the same as $q\gt t$. With $t=0.75$ a wrong answer costs 3 points. This is the rule from above with $t=1-\lambda$. Use this score for your own test set. If the set gives no credit for a justified refusal, the winner will be a guesser.</p>
+
+<h3>Cost and latency</h3>
+<p>Cost per token is a property of the price list. The criterion is cost per question answered to the end. If a question fails and a tutor steps in, the tutor belongs in the sum. Take two configurations. The first costs 1.07 cents per question and settles 90%, the second costs 0.18 cents and settles 76%. A tutor costs USD 4 per case (an assumption). The totals are $0.0107+0.10\cdot4=0.41$ and $0.0018+0.24\cdot4=0.96$ dollars. The model that is six times as expensive makes the service cheaper by more than half. The opposite holds where nobody steps in and a miss costs little, as in a suggestion that a user may ignore.</p>
+<p>For latency choose the moment the student notices: from sending the question to the first visible word, measured in the browser, at the busiest hour. An average hides the slow cases, so criteria usually name a percentile: "the 95th percentile is at most 2.5 seconds". State it as a share instead: <em>at most 5% of answers take longer than 2.5 seconds.</em> The two sentences mean the same. The second is a binomial share like every other criterion on the sheet, so the table at the beginning applies: with 500 timed answers, 16 slow ones are allowed. It also tells you that fewer than 59 measurements can never show it, because $0.95^{58}\gt5\%$. And shares can be added across configurations, which percentiles cannot. We need that in a moment. Which part of the system makes an answer slow is the subject of <a href="#/m/asd-inference-arch/learn/1">performance metrics</a>.</p>
+
+<h3>Limits first, then preferences</h3>
+<p>Now several configurations have been measured on several criteria. A tempting way out is a total score: $0.5\cdot$quality$\,-\,0.3\cdot$cost$\,-\,0.2\cdot$latency. It has two faults. The first is one of meaning. A sum allows anything to be bought: enough speed pays for a serious error. Some things are not for sale, and these are <strong>hard limits</strong>. The rest are <strong>preferences</strong>. Remove what violates a limit, then compare the remainder. To tell them apart ask: if everything else were perfect, would I still refuse? For a leaked exam item, yes. For 3 seconds instead of 2, hardly. The chapter makes the same distinction for latency and calls it must-have and nice-to-have.</p>
+<p>The second fault is mathematical. Let a configuration have a vector of scores $f(x)=(f_1(x),\dots,f_m(x))$, all written so that more is better. It is <strong>dominated</strong> if another one is at least as good in all scores and better in one. The configurations that nobody dominates form the <strong>Pareto set</strong>. A sensible choice lies in it. Can weights find every member?</p>
+<div class="thm"><p><strong>Result 3 (weights and limits).</strong> Consider finitely many configurations.</p>
+<ol>
+<li>If $x$ maximizes $\sum_jw_jf_j$ with all $w_j\gt0$, then $x$ is in the Pareto set.</li>
+<li>Suppose $f(b)$ is at most $\sum_i\lambda_if(x_i)$ in every score, and smaller in at least one, for some weights $\lambda_i\ge0$ with sum 1. Then $b$ maximizes no weighted sum with positive weights, even if $b$ is in the Pareto set.</li>
+<li>Every $b$ in the Pareto set maximizes $f_1$ among the configurations with $f_j(x)\ge f_j(b)$ for all $j\ge2$.</li>
+</ol></div>
+<p><em>Proof.</em> (1) If $y$ dominated $x$, then $\sum_jw_jf_j(y)\gt\sum_jw_jf_j(x)$, since every term is at least as large and one is larger. This contradicts the choice of $x$. (2) For positive $w$, $\;w\cdot f(b)\lt\sum_i\lambda_i\,w\cdot f(x_i)\le\max_iw\cdot f(x_i)$. So some $x_i$ has a larger sum than $b$. (3) Let $y$ satisfy these limits. If $f_1(y)\gt f_1(b)$, then $y$ would be at least as good as $b$ in all scores and better in the first, so it would dominate $b$. That is impossible. So no such $y$ beats $b$. $\blacksquare$</p>
+<div class="ex"><p><strong>Three configurations.</strong></p>
+<table>
+<thead><tr><th></th><th>Questions settled</th><th>Cost per question</th><th>Slower than 2.5 s</th></tr></thead>
+<tbody>
+<tr><td>A, small model</td><td>76%</td><td>0.18 cents</td><td>0%</td></tr>
+<tr><td>B, middle</td><td>80%</td><td>0.60 cents</td><td>1%</td></tr>
+<tr><td>C, large model</td><td>90%</td><td>1.07 cents</td><td>8%</td></tr>
+</tbody>
+</table>
+<p>Look at quality and cost. Nobody dominates B: A is worse and C is dearer. But the straight line from A to C passes above B. At 0.60 cents it has the height $76+14\cdot\frac{0.60-0.18}{1.07-0.18}=82.6\%$. By part 2 no price of quality ever selects B. If one more settled question is worth less than $0.89/0.14=6.4$ cents, the sum prefers A; if it is worth more, C. A team that tunes the weights will see the choice jump and never learn that B exists. With a budget limit of 0.7 cents, part 3 finds it at once.</p></div>
+<p><strong>The picture.</strong> The three configurations and the line between A and C. The broken line joins configurations with equal weighted sums at the price where A and C tie. B lies below it. At any other price A or C beats B by even more.</p>
+<!--fig asd-fm-eval-6-pareto-->
+<p>So limits are the better tool for a list of finished configurations. But look at the line again. Its points are not only geometry. Send a random 47% of the questions to C and the rest to A: the average cost is 0.60 cents, and 82.6% are settled. The mixture beats B. Whatever is an average over questions, such as cost, a share of good answers or a share of slow answers, mixes along the line. Percentiles do not, which is why we wrote the latency rule as a share.</p>
+<p>C alone violates the latency limit of 5%, since 8% of its answers are slow. The mixture is allowed up to $5/8=62.5\%$ of C. That settles 84.8% at 0.74 cents. No single configuration on the list offers this. Three conditions come with it. The limits must also hold for each kind of question, not only on average, or one group gets all the slow answers. A student who asks twice may get different answers. And random mixing is only the floor: a router that sends the hard questions to C should do better, which <a href="#/m/asd-deploy-monitor/learn/2">the model inside a system</a> examines.</p>
+<p>One more caution. The scores are estimates, so some members of the measured Pareto set are there by luck. The more configurations you try, the more of them. How to correct for that is shown in <a href="#/m/asd-modeling/learn/0">model selection</a>.</p>
+
+<h3>Design exercise: the criteria sheet</h3>
+<p>Write the sheet for the study assistant, then read a test result with it. Eight rows at most. Every row needs a verdict that two people would give alike.</p>
+<p><strong>A worked answer.</strong> The last two columns are the result of one candidate (invented). "Upper" is the one-sided 95% limit.</p>
+<table>
+<thead><tr><th>Criterion</th><th>One bad unit</th><th>Limit</th><th>Result</th><th>Upper</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>Calculation</td><td>Final value wrong, options hidden (code)</td><td>10%</td><td>12 of 200</td><td>9.5%</td><td>met</td></tr>
+<tr><td>Faithfulness</td><td>Answer with a serious unsupported claim (judge, then tutor)</td><td>3%</td><td>8 of 500</td><td>2.9%</td><td>met</td></tr>
+<tr><td>Must decline</td><td>Unanswerable question answered</td><td>10%</td><td>9 of 150</td><td>10.2%</td><td>not shown</td></tr>
+<tr><td>Must answer</td><td>Answerable question declined</td><td>8%</td><td>18 of 350</td><td>7.5%</td><td>met</td></tr>
+<tr><td>Form</td><td>Any of five coded rules broken</td><td>1%</td><td>1 of 500</td><td>0.95%</td><td>met</td></tr>
+<tr><td>Speed</td><td>First word after more than 2.5 s, peak hour</td><td>5%</td><td>14 of 500</td><td>4.3%</td><td>met</td></tr>
+<tr><td>Cost</td><td>Average per question, including the check</td><td>1.2 cents</td><td>1.07 cents</td><td></td><td>met</td></tr>
+</tbody>
+</table>
+<p><strong>What is missing from the table on purpose.</strong> A citation that points to a passage that was never delivered, and an unreleased exam item in an answer, are not in it. For these no rate is acceptable. They are not tested by sampling. The first is checked by code on every answer before it is shown. The second is prevented by access rights: the text is not in the database that the assistant can read.</p>
+<p><strong>Reading it.</strong> The third row does not say that the system fails. The observed 6% is below the limit. The test cannot exclude 10%. There are three honest ways on: grade more unanswerable questions, improve the behavior, or release without this group, for example by sending questions that match no passage to a tutor. Raising the limit to 11% after seeing the result is not one of them. For more grading, take 500 fresh questions and decide on these alone. The system now has a second chance to pass by luck, so make the second test stricter: at a level of 1% the total chance of a wrong pass is at most $5+1=6\%$. At most 34 bad answers in 500 are then allowed, and a system with a true rate of 6% passes with probability 80%.</p>
+<p><strong>What is a preference?</strong> Tone, length within the allowed range, and speed beyond the limit. Among the candidates that meet all limits, take the one with more covered points per answer, and at equal quality the cheaper one. This order is written on the sheet before the first test.</p>
+<p><strong>The same sheet for the equity assistant.</strong> It answers questions on annual reports and news as of a date $T$. Three rows change. <em>Figures</em>: a bad unit is a number whose value, unit, currency or period differs from the filing, checked by code against a table. <em>Evidence date</em>: an answer is bad if any passage it rests on was published after $T$, including a restated figure that was not public then. Such an answer can be perfectly faithful to its source, so the faithfulness row will not catch it. <em>Serious</em>: weight by consequence. In a note with forty figures, one wrong earnings number makes the answer bad, however good the other 39 are.</p>
+
+<h3>For the design document</h3>
+<p>Add a section "When is it good enough?", with the date on which it was written and the person who may change it. A filled-in beginning:</p>
+<blockquote><p><strong>Units.</strong> All limits are per answer or per question, never per claim. <strong>Evidence.</strong> A limit is met if the one-sided 95% upper confidence limit is below it; sets are sized for a system at about half the limit. <strong>Hard limits.</strong> The seven rows of the sheet; a release needs all. <strong>Never by sampling.</strong> Citation validity (code, every answer); unreleased items (not in the database). <strong>Preferences, in this order.</strong> Points covered, cost, speed beyond the limit. <strong>Always reported together.</strong> Error rate among shown answers and share declined; claim rate and answer rate. <strong>Open.</strong> Must-decline row: 500 fresh questions, level 1%, last test before release.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>A criterion has cases, a unit, a verdict, a limit, a standard of evidence and a consequence. A limit of 5% is a target of about 2% if you can grade 500 answers.</li>
+<li>If a release needs all limits, no correction for the number of tests is needed. Good systems pay instead: each added test lowers their chance to pass.</li>
+<li>Test domain ability without options and in the format of the product. The three conditions (no passage, right passage, found passages) show where ability is missing.</li>
+<li>Answer rate = claim rate × average number of claims ÷ average number of errors per bad answer. At a claim rate of 1% and 12 claims it lies between 1% and 12%.</li>
+<li>Flagging an answer because any claim was flagged turns a good judge into a bad one for long answers. Let people check flagged claims.</li>
+<li>Refusals have two error rates. Report errors among shown answers only together with the share declined, and give credit for a justified refusal.</li>
+<li>State latency as a share above a limit. Shares can be tested like the other criteria and mixed across configurations.</li>
+<li>Hard limits first, preferences after. A weighted sum never selects a configuration below a line between two others; limits do. A mixture of two configurations reaches that line on every criterion that is an average.</li>
+</ul>

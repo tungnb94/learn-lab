@@ -1,0 +1,203 @@
+<p>This lesson starts from the sections "Inference Performance Metrics" and "AI Accelerators" of chapter 9 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025), and adds what they leave out: the load. A latency without the load at which it was measured says little. Prefill, decode and the ceiling from bandwidth are assumed; they are in <a href="#/m/asd-inference-arch/learn/0">the lesson on where the time goes</a>. Queues with a fixed number of workers are in <a href="#/m/asd-infra-people/learn/1">the lesson on capacity</a>. The proof, the calculations and the simulations are ours. Data sheets, prices, documentation and papers were read on 30 December 2026. The course and its numbers are invented.</p>
+
+<h3>What the user waits for</h3>
+<p>A student sends a question. The request waits in a queue, the prompt is read, the first token appears, and the rest follows. Four times describe this.</p>
+<ul>
+<li><strong>Time to first token (TTFT).</strong> From sending the request to the first token: network, queue and prefill.</li>
+<li><strong>Time between tokens.</strong> One gap for each token after the first. Also called inter-token latency.</li>
+<li><strong>Time per output token (TPOT).</strong> The average of these gaps over one answer.</li>
+<li><strong>Total time.</strong> For an answer of $n$ tokens it is exactly $\text{TTFT}+(n-1)\,\text{TPOT}$, by the definition of the average.</li>
+</ul>
+<p>Libraries and papers do not all use the names in the same way. Check the definition before you compare two numbers.</p>
+<h4>What TPOT hides</h4>
+<div class="ex"><p><strong>Four stalls.</strong> An answer has 400 tokens, so 399 gaps. Of these, 395 take 20 ms and four take one second, because the server read long prompts of other users in between. The TPOT is $(395\cdot 0.020+4\cdot 1)/399=29.8$ ms. A limit of 50 ms is met easily. The reader saw the text freeze four times.</p></div>
+<p>So look at the distribution of the single gaps too, for instance their 99th percentile over all tokens. <a href="https://arxiv.org/abs/2507.09019">Agrawal et al. (2025)</a> list this among eight common mistakes in evaluations of inference systems.</p>
+<h4>What TTFT hides</h4>
+<p>A model that reasons before it answers writes tokens that the user does not see. With 800 hidden tokens at 20 ms each, the first visible word comes 16 seconds after the first token. An agent adds tool calls. Therefore measure the <strong>time to the first useful token</strong> as well: the moment the reader sees something that belongs to the answer. If answers are checked before they are shown, the relevant time is the one at which the check is done.</p>
+<h4>Which one matters</h4>
+<table>
+<thead><tr><th>Use</th><th>What the user feels</th><th>Limit on</th></tr></thead>
+<tbody>
+<tr><td>Chat, explanations</td><td>The wait before the text starts; text slower than reading</td><td>First useful token, gaps</td></tr>
+<tr><td>Code completion, short labels</td><td>The whole answer</td><td>Total time</td></tr>
+<tr><td>Agent with several calls</td><td>The end of the task</td><td>Total time of the task, number of calls</td></tr>
+<tr><td>Overnight extraction</td><td>Nothing, until it is late</td><td>Finishing time, cost per document</td></tr>
+</tbody>
+</table>
+<p>For text that is read while it appears, Huyen takes about 120 ms per token as the speed of a fast reader. A gap of 50 ms is then comfortable. Paying for 10 ms gives this reader nothing.</p>
+
+<h3>Percentiles</h3>
+<p>The 95th percentile (p95) is the value that 95% of the requests do not exceed. Three facts about percentiles prevent most mistakes.</p>
+<p><strong>They cannot be averaged.</strong> Machine A answers 900 requests, each in 1 second. Machine B answers 100, each in 9 seconds. The p95 values are 1 and 9. Their average is 5, and weighted by the number of requests 1.8. The p95 of all 1,000 requests is 9 seconds, because 10% of them took that long. Keep the requests, or histograms with fixed bins that can be added.</p>
+<p><strong>The tail needs data.</strong> The number of requests below the true p99 is binomial. With 1,000 independent requests its standard deviation is $\sqrt{1000\cdot0.99\cdot0.01}=3.1$, so an approximate 95% interval for the p99 goes from the 984th to the 997th ordered value: from the 17th slowest request to the fourth slowest. With fewer than 368 requests even the slowest one is no upper limit at the 97.5% level, because $0.99^{367}$ is still above 0.025. And requests in one busy period are not independent, so the real interval is wider.</p>
+<p><strong>Tails add up over calls.</strong> A task that makes 10 independent calls meets at least one that is slower than the p95 with probability $1-0.95^{10}=40\%$.</p>
+
+<h3>Throughput, goodput and cost</h3>
+<p><strong>Throughput</strong> is what a server completes per second, in requests or tokens. It can always be raised by letting everyone wait longer: bigger batches, slower steps. So a throughput alone does not describe a service.</p>
+<p><strong>Goodput</strong> counts only what is on time. Two definitions are in use.</p>
+<ul>
+<li>Huyen: the number of requests per second that meet the limits. It is a function of the load.</li>
+<li><a href="https://arxiv.org/abs/2401.09670">DistServe</a> (Zhong et al., 2024): the highest request rate per GPU at which a required share, for instance 90%, meets the limits. It is a single number for the server.</li>
+</ul>
+<p>We use the first and name the second when needed. The cost that matters is then the price of the machine divided by its goodput, not by its peak throughput. At USD 4.39 per hour, a server with 4.5 good answers per second costs USD 0.27 per thousand answers. The same server with one question per second costs USD 1.22. A measurement paper of 2026 (<a href="https://arxiv.org/abs/2606.11690">Patil</a>) found this effect to be the largest of all: with 1 to 10 requests per second the cost per token was 2.5 to 24 times that of a full machine.</p>
+
+<h3>Little's law</h3>
+<p>Let $N(t)$ be the number of requests in the system at time $t$, from arrival to the last token. The law connects its average to the arrival rate and the time a request spends inside.</p>
+<div class="thm"><p><strong>Result 1 (Little's law).</strong> Request $n$ arrives at time $a_n$, with $0\le a_1\le a_2\le\dots$, and leaves at $a_n+W_n$, with $W_n\ge0$. Let $A(T)$ be the number of arrivals up to time $T$. Assume that for this one history the long-run averages exist and are finite:</p>
+<p>$$\frac{A(T)}{T}\to\lambda\in(0,\infty),\qquad \frac1n\sum_{i=1}^n W_i\to W.$$</p>
+<p>Then the average number in the system exists and is $\displaystyle L=\lim_{T\to\infty}\frac1T\int_0^T N(t)\,dt=\lambda W.$</p></div>
+<p>There is no assumption about independence, about distributions, about the order in which requests are served, or about the number of machines.</p>
+<p><em>Proof.</em> Draw each request as a bar of length $W_n$ from its arrival to its departure. The area under $N$ up to time $T$ is the total length of the bars, cut off at $T$. A bar that starts before $T$ contributes at most its full length, and a bar that ends before $T$ contributes exactly its full length. So</p>
+<p>$$\sum_{n:\,a_n+W_n\le T}W_n\ \le\ \int_0^T N(t)\,dt\ \le\ \sum_{n=1}^{A(T)}W_n .$$</p>
+<p>The right-hand side divided by $T$ is $\frac{A(T)}{T}\cdot\frac{1}{A(T)}\sum_{n\le A(T)}W_n$ and tends to $\lambda W$.</p>
+<p>For the left-hand side we need that bars which started long ago have ended. Since the averages of the $W_i$ converge, $W_n/n\to0$: it is the difference $\frac1n\sum_{i\le n}W_i-\frac{n-1}{n}\cdot\frac{1}{n-1}\sum_{i\le n-1}W_i$, and both parts tend to $W$. Also $n/a_n\to\lambda$, because $n$ lies between the number of arrivals before $a_n$ and the number up to and including $a_n$, and both, divided by $a_n$, tend to $\lambda$. Together $W_n/a_n\to0$.</p>
+<p>Now fix $\varepsilon\gt0$. There is an $m$ with $W_n\le\varepsilon a_n$ for all $n\gt m$. Each such request with $a_n\le T/(1+\varepsilon)$ has left by time $a_n+W_n\le(1+\varepsilon)a_n\le T$. So the left-hand side is at least</p>
+<p>$$\sum_{n=m+1}^{A(T/(1+\varepsilon))}W_n ,$$</p>
+<p>and divided by $T$ this tends to $\lambda W/(1+\varepsilon)$; the first $m$ terms do not matter. Hence the lower limit of the average is at least $\lambda W/(1+\varepsilon)$ for every $\varepsilon\gt0$, so at least $\lambda W$. $\blacksquare$</p>
+<p><strong>The picture.</strong> The area of the bars is counted once by rows and once by columns.</p>
+<!--fig asd-inference-arch-2-little-->
+<p>If the system is empty at the beginning and at the end of the period, nothing is cut off and the identity is exact for that period, without a limit.</p>
+<p>Three uses:</p>
+<ul>
+<li><strong>Memory.</strong> With 4.5 requests per second and 10 seconds in the system there are 45 requests inside on average. If each holds 0.42 GB of cache, that is 19 GB.</li>
+<li><strong>Checking a report.</strong> Rate, time and concurrency are three numbers with one equation. If a report says 20 requests per second, 5 seconds each, and 32 in parallel, something was measured differently from what you think: the law gives 100 inside. Often one number includes the queue and another does not. Here 32 may be the limit of the server, with 68 more waiting in front of it.</li>
+<li><strong>Any part of the system.</strong> Applied to the decoding phase only, the average batch is the arrival rate times the time spent decoding. The next section uses this.</li>
+</ul>
+
+<h3>Worked example: one GPU near saturation</h3>
+<p>In the queues of the capacity lesson, a worker serves one request at a time and the service time is fixed. A language-model server is different. It advances all its requests together, and each new one makes the step a little longer for the others. The result has a simple formula.</p>
+<h4>The load of one request</h4>
+<p>The server is the 8B model on an H100 SXM. We assume 80% of the printed bandwidth and 50% of the printed arithmetic: 2.68 TB/s and 494.5 TFLOP/s. Prompts have $p=3{,}000$ tokens and answers $n=400$, so the context during decoding is about $S=3{,}200$ on average.</p>
+<div class="ex"><p><strong>GPU time per request.</strong></p>
+<ul>
+<li>A step reads the weights once, for everyone: $a=16.06\ \text{GB}/2.68\ \text{TB/s}=6.0$ ms.</li>
+<li>Reading the prompt: $2\cdot8.03\cdot10^9\cdot3{,}000/494.5\cdot10^{12}=97.4$ ms.</li>
+<li>Reading this request's own cache in 400 steps: $400\cdot3{,}200\cdot131{,}072\ \text{B}/2.68\ \text{TB/s}=62.6$ ms.</li>
+</ul>
+<p>The part that belongs to the request alone is $D=97.4+62.6=160$ ms. More than $1/D=6.25$ requests per second are impossible.</p></div>
+<h4>Time per token under load</h4>
+<div class="thm"><p><strong>Result 2 (time per token).</strong> Requests arrive at rate $\lambda$. Each needs $D$ seconds of GPU time of its own, spread over the steps, and each step costs $a$ seconds in addition. If the server is stable and always busy, its average step takes</p>
+<p>$$\frac{a}{1-\rho},\qquad \rho=\lambda D .$$</p></div>
+<p><em>Proof.</em> Consider a long period of length $T$ with $K$ steps. The GPU time is used for the common part of the steps, $aK$, and for the own part of the requests. In a stable system the latter is $\lambda D T$ up to terms that are small compared with $T$. The server is always busy, so $T=aK+\lambda DT$, and $T/K=a/(1-\lambda D)$. $\blacksquare$</p>
+<p>A request gets one token per step, so this is approximately its TPOT. "Approximately", for three reasons, and all three make the real TPOT longer than the formula. The result is an average over steps. A step with many requests is longer and is also counted by more requests, so the average over tokens is higher than the average over steps. Lengths vary, and a long answer also reads a longer cache, so the true $D$ is a little above our 160 ms. And at low load the server is sometimes empty. The same work is then done in less busy time: if the server is busy for a share $u$ of the time, the same count gives $a/(1-\rho/u)$. The formula is a lower bound.</p>
+<p>At 1 request per second the formula gives 7.1 ms. At 3 it gives 11.5, at 5 it gives 30, and at 5.5 it gives 50. From 3 to 5.5 the load does not even double, and the time per token becomes more than four times as long.</p>
+<h4>The simulation</h4>
+<p>The formula says nothing about percentiles, about the first token or about full memory. For these we simulated the server step by step. Lengths vary: prompts have mean 3,000 and coefficient of variation 0.5, answers mean 400 and 0.7, both lognormal. Each step gives one token to every decoding request and uses the rest of a budget of 2,048 tokens for waiting prompts, first come, first served. The cache has room for 457,000 tokens, about 60 GB, and a request is admitted only if its whole context will fit. The limits are 1.5 seconds for the first token and 50 ms for the TPOT.</p>
+<table>
+<thead><tr><th>Arrivals per s</th><th>$\rho$</th><th>Formula, ms</th><th>Mean TPOT, ms</th><th>p95 TPOT, ms</th><th>p50 / p95 TTFT, s</th><th>On time</th><th>Goodput, per s</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>0.16</td><td>7.1</td><td>7.4</td><td>9.0</td><td>0.11 / 0.25</td><td>100%</td><td>1.0</td></tr>
+<tr><td>3</td><td>0.48</td><td>11.5</td><td>12.5</td><td>17.8</td><td>0.14 / 0.36</td><td>100%</td><td>3.0</td></tr>
+<tr><td>4</td><td>0.64</td><td>16.7</td><td>18.8</td><td>28.4</td><td>0.16 / 0.45</td><td>100%</td><td>4.0</td></tr>
+<tr><td>4.5</td><td>0.72</td><td>21.4</td><td>24.8</td><td>39.3</td><td>0.18 / 0.54</td><td>99.5%</td><td>4.5</td></tr>
+<tr><td>5</td><td>0.80</td><td>30.0</td><td>35.9</td><td>56.0</td><td>0.24 / 0.87</td><td>86%</td><td>4.3</td></tr>
+<tr><td>5.5</td><td>0.88</td><td>50.1</td><td>54.3</td><td>61.2</td><td>3.9 / 15.8</td><td>16%</td><td>0.9</td></tr>
+<tr><td>6</td><td>0.96</td><td>151</td><td>56.6</td><td>61.2</td><td>46 / 83</td><td>0%</td><td>0.0</td></tr>
+</tbody>
+</table>
+<p>Our own simulation: Poisson arrivals, 6,000 requests per run of which the first 600 and the last 200 are not counted, 4 runs per row with seeds 0 to 3 (one run in the first row).</p>
+<p>What to see in it:</p>
+<ul>
+<li><strong>The formula is good until memory is full.</strong> It is 4 to 16% low up to 5 per second, mostly because of the first reason above. Then the simulated TPOT stops rising, and the wait moves to the first token. The cache holds about $457{,}000/3{,}400=134$ requests. With at most 134 of them sharing the step cost $a$, the real capacity is $1/(0.160+400\cdot0.006/134)=5.6$ per second, not 6.25. At 6 per second the queue grows for as long as the test runs, so the numbers in the last row depend on its length.</li>
+<li><strong>Goodput has a peak.</strong> It is near 4.5 per second, 80% of the real capacity. Beyond it, more load gives fewer good answers. The server works as hard as before, on answers that come too late.</li>
+<li><strong>The average is no warning.</strong> At 5 per second the mean TPOT is 36 ms and the median first token comes after a quarter of a second. One answer in seven misses a limit.</li>
+</ul>
+<h4>Bursts</h4>
+<p>Real requests are not a Poisson stream. A lesson ends, a results release comes out, a retry loop starts. We kept the average rate and made the gaps between arrivals more irregular, with a coefficient of variation of 3 instead of 1. (The same simulation; one run in the row for 2 per second, 4 runs in the others.)</p>
+<table>
+<thead><tr><th>Arrivals per s</th><th>p95 TTFT, even / bursty</th><th>On time, even / bursty</th><th>Goodput, even / bursty</th></tr></thead>
+<tbody>
+<tr><td>2</td><td>0.30 / 1.4 s</td><td>100% / 94%</td><td>2.0 / 1.9</td></tr>
+<tr><td>3</td><td>0.36 / 1.9 s</td><td>100% / 90%</td><td>3.0 / 2.7</td></tr>
+<tr><td>4</td><td>0.45 / 4.1 s</td><td>100% / 76%</td><td>4.0 / 3.0</td></tr>
+<tr><td>5</td><td>0.87 / 15.7 s</td><td>86% / 38%</td><td>4.3 / 1.9</td></tr>
+</tbody>
+</table>
+<p>If 90% of the answers must be on time, this server takes between 4.5 and 5 requests per second from an even stream and 3 from the bursty one. The hardware is the same. A third of the capacity was an assumption about arrivals.</p>
+<p><strong>The picture.</strong> The time per token follows the formula and then breaks away from it. The goodput rises with the load, turns, and falls.</p>
+<!--fig asd-inference-arch-2-load-->
+<p>What to do at the turning point? Accept fewer requests than arrive, and tell the others at once. A request that is refused after 50 ms can go to another provider. One that waits 40 seconds is lost, and has also delayed the rest. How to set such a limit is in <a href="#/m/asd-infra-people/learn/1">the capacity lesson</a>.</p>
+
+<h3>Open and closed tests</h3>
+<p>A load test has a hidden choice. In a <strong>closed</strong> test a fixed number of clients loop: send, wait for the answer, send again. In an <strong>open</strong> test requests arrive on a schedule that does not know how the server is doing. Users on the internet are close to the second kind.</p>
+<div class="ex"><p><strong>The same server, two tests.</strong> In our simulation, 64 looping clients complete 5.0 requests per second. All answers are on time and the p95 of the first token is 0.33 seconds. The report says: "5 requests per second within the limits." With an open Poisson stream of 5 per second, 86% are on time and that p95 is 0.87 seconds. (4 runs of 6,000 requests each, seeds 0 to 3.)</p>
+<p>Little's law shows the mechanism. In the closed test $L=64$ is fixed. A request spends $64/5.0=12.8$ seconds inside. If the server slows down, the arrival rate falls by itself. The test never sends the 65th request.</p></div>
+<p>The second effect is on the statistics. Suppose a server answers in 0.1 seconds and freezes once, for 10 seconds, during a test of 100 seconds. One looping client completes about 900 requests, and exactly one of them is slow: a mean of 0.11 seconds, and a p99 of 0.1. An open stream of 5 per second sends 50 requests into the freeze. They wait up to 10 seconds, 9% of all requests take more than one second, and the p95 is 5.1 seconds. The closed test has recorded the freeze once, the users have felt it 50 times.</p>
+<p><a href="https://www.usenix.org/conference/nsdi-06/open-versus-closed-cautionary-tale">Schroeder, Wierman and Harchol-Balter (2006)</a> compared the two kinds on several systems. At the same load, mean response times in the open system could be ten times those of the closed one or more, and the difference was still there with 1,000 clients.</p>
+<p>In the <a href="https://docs.vllm.ai/en/latest/benchmarking/cli/">benchmark tool of vLLM</a> the choice is a matter of options. By default <code>--request-rate</code> is infinite: all requests are sent at the start, which measures the peak throughput and nothing else. With a finite rate the arrivals are Poisson, and <code>--burstiness</code> below 1 makes them more irregular; the coefficient of variation is $1/\sqrt{\text{burstiness}}$, so 0.11 gives our value of 3. Setting <code>--max-concurrency</code> brings the closed loop back. The tool can then report how long requests waited in the client for a free place (add <code>client_queue_time</code> to <code>--percentile-metrics</code>). Add that time to the TTFT.</p>
+
+<h3>How to benchmark honestly</h3>
+<ol>
+<li><strong>Write down the question.</strong> "How many requests of our kind per hour, at a p95 of 1.5 seconds and 50 ms, on this card?" A test without limits answers another question.</li>
+<li><strong>Use your lengths.</strong> The distribution of prompt and answer lengths decides which limit you meet. Take them from logs. If you have no logs, say what you assumed. Do not force every answer to the same length.</li>
+<li><strong>Use real text where the text matters.</strong> Speculative decoding and prefix caching depend on the content. With random tokens the first is <a href="https://arxiv.org/abs/2604.09557">not measured realistically</a>, and the second does nothing. State whether the prefix cache was on and what share it hit.</li>
+<li><strong>Send an open stream,</strong> at five or more rates, up to the point where the goodput falls. Repeat with bursts, or replay recorded arrival times.</li>
+<li><strong>Warm up, then run long enough.</strong> Leave out the first requests. Near saturation the queue needs minutes to build up. Compare the first and the second half of the run; if the second is slower, you are above capacity.</li>
+<li><strong>Report distributions.</strong> p50, p95 and p99 of the first token and of the TPOT, the p99 of single gaps, the share on time, the errors and the refused requests. Refused requests count as not on time.</li>
+<li><strong>Measure the client.</strong> A slow load generator looks like a fast server.</li>
+<li><strong>Tune both sides.</strong> If you compare two systems, give both the same effort, the same model, the same number format and the same quality test. A faster server with a rounded model is a different product.</li>
+<li><strong>Write down versions.</strong> Library, model file, card, options, date.</li>
+</ol>
+<p>For a hosted API the list is shorter: your own lengths, time of day, region, and repeated runs over a week. You cannot see the load of the provider, so a single afternoon says little.</p>
+
+<h3>Accelerators for a buyer</h3>
+<p>You do not need the inside of a chip to choose one. Four numbers and a price are enough for a first list.</p>
+<table>
+<thead><tr><th>Number</th><th>Decides</th><th>Trap</th></tr></thead>
+<tbody>
+<tr><td>Memory, GB</td><td>Whether the model fits, and how many caches beside it</td><td>The server needs some for itself</td></tr>
+<tr><td>Bandwidth, TB/s</td><td>Writing speed</td><td>Planning figures of a new product change</td></tr>
+<tr><td>Arithmetic, FLOP/s</td><td>Reading speed</td><td>Which number format? With "sparsity"?</td></tr>
+<tr><td>Link between cards</td><td>Models that need several cards</td><td>Total over all links against one direction</td></tr>
+</tbody>
+</table>
+<p>Two of the traps in real documents. NVIDIA's page for the <a href="https://www.nvidia.com/en-us/data-center/h100/">H100</a> prints 1,979 TFLOP/s for 16-bit numbers with a note that this is with sparsity. Ordinary models get half. And the bandwidth of the Rubin GPU was <a href="https://wccftech.com/nvidia-quietly-lowers-vera-rubin-hbm4-bandwidth-by-up-to-26-nvlink-speeds-also-reduced/">first advertised as 22 TB/s</a>; <a href="https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/">the product page</a> now says 19.2. Calculate with the current data sheet, and buy after a measurement.</p>
+<h4>Worked example: three cards, two workloads</h4>
+<p>We apply $D$ to three cards that <a href="https://www.runpod.io/pricing">one provider</a> rents by the hour. The chat workload is the one above. The report workload is 60,000 tokens in and 500 out. The table adds the arithmetic of the attention scores, left out so far. For a prompt of $S$ tokens it is about $2LdS^2$ operations, with 32 layers and $d=4{,}096$. That is 5% of the other arithmetic at 3,000 tokens and 98% at 60,000.</p>
+<table>
+<thead><tr><th>Card</th><th>GB</th><th>TB/s</th><th>TFLOP/s, 16-bit</th><th>USD per hour</th><th>Chat: capacity per s</th><th>Chat: USD per 1,000</th><th>Report: seconds each</th><th>Report: USD per 1,000</th></tr></thead>
+<tbody>
+<tr><td>H100 NVL</td><td>94</td><td>3.9</td><td>836</td><td>3.19</td><td>5.7</td><td>0.22</td><td>5.8</td><td>7.4</td></tr>
+<tr><td>H100 SXM</td><td>80</td><td>3.35</td><td>989</td><td>4.39</td><td>6.1</td><td>0.29</td><td>5.3</td><td>9.3</td></tr>
+<tr><td>H200 SXM</td><td>141</td><td>4.8</td><td>989</td><td>5.29</td><td>6.9</td><td>0.31</td><td>4.9</td><td>10.3</td></tr>
+</tbody>
+</table>
+<p>Costs are at 70% of capacity, with the same assumed 80% and 50% for all three. These are estimates, not measurements.</p>
+<ul>
+<li>The cheapest card per hour is also the cheapest per request here, in both workloads. The price differences are larger than the speed differences.</li>
+<li>The H200 costs 20% more than the H100 SXM and has 43% more bandwidth. For chat it handles only 13% more, because reading the prompt is the larger part of $D$ and its arithmetic is the same.</li>
+<li>Its advantage is elsewhere: 141 GB. A model of 60 GB with a useful number of caches does not fit the others.</li>
+</ul>
+<p>The conclusion is not "take the NVL". It is that the order depends on the workload and on prices that change monthly, and that the calculation takes ten minutes.</p>
+<h4>Utilization</h4>
+<p>Three numbers are called utilization, and the best known says least. <a href="https://docs.nvidia.com/deploy/nvidia-smi/index.html"><code>nvidia-smi</code></a> shows the percentage of time in which at least one kernel was running. One user on an H100 can bring it near 100. Better are the shares of what the card could do:</p>
+<ul>
+<li><strong>MFU</strong>: arithmetic done by the model divided by the peak arithmetic.</li>
+<li><strong>MBU</strong>: bytes the model needs to read divided by the peak bandwidth.</li>
+</ul>
+<p>The 8B model writing 100 tokens per second for one user reads $16.06\cdot100=1{,}606$ GB per second, an MBU of 48%. With 32 requests at the assumed 80% MBU, the MFU during decoding is under 5%. That is not a fault. It is what decoding looks like. A low MFU while reading long prompts is worth an investigation.</p>
+
+<h3>For the design document</h3>
+<p>A filled-in example for the study assistant (invented numbers, capacity from the simulation).</p>
+<table>
+<thead><tr><th>Item</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td>Workload</td><td>3,000 tokens in, 400 out on average; evenings before exams at most 2.5 requests per second over 10 minutes, in bursts</td></tr>
+<tr><td>Limits</td><td>First useful token within 1.5 s and TPOT within 50 ms, both met by 95% of the requests in each 10-minute window; p99 of single gaps below 200 ms</td></tr>
+<tr><td>Capacity</td><td>One card: 3 per second at 90% on time with bursts. That misses the 95% target at the peak, so two cards, about 1.25 per second each</td></tr>
+<tr><td>Above capacity</td><td>At most 60 requests in the system per card; the others go to the hosted model, with a message after 2 s</td></tr>
+<tr><td>Test</td><td>Open stream, recorded lengths, bursts with coefficient of variation 3, rates 1 to 6 per second per card, 20 minutes each, repeated for each new version of library or model</td></tr>
+<tr><td>Cost</td><td>Machine price divided by goodput, reported monthly with the average load beside it</td></tr>
+</tbody>
+</table>
+
+<h3>Summary</h3>
+<ul>
+<li>State limits for the first useful token and for the later tokens separately, as percentiles, and with the load at which they must hold. A TPOT can look fine while the text freezes.</li>
+<li>Percentiles cannot be averaged, and a p99 from a few hundred requests is mostly noise.</li>
+<li>Little's law, $L=\lambda W$, needs only finite long-run averages. It turns load and time into memory, and it exposes inconsistent reports.</li>
+<li>With $D$ seconds of GPU time per request, a step takes $a/(1-\lambda D)$. Full memory makes the real capacity lower than $1/D$.</li>
+<li>Goodput peaks below capacity and collapses after it. In our example the peak was at 80% of capacity with even arrivals and at a third less with bursts.</li>
+<li>Test with an open stream and your own lengths. A closed loop slows down together with the server and hides what users would feel.</li>
+<li>For a card, compare memory, bandwidth, dense arithmetic and price against your own workload. The highest numbers need not give the lowest cost.</li>
+</ul>

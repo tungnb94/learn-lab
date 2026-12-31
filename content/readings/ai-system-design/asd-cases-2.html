@@ -1,0 +1,139 @@
+<p>Open this after your own document, the write-up and the debrief. It is one worked design for the same brief, to compare with yours. It is ours and not Khan Academy's. Facts about Khan Academy come from its <a href="https://blog.khanacademy.org/khanmigo-math-computation-and-tutoring-updates/">2025 update</a>, its <a href="https://blog.khanacademy.org/why-were-deeply-invested-in-making-ai-better-at-math-tutoring-and-what-weve-been-up-to-lately/">2024 status post</a>, the <a href="https://github.com/Khan/tutoring-accuracy-dataset/blob/main/LLM_Based_Math_Tutoring.pdf">paper on its tutoring data set</a> (Miller and DiCerbo, "the data set paper" below) and a <a href="https://arxiv.org/abs/2608.11259">conference paper of 2026</a> (Udeshi et al., AIED 2026, "the 2026 paper"). All were read on 30 December 2026. Every other number is an assumption and is marked as one.</p>
+
+<h3>Assumptions</h3>
+<table>
+<thead><tr><th>Quantity</th><th>Value</th><th>Origin</th></tr></thead>
+<tbody>
+<tr><td>Exercises with steps, hints and worked solutions</td><td>exist for every item</td><td>given in the brief</td></tr>
+<tr><td>No training from scratch; users include minors; no answers handed out</td><td>constraints</td><td>given</td></tr>
+<tr><td>Accuracy of a strong model of 2024 as judge of student work</td><td>notices a wrong claim in 68.5% of cases, accepts a right one in 85.8%</td><td>data set paper, GPT-4o, 82 wrong and 106 right claims</td></tr>
+<tr><td>Traffic</td><td>400,000 students a month, 5 threads each, 5 turns per thread: 10 million turns</td><td>assumed</td></tr>
+<tr><td>Turns with a checkable claim by the student</td><td>70%; of these claims 30% are wrong</td><td>assumed, measure first</td></tr>
+<tr><td>Claims that code can decide</td><td>65%</td><td>assumed, measure first</td></tr>
+<tr><td>Small model</td><td>0.35 s to the first token, then 150 tokens per second</td><td>assumed</td></tr>
+<tr><td>Mid-size model</td><td>0.6 s, then 80 tokens per second</td><td>assumed</td></tr>
+<tr><td>Price, small model (Claude Haiku 5.5)</td><td>USD 0.10 per million input tokens, 0.50 output</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">price list</a>, 30 December 2026</td></tr>
+<tr><td>Price, mid-size model (Claude Sonnet 5.6)</td><td>USD 2 input, 10 output, 0.10 for cached input</td><td>same</td></tr>
+<tr><td>What an error costs the student</td><td>rejecting correct work 5, an unnecessary question 1</td><td>assumed, set with teachers</td></tr>
+</tbody>
+</table>
+<p>Any vendor's models would do. The two price levels matter, not the names.</p>
+
+<h3>A worked design</h3>
+<h4>1. Requirements</h4>
+<p>The user is a school student working on one exercise. The system takes one decision per turn: what to say about the step the student has just made. Two failures are kept apart in every table of this document.</p>
+<ul>
+<li><strong>Wrong mathematics.</strong> The tutor states something false. Target: at most 1% of turns that contain mathematics.</li>
+<li><strong>Wrong verdict.</strong> The tutor misjudges the student. Two rates, because they hurt differently. The <em>false alarm rate</em>, correct work called wrong, at most 5%. The <em>miss rate</em>, wrong work accepted, at most 10%.</li>
+</ul>
+<p>Business metric: the share of threads after which the student solves the next item of the same skill without help. Other limits: the final answer never appears before the student has submitted one; first visible sentence within 2.5 seconds in a typical turn and 5 seconds at the 95th percentile; cost below USD 0.05 per thread. Out of scope: free chat without an exercise, essays, photos of handwritten work.</p>
+<h4>2. Data</h4>
+<ul>
+<li><strong>At request time.</strong> The exercise, its steps, hints, solution and accepted answer forms; a text description of each graphic; the student's submitted answers on this item; the last turns. All but the last two are produced offline, versioned with the exercise and checked by an author once.</li>
+<li><strong>Test set.</strong> 350 real conversations, cut just before the tutor judges a claim, each with the correct verdict: 150 with a wrong claim, 200 with a right one. Mathematics teachers label them, two per case. One third should be hard on purpose: correct but unusual methods, almost right results, a mistake that the student has already corrected.</li>
+<li><strong>Growth.</strong> Every confirmed production error becomes a case, in a separate regression file, so that the 350 stay a sample of real use.</li>
+<li><strong>Privacy.</strong> No name, school or account number in the prompt. Conversations are kept 90 days (our choice), and test cases are rephrased before they are stored for longer. <a href="#/m/asd-infra-people/learn/8">Privacy of student data</a> has the inventory.</li>
+<li><strong>Main data risk.</strong> The official solution shows one path. A judge that compares with it will call other correct paths wrong. The slice "correct, different method" is therefore reported separately.</li>
+</ul>
+<h4>3. Request path and latency</h4>
+<ol>
+<li><strong>Route and load context</strong> (0.15 s). Find the exercise and load the prepared material. This always happens and no model decides it.</li>
+<li><strong>Read the claim</strong> (0.75 s). The small model turns the student's last message into a small structure: which step, which expression, what is claimed. About 60 tokens. Moderation of the message runs at the same time.</li>
+<li><strong>Check by code</strong> (0.05 s, cut off at 0.3 s). A computer algebra system answers <em>equal</em>, <em>not equal</em> or <em>undecided</em>. Undecided is a proper result. It covers claims that could not be parsed, explanations in words, and timeouts.</li>
+<li><strong>Judge</strong> (2.1 s, only if undecided). The mid-size model receives the official solution, lists the ways in which the student may have reached the claim, and gives a verdict with the calculation it wants checked. 120 tokens.</li>
+<li><strong>Tutor</strong> (0.6 s to the first token). It receives the verdict as a fact, the solution as hidden context, and the rule about what may be said.</li>
+<li><strong>First sentence and check</strong> (0.3 s for 24 tokens, 0.05 s). The reply is released sentence by sentence. Code recomputes every equation in the sentence and blocks the accepted answer if nothing has been submitted yet.</li>
+</ol>
+<p>That adds up to 1.9 seconds when code decides and 4.0 seconds when the judge is needed. With 65% of the claims decided by code, a turn with a claim takes $1.9+0.35\cdot2.1=2.6$ seconds on average. Turns without a claim stop after step 2 and need 1.85. Over all turns: $0.3\cdot1.85+0.7\cdot2.635=2.4$ seconds. The rest of a 150-token reply streams for another 1.6 seconds. These are typical times. The 95th percentile has to be measured on the whole path, because percentiles of steps do not add.</p>
+<!--fig asd-cases-2-path-->
+<p><strong>What is shipped first.</strong> Version 0 has steps 1, 5 and 6 and one change of behavior: the tutor never says "that is wrong". It asks for the step instead. It needs no checker and cannot insult a student who is right. Go on to steps 2 to 4 when two things are known: the test on right claims in the evaluation section puts the false alarm rate of the verdict you plan to use below the flip point of the first decision (7% with our numbers), and teachers or students complain that the tutor asks too much. If the first condition fails, version 0 stays.</p>
+<h4>4. Evaluation</h4>
+<ul>
+<li><strong>Components.</strong> Reading the claim: exact match of the structure on 200 labelled messages. Code: share decided, and errors among the decided. Judge: miss rate and false alarm rate. Tutor: does the reply agree with the verdict it was given? This last one is easy to forget.</li>
+<li><strong>How many wrong claims?</strong> Compare old and new system on the same cases. If they disagree on 20% of the wrong claims and the new one finds 10 points more, 80% power at the 5% level needs $7.85\cdot(0.20-0.10^2)/0.10^2=149$ cases. The formula is in <a href="#/m/agt-evaluation/learn/2">the lesson on judges</a>.</li>
+<li><strong>How many right claims?</strong> We want to show a false alarm rate below 7% (the reason for this number is in the first decision below) if the truth is 3%. With a one-sided 5% test and 80% power this takes
+$$n=\frac{\big(1.645\sqrt{0.07\cdot0.93}+0.842\sqrt{0.03\cdot0.97}\big)^2}{0.04^2}=198.$$ The 200 right claims of the test set are enough for this. The test is passed with at most 7 false alarms. Counted exactly with the binomial distribution, that rule has a level of 3% and a power of 75%, not 80%, because the count is a whole number. The target of 5% in the requirements cannot be shown on this set: against a truth of 3% it would take 630 right claims. It is checked in the audits of production.</li>
+<li><strong>Production.</strong> To show that at most 1% of the mathematical turns contain an error, when the truth is 0.5%, the same formula gives 1,990 turns. At two minutes each that is 66 hours of a teacher. Do it once before the launch. Afterwards let a model preselect and draw the audit with known probabilities, as in <a href="#/m/asd-deploy-monitor/learn/9">measuring quality in production</a>.</li>
+<li><strong>Online.</strong> Assign students at random, primary outcome the next item solved without help, with giveaways and time to the first sentence as limits. <a href="#/m/asd-cases/learn/2">The next case</a> is about this test.</li>
+</ul>
+<h4>5. Cost</h4>
+<table>
+<thead><tr><th>Step</th><th>Tokens</th><th>Share of turns</th><th>USD per turn</th></tr></thead>
+<tbody>
+<tr><td>Moderation, small model</td><td>300 in, 5 out</td><td>all</td><td>0.00003</td></tr>
+<tr><td>Read the claim, small model</td><td>1,500 in, 60 out</td><td>all</td><td>0.00018</td></tr>
+<tr><td>Judge, mid-size</td><td>2,500 in, 120 out: 0.0062 per call</td><td>$0.7\cdot0.35=24.5\%$</td><td>0.00152</td></tr>
+<tr><td>Tutor, mid-size</td><td>1,500 cached instructions, 1,800 other input, 150 out</td><td>all</td><td>0.00525</td></tr>
+<tr><td><strong>Sum</strong></td><td></td><td></td><td><strong>0.00698</strong></td></tr>
+</tbody>
+</table>
+<p>That is USD 0.035 per thread, about 70,000 a month, and 0.17 per student and month. The checker is a quarter of it. The main lever is the 1,800 uncached tokens of the tutor: exercise material and history. The material is the same during a thread, so it can be cached from the second turn on.</p>
+<h4>6. Risks</h4>
+<table>
+<thead><tr><th>Failure</th><th>What limits it</th><th>How we would notice</th></tr></thead>
+<tbody>
+<tr><td>The message is misread and code decides with false certainty</td><td>The reply repeats the claim as understood ("you wrote $3x=12$")</td><td>Students answer "no, I wrote ..."; weekly count</td></tr>
+<tr><td>The official solution is wrong</td><td>Code recomputes all solutions once, offline</td><td>Many different students "wrong" with the same answer</td></tr>
+<tr><td>The answer leaks in other words</td><td>Check of each sentence for the value, not only the string</td><td>Audit of threads in which the next message is the bare answer</td></tr>
+<tr><td>Students learn to extract the answer</td><td>Limit on hints per attempt</td><td>Giveaway rate over the weeks after each change</td></tr>
+<tr><td>A minor writes about distress or shares personal data</td><td>Moderation routes to a fixed reply and a person</td><td>Every such case is reviewed</td></tr>
+</tbody>
+</table>
+<h4>7. Monitoring</h4>
+<p>Log per turn: versions of prompt, models and exercise, the structure read in step 2, the verdict and who gave it (code or judge), time per step, tokens. Daily: share of claims decided by code, judge calls, blocked sentences, time to the first sentence. Weekly: an audit of 300 mathematical turns with both verdict errors. Alarms: the share decided by code moves by more than 10 points (a new exercise type, or a parser that broke); the first sentence takes longer than 5 seconds at the 95th percentile for 15 minutes. Response: switch off the assertion "that is wrong" by a flag, which returns the system to version 0 in a minute.</p>
+
+<h3>Two decisions that could go the other way</h3>
+<h4>First decision: say "that is wrong", or ask?</h4>
+<p>We let the tutor say it when the verdict comes from a checker with a proven false alarm rate. The alternative is version 0 for ever. Which is better depends on four numbers.</p>
+<div class="thm"><p><strong>Result (when a verdict may be spoken).</strong> A share $\pi\in(0,1)$ of the claims is wrong. The checker says "wrong" with probability $s\gt0$ if the claim is wrong and with probability $f\gt0$ if it is right. After the verdict "wrong" the tutor can assert it, which costs $c_R$ if the claim was in fact right and nothing otherwise, or ask the student to explain, which costs $c_Q$ in both cases, $0\lt c_Q\lt c_R$. Asserting has the smaller expected cost exactly when</p>
+$$\frac sf\;\gt\;\frac{1-\pi}{\pi}\Big(\frac{c_R}{c_Q}-1\Big).$$</div>
+<p><em>Proof.</em> By Bayes' rule, given the verdict "wrong" the claim is right with probability
+$$P=\frac{(1-\pi)f}{\pi s+(1-\pi)f}.$$
+Asserting costs $c_RP$ on average and asking costs $c_Q$. So asserting is better exactly when $c_R(1-\pi)f\lt c_Q\big(\pi s+(1-\pi)f\big)$. Divide by $c_Q$, bring the terms with $f$ to one side, $(1-\pi)f\,(c_R/c_Q-1)\lt\pi s$, and divide by $\pi f$. $\blacksquare$</p>
+<p>The left side is a property of the checker, the right side a property of the students and of what we find harmful. It is the rule for abstaining from <a href="#/m/asd-modeling/learn/6">calibration, confidence and slices</a>, solved for the error rates that a test set delivers. All three numbers belong to the claims that reach the checker in question. In our cascade the judge sees only what code left undecided, where $\pi$, $s$ and $f$ can differ from the averages, and a "not equal" from code has its own false alarm rate, mostly misread messages. The rule is applied once per source of the verdict.</p>
+<div class="ex"><p><strong>The strong model of 2024 as checker.</strong> $s=0.685$ and $f=1-0.858=0.142$, so $s/f=4.8$. With $\pi=0.3$ and $c_R/c_Q=5$ the right side is $\frac{0.7}{0.3}\cdot4=9.3$. The tutor should ask.</p>
+<ul>
+<li>In 1,000 claims this checker says "wrong" 305 times, and 99 of these claims are right. Every third "that is wrong" hits a student who was right.</li>
+<li><strong>Flip by the checker.</strong> At $s=0.685$ the rule changes when $f$ falls below $0.685/9.33=7.3\%$. That is the 7% of the sample size above. With $s=0.95$ the limit is 10.2%.</li>
+<li><strong>Flip by the students.</strong> With the old checker, asserting would be right if more than 45% of the claims were wrong. That can happen on a hard topic and never on an easy one, so the average over topics hides the decision.</li>
+<li><strong>Flip by the values.</strong> It would also be right if a false rejection were worth less than 3.1 unnecessary questions.</li>
+</ul>
+<p>The other direction is easier. After the verdict "right" the claim is wrong with probability $0.3\cdot0.315/(0.3\cdot0.315+0.7\cdot0.858)=13.6\%$. If accepting a wrong step costs three questions, confirming costs $0.41$ on average against $1$ for asking. Confirm.</p></div>
+<p>The two rates come from 82 and 106 cases, so the 95% intervals are about $\pm10$ and $\pm7$ points, and the models are old. Newer ones are probably better, but whether they reach 7% on your exercises is not known until you test it.</p>
+<h4>Second decision: code first, or a judge on every claim?</h4>
+<p>The alternative to steps 2 and 3 is simpler: send every claim to the judge and give it the algebra system as a tool. One prompt less, no parser, no third verdict to handle.</p>
+<p>Let $c$ be the share of claims that code decides. The cascade adds 0.8 seconds to every claim and saves the judge's 2.1 seconds on a share $c$. It is faster on average when $0.8\lt2.1\,c$, that is $c\gt38\%$. In money the condition is $0.00018\lt0.0062\,c$, or $c\gt3\%$. So latency decides, and at the assumed 65% the cascade is faster by $2.1\cdot0.65-0.8=0.57$ seconds per claim.</p>
+<ul>
+<li>In arithmetic and linear equations 65% may be low. In geometry with proofs, or in word problems where the student explains in sentences, $c$ can fall below 38%. There the judge should be called directly. The route can be chosen per skill from the logged share.</li>
+<li>A faster judge moves the limit. If the judge needed only 1.2 seconds, the cascade would need $c\gt67\%$ and would lose.</li>
+<li>The argument that is not about speed: the code path gives the same verdict every time and can be tested exhaustively. Its remaining errors come from the reading step, which has its own test. That is why we would accept a small loss in speed.</li>
+</ul>
+
+<h3>What the write-up teaches that this design would have missed</h3>
+<ul>
+<li><strong>Reading many conversations came first.</strong> The 2025 update reports that a manual review of a large set of conversations showed two things: accuracy improves when the exercise's own hints and solution are fetched first, and graphics are a separate source of errors. We put both into the design because the brief points to them. Without the brief we would have found the first and probably not the second.</li>
+<li><strong>The list of paths belongs in front of every reply.</strong> Khan Academy has the model write out the ways in which the student may have reached the answer before it responds. In our design only the judge does so. A claim that code marks as "not equal" goes to the tutor without a guess at <em>why</em>, and the why is what a tutor needs for a good question. Adding it costs some 80 tokens of the mid-size model, about a second.</li>
+<li><strong>Checker text influences the tutor.</strong> In the 2026 paper the output of the Math Agent contained guidance for the tutor. After it was restricted to the student's own steps, the tutor gave away the final answer 85.5% less often (margin 5.56). Our judge passes on a verdict and a calculation, and we had not thought of the calculation as a leak. It is one, because it can contain the next step.</li>
+<li><strong>Students adapt.</strong> The same paper describes a giveaway rate that improves after a change and then partly worsens, because students find new ways to get the answer. A fixed test set does not show that. Our monitoring looks at the weeks after a change only because of this observation.</li>
+</ul>
+<p><strong>Claimed without evidence.</strong> The 2025 update says that the tutor is much better than the raw model at catching mistakes, that listing the paths significantly improves the interactions, and that nearly all exercise content is now understood. None of the three has a number. The data set behind the first claim is presumably the one published with 188 conversations. Its paper gives results for language models on their own and none for Khanmigo, and it says that the automatic scoring was right in about 90% of a sample. The 2026 paper describes the judge for mathematical errors used in production: it misses 41% of the errors and flags 5% of the correct threads. An error rate read directly from such a judge is mostly false alarms if errors are rare. The authors correct for it. A dashboard often does not.</p>
+
+<h3>Grading notes</h3>
+<table>
+<thead><tr><th>Row</th><th>Full marks for this case</th></tr></thead>
+<tbody>
+<tr><td>Requirements (3)</td><td>Computing and judging are separate rates with separate targets, and judging has two directions. The no-answer rule is a testable limit. Latency as a number.</td></tr>
+<tr><td>Data (3)</td><td>The platform's own solutions and hints are used at request time. Test cases end at a student's claim and include correct claims. Unusual correct methods named as a risk. Data of minors treated.</td></tr>
+<tr><td>Architecture (4)</td><td>Arithmetic leaves the model. The context step is unconditional. Graphics become text offline. Times add up. There is a version 0 without a checker, and a condition for leaving it.</td></tr>
+<tr><td>Evaluation (4)</td><td>Misses and false alarms with the number of cases for each. The raw model as baseline. A regression file. An online outcome measured without help.</td></tr>
+<tr><td>Cost (2)</td><td>Cost per turn from tokens, multiplied by how often each step runs.</td></tr>
+<tr><td>Risks (2)</td><td>At least one new failure caused by the checker itself, such as a misread claim or a wrong official solution. One item on safety of minors.</td></tr>
+<tr><td>Monitoring (2)</td><td>Verdict errors from an audit, share decided by code, giveaways. A switch that can be used without a release.</td></tr>
+</tbody>
+</table>
+<p><strong>Three weak answers that look good.</strong></p>
+<ol>
+<li><em>"We give the model a calculator."</em> This solves the first failure only. Khan Academy's 2024 post says that the tutor sometimes misjudged students although its own calculation was right. Two points in architecture at most.</li>
+<li><em>"A second model checks every reply; accuracy is 95%."</em> One accuracy mixes the two directions. A checker that calls everything right reaches 70% with our numbers and is useless. Ask which error, on which claims.</li>
+<li><em>"We show the official solution to the model and compare the student's steps with it."</em> It sounds grounded, and it punishes every correct alternative method. Without a slice for those, the test will not show it.</li>
+</ol>

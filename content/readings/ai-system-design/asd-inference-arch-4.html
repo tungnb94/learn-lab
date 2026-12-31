@@ -1,0 +1,151 @@
+<p>This lesson starts from "Attention mechanism optimization" and "Kernels and compilers" in the section "Model Optimization" of chapter 9 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025), and adds paging, for which the source is the paper on vLLM by <a href="https://arxiv.org/abs/2309.06180">Kwon et al. (2023)</a>. Why the keys and values of past tokens can be stored at all, and what they save, is assumed; the proof is in <a href="#/m/agt-foundations/learn/1">the lesson on how a language model runs</a>. That caches limit the speed of a full batch is in <a href="#/m/asd-inference-arch/learn/0">the lesson on where the time goes</a>. The calculations are ours. Configurations, papers and documentation were read on 30 December 2026. The equity assistant and its data are invented.</p>
+
+<h3>The plan that forgot something</h3>
+<p>An invented equity assistant keeps a filing of 60,000 tokens in the context, so that an analyst can ask one question after another. The team plans to host an 8B model. Its weights take 16 GB, the card has 80 GB, "so there is plenty of room". With one analyst it works. With eight the server runs out of memory. The weights have not grown. What has grown is the cache: for each token of each open filing, the keys and values of all layers. This lesson computes it, and then goes through the ways to make it smaller or to use it better.</p>
+
+<h3>How large is the cache?</h3>
+<p>In every layer with full attention, each past token leaves one key and one value per key-value head. With $L$ layers, $h$ key-value heads, $d$ numbers per head and $b$ bytes per number, a token takes</p>
+<p>$$k=2\,L\,h\,d\,b\ \text{bytes}.$$</p>
+<p>All of it is in the configuration file of the model. The number of query heads is not in the formula. Queries are used once and forgotten.</p>
+<ul>
+<li><strong>Multi-head attention (MHA):</strong> each query head has its own keys and values, so $h$ equals the number of query heads.</li>
+<li><strong>Multi-query attention (MQA):</strong> all query heads share one, $h=1$.</li>
+<li><strong>Grouped-query attention (GQA):</strong> something between; each group of query heads shares one.</li>
+</ul>
+<div class="ex"><p><strong>One model, three designs.</strong> <a href="https://huggingface.co/unsloth/Meta-Llama-3.1-8B-Instruct">Llama 3.1 8B</a> has 32 layers, 32 query heads, 8 key-value heads, 128 numbers per head, in 16 bits.</p>
+<ul>
+<li>As built, GQA with 8: $2\cdot32\cdot8\cdot128\cdot2=131{,}072$ bytes, 128 KiB per token.</li>
+<li>With MHA it would be 32 heads: 524,288 bytes.</li>
+<li>With MQA, one head: 16,384 bytes.</li>
+</ul>
+<p>For a filing of 60,000 tokens with 500 tokens of questions and answers: 7.9 GB as built, 31.7 GB with MHA, 1.0 GB with MQA.</p></div>
+<h4>What it costs in quality</h4>
+<p><a href="https://arxiv.org/abs/2305.13245">Ainslie et al. (2023)</a> compared the three on a model with 11 billion parameters. Time per sample was 1.51 seconds with MHA, 0.28 with 8 groups and 0.24 with one head. The average score was 47.2, 47.1 and 46.6. So groups gave most of the speed and lost almost nothing. They also showed that an existing MHA model can be converted if training continues, with 5% of the original training compute. That is a project for the owner of the model. For you, the number of heads is a property you read before you choose.</p>
+<p>Fewer key-value heads do not reduce the arithmetic of the attention scores. There are as many query heads as before. The gain is in memory and traffic, and so in decoding.</p>
+
+<h4>What the models of 2026 do</h4>
+<p>The formula with one $L$ is no longer enough. Three other ideas are common.</p>
+<ul>
+<li><strong>Windows.</strong> Some layers see only the last $w$ tokens. Their cache stops growing at $w$. A few layers with full attention keep the long view.</li>
+<li><strong>Latent attention (MLA).</strong> The layer stores one compressed vector per token instead of keys and values for each head. <a href="https://arxiv.org/abs/2405.04434">DeepSeek-V2</a> introduced it.</li>
+<li><strong>Hybrids.</strong> Some layers do not store tokens at all. They keep a state of constant size.</li>
+</ul>
+<table>
+<thead><tr><th>Model (configuration)</th><th>What it stores</th><th>Bytes per token without limit</th><th>4,000 tokens</th><th>32,000</th><th>128,000</th></tr></thead>
+<tbody>
+<tr><td>Llama 3.1 8B</td><td>32 layers, 8 heads × 128</td><td>131,072</td><td>0.52 GB</td><td>4.2 GB</td><td>16.8 GB</td></tr>
+<tr><td><a href="https://huggingface.co/Qwen/Qwen3-8B/blob/main/config.json">Qwen3-8B</a></td><td>36 layers, 8 heads × 128</td><td>147,456</td><td>0.59</td><td>4.7</td><td>18.9</td></tr>
+<tr><td><a href="https://huggingface.co/openai/gpt-oss-20b/blob/main/config.json">gpt-oss-20b</a></td><td>12 full layers and 12 with a window of 128; 8 heads × 64</td><td>24,576</td><td>0.10</td><td>0.79</td><td>3.1</td></tr>
+<tr><td><a href="https://huggingface.co/meta-models/Muse-Glimmer-30B/blob/main/config.json">Muse-Glimmer-30B</a></td><td>13 full layers and 39 with a window of 2,048; 2 heads × 128</td><td>13,312</td><td>0.13</td><td>0.51</td><td>1.8</td></tr>
+<tr><td><a href="https://huggingface.co/deepseek-ai/DeepSeek-V3/blob/main/config.json">DeepSeek-V3</a></td><td>61 layers, latent vector of 576 numbers</td><td>70,272</td><td>0.28</td><td>2.2</td><td>9.0</td></tr>
+</tbody>
+</table>
+<p>All with 16-bit numbers. The layers with windows add a fixed amount once the window is full. For Muse-Glimmer-30B it is $2\cdot39\cdot2\cdot128\cdot2\cdot2{,}048$ bytes, 82 MB. DeepSeek-V3 has 128 heads; with MHA of the same shape it would store 4.0 MB per token, 57 times as much. A hybrid example is <a href="https://huggingface.co/Qwen/Qwen3.8-27B/blob/main/config.json">Qwen3.8-27B</a>: 16 of its 64 layers have full attention and store 65,536 bytes per token together, and 48 keep a constant state.</p>
+<p><strong>The picture.</strong> The size of a model says little about the size of its cache. The largest cache for a long text belongs to the smallest model.</p>
+<!--fig asd-inference-arch-4-size-->
+<p>What the small cache costs in quality you cannot see in the configuration. A model whose layers mostly look back 2,048 tokens may use a long document less well. Test it with questions whose answers lie far back.</p>
+<h4>A check against a measurement</h4>
+<p>Each decoding step reads the cache. So the time per token should grow with the context by $k$ divided by the bandwidth: $131{,}072\ \text{B}/3.35\ \text{TB/s}=0.039$ ms for each 1,000 tokens. The authors of vLLM <a href="https://vllm.ai/blog/2026-04-22-fp8-kvcache">measured</a> 0.0437 ms on an H100. The formula for $k$ and the data sheet explain nine tenths of the slope.</p>
+
+<h3>How many requests fit?</h3>
+<p>Take what the card has, subtract the weights and what the server needs for its own work, and divide the rest by $k$. For the 8B model on 80 GB, with 4 GB of working memory assumed:</p>
+<p>$$\frac{80-16-4\ \text{GB}}{131{,}072\ \text{B}}\approx 457{,}000\ \text{tokens}.$$</p>
+<p>The number of tokens is fixed. The number of requests depends on how you count.</p>
+<div class="ex"><p><strong>Three answers.</strong> Requests hold 3,200 tokens on average, with a standard deviation of 1,600. The declared maximum is 8,192.</p>
+<ul>
+<li>By the maximum: $457{,}000/8{,}192=55$ requests. Always safe, and most of the memory stays empty.</li>
+<li>By the average: $457{,}000/3{,}200=142$. Half of the time that many do not fit.</li>
+<li>With a margin: for $N$ independent requests the total is about normal, with mean $3{,}200N$ and standard deviation $1{,}600\sqrt N$. It stays below the limit with 99% probability if $3{,}200N+2.33\cdot1{,}600\sqrt N\le457{,}000$. That gives $N=129$.</li>
+</ul></div>
+<p>The step from 55 to 129 is what paging makes possible. The independence is an assumption. If all analysts open the longest filing of the season on the same morning, it is wrong.</p>
+<p>vLLM prints such a number at the start: the size of its cache in tokens, and a "maximum concurrency", which is this size divided by the maximum length of a request. It is the first of the three answers, a guarantee and not a forecast.</p>
+
+<h3>Paging</h3>
+<h4>The waste of a reservation</h4>
+<p>The simple way to store a cache is one continuous piece of memory per request. When the request starts, nobody knows how long the answer will be, so the server reserves the maximum. With the numbers above, $3{,}200/8{,}192=39\%$ of the reserved memory is used. Pieces of different sizes also leave gaps between them that fit nobody. Kwon et al. measured earlier systems and found that only 20.4 to 38.2% of the cache memory held the state of actual tokens.</p>
+<h4>Blocks and a table</h4>
+<p>Operating systems solved this problem long ago. Memory is cut into blocks of equal size. A request gets a block when it needs one, wherever a block is free, and a table records which block holds which part of its text. The default in the vLLM paper is 16 tokens per block.</p>
+<div class="thm"><p><strong>Result 1 (waste of paging).</strong> A request with $S\ge1$ tokens, stored in blocks of $\beta$ tokens and given blocks only when needed, wastes at most $\beta-1$ token places. If the length of the last, partly filled piece is uniform on $1,\dots,\beta$, the average waste is $(\beta-1)/2$. No free block is ever unusable because of its position.</p></div>
+<p><em>Proof.</em> The request holds $\lceil S/\beta\rceil$ blocks. All but the last are full, and the last holds between 1 and $\beta$ tokens, so between 0 and $\beta-1$ places are empty. If the number in the last block is uniform, so is the number of empty places on $0,\dots,\beta-1$, with mean $(\beta-1)/2$. All blocks have the same size and the table allows any position, so each free block can serve each request. $\blacksquare$</p>
+<p>With 16 tokens the average waste is 7.5 tokens, 0.23% of a request of 3,200 tokens. With 256 it would be 4%. Smaller blocks are not free either. The table gets longer, and the kernel reads memory in more small pieces. In the measurement of Kwon et al., 96.3% of the memory held token states.</p>
+<p><strong>The picture.</strong> The same memory and the same three requests, with reservations and with blocks.</p>
+<!--fig asd-inference-arch-4-pages-->
+<h4>Sharing</h4>
+<p>Because the table separates a text from its place, two requests can point to the same block. Suppose you ask for four answers to one prompt of 3,000 tokens, with 400 tokens each. Stored separately, that is $4\cdot3{,}400=13{,}600$ tokens. With a shared prompt it is $3{,}000+4\cdot400=4{,}600$, a third. The server counts how many requests use a block. When one of them must write into a shared block, it first gets a copy of its own ("copy on write"). The same mechanism lets different users share the beginning of their prompts. That is <a href="#/m/asd-inference-arch/learn/4">the subject of the lesson on batching and prefix caching</a>.</p>
+<h4>When the memory runs out</h4>
+<p>Without reservations, requests are admitted that may not all fit in the end. When no block is free, the server must take one back. It <strong>preempts</strong> a request: gives up all its blocks and continues it later. Its cache can be copied to the main memory of the machine and back, or thrown away and computed again.</p>
+<div class="ex"><p><strong>The price of one preemption.</strong> Computing 3,200 tokens again costs $2\cdot8.03\cdot10^9\cdot3{,}200$ operations. At half of the H100's 989 TFLOP/s that is 104 ms of GPU time. The request itself also waits until there is room. The tokens already written are not lost. They are read again like a prompt, in one pass.</p></div>
+<p>One preemption is harmless. Many are a trap: the server spends its time computing what it had, falls behind, holds more requests, and preempts again. vLLM <a href="https://docs.vllm.ai/en/latest/configuration/optimization/">recomputes by default</a>, writes a warning, and counts the events. Put that counter on your dashboard. If it is regularly above zero, admit fewer requests at the same time, or use one of the methods below.</p>
+
+<h3>A smaller number format for the cache</h3>
+<p>The remaining factor in $k$ is $b$. Eight bits instead of 16 halve the cache. This is a different decision from quantizing the weights, with a different effect: it doubles the number of requests, and it makes a step faster when much cache is read, that is, with long contexts and large batches.</p>
+<div class="ex"><p><strong>Both effects.</strong> For 32 requests with 3,200 tokens, a step reads 16.1 GB of weights and 13.4 GB of cache. With an 8-bit cache it reads 22.8 GB instead of 29.5, which is 1.29 times as fast at best.</p>
+<p>For one request the vLLM authors fitted their measurements of the 8B model on an H100. In 16 bits a token takes $6.44+0.0437\,s$ ms, in 8 bits $6.58+0.0237\,s$, where $s$ is the context in thousands of tokens. The lines cross at $0.14/0.0200=7$, that is 7,000 tokens. At 100,000 tokens it is 10.8 against 9.0 ms, 17% less. At 2,000 tokens the 8-bit cache is slightly slower.</p></div>
+<p>In their load test, 150 requests with about 20,000 tokens in and 2,000 out, eight at a time, the output rose by 14.9%.</p>
+<h4>Keys are harder than values</h4>
+<p>A quantized format stores small integers and a scale. All numbers that share a scale suffer if one of them is large. <a href="https://arxiv.org/abs/2401.18079">KVQuant</a> and <a href="https://arxiv.org/abs/2402.02750">KIVI</a> found the same pattern in several models: a few channels of the keys are far larger than the others, for all tokens. The values have no such fixed pattern: their large numbers are spread over channels and tokens, and are less extreme.</p>
+<div class="ex"><p><strong>One large channel.</strong> Invented numbers: one channel lies between $-100$ and 100, all others between $-1$ and 1. In 4 bits with levels $-7,\dots,7$ and one scale for the token, the step is $100/7=14.3$. Every ordinary number is rounded to 0. With a scale for each channel, the ordinary channels get a step of $1/7=0.14$.</p></div>
+<p>Therefore both methods give the keys a scale per channel and the values a scale per token. KIVI goes to 2 bits in this way and keeps the most recent tokens in full precision. In KVQuant's test with a 7B model (perplexity on Wikitext-2, sequences of 2,000 tokens), simple 4-bit storage raised the perplexity from 5.68 to 5.98, and simple 3-bit storage to 10.87. With scales in the right direction, levels that are not evenly spaced but fitted to the data, and 1% of the numbers stored separately, 3 bits gave 5.75.</p>
+<h4>What to use at the end of 2026</h4>
+<ul>
+<li><strong>8-bit floating point (FP8)</strong> is a normal option in vLLM, <code>--kv-cache-dtype fp8</code>. Without calibration all scales are 1. The <a href="https://docs.vllm.ai/en/latest/features/quantization/quantized_kvcache/">documentation</a> shows how to calibrate them on sample data, with 512 samples as a starting value, and says that with its main attention kernel the attention itself is then computed in 8 bits, queries included. In the authors' long-context tests, 8-bit cache and attention together kept 97 to 98% of the score for one 70B model and about 94% for a 30B model. One model with a different attention kernel lost a little at every length without calibration.</li>
+<li><strong>4 bits</strong> are for cases where memory is the only problem. A <a href="https://vllm.ai/blog/2026-05-11-turboquant">vLLM study</a> of one such method found up to 3.4 times the capacity and a loss of 1 to 4 points on most tests. On a 70B model the throughput went down to 75% of that with a 16-bit cache, because numbers have to be unpacked before use. With 3 bits, some hard reasoning tests lost about 20 points. The documentation also lists 4-bit cache formats (NVFP4) that need the newest generation of cards and one particular attention kernel.</li>
+<li><strong>16 bits</strong> remain right for short contexts and few requests. There is nothing to win.</li>
+</ul>
+<h4>One failure worth remembering</h4>
+<p>On one generation of cards, the first version of 8-bit attention in vLLM failed at long contexts. With 128,000 tokens, the model found a hidden sentence in 13% of the cases, against 91% with 16 bits. The format was not to blame. The kernel added up very long sums in a register that lost precision. When the sums were taken in two stages, the result was 89%. At short lengths nobody would have noticed. So test the cache format at your longest context, with questions about facts far back, on the card and version that you will run. How to set up such a test is in <a href="#/m/asd-inference-arch/learn/2">the lesson on compression</a>.</p>
+
+<h3>Kernels and compilers</h3>
+<p>A <strong>kernel</strong> is a small program for one operation on one kind of hardware, such as a matrix product with 8-bit numbers. A <strong>compiler</strong> takes the whole model and turns it into a sequence of kernels. Neither changes the formulas. They change how much is moved and how many units are busy. Huyen lists four techniques.</p>
+<table>
+<thead><tr><th>Technique</th><th>Idea</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>Vectorization</td><td>One instruction on many numbers</td><td>Add 16 pairs at once</td></tr>
+<tr><td>Parallelization</td><td>Independent parts on many units</td><td>Each attention head separately</td></tr>
+<tr><td>Loop tiling</td><td>Work in pieces that fit the small fast memory</td><td>Matrix product by blocks</td></tr>
+<tr><td>Operator fusion</td><td>Two operations in one pass over the data</td><td>Scale and add without storing the result in between</td></tr>
+</tbody>
+</table>
+<p><strong>How much can they give?</strong> The floor tells you. The 8B model needs 4.79 ms per token to read its weights, and the measurement was 6.44. Even perfect kernels could remove only 1.65 ms, 26%. The floor itself moves only with fewer bytes: another format, another model, or more requests per step. In prefill the distance between used and printed arithmetic is usually larger, and so is the room for better kernels.</p>
+<p>As a user you mostly choose options. vLLM has <a href="https://docs.vllm.ai/en/latest/configuration/optimization/">optimization levels</a> from <code>-O0</code> to <code>-O3</code>. Higher levels compile more, start more slowly and run faster; the default is <code>-O2</code>, and <code>-O3</code> is at present the same. For development, <code>--enforce-eager</code> skips the compilation. Do not leave it on in a benchmark. And count the start-up time if you add machines when the load rises: a server that compiles for minutes does not help with a peak of two minutes.</p>
+<h4>Attention kernels in one paragraph</h4>
+<p>For a prompt of $S$ tokens, each head computes $S^2$ scores. With 60,000 tokens that is 3.6 billion numbers, 7.2 GB in 16 bits, for one head of one layer. Stored in the main memory of the card, they would be the largest object there, and would be read again only once. <a href="https://arxiv.org/abs/2205.14135">FlashAttention</a> never stores them. It works in tiles that fit the small memory on the chip, fuses all steps of attention into one kernel, and keeps only running sums. The result is exact attention, with memory that grows linearly in $S$ and far less traffic; its authors reported up to 7.6 times faster attention on GPT-2. The number of scores is still quadratic, so long prompts remain expensive. This matters for prefill and training. The cache is as large as before. How such a kernel is built is a topic of the coming subject on GPUs.</p>
+
+<h3>Design exercise: how many filings?</h3>
+<p>Back to the equity assistant. A filing with its questions has 60,500 tokens. The card is an H100 with 80 GB. We keep 4 GB for the server. How many analysts can each have one filing open?</p>
+<div class="ex"><p><strong>Option 1: the 8B model as planned.</strong> One filing takes $60{,}500\cdot131{,}072\ \text{B}=7.93$ GB. Room for caches: 60 GB. That is <strong>7</strong> filings.</p>
+<p><strong>Option 2: the same with an 8-bit cache.</strong> 3.96 GB per filing: <strong>15</strong>.</p>
+<p><strong>Option 3: Muse-Glimmer-30B.</strong> Its <a href="https://huggingface.co/meta-models/Muse-Glimmer-30B">29.6 billion parameters</a> take 59.2 GB in 16 bits, so only 16.8 GB are left. But a filing takes $60{,}500\cdot13{,}312\ \text{B}+82\ \text{MB}=0.89$ GB: <strong>18</strong> filings.</p></div>
+<p>The larger model holds more documents than the small one. Before choosing it, look at the rest.</p>
+<ul>
+<li><strong>Writing.</strong> A step reads 16.1 GB and 55.5 GB of cache for option 1 with 7 filings, 71.6 GB. Option 3 with 18 filings reads 59.2 and 16.0 GB, 75.2 GB. At the full bandwidth that is 21 and 22 ms. No real difference.</li>
+<li><strong>Reading.</strong> The first question on a new filing needs a prefill. With half of the printed arithmetic, and including the attention scores, this takes about 4 seconds for the 8B model and 8 for the 30B model. If all analysts open their filings at 7:00, the last of 18 waits for about two and a half minutes.</li>
+<li><strong>Quality.</strong> The 30B model should read better in general. Its windows may hurt with facts that are far back. Test both on the same 200 questions, with the position of the answer recorded.</li>
+<li><strong>Time between questions.</strong> An analyst thinks for minutes. During that time the cache is occupied and does nothing. Moving it to the main memory of the machine, or dropping it and reading the filing again, may give more than any format.</li>
+</ul>
+<p>A reasonable first choice is option 3 if it passes the test on far facts. Option 2 is the fallback, with calibration and a test at 60,000 tokens. In both cases a limit on open filings belongs into the server, with a clear message for the next analyst. Extraction from retrieved passages instead of whole filings would reduce everything by a factor of ten or more; <a href="#/m/asd-prompt-rag-agents/learn/3">the lesson on retrieval</a> compares the two.</p>
+
+<h3>For the design document</h3>
+<p>The entry on memory, filled in for option 3 (invented decisions, computed numbers):</p>
+<table>
+<thead><tr><th>Item</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Weights</td><td>59.2 GB, 16-bit</td></tr>
+<tr><td>Cache per token</td><td>13,312 bytes, plus 82 MB per request; from the configuration file, version noted</td></tr>
+<tr><td>Memory for caches</td><td>80 − 59.2 − 4 = 16.8 GB</td></tr>
+<tr><td>Requests</td><td>18 filings by calculation; admitted: 15</td></tr>
+<tr><td>When full</td><td>New filings wait in a queue with a message; preemption by recomputing, alarm above 1 per minute</td></tr>
+<tr><td>Cache format</td><td>16-bit. FP8 only after a test at 60,000 tokens on this card</td></tr>
+<tr><td>To verify on day one</td><td>Cache size printed by the server against 16.8 GB; time per token at 5,000 and 60,000 tokens; first token of a new filing under 10 s when idle</td></tr>
+</tbody>
+</table>
+
+<h3>Summary</h3>
+<ul>
+<li>A token takes $2Lhdb$ bytes in the layers with full attention. Read the five numbers from the configuration; layers with windows add a constant.</li>
+<li>Fewer key-value heads, windows and latent attention shrink the cache by factors of 4 to 60. They are decisions of the maker of the model, so compare models by them.</li>
+<li>The memory holds a number of tokens. Convert it to requests with the average and the spread, not only with the maximum.</li>
+<li>Paging wastes less than one block per request, where reservations waste more than half. The price is that memory can run out; watch the preemptions.</li>
+<li>An 8-bit cache doubles the capacity and speeds up long contexts. 4 bits save more space and cost speed and accuracy. Test at the longest context on the real server.</li>
+<li>Kernels and compilers bring you closer to the floor. Only fewer bytes per token lower the floor.</li>
+</ul>

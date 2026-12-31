@@ -1,0 +1,198 @@
+<p>This lesson starts from the sections "Model Selection" and "Design Your Evaluation Pipeline" of chapter 4 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025). It takes the criteria sheet of the previous lesson as given and answers four questions: which models may take part, who runs them, which published numbers deserve trust, and how your own test set stays honest while you use it every week. The proofs and calculations are ours. Prices, documentation and papers were read on 30 December 2026 and are linked where they are used. All data about the course provider are invented.</p>
+
+<h3>Select in the order of what cannot be changed</h3>
+<p>Huyen's workflow has four steps: remove models with attributes that rule them out, shorten the list with public information, test the rest yourself, and keep watching after release. The order is one of cost. Reading a contract takes an hour, and grading 600 answers takes a week. So everything that can end the discussion comes first.</p>
+<table>
+<thead><tr><th>Question</th><th>Evidence that counts</th><th>If the answer is no</th></tr></thead>
+<tbody>
+<tr><td>May student questions be sent there?</td><td>The signed terms: retention, region, use for training. See <a href="#/m/asd-infra-people/learn/8">privacy of student data</a></td><td>Out, or only with private deployment</td></tr>
+<tr><td>Does the license allow our use?</td><td>The license text of this version, including limits on using outputs to train other models</td><td>Out</td></tr>
+<tr><td>Will the version live until after the big exam?</td><td>The vendor's page of end dates</td><td>Out, or with a dated migration plan</td></tr>
+<tr><td>Does it accept what we send and return what we need?</td><td>One real request: context length, output format, languages, images</td><td>Out, or a changed design</td></tr>
+<tr><td>Does it hold our peak load?</td><td>The rate limit of our account in writing, or a load test</td><td>A second supplier, or out</td></tr>
+</tbody>
+</table>
+<p>What is fixed depends on who runs the model. Latency is fixed for you if a vendor serves it, and yours to improve if you serve it. That is why the question of who runs it comes before the comparison of quality.</p>
+
+<h3>Three ways to run a model</h3>
+<p>The book frames the choice as model API against self-hosting. In practice there are three options, and the middle one changes the calculation:</p>
+<ul>
+<li><strong>Closed model, hosted by its maker.</strong> Best quality at the top end, nothing to operate, no control over the version beyond the vendor's rules.</li>
+<li><strong>Open-weight model, hosted by somebody else.</strong> Paid per token. Several suppliers offer the same weights, and you can leave.</li>
+<li><strong>Open-weight model on machines that you rent or own.</strong> Paid per hour. Everything stays with you, including the work.</li>
+</ul>
+
+<h4>The break-even</h4>
+<p>A token price rises with use. A machine costs the same whether it works or waits. So everything depends on how much of the rented capacity is used.</p>
+<div class="thm"><p><strong>Result 1 (self-hosting pays only above a utilization).</strong> A hosted request costs $a$. A rented server costs $g$ per hour and can serve $r$ requests per second within the latency limit. On average a share $u$ of the rented capacity is used. Fixed costs are $F$ per month. Then self-hosting costs $g/(3600\,r\,u)$ per request plus $F$ per month. If</p>
+$$u\le u^*=\frac{g}{3600\,r\,a},$$
+<p>it is dearer at every volume. If $u\gt u^*$, it is cheaper exactly above $Q^*=F\big/\big(a-\frac{g}{3600\,r\,u}\big)$ requests per month.</p></div>
+<p><em>Proof.</em> A server-hour serves $3600\,r\,u$ requests on average, which gives the cost per request. The monthly difference, self-hosted minus hosted, is $F-Q\,\big(a-\frac{g}{3600\,r\,u}\big)$. If the bracket is zero or negative, that is $u\le u^*$, the difference is at least $F\gt0$ for all $Q$. Otherwise it is negative exactly for $Q\gt Q^*$. $\blacksquare$</p>
+<div class="ex"><p><strong>The study assistant.</strong> One question uses 2,000 cached and 3,500 fresh input tokens and 350 output tokens; the reranker is left out because every option needs it.</p>
+<ul>
+<li><strong>Closed.</strong> Claude Sonnet 5.6 at USD 0.10 (cache read), 2 (input) and 10 (output) per million tokens (<a href="https://platform.claude.com/docs/en/about-claude/pricing">price list</a>): $0.0002+0.0070+0.0035=0.0107$ dollars. Thinking is billed as output and is left out here; with 600 thinking tokens per question the price would be 0.0167, which changes none of the conclusions below.</li>
+<li><strong>Open, hosted.</strong> A model with 30 billion parameters under the <a href="https://huggingface.co/meta-models/Muse-Glimmer-30B">Apache 2.0 license</a>, at 0.04, 0.35 and 1.50 at <a href="https://www.together.ai/pricing">one supplier</a>: $0.00008+0.00123+0.00053=0.00183$ dollars.</li>
+<li><strong>Open, own server.</strong> The same model on a rented H100 at <a href="https://www.runpod.io/pricing">USD 2.89 an hour</a>. We <em>assume</em> 2 requests per second within the latency limit. This is generous for a model of this size, and you must measure it. Two servers, so that one may fail: USD 4,219 a month. A small share of an engineer: USD 2,000 (an assumption, and a low one).</li>
+</ul>
+<p>The utilization needed against the hosted open model is $u^*=2.89/(3600\cdot2\cdot0.00183)=22\%$. That sounds easy. But capacity has to follow the peak. If the busiest hour has five times the average load, the utilization is at most $1/5=20\%$. Then the own server never pays, at any volume. With a peak of three times the average, $u=1/3$, it pays in the end:</p>
+<table>
+<thead><tr><th>Questions a month</th><th>Closed, hosted</th><th>Open, hosted</th><th>Own servers, peak 3 × average</th><th>Own servers, peak 5 × average</th></tr></thead>
+<tbody>
+<tr><td>120,000</td><td>1,284</td><td>220</td><td>6,219</td><td>6,219</td></tr>
+<tr><td>1,000,000</td><td>10,700</td><td>1,830</td><td>6,219</td><td>6,219</td></tr>
+<tr><td>10,000,000</td><td>107,000</td><td>18,300</td><td>16,768</td><td>25,207</td></tr>
+</tbody>
+</table>
+<p>USD per month, with whole servers and one spare. At the provider's 120,000 questions the two servers are used to about 1%.</p></div>
+<p><strong>The picture.</strong> Cost per question against volume. The own servers fall steeply and then flatten at the level that the peak dictates. One of the two curves flattens above the hosted open model.</p>
+<!--fig asd-fm-eval-7-breakeven-->
+<p>The usual mistake is visible in the table. Against the closed model, own servers pay from about 0.6 million questions a month. But that comparison changes two things at once, the model and the operator. If the open model is good enough, its hosted version is the option to beat, and that one is almost six times cheaper than the closed one at any volume.</p>
+<p>Measurements point the same way. <a href="https://arxiv.org/abs/2606.11690">Patil</a> (2026) loaded one H100 with a small model at different rates. At one request per second a million output tokens cost USD 7.60, at saturation 0.31. A calculator that assumes a busy machine is wrong by a factor of 24 there. A supplier of hosted models compared the prices <a href="https://openrouter.ai/blog/insights/self-hosted-llm-vs-api/">of October 2026</a>. A 27-billion-parameter model on a cheap consumer card broke even at 6 to 29% use, depending on the endpoint and the length of the prompts. For a large model on four data-center cards rented at the higher of two rates there was no break-even. The author sells the alternative, so check the arithmetic; it is the formula above.</p>
+<p>Rent by the hour changes $u$. If you add servers for the four exam weeks and release them afterwards, the peak that counts is the one within a day. A nightly batch job can fill idle hours. And three reasons for own servers are not in the formula: data that may not leave the house, a version that nobody can retire, and access to the internals of the model. If one of these is a hard limit, the calculation gives the price of the limit, not a reason to drop it.</p>
+
+<h4>The same model is not the same service</h4>
+<p>Open weights suggest that suppliers differ only in price. They also differ in precision of the numbers, in the handling of tool calls and in software errors. An <a href="https://www.vals.ai/benchmarks/inference_provider">index updated in November 2026</a> runs the same models at several suppliers on 165 tasks. One model scored 53.5% at its maker and 30.6% at another supplier. For a different model four suppliers lay between 64% and 71%, which could largely be the noise of 165 tasks. So the unit of selection is model plus supplier. Test the endpoint you will use, and treat a change of supplier like a change of model.</p>
+
+<h3>What a public benchmark can tell you</h3>
+<p>Public scores are useful for one job: removing models that are clearly too weak. For the choice among the remaining ones they have three problems. How a benchmark is built, and how it ages, is the subject of <a href="#/m/agt-evaluation/learn/0">benchmark design</a>.</p>
+
+<h4>Contamination</h4>
+<p>If the test questions were in the training data, the score measures memory. Signals in the model's probabilities are discussed under <a href="#/m/asd-fm-eval/learn/3">exact evaluation</a>; a low perplexity alone proves nothing, because easy or formulaic text has it too. The cleanest evidence is a new test of the same kind. <a href="https://arxiv.org/abs/2405.00332">Zhang et al.</a> (2024) wrote 1,205 new school-math problems in the style of a famous set. Some models lost up to 8 points on the new problems, while many of the strongest lost very little. By 2026 the problem has reached the benchmarks for programming. <a href="https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/">OpenAI stopped reporting SWE-bench Verified</a> in February, because all the leading models it tested could reproduce solutions or problem texts of some tasks word for word, and because many of the hard tasks it audited had faulty tests.</p>
+<p>A drop on new questions is not yet proof. The new questions may simply be harder. You need a model that cannot have seen the old ones.</p>
+<div class="ex"><p><strong>A difference of differences.</strong> 1,000 public questions and 1,205 new ones, two models. The training data of model Y end before the public set appeared.</p>
+<ul>
+<li>X: 86% on the public set, 78% on the new one. A drop of 8 points.</li>
+<li>Y: 80% and 77%. A drop of 3, although Y cannot have memorized anything.</li>
+<li>So about 3 points are difficulty, and $8-3=5$ points are left for memory. With all four scores taken as independent the standard error is $\sqrt{\sum p(1-p)/n}=2.4$ points, so the interval runs from 0.3 to 9.7.</li>
+</ul>
+<p>The assumption is that harder questions cost both models equally many points. It is weakest when the two models are far apart.</p></div>
+
+<h4>Aggregation can reverse the order</h4>
+<p>A leaderboard turns many scores into one. The rule decides the winner.</p>
+<div class="ex"><p><strong>One table, three winners' speeches.</strong> Scores in percent (invented).</p>
+<table>
+<thead><tr><th></th><th>Exam questions</th><th>Math</th><th>Answers from documents</th><th>Average</th><th>Win rate, A to C only</th><th>Win rate, all five</th></tr></thead>
+<tbody>
+<tr><td>A</td><td>92</td><td>58</td><td>81</td><td>77.0</td><td>83%</td><td>75%</td></tr>
+<tr><td>B</td><td>89</td><td>72</td><td>79</td><td>80.0</td><td>67%</td><td>83%</td></tr>
+<tr><td>C</td><td>85</td><td>55</td><td>74</td><td>71.3</td><td>0%</td><td>8%</td></tr>
+<tr><td>D</td><td>86</td><td>64</td><td>75</td><td>75.0</td><td></td><td>42%</td></tr>
+<tr><td>E</td><td>87</td><td>66</td><td>73</td><td>75.3</td><td></td><td>42%</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Average.</strong> B wins because of 14 points in math. The average treats a point in math like a point anywhere else, also where scores are spread more widely.</li>
+<li><strong>Mean win rate</strong>, the share of duels won, averaged over the benchmarks. Among A, B and C the winner is A, who beats B on two of three.</li>
+<li><strong>The same with D and E added.</strong> Now B wins. Neither A nor B has changed. Both newcomers fall between them in math, so B collects two more duels there and A none.</li>
+<li><strong>Your weights.</strong> The study assistant answers from documents. With weights 0.2, 0.1 and 0.7, A leads with 80.9 against 80.3, and that is a tie.</li>
+</ul></div>
+<p>For a fixed set of weights, the difference of two weighted averages depends only on these two models. A win rate depends on who else takes part. The makers of HELM Lite, who used it because raw scores on different scales should not be added, <a href="https://crfm.stanford.edu/2023/12/19/helm-lite.html">say so themselves</a>. <a href="https://arxiv.org/abs/2405.01719">A study of multi-task benchmarks</a> found such rank changes in practice, larger the more the tasks disagree with each other. Only one case is safe under all these rules: a model that is best on every single benchmark.</p>
+<p>Two benchmarks that measure the same ability count it twice. The chapter shows correlations near 0.9 among three of the six tests of a well-known leaderboard of 2024, so half of the total weight sat on nearly one thing. That set of tests was replaced in the same year, and the leaderboard itself was <a href="https://huggingface.co/posts/burtenshaw/596060753193040">retired in March 2025</a>. HELM went into <a href="https://crfm-helm.readthedocs.io/en/latest/">maintenance mode in June 2026</a>. So save the scores you rely on, with the date. Then read columns, not totals: pick the two or three columns near your task, drop models that are clearly behind on them, and stop.</p>
+
+<h3>Your own test set</h3>
+<h4>How many, and of which kind?</h4>
+<p>The number of questions for a comparison follows from the disagreement between the two systems, and pairing cuts it by more than half; the formulas are in <a href="#/m/asd-prompt-rag-agents/learn/1">prompts as versioned software</a>. Open here is how to divide the questions among the kinds of traffic. A set drawn like the traffic is best for the overall average and nearly blind for small groups. Equal numbers do the reverse.</p>
+<div class="ex"><p><strong>Dividing 600 questions.</strong> Five kinds with traffic shares of 50, 25, 12, 8 and 5%. The true rate is 80% everywhere. The table shows standard errors in points.</p>
+<table>
+<thead><tr><th>Rule</th><th>Questions per kind</th><th>Weighted average</th><th>Largest kind</th><th>Smallest kind</th></tr></thead>
+<tbody>
+<tr><td>Like the traffic</td><td>300, 150, 72, 48, 30</td><td>1.63</td><td>2.3</td><td>7.3</td></tr>
+<tr><td>Equal</td><td>120 each</td><td>2.12</td><td>3.7</td><td>3.7</td></tr>
+<tr><td>By the square root of the share</td><td>206, 146, 101, 82, 65</td><td>1.74</td><td>2.8</td><td>5.0</td></tr>
+</tbody>
+</table>
+<p>The square root is a good starting point: the average loses 7% of precision, and the smallest kind gains a third. If a kind has a limit of its own on the criteria sheet, the limit sets its size, whatever the rule says.</p></div>
+<p>With unequal shares, always weight the kinds back to the traffic. How a changed mix turns a comparison around is shown in <a href="#/m/asd-modeling/learn/6">the section on Simpson's paradox</a>. Beside this set keep three small ones with other jobs: questions that must be declined, failures that were once repaired, and inputs that attack the known weak spots. They are read case by case and never averaged into the total.</p>
+
+<h4>Refresh without losing the scale</h4>
+<p>A set ages. The course changes, students ask new things, and each question that was discussed in a meeting has begun to steer the prompt. So replace part of it every term. But replacing questions moves the score of an unchanged system. If a third of the 600 is replaced by random questions of the same kind, the standard deviation of that movement is $\sqrt{2\cdot\frac13\cdot0.16/600}=1.3$ points. If the new questions are harder, there is a shift as well.</p>
+<p>The remedy is a link. On the day of the change, run the live system on the old and on the new set. Its two scores connect the scales, and from then on every comparison is made on the new set only. Do not draw one line through scores from different sets. Number the sets, and print the number beside each score.</p>
+
+<h4>How fast does use wear it out?</h4>
+<p>If you pick the best of $k$ versions on the same questions, its score is too high on average. The proof and the size are in <a href="#/m/asd-modeling/learn/0">model selection</a>. A pipeline does something worse: it is adaptive. Version 7 exists because version 6 was accepted. The next result covers this case.</p>
+<div class="thm"><p><strong>Result 2 (what one bit per round costs).</strong> A set has $n$ questions drawn independently from the traffic. For each version $v$ let $S(v)$ be its true pass rate and $\hat S(v)$ its rate on the set, where the verdict on a question depends on nothing but the version and the question (run noise counts as part of the question). A team tests $k$ versions one after another. After each test it learns only one of two replies, "accepted" or "rejected". Each next version depends on the replies so far and on nothing else about the set. Then with probability at least $1-\delta$, for all $k$ tested versions,</p>
+$$|\hat S(v)-S(v)|\le\sqrt{\frac{\ln\!\big(2(2^k-1)/\delta\big)}{2n}}.$$
+<p>If the $k$ versions are fixed in advance, $2^k-1$ is replaced by $k$.</p></div>
+<p><em>Proof.</em> Imagine the plan of the team as a tree. The first version is fixed. The version in round $j$ is determined by the $j-1$ replies before it, so there are at most $2^{j-1}$ possibilities. In total at most $1+2+\dots+2^{k-1}=2^k-1$ versions can ever be tested. This list does not depend on the questions drawn; only the path through the tree does. For one version on the list, $\hat S(v)$ is a mean of $n$ independent values in $[0,1]$, so Hoeffding's inequality gives $P(|\hat S(v)-S(v)|\gt\varepsilon)\le2e^{-2n\varepsilon^2}$. By the union bound, some version on the list deviates by more than $\varepsilon$ with probability at most $2(2^k-1)e^{-2n\varepsilon^2}$. Set this equal to $\delta$ and solve for $\varepsilon$. The versions on the path are on the list. For versions fixed in advance the list has $k$ entries. $\blacksquare$</p>
+<p>(If the team also makes random choices that do not involve the set, apply the result for each outcome of these choices.) With a fixed number of questions per kind, the same bound holds for the unweighted rate around its expected value, because Hoeffding's inequality needs independence and not equal distributions. The argument is an instance of the description-length idea of <a href="https://arxiv.org/abs/1506.02629">Dwork et al.</a> (2015): what matters is how much the replies can tell about the set. For Hoeffding's inequality see <a href="#/m/hds-conc/learn/0">sub-Gaussian variables</a>.</p>
+<table>
+<thead><tr><th>Guaranteed error at 95%, in points</th><th>1 version</th><th>5</th><th>20</th><th>40</th></tr></thead>
+<tbody>
+<tr><td>600 questions, versions fixed in advance</td><td>5.5</td><td>6.6</td><td>7.5</td><td>7.8</td></tr>
+<tr><td>600 questions, one bit after each</td><td>5.5</td><td>7.7</td><td>12.1</td><td>16.2</td></tr>
+<tr><td>2,000 questions, one bit after each</td><td>3.0</td><td>4.2</td><td>6.6</td><td>8.9</td></tr>
+</tbody>
+</table>
+<p>Three readings. The guarantee decays like $\sqrt{k/n}$, so the budget of a set is a number of decisions proportional to its size. The reply matters more than the test: whoever sees the full score, or reads the failed answers, learns much more than a bit, and then nothing is guaranteed at all. And rejections are cheap. If at most 3 of 40 versions are accepted, the tree has only 102,090 versions instead of a trillion, and the bound falls from 16.2 to 11.3 points. The <a href="https://arxiv.org/abs/1502.04585">Ladder</a> of Blum and Hardt uses this: a new score is shown only if it beats the best one clearly.</p>
+<div class="ex"><p><strong>Our own simulation: forty changes that change nothing.</strong> Every version truly passes 80%. Each change gives new random verdicts on 30% of the questions. Rule 1 accepts a change if it gains more questions than it loses. Rule 2 asks for a significant gain (sign statistic above 1.645). Means of 4,000 repetitions, seed 7.</p>
+<table>
+<thead><tr><th>Score of the accepted version</th><th>after 5 changes</th><th>10</th><th>20</th><th>40</th></tr></thead>
+<tbody>
+<tr><td>150 questions, rule 1</td><td>83.8</td><td>85.8</td><td>88.0</td><td>90.1</td></tr>
+<tr><td>150 questions, rule 2</td><td>81.2</td><td>82.1</td><td>83.3</td><td>84.8</td></tr>
+<tr><td>600 questions, rule 1</td><td>81.9</td><td>83.0</td><td>84.1</td><td>85.4</td></tr>
+<tr><td>600 questions, rule 2</td><td>80.6</td><td>81.0</td><td>81.6</td><td>82.4</td></tr>
+</tbody>
+</table>
+<p>Ten points of progress on 150 questions, and not one of them real.</p></div>
+<p><strong>The picture.</strong> The same four series. The flat line is the truth.</p>
+<!--fig asd-fm-eval-7-reuse-->
+<p>How bad is it in practice? Less than the worst case. <a href="https://papers.nips.cc/paper/9117-a-meta-analysis-of-overfitting-in-machine-learning">A study of more than a hundred Kaggle competitions</a> found little evidence of substantial overfitting to the public part of the test data. And when <a href="https://arxiv.org/abs/1902.10811">Recht et al.</a> rebuilt the test set of ImageNet, accuracy fell by 11 to 14 points, which the authors do not attribute to reuse but to slightly harder pictures. Those test sets had thousands of cases, and many of the changes were real improvements. A team with 150 questions and forty prompt edits has neither protection. So:</p>
+<ul>
+<li>Work on a development set that you may read. Decide on a second set that answers only "accepted" or "rejected", with the interval written to a log that is opened at the end of the term.</li>
+<li>Accept only clear gains.</li>
+<li>Count the decisions. After about ten, or once a term, replace a third.</li>
+</ul>
+
+<h3>When the service changes under you</h3>
+<p>End dates, pinned versions and the migration plan are in <a href="#/m/asd-deploy-monitor/learn/10">updating models</a>. What remains is the change that nobody announced. <a href="https://arxiv.org/abs/2307.09009">Chen et al.</a> documented in 2023 how the answers under one model name changed within three months. It does not take a new model. In 2025 a vendor <a href="https://www.anthropic.com/engineering/a-postmortem-of-three-recent-issues">described three faults in its serving infrastructure</a> that lowered the quality of answers over several weeks, with the model unchanged. In the worst hour 16% of the requests to one model were affected by one of them. The vendor writes that its own evaluations did not show the degradation that users reported.</p>
+<p>You can watch for this cheaply, if you compare like with like. Send the <em>same</em> 100 questions every week. Their difficulty cancels, and only the flicker of the answers is left.</p>
+<div class="ex"><p><strong>How small a drop can you see?</strong> Two runs of the same question disagree in 8% of cases, so the flicker variance per question is $0.04$. The baseline is the mean of eight earlier weeks. Alarm if this week lies more than 2.33 standard deviations below it, which gives 1% false alarms a week.</p>
+<table>
+<thead><tr><th>Weekly check of 100 questions</th><th>Standard deviation of the difference</th><th>Alarm at a drop of</th><th>Finds a true drop of 5 points</th></tr></thead>
+<tbody>
+<tr><td>Same questions, one run</td><td>$\sqrt{0.04/100\cdot9/8}=2.1$</td><td>4.9</td><td>51%</td></tr>
+<tr><td>Same questions, three runs, also in the baseline</td><td>1.2</td><td>2.8</td><td>96%</td></tr>
+<tr><td>New random questions each week</td><td>$\sqrt{0.16/100\cdot9/8}=4.2$</td><td>9.9</td><td>12%</td></tr>
+</tbody>
+</table>
+<p>Three runs of 100 questions cost about USD 3 a week at the price above, plus the judge. The normal approximation is used throughout.</p></div>
+<p>This check finds a change of the service, because everything else is fixed: prompt, passages, judge. It does not find a change in what students ask. For that you need the <a href="#/m/asd-deploy-monitor/learn/9">random audit of live answers</a>. A drop on the fixed set with a stable audit, or the reverse, tells you where to look.</p>
+
+<h3>Testing on the past: the equity assistant</h3>
+<p>The assistant over annual reports has a problem that the course provider does not have. You want to know how it would have worked as of a date $T$ in the past. The database can be cut at $T$. The model cannot. If its training data run past $T$, it may know what happened next, and no instruction to forget removes that. So a test on old dates can show whether figures are extracted correctly, because the filing decides that. It cannot show whether judgments about the future are good. For these only questions count whose answers appeared after the end of the model's training data. Write down that date for each candidate. When you change the model, the clean period starts again, and an old score of this kind may not be carried over.</p>
+
+<h3>Design exercise: the full evaluation plan</h3>
+<p>Write the plan that decides on models, releases and alarms for the study assistant. State for each test what it decides. A test that decides nothing is dropped.</p>
+<p><strong>A worked answer.</strong></p>
+<table>
+<thead><tr><th>Test</th><th>Content</th><th>When</th><th>Decides</th></tr></thead>
+<tbody>
+<tr><td>Parts</td><td>Search: is the context sufficient (200 questions)? Citation check: known good and bad citations (200)</td><td>Every change to that part</td><td>Where to repair</td></tr>
+<tr><td>Development set</td><td>150 questions, may be read</td><td>Daily</td><td>Nothing. It is for learning</td></tr>
+<tr><td>Decision set</td><td>600 questions, five kinds by the square-root rule, with reference answers; replies accepted or rejected</td><td>Each release, about ten a term</td><td>Release: criteria sheet and paired comparison with the live version</td></tr>
+<tr><td>Regression and must-decline sets</td><td>100 repaired failures, 150 questions to decline</td><td>Each release</td><td>Blocks a release; read case by case</td></tr>
+<tr><td>Fixed weekly set</td><td>100 questions, three runs</td><td>Weekly</td><td>Alarm: did the service change?</td></tr>
+<tr><td>Live audit</td><td>100 random answers, read by tutors</td><td>Weekly</td><td>Is the judge still right? Are the questions still the same?</td></tr>
+</tbody>
+</table>
+<p><strong>The cost.</strong> One release runs two versions on 600 questions: $1{,}200\cdot0.0107=13$ dollars. A stronger judge with 4,500 input and 500 output tokens at USD 4 and 20 per million costs $1{,}200\cdot0.028=34$ dollars. Writing 600 reference answers at six minutes each takes a tutor 60 hours, and replacing a third takes 20 hours a term. The expense is people. This is why the decision set must not be worn out by careless use.</p>
+<p><strong>The choice of the model.</strong> After the filters two options remain, the closed model and the hosted open one. On the decision set (weights left out here) the closed model settles 84.0% and the open one 80.5%. (These are the invented results of this plan. The 90% and 76% of the previous lesson illustrated a larger gap between two configurations.) The open one gains 40 questions and loses 61. The difference is $-3.5$ points with a standard error of $\frac{1}{600}\sqrt{101-21^2/600}=1.7$, so the lower end of the one-sided interval is $-6.2$. The margin set in advance was 5 points. So the open model is not accepted.</p>
+<p>Was the margin sensible? Use the price from the previous lesson: a tutor settles what the assistant does not, at USD 4 a case. The closed model costs $0.0107+0.16\cdot4=0.65$ per question, the open one $0.0018+0.195\cdot4=0.78$. At 120,000 questions a month the extra tutor cases of the open model cost USD 16,800, against a saving of 1,064 in token prices: a net disadvantage of about 15,700. The estimate is uncertain, since the interval of the quality difference nearly touches zero. But the conclusion about effort is firm: at this volume the bill for tokens is the small number, and a month spent on own servers would optimize it.</p>
+<p><strong>What would change the decision?</strong> A volume above five million questions a month. A rule that student questions may not leave the country. A new open model that passes the margin. An end date for the closed model before the next exam. Each is written into the plan with the person who watches it.</p>
+<p><strong>What the plan does not show.</strong> Whether students learn more. The decision set says that answers are better by the standard of the reference answers. The effect on learning needs <a href="#/m/asd-deploy-monitor/learn/11">an experiment</a>.</p>
+
+<h3>For the design document</h3>
+<p>Add a section "Model choice and evaluation". A filled-in beginning:</p>
+<blockquote><p><strong>Chosen.</strong> Closed model, exact version, hosted by its maker; decision of 30 December 2026 on decision set 3. <strong>Rejected.</strong> Hosted open model, 3.5 points behind, lower end $-6.2$, margin 5. Own servers: 1% utilization at our volume, 22% needed. <strong>Ledger of set 3.</strong> Decisions so far: 4 of 10. Versions tried on the development set before each: 12, 3, 25, 8. <strong>Next refresh.</strong> March, 200 questions, live system runs on both sets on the same day. <strong>Weekly check.</strong> Alarm at 2.8 points below the mean of eight weeks. <strong>Reopen when.</strong> 5 million questions a month, new data rule, end date announced, open model within the margin.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Filter by what cannot be changed first: data terms, license, end date, load. The unit of selection is a model at a supplier.</li>
+<li>Own servers pay only above the utilization $u^*=g/(3600\,r\,a)$. If the peak is $f$ times the average, utilization is at most $1/f$. Compare with the hosted version of the same model.</li>
+<li>Public benchmarks remove weak models. Contamination needs a new test and a model that cannot have seen the old one. Averages and win rates can name different winners, and a win rate depends on who takes part.</li>
+<li>Divide the test set by the square root of the traffic share as a start, weight back to the traffic, and link old and new sets by running the live system on both.</li>
+<li>Reuse is adaptive. With one bit per decision the error bound grows like $\sqrt{k/n}$; with full scores or read answers there is none. In our simulation forty worthless changes raised the score on 150 questions from 80 to 90%.</li>
+<li>To notice a silent change of the service, repeat the same questions. Three runs of 100 show a drop of 5 points with probability 96%.</li>
+<li>A model may know what happened after $T$. Judgments can be tested only on what appeared after its training data end.</li>
+</ul>

@@ -1,0 +1,160 @@
+<p>Open this after your own document, the two write-ups and the debrief. It is one worked design for the same brief, ours and not Duolingo's. Facts about Duolingo come from its <a href="https://blog.duolingo.com/learning-how-to-help-you-learn-introducing-birdbrain">post of October 2020</a> ("the post") and from the <a href="https://spectrum.ieee.org/duolingo">IEEE Spectrum article of 2023</a> by members of the team ("the article"), both read on 30 December 2026. Everything else is an assumption and is marked as one.</p>
+
+<h3>Assumptions</h3>
+<table>
+<thead><tr><th>Quantity</th><th>Value</th><th>Origin</th></tr></thead>
+<tbody>
+<tr><td>Learners</td><td>tens of millions, active</td><td>given; the article says more than 50 million</td></tr>
+<tr><td>Exercises answered</td><td>1 billion a day</td><td>the article</td></tr>
+<tr><td>Lessons started and not finished</td><td>about 20%</td><td>the article</td></tr>
+<tr><td>Exercises per lesson; candidates per lesson</td><td>15; 200</td><td>assumed</td></tr>
+<tr><td>Peak load</td><td>3 times the mean</td><td>assumed</td></tr>
+<tr><td>Chance to quit after an exercise</td><td>0.5% after a right answer, 3.5% after a wrong one</td><td>assumed; with 15 exercises and 73% right answers it gives 18% unfinished lessons, close to the published 20%</td></tr>
+<tr><td>One logged answer</td><td>100 bytes</td><td>assumed</td></tr>
+<tr><td>Computing time</td><td>20 ms of a processor core per lesson built, 0.5 ms per answer for the update, 0.6 ms per answer in the nightly job</td><td>assumed</td></tr>
+<tr><td>Price of a processor core</td><td>USD 0.0405 per hour</td><td><a href="https://aws.amazon.com/fargate/pricing/">AWS Fargate</a>, US East, 30 December 2026</td></tr>
+</tbody>
+</table>
+
+<h3>A worked design</h3>
+<h4>1. Requirements</h4>
+<p>The model returns a probability: this learner, this exercise, now, right or wrong. The session builder uses it to choose 15 of 200 candidates. The model has no say over what is good for the learner. That is in the rule of the builder.</p>
+<ul>
+<li><strong>Business metrics.</strong> Learners active two weeks later, and progress: how soon learners pass a checkpoint without hints. The two can move in opposite directions, so both are primary and neither may fall.</li>
+<li><strong>Model metrics.</strong> Log loss at least 2% below the best table of averages (see version 0). Calibration: in each band of ten points of predicted success the observed rate is within 2 points, in every large course and for new learners.</li>
+<li><strong>Decision metric.</strong> Mean success in a lesson within 5 points of the target. The target of 73% comes from the first decision below.</li>
+<li><strong>Latency.</strong> A lesson is built within 200 ms in the server at the 95th percentile. If the service fails, the old rules build the lesson.</li>
+</ul>
+<p>Out of scope: when to repeat a word. The older system keeps that job, and its estimate for each word becomes an input here.</p>
+<h4>2. Data</h4>
+<ul>
+<li><strong>Label.</strong> Right or wrong, natural, seconds after the exercise. Decide what "right" means: first attempt, before a hint, with a typing error or not. Changing this later breaks all histories.</li>
+<li><strong>Volume.</strong> One billion answers a day are 11,600 per second on average and 100 GB a day.</li>
+<li><strong>Inputs.</strong> Exercise type, words, grammar points, direction of translation; the recall estimate of the older system for the hardest word; days since the last lesson; device and input method.</li>
+<li><strong>Unfinished lessons.</strong> Each answer is sent at once and carries a lesson number and a position. If answers arrive only at the end, those of 20% of the lessons are lost. In our numbers this removes 17% of the answers of a learner who gets 40% right, and 7% for one who gets 85%. So the weak learners lose more.</li>
+<li><strong>Logged with every lesson.</strong> The 200 candidates, their predictions, the choice, and the probability with which each was chosen. Without these the next version cannot be judged on old data.</li>
+<li><strong>Privacy.</strong> A learning history identifies a person. The training tables hold a pseudonymous key, and the state is deleted with the account.</li>
+</ul>
+<h4>3. Request path and latency</h4>
+<p><strong>Online.</strong> The learner opens a lesson.</p>
+<ol>
+<li>Read the learner's state from a key-value store: 10 ms.</li>
+<li>Get 200 candidates that fit the lesson's words and grammar: 25 ms.</li>
+<li>Join the difficulty parameters of their features: 15 ms.</li>
+<li>Compute 200 probabilities: 5 ms.</li>
+<li>Choose 15: closest to the target, with limits on type and repeated words, the first one easy, one slot of 15 drawn at random from all 200 candidates: 15 ms. (Drawn only from the nearest ones, the slot would never show an exercise that the model believes too hard, and could measure neither its true difficulty nor how learners react to hard and easy exercises.)</li>
+<li>Write the log: 10 ms.</li>
+<li>Load text and audio references: 40 ms.</li>
+</ol>
+<p>Together 120 ms. One billion exercises are 67 million lessons a day, 770 per second on average and 2,300 at the peak. The model scores 460,000 candidates per second at the peak. For a sum of a few parameters this is little work. The load is in the joins.</p>
+<!--fig asd-cases-4-path-->
+<p><strong>After each answer.</strong> One small update of the learner's state, in the store, within seconds. The difficulty parameters are not touched online: many processes would write to the same numbers.</p>
+<p><strong>At night.</strong> Difficulty parameters are refitted on the last weeks, and yesterday's states are recomputed from the log as a check of the online path. Learners are split by a hash of their key, with the same split for data and states, so that each piece fits into memory.</p>
+<p><strong>Version 0</strong> is a table: the average success for each pair of exercise type and hardest word, moved up or down by the learner's own average over the last 50 answers. No training, one week of work. It is the baseline for the log loss. We go on to the logistic model, ability minus the sum of the difficulties of the features, when it wins by the 2% above in shadow mode <em>and</em> the builder would choose at least 3 other exercises of 15. A better number that changes no lesson is worth nothing.</p>
+<h4>4. Evaluation</h4>
+<ul>
+<li><strong>Split.</strong> Train on the past, test on the following week. For new learners a second test on people who are not in the training data at all.</li>
+<li><strong>Offline.</strong> Log loss against version 0, and calibration in bands, separately on the random slot. In the other slots the exercises were selected by the model that is being tested. <a href="#/m/asd-modeling/learn/6">Calibration, confidence and slices</a> explains the plot.</li>
+<li><strong>How many random answers?</strong> To notice that a band near 75% is wrong by 3 points takes $7.85\cdot0.1875/0.03^2=1{,}635$ answers. One slot of 15 yields 67 million a day here. A provider with 1,200 answers a day and the same rule has 80 and needs three weeks for one band. It should test two bands, not ten.</li>
+<li><strong>Shadow.</strong> Two weeks of predictions logged and not used. This is also the test of the data path: state online and state recomputed must agree.</li>
+<li><strong>Online.</strong> Assignment by learner, for at least four weeks. To see activity after two weeks move from 30.0% to 30.3% takes $7.85\cdot2\cdot0.21/0.003^2=366{,}000$ learners per arm. Learning is measured by the checkpoint, on the same exercises in both groups, chosen by nobody's model. Success inside the lessons cannot be compared, since the new version changes how hard they are.</li>
+</ul>
+<h4>5. Cost</h4>
+<table>
+<thead><tr><th>Work per day</th><th>Core hours</th><th>USD</th></tr></thead>
+<tbody>
+<tr><td>Build 67 million lessons, 20 ms each</td><td>370</td><td>15.0</td></tr>
+<tr><td>1 billion updates, 0.5 ms each</td><td>139</td><td>5.6</td></tr>
+<tr><td>Nightly job, 0.6 ms per answer</td><td>167</td><td>6.8</td></tr>
+<tr><td><strong>Sum</strong></td><td>676</td><td>27.4</td></tr>
+<tr><td>With a factor of 3 for peaks and idle machines</td><td></td><td>82</td></tr>
+</tbody>
+</table>
+<p>That is USD 0.0000012 per lesson and 0.00005 per learner and month. Even if the assumptions are wrong by a factor of 100, computing is not what limits this product. Storage and traffic come on top, and people cost more than all of it. Three engineers for a year are the real price, so the comparison with version 0 has to be about them.</p>
+<h4>6. Risks</h4>
+<ul>
+<li><strong>Difficulty estimates freeze.</strong> An exercise believed too hard is never shown. Limit: the random slot. Detection: share of the pool without an answer in 30 days. The mechanism is in <a href="#/m/asd-deploy-monitor/learn/3">why deployed models fail, and feedback loops</a>.</li>
+<li><strong>An easy life.</strong> The builder reaches its 73% with exercise types in which guessing works. Detection: mix of types per lesson; checkpoint results.</li>
+<li><strong>A word list or a new app version changes the input.</strong> Detection: the calibration by app version, daily.</li>
+<li><strong>Two estimates disagree.</strong> The old system says "knows this word", the new one "will fail". Log the conflict and let the word system decide <em>what</em>, the new model <em>in which form</em>.</li>
+<li><strong>Privacy.</strong> Ability estimates are shown to nobody but the learner, and are not used for prices or advertising.</li>
+</ul>
+<h4>7. Monitoring</h4>
+<p>Every hour: predicted minus observed success, per course and app version, with an alarm at 2 points on at least 10,000 answers. Every day: mean success per lesson against the target, unfinished lessons, share of lessons built by the old rules (alarm at 1%), age of the state at reading time. If an alarm fires, the course goes back to the old rules by a flag, and the logs continue.</p>
+
+<h3>Two decisions that could go the other way</h3>
+<h4>First decision: which success rate is the right one?</h4>
+<p>The brief says "neither too easy nor too hard". A model of learning argues for 50%, where the answer is most informative. People argue for more, because failure drives learners away. Here is the trade in one formula.</p>
+<div class="thm"><p><strong>Result 1 (target success rate).</strong> Suppose that an exercise with success probability $p$ yields a learning gain proportional to $p(1-p)$, and that after it the learner leaves with probability $h_0+h_1(1-p)$, with $h_0,h_1\gt0$ and $h_0+h_1\le1$, independently of what happened before. If all exercises have the same $p$ and there is no other end, the expected total gain is proportional to</p>
+$$G(p)=\frac{p(1-p)}{h_0+h_1(1-p)},$$
+<p>and it is largest at the error rate</p>
+$$1-p^*=\sqrt{k^2+k}-k,\qquad k=\frac{h_0}{h_1}.$$
+<p>The best success rate depends only on the ratio $k$. It is always above 50%.</p></div>
+<p><em>Proof.</em> The learner does exercise $t+1$ with probability $(1-h)^t$, where $h=h_0+h_1(1-p)$. The sum over $t\ge0$ is $1/h$, which gives $G$. Put $q=1-p$ and $G=q(1-q)/(h_0+h_1q)$. The numerator of $G'$ is
+$$(1-2q)(h_0+h_1q)-h_1(q-q^2)=h_0-2h_0q-h_1q^2.$$
+It is positive at $q=0$, negative at $q=1$ and decreasing in between, so $G$ has one maximum, at the root of $q^2+2kq-k=0$ in $(0,1)$, which is $q=-k+\sqrt{k^2+k}$. Finally $k^2+k\lt(k+\frac12)^2$, so $q\lt\frac12$. $\blacksquare$</p>
+<p>Why $p(1-p)$? In the logistic model an answer changes the ability estimate in proportion to its surprise, and the expected surprise is $2p(1-p)$. We assume that people learn as the model does. This is the weakest line of the argument. What survives a change of this assumption is the direction: for any gain that is symmetric around one half and largest there, the best success rate is above 50%, by the same sign argument at $q=\frac12$. The number does not survive. With the same $k=1/6$, a gain proportional to $(p(1-p))^2$ gives 61%, and one proportional to the entropy of the answer gives 80%. So 73% is a starting value for an experiment and not a result.</p>
+<div class="ex"><p><strong>Numbers.</strong> $h_0=0.005$ and $h_1=0.03$ give $k=1/6$ and a success rate of 72.6%. Read backward, $k=q^2/(1-2q)$:</p>
+<table>
+<thead><tr><th>Target</th><th>is right if a wrong answer adds</th></tr></thead>
+<tbody>
+<tr><td>60%</td><td>1.25 times the basic chance to leave</td></tr>
+<tr><td>70%</td><td>4.4 times</td></tr>
+<tr><td>75%</td><td>8 times</td></tr>
+<tr><td>80%</td><td>15 times</td></tr>
+<tr><td>85%</td><td>31 times</td></tr>
+</tbody>
+</table>
+<p>For comparison: Maths Garden, an adaptive practice system for children, samples its problems at a mean success of <a href="https://dare.uva.nl/id/de65bb65-d198-4dbc-ac7b-bc25ca23e627">75%</a>. A <a href="https://www.nature.com/articles/s41467-019-12552-4">theoretical paper</a> finds 85% for simple two-way decisions learned by gradient descent, with another model of learning and nobody who can leave.</p></div>
+<p><strong>Where it flips.</strong> The formula counts everything after leaving as lost. If leaving costs only the rest of today's lesson, the sum ends at 15 exercises, and the best target falls to 53%. At a horizon of 100 exercises it is 63%, at 300 it is 71%. So the question is not "50 or 80?" but "do people who stop in the middle come back tomorrow?" Both numbers can be measured with the random slot: leaving after easy and after hard exercises, and return on the next day. If hard lessons do not reduce the return, choose 55%. If they do, choose 73% or more.</p>
+<h4>Second decision: one number for a learner, or many?</h4>
+<p>We describe a learner by one ability. The alternative is a vector, one ability per skill, or a learned one: the article says that Duolingo's second version uses 40 numbers from a recurrent network. A vector describes people better and has to be estimated from the same answers.</p>
+<div class="ex"><p><strong>Derivation.</strong> A learner's abilities in $K$ skills scatter with variance $V$ (in logits, between skills of one person). The learner has given $n$ answers, spread evenly. For small errors, an estimate that is off by $\Delta$ costs about $\frac12w\Delta^2$ in expected log loss per answer, where $w$ is the typical $p(1-p)$. Estimating $r$ free numbers from $n$ answers by maximum likelihood costs about $r/(2n)$ per answer.</p>
+<ul>
+<li>One number: $\frac12wV\big(1-\frac1K\big)+\frac1{2n}$. It cannot follow the scatter around the learner's own mean.</li>
+<li>$K$ numbers: $\frac K{2n}$. They follow it and are noisy.</li>
+</ul>
+<p>The vector is better when $\frac{K-1}{2n}\lt\frac12wV\frac{K-1}K$, that is</p>
+$$n\;\gt\;\frac{K}{w\,V}.$$
+<p>With $w=0.1875$ (75% success) and $V=0.25$, so that skills of one person differ by about half a logit, this is $n\gt107$ answers for $K=5$ and $213$ for $K=10$.</p></div>
+<p>We checked the approximation by simulation: 20,000 learners, 5 skills, mean ability 1.1 logits above the difficulty, seed 0. The columns show the excess log loss.</p>
+<table>
+<thead><tr><th>Answers per learner</th><th>One number</th><th>Five separate numbers</th><th>Five, pulled toward the learner's mean</th></tr></thead>
+<tbody>
+<tr><td>40</td><td>0.031</td><td>0.054</td><td>0.026</td></tr>
+<tr><td>85</td><td>0.024</td><td>0.028</td><td>0.016</td></tr>
+<tr><td>150</td><td>0.021</td><td>0.017</td><td>0.011</td></tr>
+<tr><td>300</td><td>0.020</td><td>0.008</td><td>0.006</td></tr>
+</tbody>
+</table>
+<p>Between one number and separate numbers the change comes between 85 and 150 answers, as predicted. The last column is better everywhere. It uses the variance $V$ as prior knowledge: with little data it behaves like one number, with much data like five. So the honest order is: one number first, then a vector <em>with shrinkage</em>, and a neural network only when it beats that.</p>
+<p><strong>Where it flips.</strong> A learner with 20 exercises a day, the average if the published billion is spread over 50 million people, passes 107 in six days. An exam-prep student with 60 answers on a whole subject does not pass it before the exam. If the skills are nearly the same thing, $V=0.05$, the limit is 533 answers and one number is enough for almost everybody. $V$ can be estimated from a few hundred active learners before anything is built.</p>
+
+<h3>What the write-ups teach that this design would have missed</h3>
+<ul>
+<li><strong>Memory was the first wall.</strong> The article reports that estimates for all learners who had ever signed up stopped fitting into memory after a few months, because inactive ones were kept in case they returned. We copied the solution, the common split of learners and data, and would otherwise have planned for active learners only.</li>
+<li><strong>Quitting is information.</strong> The team streams answers during the lesson partly because people probably stop at material that is hard for them. We fixed the loss of data. We did not use the event itself: leaving is a second label, and a model for it would give the $h_1$ of the first decision for each learner.</li>
+<li><strong>The second version was built on the experience with the first.</strong> A logistic model ran in production from 2020 and was switched off in May 2022. Our plan has no date by which version 1 must have earned its successor.</li>
+<li><strong>Engagement and learning had been traded against each other before.</strong> The article says that earlier attempts often ended in a trade-off between the two. That is a good reason to have two primary outcomes. We had it from the brief.</li>
+</ul>
+<p><strong>Claimed without evidence.</strong> Both texts say that tests showed more learning and more engagement. Neither gives an effect size, an interval, the length of a test or the number of tests. Engagement is time in the app, and learning is how fast learners reach harder material. The second measure is touched by the treatment: a system that serves harder exercises sooner can move people forward faster without teaching them more. Whether the team checked this is not said. The target difficulty, the accuracy of the predictions and the calibration are missing as well.</p>
+
+<h3>Grading notes</h3>
+<table>
+<thead><tr><th>Row</th><th>Full marks for this case</th></tr></thead>
+<tbody>
+<tr><td>Requirements (3)</td><td>Output is a probability, and the rule that uses it is written down separately. A number for the right difficulty with a reason. Learning and retention both present.</td></tr>
+<tr><td>Data (3)</td><td>Natural label defined exactly. Volume per day. Unfinished lessons treated as missing for a reason. Choice probabilities logged.</td></tr>
+<tr><td>Architecture (4)</td><td>Simple model with features of the exercise, so that new exercises have a prediction. What is updated per answer and what at night. How the old word system fits in. Fallback.</td></tr>
+<tr><td>Evaluation (4)</td><td>Proper score and calibration, split by time. Shadow, then a randomized test. Learning measured on common exercises.</td></tr>
+<tr><td>Cost (2)</td><td>Order of magnitude per learner, and the finding that people and not machines are the cost.</td></tr>
+<tr><td>Risks (2)</td><td>The loop from choice to data, with a repair that has a size (one slot in 15). Guessing. Privacy of histories.</td></tr>
+<tr><td>Monitoring (2)</td><td>Predicted against observed by slice. Age of the state. Share of fallback lessons.</td></tr>
+</tbody>
+</table>
+<p><strong>Three weak answers that look good.</strong></p>
+<ol>
+<li><em>"A transformer over the full history, AUC 0.85."</em> AUC measures the order. The builder needs the level: a model that says 90% where 70% is true picks lessons that are too hard and can have the same AUC. No points for evaluation without calibration.</li>
+<li><em>"We optimize the choice directly by reinforcement learning on retention."</em> Interesting later. As a first version it has no separate prediction that can be checked, a reward that arrives after weeks, and a policy that explores on paying learners.</li>
+<li><em>"Learners in the test group had 8% more right answers."</em> The version decides how hard the exercises are. More right answers can mean easier lessons.</li>
+</ol>

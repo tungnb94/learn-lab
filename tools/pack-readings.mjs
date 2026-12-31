@@ -2,6 +2,7 @@
 //
 //   node tools/pack-readings.mjs            check and write
 //   node tools/pack-readings.mjs --check    check only
+//   node tools/pack-readings.mjs <module>…  only these modules (add --check to check them only)
 //
 // Source: content/readings/<subject>/<lesson-id>.html   plain HTML with KaTeX ($…$ inline, $$…$$ display),
 //         no JS-string escaping needed. The module is the lesson id without its trailing "-<n>".
@@ -21,6 +22,7 @@ for (const cand of [path.join(ROOT, "node_modules/katex/dist/katex.mjs"), "D:/Pe
 }
 if (!katex) console.log("note: KaTeX not found on this machine, formulas are not compiled (only delimiters are checked)");
 
+const only = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 let errors = 0, words = 0;
 const fail = (f, m) => { errors++; console.log("✗", f, "—", m); };
 function check(file, html) {
@@ -61,6 +63,7 @@ const byModule = {};
 for (const subject of fs.existsSync(SRC) ? fs.readdirSync(SRC).filter((d) => fs.statSync(path.join(SRC, d)).isDirectory()) : []) {
   for (const f of fs.readdirSync(path.join(SRC, subject)).filter((x) => x.endsWith(".html")).sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) {
     const id = f.replace(/\.html$/, ""), mod = id.replace(/-\d+$/, "");
+    if (only.length && !only.includes(mod)) continue;
     const html = fs.readFileSync(path.join(SRC, subject, f), "utf8").replace(/\r\n/g, "\n").trim();
     const n = check(`${subject}/${f}`, html);
     (byModule[`${subject}/${mod}`] ||= []).push([id, figures(`${subject}/${f}`, subject, html), n]);
@@ -81,4 +84,4 @@ for (const [key, lessons] of Object.entries(byModule)) {
   if (!idx.includes(`"${rel}"`)) { idx = idx.replace(/\n\];\s*$/, `,\n  "${rel}"\n];\n`); fs.writeFileSync(idxPath, idx); }
   console.log(`${rel}: ${lessons.length} lesson(s), ${lessons.reduce((a, l) => a + l[2], 0)} formulas, ${(body.length / 1024).toFixed(0)} KB`);
 }
-console.log(`${words} words in all readings`);
+console.log(`${words} words in ${only.length ? only.join(", ") : "all readings"}`);

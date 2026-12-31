@@ -1,0 +1,159 @@
+<p>Open this after your own design document, your misses log and the debrief. It is one worked answer to the brief of the assistant that several teams build together. The write-up is <a href="https://www.linkedin.com/blog/engineering/generative-ai/musings-on-building-a-generative-ai-product">LinkedIn's post of April 2024</a>, reopened on 30 December 2026. What we take from it is named as such. All volumes, server speeds and quality figures below are our own and say nothing about LinkedIn.</p>
+
+<h3>Assumptions</h3>
+<table>
+<thead><tr><th>Input</th><th>Value</th><th>Where from</th></tr></thead>
+<tbody>
+<tr><td>Entry points, internal services, limited servers, several teams</td><td>as in the brief</td><td>given</td></tr>
+<tr><td>Rating capacity</td><td>up to 500 conversations a day</td><td>write-up</td></tr>
+<tr><td>Malformed calls to a service</td><td>about 10% before repair</td><td>write-up</td></tr>
+<tr><td>Traffic</td><td>600,000 questions a day from 2 million members a month; the busiest hour has 10% of the day, so 16.7 questions per second</td><td>assumed</td></tr>
+<tr><td>Agents</td><td>8, each owned by one team</td><td>assumed</td></tr>
+<tr><td>Prompt and answer of the large model</td><td>4,000 tokens in, 300 visible tokens out</td><td>assumed</td></tr>
+<tr><td>Large model on one replica (4 GPUs)</td><td>first token after $T_0=0.6$ s; time per token $a+bN$ with $a=12$ ms, $b=0.5$ ms, $N$ answers in progress</td><td>assumed, to be load-tested</td></tr>
+<tr><td>Server with 8 H100 cards</td><td>USD 4.59 per card and hour, so 36.72 per hour for two replicas</td><td><a href="https://lambda.com/pricing">price list</a>, on demand</td></tr>
+<tr><td>Hosted model for comparison</td><td>Claude Sonnet 5.6, USD 2 per million input tokens and 10 per million output tokens</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">price list</a></td></tr>
+</tbody>
+</table>
+<p>Prices were read on 30 December 2026. The post says that the time between tokens can grow linearly with the load. The formula $a+bN$ is that statement with invented numbers.</p>
+
+<h3>A worked design</h3>
+<h4>Requirements</h4>
+<p>A member looks at a post or a job and decides whether to read on, to apply, or how to prepare. The assistant answers one suggested question, with follow-ups.</p>
+<ul>
+<li><strong>Business metric.</strong> For job questions, the share of members who apply to a job they looked at and then hear back. "Applications" alone would reward an assistant that tells everybody they fit. For post questions, the share of members who open a source or ask a second question.</li>
+<li><strong>Quality.</strong> Unsupported statements in at most 5% of audited answers at launch and 3% a quarter later. Tactless or discouraging job answers at most 1%. Out-of-scope questions declined in at least 95% of the cases.</li>
+<li><strong>Latency.</strong> First visible text after 2.5 seconds on average, whole answer after 11. For the hard questions of the first decision below, a status line within a second and the text after 9.</li>
+<li><strong>Cost.</strong> At most six replicas at launch, which is what the platform group gives us.</li>
+<li><strong>Out of scope.</strong> Actions such as applying or messaging, questions about other members' private data, free chat without a post or a job.</li>
+</ul>
+
+<h4>Data</h4>
+<p><strong>At request time:</strong> the question, the post or job, the member's own profile, results of internal search, and web search for general questions. Every internal service is wrapped with a description for the model, a flat input form and code that translates it. The wrapper calls the service <em>with the member's identity</em>, so the service itself refuses what this member may not see. The model never receives a stronger key.</p>
+<p><strong>Reference answers:</strong> 150 questions per agent, 1,200 together, drawn from the first weeks of internal use and answered by the team and a career adviser. Examples for the prompts come from another set, never from this one.</p>
+<p><strong>Privacy class.</strong> Profile fields are personal data and stay on our servers. Queries to web search contain no names and no profile text. Transcripts are kept 60 days for rating, and raters see them without the member's name.</p>
+<p><strong>Data risk.</strong> The suggested questions are written by us. The distribution of traffic is therefore our own choice, and a rating set drawn from it says nothing about questions people would have typed.</p>
+
+<h4>Architecture</h4>
+<p>Three fixed steps, as in the write-up: route, collect, write. No open loop, because no question in the scope needs more than one round of collecting. The general criterion is in <a href="#/m/asd-prompt-rag-agents/learn/5">Agent or workflow</a>.</p>
+<table>
+<thead><tr><th>Step</th><th>Seconds</th><th>Done at</th></tr></thead>
+<tbody>
+<tr><td>Gateway, member context</td><td>0.05</td><td>0.05</td></tr>
+<tr><td>Router, small model: agent or "out of scope", easy or hard</td><td>0.15</td><td>0.20</td></tr>
+<tr><td>Choice of services, small model, until the first complete call</td><td>0.35</td><td>0.55</td></tr>
+<tr><td>Slowest service (calls start as soon as they are complete)</td><td>0.60</td><td>1.15</td></tr>
+<tr><td>Large model, first token</td><td>0.60</td><td>1.75</td></tr>
+<tr><td>First 20 tokens at 30 ms, held for the policy check</td><td>0.60</td><td>2.35</td></tr>
+<tr><td>Network</td><td>0.10</td><td>2.45</td></tr>
+<tr><td>Remaining 280 tokens</td><td>8.40</td><td>10.85</td></tr>
+</tbody>
+</table>
+<p>The policy check runs on each sentence before it is shown. If a sentence fails, the stream ends with a fixed line. The member has then seen a truncated answer, which is ugly but better than a sentence that disappears.</p>
+<p><strong>The picture.</strong> The path up to the first visible words, once without and once with 200 hidden reasoning tokens. One bar decides the length of the second path.</p>
+<!--fig asd-cases-7-path-->
+<p><strong>What is shared and what is owned.</strong> Shared, with one owner: gateway, router, wrappers, conversation history, policy check, evaluation tools, and the part of the prompt that defines tone. Owned by each team: its instructions, its examples, its choice of services, its 150 reference answers. A team can release alone if its own tests and the shared 200-question regression set pass. The router belongs to nobody's agent, because each team would like it to send more traffic its way.</p>
+<p><strong>Version 0.</strong> One agent (takeaways from a post), no web search, no reasoning, no follow-ups, employees only. It needs no service call at all, since the post is already on the page. Go to a second agent when the audited rate of unsupported statements is below 5% with its interval, and go to eight only if the shared parts survived the second without a change.</p>
+
+<h4>Evaluation</h4>
+<p>Each step has its own test. Router: 800 labelled questions, a table of confusions between agents. Collecting: were the needed services called, with valid arguments? Writing: with <em>fixed</em> collected data, so that a change in search does not look like a change in the prompt.</p>
+<p><strong>Rating is the scarce resource.</strong> 500 conversations a day sounds like a lot. Divide it.</p>
+<div class="ex"><p><strong>A week of ratings.</strong> Five days give 2,500 conversations, 312 for each of 8 agents. If 5% contain an unsupported statement, the 95% interval for one agent is $\pm1.96\sqrt{0.05\cdot0.95/312}=\pm2.4$ points. For all agents together it is $\pm0.9$. To separate a version with 5% from one with 3%, the <a href="#/m/asd-deploy-monitor/learn/11">usual formula</a> asks for $7.85\cdot(0.0475+0.0291)/0.02^2=1{,}503$ conversations per version, 3,006 for both. That is six days of the entire rating capacity, for one comparison by one team.</p></div>
+<p>So eight teams cannot each decide weekly changes by ratings. The consequence belongs in the design:</p>
+<ul>
+<li>Teams iterate on automatic checks (every number and name in the answer occurs in the collected data) and on paired comparisons over their fixed questions, which need far fewer cases (<a href="#/m/asd-prompt-rag-agents/learn/1">prompts as versioned software</a>).</li>
+<li>300 conversations a day are a random sample of the traffic for the weekly report. 200 a day go to one team, by a calendar.</li>
+<li>20 of the 500 are rated twice. If two raters agree poorly on "tactful", the guideline is repaired before the prompt is.</li>
+<li>A judge model is compared with those ratings and used only where it holds. Its error rates then correct the large sample.</li>
+</ul>
+<p><strong>Online.</strong> Randomize by member, start with 1%, look for damage first: errors, latency, members who hide the feature. Then compare the business metric for the agent concerned.</p>
+
+<h4>Cost</h4>
+<p>At a time per token of at most 30 ms, a replica may hold 36 answers. The equilibrium derived below gives 3.75 questions per second with 300 tokens per answer, and 3.33 if 20% of the questions add 200 hidden tokens. At 16.7 per second that is five replicas. One more is a reserve for a failure.</p>
+<ul>
+<li>Per day: $6\cdot18.36\cdot24=2{,}644$ dollars. Per question: $0.0044$.</li>
+<li>Per member and month: 9 questions, USD 0.040. The small models and web search come on top, and web search is probably the larger of the two; get a quote before launch.</li>
+<li>Comparison: a hosted model costs $4{,}000\cdot2\cdot10^{-6}+340\cdot10^{-5}=0.0114$ per question, 6,840 a day. Own servers are cheaper at this volume, as long as they are really busy. The rule is in <a href="#/m/asd-fm-eval/learn/6">Choosing a model, who runs it</a>.</li>
+</ul>
+<p>The main lever is the number of tokens written, visible or not, because it enters both the time an answer occupies a place and the speed of all others.</p>
+
+<h4>Risks</h4>
+<table>
+<thead><tr><th>What goes wrong</th><th>Mitigation</th><th>How we notice</th></tr></thead>
+<tbody>
+<tr><td>Wrong claim about a person or an employer</td><td>Names and numbers must occur in the collected data; no web search about private persons</td><td>Automatic check on all answers, audit of 300 a day</td></tr>
+<tr><td>Discouraging or discriminatory career advice</td><td>Guideline with examples of a bad fit answered well; protected attributes are not passed to the model</td><td>Same profile with changed name or age, 200 pairs before each release</td></tr>
+<tr><td>A post contains instructions for the model</td><td>All services are read-only and called with the member's own rights; the writer has no tools</td><td>Test pages in the regression set (<a href="#/m/asd-prompt-rag-agents/learn/2">Untrusted text</a>)</td></tr>
+<tr><td>Overload during a ramp</td><td>Limit on answers in progress per replica; above it the reasoning step is switched off first, then new questions get a "busy" line</td><td>Answers in progress and time per token, per minute</td></tr>
+</tbody>
+</table>
+<h4>Monitoring</h4>
+<p>Log per question: agent, services called, arguments before and after repair, tokens visible and hidden, times of each step. Alerts: time per token above 33 ms for five minutes, response: reasoning off by a switch. Timeouts over 0.5%, response: stop the ramp. Unsupported statements above 9% for one agent in the weekly report, response: that team's last release goes back. The limit follows from the sample. An agent has about 187 of the 1,500 conversations of a week, and at a true rate of 5% a limit of 7% would be passed by chance in one agent-week of eleven, 9% in one of 75. The first two go to the shared team, the third to the owner of the agent.</p>
+
+<h3>Two decisions that could go the other way</h3>
+<h4>1. A hidden reasoning step: for every question or for the hard ones</h4>
+<p>Reasoning before the answer reduces wrong statements. The write-up says so, and also that the hidden tokens led to timeouts in a public ramp. How large is the effect on capacity? More tokens keep an answer in the system longer, so more answers are in progress, so each token takes longer, so answers stay even longer. The end of this loop can be calculated.</p>
+<p>Let $\lambda$ questions per second arrive at a replica, with $L$ tokens per answer on average, hidden ones included. If $N$ answers are in progress, one takes $T=T_0+L(a+bN)$ on average. By <a href="#/m/asd-infra-people/learn/1">Little's law</a> $N=\lambda T$ in a steady state. The model is a simplification: it puts the average load into the speed of every token and ignores the fluctuation around it, so it describes the mean and says nothing about percentiles. Write $\rho=\lambda Lb$.</p>
+<div class="thm"><p><strong>Result (capacity with a load-dependent speed).</strong> Let $T_0,a,b,\lambda,L\gt0$. A steady state exists if and only if $\rho\lt1$. It is then unique:</p>
+$$N^*=\frac{\lambda\,(T_0+La)}{1-\rho},\qquad T^*=\frac{T_0+La}{1-\rho}.$$
+<p>If each period starts with the load that the speed of the period before produced, $N_{k+1}=\lambda(T_0+L(a+bN_k))$, then $N_k-N^*=\rho^k(N_0-N^*)$ for $\rho\lt1$, and $N_k$ grows without limit for $\rho\ge1$.</p></div>
+<p><em>Proof.</em> A steady state solves $N=F(N)$ with $F(N)=\lambda(T_0+La)+\rho N$. This line has slope $\rho$ and a positive intercept. For $\rho\lt1$ it meets the diagonal once, at $N^*$, and $T^*=N^*/\lambda$. For $\rho\ge1$ and $N\ge0$ we have $F(N)-N=\lambda(T_0+La)+(\rho-1)N\ge\lambda(T_0+La)\gt0$, so there is no solution, and each period adds at least this amount. For $\rho\lt1$ subtract $N^*=F(N^*)$ from $N_{k+1}=F(N_k)$: the distance is multiplied by $\rho$. $\blacksquare$</p>
+<p>The step to notice is the denominator. The hidden tokens lengthen the answer in the numerator, and they also move $\rho$ towards 1.</p>
+<div class="ex"><p><strong>The same five replicas.</strong> $\lambda=16.7/5=3.33$ per second.</p>
+<table>
+<thead><tr><th>Reasoning of 200 tokens for</th><th>$L$</th><th>$\rho$</th><th>In progress</th><th>Time per token</th><th>Whole step</th></tr></thead>
+<tbody>
+<tr><td>nobody</td><td>300</td><td>0.50</td><td>28</td><td>26 ms</td><td>8.4 s</td></tr>
+<tr><td>20% of the questions</td><td>340</td><td>0.57</td><td>36</td><td>30 ms</td><td>10.8 s</td></tr>
+<tr><td>everybody</td><td>500</td><td>0.83</td><td>132</td><td>78 ms</td><td>39.6 s</td></tr>
+</tbody>
+</table>
+<p>Two thirds more tokens make the step almost five times as long. A member would wait 16 seconds for the first word of the large model. At 600 tokens per answer no steady state exists. A real server limits $N$; then the time per token stays low and a queue grows in front of it instead. The demand is the same, only the place where it shows changes.</p></div>
+<p>The load does not jump there at once. Starting from 28, the recursion gives 45, 60, 72, 82 answers in progress. A ramp that looks acceptable after the first minutes can still be far from its end.</p>
+<p><strong>What reasoning for all would need.</strong> With 30 ms per token as the limit, a replica takes $\lambda=(0.030-a)/\big(b\,(T_0+0.030L)\big)$. For $L=500$ that is 2.31 per second, so eight replicas and with the reserve and whole servers ten instead of six. The difference is USD 1,763 a day.</p>
+<p><strong>What it would bring.</strong> Assume that reasoning lowers the share of wrong answers from 8% to 5% on the hard 20%, and from 3% to 2.7% on the rest. For the easy 480,000 questions that is 1,440 fewer wrong answers a day, at USD 1.22 each, and every one of these questions makes a member wait 6 seconds longer (200 tokens at 30 ms). Our choice: reasoning for the hard questions, marked by the router.</p>
+<p><strong>Where it flips.</strong> If avoiding a wrong answer is worth 50 cents, reasoning for all pays from a gain of $1{,}763/(480{,}000\cdot0.50)=0.73$ points on the easy questions, before the waiting is counted. If the router cannot tell hard from easy, the gain per question is the same everywhere, 0.84 points on average. Then the split has no advantage, and at 50 cents reasoning for all would pay. So test the router's label first: compare the gain on questions it calls hard with the gain on those it calls easy. With five working replicas the limit is a share of 20% hard questions, with six it is 56%.</p>
+
+<h4>2. Malformed calls: patch, ask again, or make them impossible</h4>
+<p>About 10% of the parameter outputs in the write-up did not fit the form. The team rejected a second request to the model because of time and capacity, and wrote a parser that repairs known mistakes, together with hints in the prompt. The rate fell to about 0.01%.</p>
+<p>In our design the step takes 0.68 seconds in full (0.2 to the first token and 60 tokens of 8 ms). Asking again for 10% of the calls adds only 0.07 seconds on average. But 10% is more than 5%, so, if the step takes about the same time each time, the 95th percentile contains the full extra 0.68 seconds. That is why the average misleads here. Below a failure rate of 5% the second request largely disappears from that percentile.</p>
+<p>A patch costs no time. Its danger is a call that is valid and wrong: a missing location filled with a default, a job title read as a company. Say a wrong call costs the member the equivalent of $H=30$ seconds, and a patch is wrong with probability $w$. Asking again costs 0.68 seconds and gives a form that fits in 90% of the cases. If the remaining 10% are as bad as a wrong call, the patch is better as long as $30w\lt0.68+0.1\cdot30$, that is $w\lt12\%$. If a failed second attempt can fall back to an honest "I could not look this up", at a cost of, say, 5 seconds, the limit is $w\lt3.9\%$. So the decision belongs to each <em>kind</em> of mistake. Quotation marks and indentation: patch. A missing required field or a value outside the list: ask again, or say that the lookup failed.</p>
+<p>Today there is a third way. Constrained decoding makes invalid forms impossible; <a href="https://docs.vllm.ai/en/latest/features/structured_outputs/">vLLM</a> offers it for own servers, and hosted interfaces <a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs">do as well</a>. We use it in version 0 and keep the check of the values behind it. The decision flips back to the parser when the form cannot be expressed as a grammar the server supports, or when quality on the paired test falls because the forced form cuts off sensible answers. How that happens is shown in <a href="#/m/asd-fm-eval/learn/2">the lesson on structured outputs</a>. None of the three finds a valid call to the wrong service. Only the test of the collecting step does.</p>
+
+<h3>What the write-up teaches</h3>
+<ul>
+<li><strong>The second latency number.</strong> The team had set a limit only for the time to the first token. When hidden reasoning came in, the time between tokens became decisive, and nobody was watching it: 10 ms more on 200 hidden tokens are two seconds. Our budget has a line for it because of <a href="https://www.linkedin.com/blog/engineering/generative-ai/musings-on-building-a-generative-ai-product">this post</a>.</li>
+<li><strong>Development competes with members.</strong> At first there were timetables for when the product could be tested, because tests used up the tokens. Our cost section counts production only. Eight teams running regression sets are a load, and they need a quota.</li>
+<li><strong>The last part takes longest.</strong> 80% of the intended experience after one month, then four more months to pass 95%. A plan with equal steps would have promised the launch far too early.</li>
+<li><strong>Guidelines before raters.</strong> That "you are a terrible fit" is factual and useless is a finding that a list of error types does not produce.</li>
+<li><strong>Interface changes from the server.</strong> A shared framework lets them change what the apps show without a new release. We forgot the clients entirely.</li>
+</ul>
+<p>What it claims without evidence: that reasoning is very effective against false statements, that the split into agents gained speed, and that stored examples work like finetuning. No error rate, comparison or date curve is shown for them. "80%" and "95%" are shares of an experience that is not defined, and no result for members is reported. The fall from about 10% to about 0.01% is the only before-and-after figure, and it concerns form, not meaning.</p>
+
+<h3>Grading notes</h3>
+<table>
+<thead><tr><th>Row</th><th>Full marks in this case</th></tr></thead>
+<tbody>
+<tr><td>Requirements (3)</td><td>Which questions are in scope; two latency targets, first text and whole answer; tact as a criterion beside truth.</td></tr>
+<tr><td>Data (3)</td><td>How a service is described to the model, with whose rights it is called, where the examples come from and that they are not the test set.</td></tr>
+<tr><td>Architecture (4)</td><td>Router, collecting and writing with model sizes; which parts are shared and who owns the router; calls that start early; version 0 with one agent.</td></tr>
+<tr><td>Evaluation (4)</td><td>The rating capacity divided by the number of agents and turned into an interval; a written guideline; tests per step.</td></tr>
+<tr><td>Cost (2)</td><td>Tokens per answer times load, in replicas or in money, with the hidden tokens counted.</td></tr>
+<tr><td>Risks (2)</td><td>Career advice that hurts, private data, instructions in posts, overload.</td></tr>
+<tr><td>Monitoring (2)</td><td>Time per token and answers in progress, with a switch that reduces load.</td></tr>
+</tbody>
+</table>
+<p><strong>Three weak answers that look good.</strong></p>
+<ul>
+<li><strong>"A planning agent with access to all 40 services decides at run time."</strong> It looks general. No question in the brief needs it, each step adds seconds, and the eight teams lose the border at which they can test their part.</li>
+<li><strong>"500 rated conversations a day give each team fast and reliable feedback."</strong> Six days of everybody's ratings for one difference of two points. The number was quoted and not divided.</li>
+<li><strong>"Reasoning adds 200 tokens, about 5 seconds at 26 ms, which users accept for better answers."</strong> The 26 ms are the speed before the change. On the same servers the wait for the first word is 16 seconds, and the load is still rising when the test ends.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>With a speed that falls with load, the time per answer is $(T_0+La)/(1-\lambda Lb)$. Tokens act twice, and beyond $\lambda Lb=1$ there is no steady state.</li>
+<li>Spend hidden tokens where they change the answer, and test whether the router knows where that is.</li>
+<li>Divide the rating capacity by the number of teams before promising weekly decisions.</li>
+<li>Repair the form in code, ask again when a value is missing, and test the meaning separately.</li>
+</ul>

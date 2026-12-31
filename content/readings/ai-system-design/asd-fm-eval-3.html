@@ -1,0 +1,221 @@
+<p>This lesson covers the second half of chapter 2 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025): the sections "Sampling" (fundamentals, strategies, test time compute, structured outputs) and "The Probabilistic Nature of AI". The basic decoding rules are assumed from <a href="#/m/agt-foundations/learn/1">LLMs for builders</a>, and the limits of coverage and voting from <a href="#/m/agt-self-improving/learn/0">the lesson on test-time compute</a>. The proofs and calculations are ours, and all data about the course provider are invented. Documentation, prices and papers were read on 30 December 2026.</p>
+
+<h3>Which knobs are left</h3>
+<p>The book, written at the end of 2024, treats temperature, top-p and top-k as settings that every application chooses. For the leading hosted models this is no longer so.</p>
+<ul>
+<li><strong>Anthropic.</strong> Since API version 2026-10-21, a request that contains <code>temperature</code>, <code>top_p</code> or <code>top_k</code> <a href="https://platform.claude.com/docs/en/api/migration-2026-10-21#sampling-parameters">returns an error</a>, even at the default value. Every request samples at temperature 1. Claude 4.7 and later models had already accepted nothing else. The page says plainly that no other setting replaces a lowered temperature.</li>
+<li><strong>OpenAI.</strong> The parameters exist, but the <a href="https://developers.openai.com/api/docs/guides/reasoning">guide for reasoning models</a> describes requests that fail because a temperature is sent while reasoning is on.</li>
+<li><strong>Models you run yourself.</strong> Everything is available. <a href="https://github.com/vllm-project/vllm/blob/main/vllm/sampling_params.py">vLLM</a>, for example, has temperature, top-p, top-k and min-p, all switched off or neutral by default.</li>
+</ul>
+<p>So on a hosted model you design with four other things: how much the model thinks (the effort setting), how many answers you draw, how you choose among them, and what form you force on them. They take up most of this lesson. The token-level settings come first, because you need them for open models and because one of their defects returns later in a more harmful place.</p>
+
+<h3>Truncation: small probabilities add up</h3>
+<p>A language model gives every token of its vocabulary a positive probability. Most of these tokens would spoil the answer. Each is very unlikely, but there are tens of thousands of them and hundreds of steps.</p>
+<div class="ex"><p><strong>How often the tail is hit.</strong> Suppose that at each step the useless tokens together have probability $\varepsilon$, as long as none has been drawn. An answer of $L$ tokens avoids them all with probability $(1-\varepsilon)^L$. For $L=350$ this is $0.70$ if $\varepsilon=0.001$ and $0.97$ if $\varepsilon=0.0001$. A tail of one in a thousand touches three answers in ten.</p></div>
+<p>This is the argument for cutting the tail, made by <a href="https://arxiv.org/abs/1904.09751">Holtzman et al.</a> when they proposed nucleus sampling. The book gives another reason for top-k: it saves part of the softmax calculation. That is not the point. The cost of a step lies in the layers of the network, and all logits have to be computed before the largest $k$ can be found.</p>
+<p>The rules differ in what they hold fixed. Top-k fixes the <em>number</em> of tokens kept. Top-p fixes the <em>mass</em> kept. Min-p fixes the <em>ratio to the best token</em>: a token stays if its probability is at least $p_{\min}$ times the largest one.</p>
+<div class="ex"><p><strong>Two distributions, two rules.</strong> In a <em>confident</em> step one token has 0.95, two more have 0.02 and 0.01, and 20 useless ones have 0.001 each. In an <em>open</em> step 40 good tokens have 0.02 each and 200 useless ones 0.001 each. The table shows how many tokens survive.</p>
+<table>
+<thead><tr><th>Step, temperature</th><th>Mass of useless tokens before the cut</th><th>Top-p 0.9 keeps</th><th>Min-p 0.1 keeps</th></tr></thead>
+<tbody>
+<tr><td>confident, $T=1$</td><td>0.02</td><td>1</td><td>1</td></tr>
+<tr><td>confident, $T=1.5$</td><td>0.16</td><td>11</td><td>1</td></tr>
+<tr><td>open, $T=1$</td><td>0.20</td><td>140, of which 100 useless</td><td>40, none useless</td></tr>
+<tr><td>open, $T=1.5$</td><td>0.40</td><td>191</td><td>240, all</td></tr>
+</tbody>
+</table>
+<p>In the second and third rows min-p does better. It asks how far a token is behind the leader, and in the open step the useless ones are behind by a factor of 20. The last row shows its limit. Temperature turns a probability ratio $r$ into $r^{1/T}$, so $1/20$ becomes $20^{-2/3}=0.136$, which is above 0.1. Nothing is cut any more.</p></div>
+<p>The order of the operations matters here. The <a href="https://github.com/huggingface/transformers/blob/main/src/transformers/generation/utils.py">Transformers library</a> applies the temperature first and then top-k, top-p and min-p. A threshold chosen at one temperature is a different rule at another.</p>
+<p>Is min-p better in practice? The <a href="https://arxiv.org/abs/2407.01082">paper that introduced it</a> (ICLR 2025) reported gains in quality and diversity, mostly at high temperature. A <a href="https://arxiv.org/abs/2506.13681">re-examination</a> by Schaeffer et al. went through its four lines of evidence and found no advantage over the older samplers, once every sampler gets the same number of settings to try. This is the usual story of a tuned newcomer against an untuned baseline. Take min-p as a sensible rule for warm sampling from an open model, and not as a source of quality.</p>
+<p>No rule of this kind helps when the wrong token is the <em>likely</em> one. Truncation removes accidents. It does not remove beliefs. And a lower temperature makes a mistaken belief more consistent, no more correct.</p>
+
+<h3>Best of n with a noisy scorer</h3>
+<p>Draw $n$ answers, score them, show the best. How much better is it? An earlier lesson treated answers that are right or wrong and showed that accuracy is the scorer's <a href="#/m/agt-self-improving/learn/1">calibration at the highest score</a>. Another found how far <a href="#/m/agt-preference/learn/1">best-of-n moves away from the model</a>. Here quality is a number, for example points on a tutor's scale of 0 to 10, and we ask what a sample is worth in money.</p>
+<div class="thm"><p><strong>Result 1 (gain and ceiling).</strong> Fix a question. The answers are drawn independently. Quality $Q$ and score $S$ of an answer are jointly normal with correlation $\rho\ge0$, and $Q$ has mean $\mu$ and standard deviation $\sigma$. Let $m_n$ be the expected maximum of $n$ independent standard normal variables. Then the answer with the highest score has expected quality</p>
+$$\mathbb E[Q_{\text{sel}}]=\mu+\rho\,\sigma\,m_n .$$
+<p>No way of choosing among the $n$ answers can exceed $\mu+\sigma m_n$ on average. And $m_n\le\sqrt{2\ln n}$.</p></div>
+<p><em>Proof.</em> Let $S$ have mean $\nu$ and standard deviation $\tau\gt0$. For jointly normal variables $\mathbb E[Q\mid S=s]=\mu+\rho\sigma(s-\nu)/\tau$. Condition on all $n$ scores. The answers are independent, so the quality of the selected one depends only on its own score, and its conditional mean is $\mu+\rho\sigma\max_i(S_i-\nu)/\tau$. The standardized scores are independent standard normal variables, so the mean of their maximum is $m_n$. Whatever is chosen has quality at most $\max_iQ_i$, whose mean is $\mu+\sigma m_n$. For the last claim take $Z_1,\dots,Z_n$ standard normal and $t\gt0$. By Jensen's inequality</p>
+$$e^{t\,m_n}\le\mathbb E\,e^{t\max_i Z_i}\le\sum_{i}\mathbb E\,e^{tZ_i}=n\,e^{t^2/2},$$
+<p>hence $m_n\le\frac{\ln n}t+\frac t2$. For $n\ge2$ put $t=\sqrt{2\ln n}$. For $n=1$ both sides are 0. $\blacksquare$</p>
+<table>
+<thead><tr><th>$n$</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>8</th><th>16</th><th>64</th></tr></thead>
+<tbody><tr><td>$m_n$</td><td>0</td><td>0.564</td><td>0.846</td><td>1.029</td><td>1.163</td><td>1.424</td><td>1.766</td><td>2.344</td></tr></tbody>
+</table>
+<p><strong>The picture.</strong> The gain against $n$, for three scorers. Each curve is the dashed one scaled down by its $\rho$. Going from a correlation of 0.2 to 0.5 at 4 samples gains more than going from 4 to 64 samples at 0.2.</p>
+<!--fig asd-fm-eval-3-gain-->
+<p>Three consequences.</p>
+<ul>
+<li><strong>There are two ceilings.</strong> The scorer takes the share $\rho$ of what perfect choice would give. Perfect choice itself is limited by $\sigma$, the spread of the model's own answers. If the model gives almost the same answer every time, there is nothing to choose from.</li>
+<li><strong>The winner's score lies.</strong> In standard deviations, the score of the winner is $m_n$ above average and its quality only $\rho m_n$. Never report the score with which an answer was selected as its quality. The same happens to <a href="#/m/asd-modeling/learn/0">the best of many models</a>.</li>
+<li><strong>The normal model is optimistic at large $n$.</strong> It assumes that a higher score always means better expected quality. A learned scorer has blind spots, and many samples find them. The lessons linked above show curves that turn down.</li>
+</ul>
+
+<h4>Which correlation counts</h4>
+<p>You check a judge model by scoring 400 answers to 400 different questions and comparing with tutors. The correlation is 0.75. Is that the $\rho$ of Result 1? It is not.</p>
+<div class="thm"><p><strong>Result 2 (only the correlation within a question selects).</strong> Write the quality of answer $i$ to question $x$ as $Q_{xi}=A_x+B_{xi}$ and its score as $S_{xi}=C_x+D_{xi}$. Here $A_x,C_x$ are the means for the question, and the deviations $B_{xi},D_{xi}$ have mean zero given $x$. Then</p>
+<ol>
+<li>the selected answer, and the gain $\mathbb E[Q_{\text{sel}}]-\mathbb E[A_x]$, depend only on the deviations;</li>
+<li>the correlation over a mixed set of questions is $\dfrac{\operatorname{Cov}(A,C)+\operatorname{Cov}(B,D)}{\sqrt{(\operatorname{Var}A+\operatorname{Var}B)(\operatorname{Var}C+\operatorname{Var}D)}}$.</li>
+</ol></div>
+<p><em>Proof.</em> (1) $C_x$ is the same for all answers to $x$, so $\arg\max_iS_{xi}=\arg\max_iD_{xi}$, and the selected quality is $A_x+B_{x,\text{sel}}$. (2) Given $x$ the deviations have mean zero, so they are uncorrelated with everything that depends on $x$ alone. The cross terms vanish. $\blacksquare$</p>
+<div class="ex"><p><strong>A good judge that cannot choose.</strong> Most of the variation is between questions: easy ones are answered well, hard ones badly. Let $\operatorname{Var}A=\operatorname{Var}C=3$ and $\operatorname{Var}B=\operatorname{Var}D=1$, with correlation 0.9 between questions and 0.3 within. The pooled correlation is $(0.9\cdot3+0.3\cdot1)/4=0.75$. Somebody who puts 0.75 and the pooled standard deviation of 2 into Result 1 expects best-of-4 to gain $0.75\cdot2\cdot1.029=1.54$ points. The real gain is $0.3\cdot1\cdot1.029=0.31$.</p></div>
+<p>The judge knows which <em>questions</em> are hard, which is useful for sending them to a tutor. To validate it as a selector, draw several answers to the same question, let tutors rate them, and correlate within questions. For quants this is familiar: a signal whose correlation with returns comes from knowing the good months does not pick stocks within a month.</p>
+
+<h4>What a sample costs</h4>
+<div class="ex"><p><strong>How many answers to draw.</strong> The assistant answers a hard calculation with 350 visible tokens and 600 of thinking. At the <a href="https://platform.claude.com/docs/en/about-claude/pricing">list price</a> of Claude Sonnet 5.6, USD 10 per million output tokens, that is 0.0095. Reading 5,500 cached input tokens at 0.10 per million adds 0.00055. A judge on Claude Haiku 5.5, reading 4,000 tokens at 0.10 and writing 200 at 0.50, costs 0.0005. Each further candidate thus costs USD 0.0106. Suppose $\sigma=1.2$ points and $\rho=0.5$ within questions.</p>
+<table>
+<thead><tr><th>$n$</th><th>Gain in points, $0.6\,m_n$</th><th>Added by the last sample</th><th>USD per added point</th></tr></thead>
+<tbody>
+<tr><td>2</td><td>0.34</td><td>0.34</td><td>0.031</td></tr>
+<tr><td>3</td><td>0.51</td><td>0.17</td><td>0.062</td></tr>
+<tr><td>4</td><td>0.62</td><td>0.11</td><td>0.096</td></tr>
+<tr><td>5</td><td>0.70</td><td>0.08</td><td>0.131</td></tr>
+</tbody>
+</table>
+<p>Compare the last column with what else buys points. If a higher effort setting costs USD 0.008 more per answer and adds 0.4 points on your test set, that is 0.02 per point, and it comes first. The second sample comes next, and the fourth probably never.</p></div>
+<p>With a pass-or-fail check, do not draw all candidates at once. Draw one, check it, and draw again only after a failure, up to $n$ times. If a draw passes with probability $q$, this shows a passed answer as often as drawing $n$ at once and picking a random passed one, and that answer has the same distribution. The expected number of draws is $(1-(1-q)^n)/q$ instead of $n$. With $q=0.62$ and $n=4$ that is 1.6 instead of 4. The price is waiting time after a failure. This assumes that draws are independent given the question. How repeated draws mislead you when a question is <em>impossible</em> is shown in <a href="#/m/asd-prompt-rag-agents/learn/5">the lesson on agents and workflows</a>.</p>
+<p>A selector that you should not use is the model's own average log-probability per token, which the book mentions as an option. It measures how typical a text is for this model. A smooth wrong explanation is typical.</p>
+
+<h3>Agreement as a selector</h3>
+<p>Without a check one can let the samples vote. <strong>Self-consistency</strong> returns the most frequent final answer. It converges to the model's most probable answer, right or wrong; the proof is in <a href="#/m/agt-self-improving/learn/0">the lesson on test-time compute</a>. More interesting for a product is the other use of the votes: show the answer only if the samples agree, and otherwise pass the question on.</p>
+<div class="ex"><p><strong>Three kinds of questions.</strong> An invented mixture. For each kind, the distribution of a single sampled final answer:</p>
+<table>
+<thead><tr><th>Kind</th><th>Share</th><th>Correct answer</th><th>Wrong answers</th></tr></thead>
+<tbody>
+<tr><td>solid</td><td>70%</td><td>0.95</td><td>0.03, 0.02</td></tr>
+<tr><td>shaky</td><td>20%</td><td>0.50</td><td>0.20, 0.15, 0.15</td></tr>
+<tr><td>misconception</td><td>10%</td><td>0.10</td><td>0.85, 0.05</td></tr>
+</tbody>
+</table>
+<p>One sample is right on $0.7\cdot0.95+0.2\cdot0.5+0.1\cdot0.1=77.5\%$ of the questions. Voting, with ties broken at random, gives 81.6% with three samples, 83.5% with five, 87.7% with 15, and never more than 90% in the limit.</p>
+<p>Now show an answer only if all $k$ samples agree. The probability of this is $\sum_aq_a^k$ for a question with answer probabilities $q_a$.</p>
+<table>
+<thead><tr><th>$k$</th><th>Questions answered</th><th>Wrong among the answered</th><th>Share of these errors that are misconceptions</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>100%</td><td>22.5%</td><td>40%</td></tr>
+<tr><td>2</td><td>77.3%</td><td>11.7%</td><td>80%</td></tr>
+<tr><td>3</td><td>69.0%</td><td>9.3%</td><td>95%</td></tr>
+<tr><td>5</td><td>59.2%</td><td>7.5%</td><td>99.8%</td></tr>
+</tbody>
+</table></div>
+<p>The second sample is the valuable one. It halves the error rate and holds back less than a quarter of the questions. After that, agreement removes little, because what is left is what the model firmly believes. Unanimity filters doubt. It does not filter misconceptions.</p>
+<p>Published measurements point the same way. <a href="https://aclanthology.org/2026.emnlp-main.631/">Kim, Lee and Lee</a> (EMNLP 2026) sampled five models on five reasoning data sets. On one of these, StrategyQA, at least 15% of the answers were wrong at 90% agreement. They also prove that no rule that looks only at the distribution of answers can always tell a right majority from a wrong one. <a href="https://arxiv.org/abs/2603.06612">Denisov-Blanch et al.</a> (2026) found, on five benchmarks for truthfulness, no consistent gain from voting even at 25 times the cost of one sample. So look for a signal of another kind: recompute the number, look up the citation, or compare with the reference solution of the item.</p>
+
+<h3>Forcing a format</h3>
+<p>The application needs fields that code can read: the answer, the passages it rests on, a number with its unit. The book lists five ways to get them.</p>
+<table>
+<thead><tr><th>Way</th><th>What it does</th><th>When</th></tr></thead>
+<tbody>
+<tr><td>Prompt</td><td>Asks for the format</td><td>Always; the model should want what the constraint will force</td></tr>
+<tr><td>Repair</td><td>Code fixes known slips. LinkedIn describes how this took format errors in its tool calls from about 10% to <a href="https://www.linkedin.com/blog/engineering/generative-ai/musings-on-building-a-generative-ai-product">about 0.01%</a></td><td>Models without a schema option</td></tr>
+<tr><td>Retry</td><td>Draws again after a parse error</td><td>Rare failures</td></tr>
+<tr><td>Constrained decoding</td><td>Removes tokens that would break the grammar before each draw</td><td>The normal choice now: hosted APIs and serving libraries offer it</td></tr>
+<tr><td>Finetuning, or a classifier head</td><td>Teaches the format, or fixes the set of answers</td><td>Small own models, high volume</td></tr>
+</tbody>
+</table>
+<p>The fourth is the one to understand. It seems harmless, since only illegal tokens are removed and the others keep their proportions. That is true for one token and false for the whole answer.</p>
+<p>Let $p$ be the model's law over finished outputs of at most $H$ tokens, end token included, and $V$ the set of valid outputs, with $p(V)\gt0$. For a beginning $u$ of an output let $g(u)$ be the probability that the model, continuing freely from $u$, ends in $V$. The mask allows a token $a$ after $u$ exactly if $p(a\mid u)\gt0$ and $g(ua)\gt0$. Let $Z(u)$ be the total probability of the allowed tokens after $u$. Constrained decoding draws an allowed token with probability $p(a\mid u)/Z(u)$. Let $q$ be the resulting law over outputs.</p>
+<div class="thm"><p><strong>Result 3 (masking is not conditioning).</strong> For a valid output $y$ with $p(y)\gt0$ let $W(y)$ be the product of $Z(u)$ over all beginnings $u$ passed on the way to $y$, the empty one included.</p>
+<ol>
+<li>The model conditioned on a valid output draws the next token with probability $p(a\mid u)\,g(ua)/g(u)$.</li>
+<li>Constrained decoding gives $q(y)=p(y)/W(y)$, while conditioning gives $p(y\mid V)=p(y)/p(V)$. They are the same law if and only if $W(y)=p(V)$ for every valid $y$ with $p(y)\gt0$.</li>
+<li>$\mathbb E_q[W]=p(V)$.</li>
+<li>$\mathrm{KL}(q\,\|\,p)=\mathbb E_q[-\ln W]\ge-\ln p(V)=\mathrm{KL}\big(p(\cdot\mid V)\,\|\,p\big)$.</li>
+</ol></div>
+<p><em>Proof.</em> (1) Given the beginning $u$, the probability of continuing with $a$ and ending in $V$ is $p(a\mid u)\,g(ua)$. Divide by the probability $g(u)$ of ending in $V$. (2) Every beginning reached by allowed tokens has $g\gt0$, so there is always an allowed next token, and after at most $H$ steps the output is finished and valid. Multiply $p(a\mid u)/Z(u)$ along $y$: the numerators give $p(y)$, the denominators $W(y)$. The second formula is the definition of conditional probability, and comparing the two gives the condition. (3) $\sum_{y\in V}q(y)W(y)=\sum_{y\in V}p(y)=p(V)$, where only outputs with $p(y)\gt0$ count. (4) The first equality is (2), since $\ln\frac{q(y)}{p(y)}=-\ln W(y)$. Jensen's inequality for the convex function $-\ln$ and (3) give the bound. For $y$ in $V$ the ratio of $p(y\mid V)$ to $p(y)$ is constantly $1/p(V)$, which gives the last equality. $\blacksquare$</p>
+<p>Point 1 shows what is missing. The correct weight of a token includes $g(ua)$, the chance that the model can still finish properly after it. The mask replaces this chance by "not zero". It walks happily into a branch where the model would almost never have produced a valid ending, and is then forced through it.</p>
+<div class="ex"><p><strong>An invented citation, made by the mask.</strong> The output has two fields: <code>status</code>, which is <code>full</code> or <code>none</code>, and <code>evidence</code>, which is a passage label after <code>full</code> and <code>null</code> after <code>none</code>. For a question that the material does not cover, the model behaves as follows.</p>
+<ul>
+<li>It opens with <code>full</code> or <code>none</code>, each with probability 0.5. The opening is careless.</li>
+<li>After <code>full</code> it wants to write "not in the passages", which the schema forbids. Only with probability 0.1 does it write a label.</li>
+<li>After <code>none</code> it writes <code>null</code> with probability 0.9.</li>
+</ul>
+<p>Valid outputs have probability $0.5\cdot0.1+0.5\cdot0.9=0.5$. Among them <code>full</code> has the share $0.05/0.5=10\%$. This is the model's opinion, given that it must be valid. With the mask the first token is drawn with odds 1 to 1, since both openings are legal, and the second is forced. <strong>The output says <code>full</code>, with a citation, in 50% of the cases.</strong></p>
+<p>Check with the result: $W=0.1$ on the branch <code>full</code> and $0.9$ on the other, with mean $0.5\cdot0.1+0.5\cdot0.9=0.5=p(V)$. The distance is $\mathrm{KL}(q\,\|\,p)=\frac12\ln10+\frac12\ln\frac1{0.9}=1.20$ nats, against the unavoidable $\ln2=0.69$.</p></div>
+<p><strong>The picture.</strong> The same probabilities as a tree, and beside it the tree of the same answers written with <code>evidence</code> first. In the second tree the illegal mass is met at the first step. What remains is a passage with 0.05 and <code>null</code> with 0.45, and the status follows. Now $W=0.5$ on every valid path, so by point 2 the mask is exact.</p>
+<!--fig asd-fm-eval-3-mask-->
+<p>So the order of the fields is a modeling decision. Put first what the verdict depends on. The example is idealized in one respect: a real model does not have the same joint distribution in both orders. But there is a second reason for the same order. The model reads its own output, and a verdict written after the evidence can use it.</p>
+
+<h4>Repairs</h4>
+<ul>
+<li><strong>Give every honest answer a legal form.</strong> The trouble comes from probability on things the schema forbids. If <code>full</code>, <code>partly</code> and <code>none</code> are allowed and evidence may be <code>null</code> after each, most of the forbidden mass disappears. $W$ is then close to 1, and by point 2 the two laws are close.</li>
+<li><strong>Validate and draw again.</strong> Free generation, repeated until the output is valid, samples exactly from $p(\cdot\mid V)$, at a cost of $1/p(V)$ draws on average. In the example that is two draws. For a schema that the model follows 98% of the time it costs 2% extra.</li>
+<li><strong>Weights.</strong> If you run the model yourself you can log $W$. Draw several masked outputs and pick one with probability proportional to $W$: this moves $q$ toward $p(\cdot\mid V)$. With four draws, the example goes from 50% <code>full</code> to 17%. Better algorithms of this family are an active subject: <a href="https://arxiv.org/abs/2405.21047">Park et al.</a> (2024) and <a href="https://arxiv.org/abs/2504.05410">Lipkin et al.</a> (2025). Even without correcting anything, a small $W$ is a warning light. This output was forced.</li>
+</ul>
+<p>One remark on temperature. Dividing the logits by $T$ at every step has the same defect. Each step is renormalized on its own, so the law over whole answers is $p(y)^{1/T}$ divided by a product that depends on $y$, and not the sharpened distribution over answers. In the limit $T\to0$, greedy decoding can miss the most probable answer.</p>
+
+<h4>Does it matter in practice?</h4>
+<p>The theorem says that the laws differ. It does not say that quality falls. The evidence:</p>
+<ul>
+<li><a href="https://arxiv.org/abs/2408.02442">Tam et al.</a> (2024) reported worse reasoning and better classification under format restrictions. The authors of a constrained-decoding library <a href="https://blog.dottxt.ai/say-what-you-mean.html">repeated three of the tasks</a> with matched prompts and found no loss.</li>
+<li><a href="https://arxiv.org/abs/2604.03616">Lee et al.</a> (April 2026) separated the causes with ten models. For the six open-weight ones, most of the loss came from <em>asking</em> for a format in the prompt, and masking added little. Letting the model think first, or converting a free answer in a second call, recovered most of it. Three of the four hosted models showed almost no loss.</li>
+<li>Very small models are the bad case. A <a href="https://arxiv.org/abs/2605.26128">study of May 2026</a> on models mostly below 3 billion parameters found that a hard schema for the answer alone raised valid outputs from 61.5% to 100% and lowered correct answers from 19.7% to 11.0%.</li>
+</ul>
+<p>The last pair of numbers is the lesson in one line. The dashboard shows 100% valid and the product has become worse. Always report the rate of <strong>valid but wrong</strong> outputs next to the parse rate.</p>
+
+<h3>What a schema guarantees, and what it does not</h3>
+<table>
+<thead><tr><th>Property</th><th>Guaranteed?</th></tr></thead>
+<tbody>
+<tr><td>Parses as JSON</td><td>With JSON mode, which promises nothing more, and with a schema. Except when the output is cut</td></tr>
+<tr><td>Required fields, types, listed values</td><td>With a schema, if the response ended normally. Anthropic documents <a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs/troubleshooting">rare mismatches</a>, with a stop reason of their own on the newest models</td></tr>
+<tr><td>Complete output</td><td>No. The token limit cuts it, and thinking counts toward the limit</td></tr>
+<tr><td>An output at all</td><td>No. A refusal takes precedence over the schema</td></tr>
+<tr><td>Ranges and lengths</td><td>Depends on the vendor. Anthropic rejects a schema with <code>minimum</code> or <code>maximum</code>, and accepts <code>minLength</code> <a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules">without enforcing it</a></td></tr>
+<tr><td>Consistency between fields</td><td>No, unless you write the cases out as separate branches</td></tr>
+<tr><td>True content</td><td>No. OpenAI warns that input unrelated to the schema <a href="https://developers.openai.com/api/docs/guides/structured-outputs">can lead to hallucinations</a>, and Anthropic that a required value missing from the input might be made up. Both advise leaving the model a way out</td></tr>
+</tbody>
+</table>
+<p>The row before the last matters most for design. A required field is a demand. Allow <code>null</code> and say in the prompt what it means.</p>
+<div class="ex"><p><strong>The assistant's output, designed with these facts.</strong></p>
+<pre>evidence      list of { passage: "P1".."P8", quote: string }     first
+working       short explanation for the student
+final_number  number or null
+unit          "USD" | "EUR" | "percent" | "years" | null
+status        "full" | "partly" | "none"                          last</pre>
+<ul>
+<li><strong>Passage labels are a fixed list.</strong> It is tempting to put the ids of the delivered passages into the schema. But every new schema has to be compiled, compilation has a rate limit, and on Claude a changed format <a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs">invalidates the prompt cache</a>. So the schema always says P1 to P8, and code maps the labels to passages.</li>
+<li><strong>Do not ask for the model's reasoning as a field.</strong> Anthropic's page says that a property asking for step-by-step thinking might cause a refusal, and recommends a short explanation. The thinking of a reasoning model comes before the output and is not bound by the schema.</li>
+<li><strong>Built-in citations cannot be combined with it.</strong> Claude returns an error if its citation feature and a JSON format are requested together. One has to choose. Here the quotes are fields of our own, because code can then check them.</li>
+</ul>
+<p><strong>Checks by code, after parsing.</strong> The response ended normally. Every label was delivered with this question. Every quote occurs word for word in its passage. The number agrees with the recomputed one within rounding. The unit fits the item. Status <code>full</code> has at least one quote, and <code>none</code> has none. An answer that fails is drawn once more with the reason, and then replaced by the passages alone.</p></div>
+<p>The equity assistant has the same list with other names. "Revenue 4,812" is valid as a number whether the report is in thousands or in millions. So the unit and the period are separate fields, the quote is checked, and the figure is compared with last year's: a factor of about 1,000 is a unit error. The publication date is not a field that the model fills in. It comes from the document store, where code compares it with T.</p>
+
+<h3>The same question, another answer</h3>
+<p>Two students ask the same thing and receive different answers. There are four causes, and they need different remedies.</p>
+<table>
+<thead><tr><th>Cause</th><th>What happens</th><th>What helps</th></tr></thead>
+<tbody>
+<tr><td>Sampling</td><td>Temperature 1 on hosted models</td><td>Own models: greedy decoding or a fixed seed. Hosted: nothing on Claude; a <code>seed</code> on OpenAI's Chat Completions, described as <a href="https://developers.openai.com/api/docs/guides/advanced-usage">mostly deterministic</a></td></tr>
+<tr><td>Arithmetic</td><td>Floating-point sums depend on their order, and the order on how many requests are computed together</td><td>Kernels that are independent of the batch, on your own server</td></tr>
+<tr><td>The system behind the name</td><td>The vendor changes the serving software, or an alias points to another model</td><td>Pin exact versions; <a href="#/m/asd-deploy-monitor/learn/10">updates decided by the vendor</a></td></tr>
+<tr><td>Your own input</td><td>Other passages, another date in the prompt, one word of difference in the question</td><td>Log the complete request; compare that first</td></tr>
+</tbody>
+</table>
+<p>The second cause is the least known. <a href="https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/">Horace He</a> (2025) sent one prompt 1,000 times at temperature 0 to an open model with 235 billion parameters, served with common software. He received 80 different texts. All agreed for 102 tokens. At the next one, 992 continued with "Queens, New York" and 8 with "New York City". The server was deterministic for a given batch, but other people's traffic decided the size of the batch. With kernels that do not depend on it, all 1,000 texts were identical. The price was speed: a test of 1,000 short requests took 26 seconds by default, 55 with the first version of his kernels and 42 after an improvement. <a href="https://docs.vllm.ai/en/latest/usage/reproducibility.html">vLLM</a> now offers such a mode and promises equal results only on the same hardware and the same version.</p>
+<p>A tiny numerical difference matters only where two tokens are nearly tied, and one switched token then changes everything after it. This is why equal text is the wrong goal. Ask for equal <em>content</em>, and measure it.</p>
+<ul>
+<li><strong>Repeat agreement.</strong> Ask 100 questions twice and count how often the final number, or the status, is the same. If a question has answer probabilities $q_a$, two runs agree with probability $\sum_aq_a^2$. For the three kinds above that is 0.90, 0.34 and 0.74. The misconception agrees with itself quite well, so this measures stability and not truth.</li>
+<li><strong>When it must be the same, store it.</strong> For explanations of the provider's own items the best design is not a clever sampler. Generate once, let a tutor check it, save it, and serve the saved text to every student. That is cheaper, reviewed, and identical by construction.</li>
+<li><strong>In tests, repeat.</strong> How runs per question and number of questions share the noise is worked out in <a href="#/m/asd-prompt-rag-agents/learn/1">the lesson on prompt releases</a>.</li>
+</ul>
+
+<h3>Why wrong answers sound right</h3>
+<p>Sampling explains why answers differ. It does not explain why false ones are likely. The book reports two hypotheses. The model treats its own words as given facts and builds on a first mistake. And finetuning on answers by people who knew more than the model teaches it to assert what it does not know.</p>
+<p>A third account appeared after the book. <a href="https://arxiv.org/abs/2509.04664">Kalai et al.</a> (2025) show that a model that fits its training text well must make some errors, at a rate tied to how badly true and false statements can be told apart. Facts without a pattern, such as birthdays, are the worst case. They also argue that errors survive later training because most tests give one point for a right answer and nothing for both a wrong one and "I don't know". Under this rule guessing is optimal.</p>
+<p>Their proposal can be used tomorrow. State the penalty in the instructions, and in your own scoring: answer only if you are more than $t$ confident, since a mistake costs $t/(1-t)$ points. A guess that is right with probability $p$ then earns $p-(1-p)\frac t{1-t}$, which is positive exactly for $p\gt t$. This is the break-even calculation of <a href="#/m/asd-fm-eval/learn/0">the lesson on the application decision</a>. With $t=0.88$, a mistake costs 7.3 points. An assistant scored like this has a reason to say "not covered". Whether the model's confidence is good enough to follow the rule has to be measured.</p>
+
+<h3>For the design document</h3>
+<p>Add a section "Generation settings". Every score you report later holds only for these.</p>
+<blockquote><p><strong>Model.</strong> Exact id, API version 2026-10-21, effort medium; the sampling settings cannot be chosen. <strong>Samples.</strong> One. For calculations up to three, one after the other, stopping when the recomputed number agrees. No best-of-n by a judge: its correlation with tutors within questions was 0.3, measured on 60 questions with four answers each. <strong>Agreement.</strong> Calculations without a reference solution are asked twice; on disagreement the student gets the passages and a tutor link. <strong>Format.</strong> Schema v3, evidence first, status last, <code>null</code> allowed. <strong>Reported weekly.</strong> Parse failures, cut outputs, refusals, valid but failed by code, valid but wrong in the audit. <strong>Repeat agreement.</strong> 100 questions twice per release: status at least 95%, numbers at least 97%. <strong>Stored.</strong> Explanations of the provider's own items are generated once, reviewed and saved.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>On the leading hosted models temperature and top-p can no longer be set, or only without reasoning. What you choose is effort, the number of samples, the selector and the format.</li>
+<li>Tail probabilities add up over the length of an answer, and truncation removes them. It cannot remove a wrong answer that the model finds likely. Min-p is a reasonable rule without proven superiority.</li>
+<li>Best of n gains $\rho\sigma m_n$, at most $\sigma m_n$, and $m_n\le\sqrt{2\ln n}$ grows very slowly. Only the scorer's correlation <em>within</em> a question counts. With a pass-or-fail check, draw one after the other.</li>
+<li>Agreement of two samples is a cheap filter for doubt. More agreement leaves the misconceptions.</li>
+<li>Masking illegal tokens gives $p(y)/W(y)$, and conditioning gives $p(y)/p(V)$. They differ unless $W$ is constant. Put evidence before the verdict, and give every honest answer a legal form.</li>
+<li>A schema guarantees form, if the output ended normally. Report "valid but wrong" separately, and check content by code.</li>
+<li>Even greedy decoding on a shared server is not reproducible. Measure agreement of content, and store what must stay the same.</li>
+</ul>

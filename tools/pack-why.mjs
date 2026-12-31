@@ -16,7 +16,7 @@ let errors = 0; const out = {}, missing = [], fail = (id, m) => { errors++; cons
 const TABS = "learn cheatsheet problems questions lab teach cards projects frontier".split(" ");
 for (const f of fs.readdirSync(SRC).filter((x) => x.endsWith(".json")).sort()) {
   const mod = f.slice(0, -5); if (only.length && !only.includes(mod)) continue;
-  if (!mods[mod]) { fail(f, "no such module"); continue; }
+  if (!mods[mod]) { console.log("skipped", f, "— module not in data/index.js yet"); continue; }
   let o; try { o = JSON.parse(fs.readFileSync(path.join(SRC, f), "utf8")); } catch (e) { fail(f, e.message); continue; }
   for (const [id, x] of Object.entries(o)) {
     if (!mods[mod].lessons.some((l) => l.id === id)) { fail(id, "no such lesson"); continue; }

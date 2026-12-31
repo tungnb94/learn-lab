@@ -1,0 +1,188 @@
+<p>This lesson starts from the section "Memory Bottlenecks" of chapter 7 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025), with its parts "Backpropagation and Trainable Parameters", "Memory Math", "Numerical Representations" and "Quantization". The proofs, counts and small experiments are ours. The low-rank adapter and the 4-bit format NF4 are assumed; they are in <a href="#/m/agt-finetune/learn/3">the lesson on LoRA and QLoRA</a>. Sizes of the key-value cache for different kinds of attention, and how to test a model after quantization, come in later lessons (<a href="#/m/asd-inference-arch/learn/3">attention and the KV cache</a>, <a href="#/m/asd-inference-arch/learn/2">compression</a>). Library documentation was read on 30 December 2026. All data about the course provider and the equity assistant are invented.</p>
+
+<h3>Memory is a sum you can do beforehand</h3>
+<p>Our example is <a href="https://huggingface.co/Qwen/Qwen3-8B">Qwen3-8B</a>, a model with open weights. Its configuration file is all we need: 36 blocks, width 4,096, 32 attention heads of size 128, 8 key-value heads, inner width 12,288 in the feed-forward part, 151,936 tokens in the vocabulary, and separate matrices for input and output.</p>
+<h4>Weights</h4>
+<p>One block has an attention part and a feed-forward part, all without bias terms:</p>
+$$\underbrace{2\cdot4096^2+2\cdot4096\cdot1024}_{\text{attention: }Q,O\text{ and }K,V}+\underbrace{3\cdot4096\cdot12288}_{\text{feed-forward}}=192{,}937{,}984.$$
+<p>Thirty-six blocks give 6.946 billion. Input and output matrices add $2\cdot151{,}936\cdot4{,}096=1.245$ billion, and the normalization layers 0.3 million. The total is $N=8.19$ billion parameters. At two bytes each this is 16.4 GB. A 24 GiB card holds $24\cdot2^{30}$ bytes, which is 25.8 GB. Mixing up the two units is an error of 7%.</p>
+<p>With 4 bits per weight one expects a quarter, 4.1 GB. The file is larger. Common loaders quantize the linear layers inside the blocks and leave input and output matrices in 16 bits. NF4 with its scales stored a second time in 8 bits (double quantization, an option that is off by default in bitsandbytes) takes 4.127 bits per weight. This gives $6.946\cdot4.127/8+1.245\cdot2=6.07$ GB. Without the option it is 4.5 bits and 6.40 GB. The two matrices that were left alone take 41% of it.</p>
+<h4>Serving: the weights and one more term</h4>
+<p>A server keeps keys and values of every token of every running request. For this model that is $2\cdot36\cdot8\cdot128$ numbers per token, or 147,456 bytes in 16 bits. A request of the study assistant has 3,500 tokens of evidence and question, 300 of rules and up to 350 of answer. That is 4,150 tokens and 0.61 GB.</p>
+<div class="ex"><p><strong>How many students at once?</strong> Give the server 90% of the card, 23.2 GB, and leave the rest to buffers.</p>
+<ul>
+<li>16-bit weights: $23.19-16.38=6.81$ GB remain. That is 46,192 tokens, or 11 requests.</li>
+<li>4-bit weights: $23.19-6.07=17.12$ GB remain. That is 116,104 tokens, or 27 requests.</li>
+</ul>
+<p>The weights became 2.7 times smaller, and the number of simultaneous requests grew 2.5 times. The gain from quantizing is room for requests, and with it throughput. Nothing here says that a single answer gets better or that quality is unchanged.</p></div>
+<p>The book gives a quick rule: weights times 1.2. The extra 20% are 3.3 GB here, or about 22,200 tokens. That is five of our requests. The rule is good enough to choose a card for a demo. It fails for long inputs and many users, because the cache grows with tokens and not with weights.</p>
+
+<h3>Training: four terms</h3>
+<p>Training holds weights, gradients, the optimizer's memory, and the activations that the backward pass needs. The first three scale with the number of <em>trainable</em> parameters. The fourth scales with tokens in the batch.</p>
+<h4>8, 16 or 18 bytes per parameter</h4>
+<p>Three good sources give three numbers for full finetuning with Adam. They describe different set-ups.</p>
+<table>
+<thead><tr><th>Account</th><th>Weights</th><th>Gradient</th><th>Adam's two averages</th><th>Sum</th><th>8.19 billion</th></tr></thead>
+<tbody>
+<tr><td>All in 16 bits (the book's simple example)</td><td>2</td><td>2</td><td>4</td><td>8</td><td>66 GB</td></tr>
+<tr><td><a href="https://arxiv.org/abs/1910.02054">ZeRO paper</a>: 16-bit copy for computing, 32-bit master copy</td><td>2 + 4</td><td>2</td><td>8</td><td>16</td><td>131 GB</td></tr>
+<tr><td><a href="https://huggingface.co/docs/transformers/main/en/model_memory_anatomy">Transformers documentation</a>: the same, gradient in 32 bits</td><td>2 + 4</td><td>4</td><td>8</td><td>18</td><td>147 GB</td></tr>
+</tbody>
+</table>
+<p>So ask two questions about a training script. Is there a 32-bit master copy? In which format are the optimizer's averages? A script that loads the weights in BF16 and trains them directly is in the first row. It saves half the memory and pays for it with lost updates, which are the subject of the section on formats. <a href="https://docs.pytorch.org/docs/stable/amp.html">PyTorch</a> asks you not to convert the model to 16 bits yourself when automatic mixed precision is used: load 32-bit weights and let it convert where that is safe.</p>
+<h4>Activations</h4>
+<p>To compute the gradient of $y=Wx$ with respect to $W$, the backward pass needs $x$. So the inputs of all trainable layers are kept, together with the inputs of products and nonlinear functions. A <a href="https://arxiv.org/abs/2205.05198">well-known count</a> for a GPT-style block with batch $b$, length $s$ and width $h$ is $34\,sbh$ bytes in 16 bits, plus a term for the attention matrix. The attention matrix is not stored by today's memory-saving kernels. But the 34 belongs to that architecture: an inner width of $4h$, one simple nonlinearity, dropout.</p>
+<p>We counted it for our block with a script, <code>tools/figs/asd_finetune_data_2_check.py</code>. It builds one block of this shape in PyTorch, following the layer in the Transformers library, and runs it on the CPU in BF16. After the forward pass it adds up every tensor that the backward graph keeps, each one once, and leaves out the weights. For 1,024 tokens that is 250 MB, or $59.6\,sbh$. If only an adapter on all linear layers is trained, it is 223 MB, or $53.1\,sbh$. The adapter's own memory is tiny, but the activations of the frozen model stay, because gradients have to pass through it. The count doubles with the length, so no attention matrix is in it. It is higher than 34 for three reasons: the feed-forward part has two branches of width $3h$ that are multiplied, queries and keys are normalized, and this library computes its normalizations in 32 bits. The count leaves out temporary tensors of the backward pass and the overhead of the allocator. Other implementations will differ by some percent; expect the right order, not the last digit.</p>
+<p>For four sequences of 1,024 tokens, 36 blocks need $36\cdot4\cdot0.223=32.1$ GB with an adapter. That alone is more than the card. <strong>Gradient checkpointing</strong> keeps only the input of each block and computes the rest again during the backward pass, one block at a time:</p>
+$$4\cdot\big(36\cdot\underbrace{1024\cdot4096\cdot2}_{8.39\text{ MB}}+223\text{ MB}\big)=2.10\text{ GB}.$$
+<p>The price is about one more forward pass. ZeRO's authors put it at 33% more computation, since a forward and a backward pass cost about three units together.</p>
+<p>One more item is easy to forget. The output layer gives one number per vocabulary entry and position. For 4,096 positions in 32 bits that is $4096\cdot151{,}936\cdot4=2.49$ GB, more than all checkpointed activations. It shrinks to the graded positions if the library computes these numbers only there.</p>
+<div class="ex"><p><strong>The three candidates.</strong> Batch of four times 1,024 tokens, checkpointing on, adapters of rank 16 on all linear layers of the blocks. The adapters have 43.6 million parameters. Kept in 32 bits with their gradients and averages they cost 16 bytes each, 0.70 GB.</p>
+<table>
+<thead><tr><th>Job</th><th>Weights</th><th>Trainable part</th><th>Activations</th><th>Output numbers</th><th>Sum</th></tr></thead>
+<tbody>
+<tr><td>Full, 16 bytes</td><td colspan="2">131.1</td><td>2.2</td><td>2.5</td><td>135.7 GB</td></tr>
+<tr><td>LoRA on a BF16 base</td><td>16.4</td><td>0.7</td><td>2.1</td><td>2.5</td><td>21.7 GB</td></tr>
+<tr><td>LoRA on a 4-bit base</td><td>6.1</td><td>0.7</td><td>2.1</td><td>2.5</td><td>11.4 GB</td></tr>
+</tbody>
+</table>
+<p>Buffers of the framework come on top, so 21.7 on a card of 25.8 is possible but tight, and 11.4 leaves room for longer sequences. These are counts, not measurements. Read the peak memory after the first training steps and compare.</p></div>
+<p><strong>The picture.</strong> Serving and training side by side. In all four jobs the weights are the largest block or close to it, which is why their format gets so much attention. In both adapter jobs the trainable part is a thin slice.</p>
+<!--fig asd-finetune-data-2-budget-->
+<p>Each technique attacks one term. This is the check to make before trying settings at random:</p>
+<table>
+<thead><tr><th>Technique</th><th>Weights</th><th>Gradient and optimizer</th><th>Activations</th></tr></thead>
+<tbody>
+<tr><td>Adapter instead of full training</td><td>no</td><td>almost removed</td><td>hardly</td></tr>
+<tr><td>4-bit base</td><td>to 37% here</td><td>no</td><td>no</td></tr>
+<tr><td>8-bit optimizer</td><td>no</td><td>averages from 8 to about 2 bytes</td><td>no</td></tr>
+<tr><td>Checkpointing</td><td>no</td><td>no</td><td>by a factor of 15 here</td></tr>
+<tr><td>Smaller batch with gradient accumulation</td><td>no</td><td>no</td><td>in proportion</td></tr>
+</tbody>
+</table>
+
+<h3>Number formats: range and resolution</h3>
+<p>A floating-point number has a sign, an exponent and a fraction. The exponent bits set the range. The $m$ fraction bits set the resolution: between two powers of two, $2^k$ and $2^{k+1}$, there are $2^m$ equally spaced values, at distance $2^{k-m}$. Rounding to the nearest one is off by at most half of that, so the relative error is at most $2^{-(m+1)}$.</p>
+<table>
+<thead><tr><th>Format</th><th>Exponent, fraction bits</th><th>Largest value</th><th>Largest relative rounding error</th><th>Typical place</th></tr></thead>
+<tbody>
+<tr><td>FP32</td><td>8, 23</td><td>$3.4\cdot10^{38}$</td><td>0.000006%</td><td>master weights, optimizer</td></tr>
+<tr><td>TF32</td><td>8, 10</td><td>as FP32</td><td>0.05%</td><td>inside the multiplier only; stored as FP32</td></tr>
+<tr><td>FP16</td><td>5, 10</td><td>65,504</td><td>0.05%</td><td>older cards</td></tr>
+<tr><td>BF16</td><td>8, 7</td><td>as FP32, nearly</td><td>0.39%</td><td>training and serving</td></tr>
+<tr><td>FP8, E4M3</td><td>4, 3</td><td>448</td><td>6.25%</td><td>weights and activations</td></tr>
+<tr><td>FP8, E5M2</td><td>5, 2</td><td>57,344</td><td>12.5%</td><td>gradients</td></tr>
+</tbody>
+</table>
+<p>The two FP8 rows follow the <a href="https://arxiv.org/abs/2209.05433">paper that proposed them</a>. E4M3 gives up infinity to gain range. The relative error holds for normal numbers; very close to zero the spacing stops shrinking and the relative error grows.</p>
+<h4>Two ways to fail</h4>
+<p><strong>Out of range.</strong> FP16 turns 70,000 into infinity and $10^{-8}$ into zero. BF16 stores both, as 70,144 and about $1.001\cdot10^{-8}$. Training in FP16 therefore multiplies the loss by a factor before the backward pass and divides the gradients afterwards, which keeps small gradients above the smallest value, $2^{-24}$. This is <em>loss scaling</em>, from the <a href="https://arxiv.org/abs/1710.03740">mixed-precision paper</a>. BF16 has the range of FP32 and does not need it.</p>
+<p><strong>Too coarse.</strong> A small number added to a large one can vanish. If the update is smaller than half the spacing at the weight, the result rounds back to where it was.</p>
+<div class="ex"><p><strong>An update that disappears.</strong> A weight of 0.02 lies between $2^{-6}$ and $2^{-5}$. In BF16 the spacing there is $2^{-6-7}=0.000122$, and half of it is 0.000061. An update of 0.00001 changes nothing. A thousand such updates in the same direction change nothing either, although they should have moved the weight by 0.01, half of its size. In FP16 the spacing is 0.0000153, and the weight does move, by one full step: 0.0000153 instead of 0.00001. In FP32 the update arrives as it should.</p>
+<p>This is the reason for the master copy. The forward pass may use rounded weights. The sum of small updates must be kept in 32 bits.</p></div>
+<p>The same holds outside of models. Start a cumulative return at 1.0 in BF16. The spacing above 1 is $2^{-7}$, so a daily return below 0.39% is lost, every day. FP16 loses everything below about 0.05%, or 5 basis points.</p>
+
+<h3>From floats to a small grid</h3>
+<p>Below eight bits, and often at eight, one uses integers with a shared scale. Symmetric quantization with $b$ bits maps a group of numbers to integers between $-m$ and $m$, with $m=2^{b-1}-1$:</p>
+$$q=\operatorname{clip}\big(\operatorname{round}(x/\Delta),-m,m\big),\qquad \hat x=\Delta q,\qquad \Delta=c/m.$$
+<p>Here $c$ is the largest value that the grid covers. Taking $c=\max|x|$ is called absmax. With 4 bits $m=7$, with 8 bits $m=127$. An asymmetric version adds an offset, the zero point, for data that lie mostly on one side; the <a href="https://huggingface.co/docs/transformers/main/en/quantization/concept_guide">Transformers guide</a> has both.</p>
+<div class="thm"><p><strong>Result 1 (uniform rounding error).</strong> Let $X$ be a random variable with a density $f$ whose total variation $V$ is finite, and let $\hat X$ be the nearest point of the grid $\{\Delta k:k\in\mathbb Z\}$, with no clipping. Then the error $e=\hat X-X$ satisfies $|e|\le\Delta/2$ and</p>
+$$\Big|\,\mathbb E\,e^2-\frac{\Delta^2}{12}\Big|\le\frac{V\Delta^3}{8}.$$
+<p>If $f$ is constant on every cell $[\Delta k-\Delta/2,\Delta k+\Delta/2)$, then $\mathbb E\,e^2=\Delta^2/12$ exactly.</p></div>
+<p><em>Proof.</em> The nearest grid point is at most half a spacing away, which is the first claim. Let $I_k$ be the cell around $\Delta k$, and let $\bar f_k$ be the average of $f$ on it. Split $f=\bar f_k+(f-\bar f_k)$. The first part gives</p>
+$$\sum_k\bar f_k\int_{-\Delta/2}^{\Delta/2}t^2\,dt=\sum_k\bar f_k\,\frac{\Delta^3}{12}=\frac{\Delta^2}{12}\sum_k\Delta\bar f_k=\frac{\Delta^2}{12},$$
+<p>because $\Delta\bar f_k$ is the probability of cell $k$ and these sum to 1. If $f$ is constant on the cells, there is no second part, and the last claim follows. In general the second part is $\sum_k\int_{I_k}(x-\Delta k)^2(f(x)-\bar f_k)\,dx$. Since $f-\bar f_k$ integrates to zero on $I_k$, we may subtract the constant $\Delta^2/8$ from the square without changing the integral. The square lies between 0 and $\Delta^2/4$, so the difference is at most $\Delta^2/8$ in size. And $|f(x)-\bar f_k|$ is at most the variation $V_k$ of $f$ on the cell, because an average lies between the smallest and the largest value. So the integral over $I_k$ is at most $\frac{\Delta^2}8\cdot V_k\cdot\Delta$ in size. Summing with $\sum_kV_k\le V$ gives the bound. $\blacksquare$</p>
+<p><strong>What it says.</strong> The typical error is $\Delta/\sqrt{12}\approx0.29\,\Delta$. One more bit roughly halves $\Delta$ and divides the squared error by about four. The bound is crude for a coarse grid. For a standard normal variable $V=0.80$, and with $\Delta=4/7$ the bound allows a relative deviation of 68%. The true deviation is far smaller: 4 million simulated values (seed 0), 4 bits and $c=4$ gave an error of 0.1650 against $\Delta/\sqrt{12}=0.1650$. With 8 bits they gave 0.0094 against 0.0091. The small excess is the clipping of values beyond 4, which the result leaves out.</p>
+<h4>Clipping against rounding</h4>
+<p>So the choice of $c$ is a compromise. A small $c$ makes the grid fine and cuts off large values. A large $c$ covers everything with a coarse grid. The total squared error is</p>
+$$\underbrace{\int_{|x|\gt c}(|x|-c)^2f(x)\,dx}_{\text{clipping}}+\underbrace{\int_{|x|\le c}(\hat x-x)^2f(x)\,dx}_{\text{rounding, about }\Delta^2/12\text{ with }\Delta=c/m}.$$
+<p><strong>The picture.</strong> For normally distributed values and 4 bits the best range is about 2.5 standard deviations, with an error of 0.114. Covering 4 standard deviations costs 0.165. With 8 bits the best range is 3.9: with a fine grid, cutting is no longer worth it. The largest of thousands of values is not a good choice for $c$ at 4 bits, and with outliers it is a very bad one.</p>
+<!--fig asd-finetune-data-2-clip-->
+
+<h3>One large number ruins its neighbors</h3>
+<p>All numbers that share a scale share the largest one's grid. So the question is who shares.</p>
+<div class="ex"><p><strong>Two rows, 4 bits.</strong> A weight matrix has the rows $(0.02,\,-0.05,\,0.03,\,0.04)$ and $(0.6,\,-1,\,0.3,\,0.8)$.</p>
+<ul>
+<li><strong>One scale.</strong> $\Delta=1/7=0.143$. The first row divided by $\Delta$ is $(0.14,-0.35,0.21,0.28)$ and rounds to four zeros. This output of the layer is gone. The second row becomes $(4,-7,2,6)$, with an error of 4.5% of its length.</li>
+<li><strong>One scale per row.</strong> The first row has $\Delta=0.05/7=0.00714$ and becomes $(3,-7,4,6)$, an error of 4.8%. The second row is as before.</li>
+</ul>
+<p>The price is one more stored scale.</p></div>
+<h4>Why weights get a scale per output, and activations do not get one per input</h4>
+<p>Take $y_i=\sum_jW_{ij}x_j$. A scale per row of $W$ leaves the sum: $y_i\approx s_i\sum_jq_{ij}x_j$. The multiplication runs on integers, and one factor is applied at the end. A single scale for each token's activation vector leaves the sum as well. But a scale per <em>input channel</em> $j$ would sit inside, $\sum_js_jq_{ij}p_j$, and would need its own multiplication in every term. The integer kernels do not offer that, as the <a href="https://arxiv.org/abs/2211.10438">SmoothQuant paper</a> explains.</p>
+<p>That is a pity, because this is exactly where large models have their outliers. <a href="https://arxiv.org/abs/2208.07339">LLM.int8()</a> found that in models of 6.7 billion parameters and more a few feature dimensions carry values up to 20 times larger than the others. A sequence of 2,048 tokens had about 150,000 of them, concentrated in only 6 dimensions. The same few channels are large for almost every token. The effect on quality is abrupt:</p>
+<table>
+<thead><tr><th>OPT model, 8 bits, average accuracy in % (SmoothQuant, Table 1)</th><th>6.7B</th><th>13B</th><th>175B</th></tr></thead>
+<tbody>
+<tr><td>16-bit floats</td><td>64.9</td><td>65.6</td><td>71.6</td></tr>
+<tr><td>Activations: one scale per tensor</td><td>39.9</td><td>33.0</td><td>32.3</td></tr>
+<tr><td>Activations: one scale per token</td><td>42.5</td><td>33.0</td><td>31.7</td></tr>
+<tr><td>Activations: one scale per channel (no fast integer kernel)</td><td>64.8</td><td>65.6</td><td>71.4</td></tr>
+</tbody>
+</table>
+<p>Eight bits are enough if the scale fits, and useless if it does not. Two repairs are in use.</p>
+<ul>
+<li><strong>Take the outliers out.</strong> LLM.int8() computes columns with values beyond a threshold in 16 bits and the rest, more than 99.9% of the values, in 8 bits. The threshold is 6 by default in <a href="https://huggingface.co/docs/transformers/main/en/quantization/bitsandbytes">bitsandbytes</a>.</li>
+<li><strong>Move them into the weights.</strong> For any positive diagonal matrix $D$, $Wx=(WD)(D^{-1}x)$. SmoothQuant divides large channels by $s_j$ and multiplies the matching weight columns by it, with $s_j=\sqrt{\max|x_j|/\max_i|W_{ij}|}$ in its standard setting. The function does not change, only the difficulty is shared.</li>
+</ul>
+<div class="ex"><p><strong>By hand.</strong> Let $x=(60,\,0.5,\,-0.8,\,0.3)$ and let $W$ have the rows $(0.02,-0.5,0.4,0.6)$ and $(-0.01,0.3,0.7,-0.2)$. The exact result is $(0.810,\,-1.070)$. With 8 bits and one scale for $x$, $\Delta=60/127=0.47$, and the three small values become the integers $1,-2,1$. Between them they use only the levels from −2 to 1. With 8-bit weights per row the result is $(0.801,\,-1.276)$: the second output is off by 19%.</p>
+<p>Now smooth. $s=(54.8,\,1,\,1.07,\,0.71)$ turns $x$ into $(1.10,\,0.50,\,-0.75,\,0.42)$, with integers $127,58,-87,49$. The result is $(0.805,\,-1.071)$. The largest error fell from 0.206 to 0.005.</p></div>
+<h4>Groups</h4>
+<p>For 4-bit weights one scale per row is still too coarse, since a row has thousands of entries. Formats of today give a scale to every 128, 64, 32 or 16 weights. A 16-bit scale per 32 weights costs half a bit per weight, so "4-bit" means 4.5. <a href="https://huggingface.co/docs/transformers/main/en/quantization/concept_guide">NVFP4</a>, a floating format for recent NVIDIA cards, uses blocks of 16 with an 8-bit scale, also 4.5 bits before one last scale per tensor.</p>
+<p><strong>The picture.</strong> In our simulation with rare outliers the error of 4-bit weights falls from 44% with one scale per row to 14% with groups of 128 and 10% with groups of 32. Without outliers it starts at 16%. Small groups are mainly insurance: an outlier spoils only its own group.</p>
+<!--fig asd-finetune-data-2-groups-->
+
+<h3>Which errors count</h3>
+<p>A small error in the weights is not the goal. The layer's output should be right on the inputs that occur.</p>
+<div class="thm"><p><strong>Result 2 (output error).</strong> Let $\hat w=w+e$ be the quantized version of a fixed weight vector, and let the input $x$ be random with finite second moments $\Sigma=\mathbb E[xx^\top]$. Then the mean squared error of the output is</p>
+$$\mathbb E\big[(\hat w^\top x-w^\top x)^2\big]=e^\top\Sigma\,e.$$
+<p>If all inputs have the same second moment $\sigma^2$ and every pair has $\mathbb E[x_ix_j]=\rho\sigma^2$, it equals $\sigma^2\big[(1-\rho)\sum_ie_i^2+\rho\big(\sum_ie_i\big)^2\big]$.</p></div>
+<p><em>Proof.</em> The output error is $e^\top x$, a number, so its square is $e^\top xx^\top e$. The vector $e$ is fixed; taking the expectation gives $e^\top\Sigma e$. In the special case $\Sigma=\sigma^2[(1-\rho)I+\rho\mathbf 1\mathbf 1^\top]$, and $e^\top\mathbf 1\mathbf 1^\top e=(\sum_ie_i)^2$. $\blacksquare$</p>
+<div class="ex"><p><strong>Rounding to the nearest value can be wrong.</strong> Two weights $(0.4,\,0.4)$, a grid with spacing 1, $\sigma^2=1$ and $\rho=0.9$. Rounding to the nearest gives $(0,0)$ with $e=(-0.4,-0.4)$ and an output error of $0.1\cdot0.32+0.9\cdot0.64=0.608$. Rounding one weight up gives $(1,0)$ with $e=(0.6,-0.4)$ and $0.1\cdot0.52+0.9\cdot0.04=0.088$. The weights are further away and the output is seven times better, because the two errors cancel.</p></div>
+<p>With uncorrelated inputs ($\rho=0$) this effect is gone and the nearest value is best. Activations in a network are correlated, and so methods that look at data can do better than rounding.</p>
+
+<h3>After training or during training</h3>
+<h4>PTQ</h4>
+<p><strong>Post-training quantization</strong> takes a finished model. Some methods need no data: bitsandbytes and torchao's basic settings read the weights and round. Others use a small calibration set. <a href="https://arxiv.org/abs/2210.17323">GPTQ</a> quantizes column by column and changes the weights not yet treated so that they make up for the error made so far, which is Result 2 at work with $\Sigma$ estimated from the calibration inputs. For OPT-175B on WikiText2 its Table 3 gives perplexities of 8.34 in 16 bits, 10.54 with plain rounding to 4 bits and 8.37 with GPTQ. At 3 bits it is 7,300 against 8.68.</p>
+<p>The calibration set is an input of the model you ship. For the study assistant use its own prompts, with formulas and passages. For the equity assistant everything in it must be from before T.</p>
+<h4>QAT</h4>
+<p><strong>Quantization-aware training</strong> rounds during finetuning. The forward pass uses $\hat w=\Delta\operatorname{round}(w/\Delta)$, still stored as a float ("fake quantization"), and the optimizer updates the unrounded $w$. The derivative of rounding is zero almost everywhere, so the backward pass pretends that it is 1. This is the <em>straight-through estimator</em>. It is a heuristic: the gradient belongs to the rounded weights and is applied to the others.</p>
+<div class="ex"><p><strong>A small test.</strong> Our own simulation, in the same script as the activation count. A linear target with 16 standard normal weights; a 3-bit grid with spacing $2/3$ and levels from −2 to 2; inputs with variance 1 and one common correlation; 4,000 training points; draws with seeds 0 to 39. Training starts at the true weights and takes 2,000 plain gradient steps with the straight-through estimator, and the rounded weights with the lowest training loss are kept. Mean squared error on new data, computed as $e^\top\Sigma e$ with the true $\Sigma$:</p>
+<table>
+<thead><tr><th>Correlation of the inputs</th><th>Rounded afterwards</th><th>Trained with rounding</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>0.802</td><td>0.807</td></tr>
+<tr><td>0.5</td><td>0.678</td><td>0.440</td></tr>
+<tr><td>0.9</td><td>0.578</td><td>0.122</td></tr>
+</tbody>
+</table>
+<p>In the two correlated cases the trained weights are further from the true ones than the rounded weights are, and the output is better, as in the example with two weights. The gain is not automatic: in 15 and 13 of the 40 draws of the two correlated cases the training found nothing better than rounding. Without correlation it found nothing in 30 draws, and where it did, it fitted the 4,000 points and not the target.</p></div>
+<p>On real models <a href="https://pytorch.org/blog/quantization-aware-training/">the PyTorch team</a> reports that QAT recovered up to 96% of the accuracy that Llama-3-8B lost on one benchmark by quantization after training. In <a href="https://docs.pytorch.org/ao/main/workflows/qat.html">torchao</a> the work has two steps, <em>prepare</em>, which inserts the fake quantization, and <em>convert</em>, which replaces it by the real one. The format in the first step must be the one you serve. And QAT keeps the full memory of training: it saves nothing until the model is served.</p>
+<p>The order of trials for a small team follows. First a ready-made quantized version of the model, tested on your own questions. Then calibration with your own prompts. Then more bits: 8 instead of 4. QAT only if you finetune anyway and the loss is still too large. Training with very few bits from the start, as in <a href="https://arxiv.org/abs/2402.17764">BitNet b1.58</a>, is a decision of those who train base models.</p>
+<h4>Weights only, or activations too</h4>
+<p>Names such as W4A16 give the bits of weights and activations. The <a href="https://huggingface.co/docs/transformers/main/en/quantization/concept_guide">Transformers guide</a> is clear about the difference: a scheme for weights only saves memory, and the multiplication still runs in 16 bits. It can still be faster when reading the weights is what takes the time, as in writing an answer token by token. Faster arithmetic needs quantized activations and a kernel for them on your card. If that kernel is missing, <a href="https://docs.vllm.ai/en/latest/features/quantization/">vLLM</a> by default uses unquantized activations, logs a warning once and goes on. The setting <code>VLLM_STRICT_QUANT_SCHEME=1</code> forbids this. Set it in tests, or you may measure one scheme and believe that it was another.</p>
+
+<h3>Design exercise: one card for the house style</h3>
+<div class="ex"><p><strong>Task.</strong> The provider wants an 8B model that rewrites explanations in the house style. 1,500 examples of up to 1,024 tokens. One 24 GiB card for training at night and serving by day. Peak: 15 requests at once, 4,150 tokens each. Choose the formats.</p>
+<p><strong>Answer.</strong></p>
+<ul>
+<li><strong>Training.</strong> LoRA on a BF16 base with batch four: 21.7 GB, tight. With batch two and accumulation over two steps, activations and output numbers halve to 2.3 GB, and the sum is 19.4 GB. This keeps the base at the precision in which it was made. Choose the 4-bit base only if sequences get longer. Adapter weights in 32 bits.</li>
+<li><strong>Serving.</strong> 15 requests need $15\cdot0.612=9.2$ GB of cache. With BF16 weights 6.8 GB are left, so it does not fit. With 8 bits for the linear layers of the blocks the weights are $6.946+2.489=9.4$ GB, which leaves 13.8 GB, enough for 22 requests. With 4 bits there is room for 27.</li>
+<li><strong>Decision.</strong> Merge the adapter, quantize to 8 bits, serve. The four-bit version offers room that nobody asked for, at a larger risk.</li>
+<li><strong>Tests.</strong> Same 300 explanations with the BF16 model and the 8-bit model, compared pair by pair; numbers and formulas checked by code. Peak memory read at 15 requests. Strict scheme on.</li>
+<li><strong>What would change it.</strong> A peak above 22, longer evidence, or a loss of quality that the test shows.</li>
+</ul></div>
+
+<h3>For the design document</h3>
+<p>Add a section "Memory and formats" with the sum, not only the result. A filled-in beginning:</p>
+<blockquote><p><strong>Model.</strong> 8.19 billion parameters, of which 1.24 billion in input and output matrices stay in 16 bits. <strong>Serving.</strong> Weights 9.4 GB at 8 bits, cache 147 kB per token, 15 requests of 4,150 tokens: 9.2 GB. Sum 18.6 of 23.2 GB. <strong>Training.</strong> Rank 16 on a BF16 base, batch two times 1,024, accumulation two, checkpointing: 19.4 GB counted, peak to be measured in the first run. <strong>Precision.</strong> Adapters and optimizer in 32 bits, computation in BF16. <strong>Quantization.</strong> After training, scale per output row, calibration with 200 of our own prompts that are not test questions. <strong>Accepted if.</strong> Paired test on 300 explanations passes. <strong>Review.</strong> When evidence per request or the peak doubles.</p></blockquote>
+
+<h3>Summary</h3>
+<ul>
+<li>Serving memory is weights plus cache per token times tokens in flight. Training memory is weights, gradients and optimizer per trainable parameter, activations per token, and the output numbers.</li>
+<li>8, 16 and 18 bytes per parameter are all right, for different set-ups. Ask for the master copy and the format of the optimizer.</li>
+<li>An adapter removes the optimizer's share and leaves the activations. Checkpointing removes most of those and costs about a third more computation.</li>
+<li>Exponent bits give range, fraction bits resolution. In BF16 an update below half the spacing disappears, so small steps are summed in 32 bits.</li>
+<li>Rounding costs $\Delta^2/12$ on average. The range is a compromise between cutting and coarseness, and one outlier sets the grid for all that share its scale.</li>
+<li>The output error is $e^\top\Sigma e$. This is why methods with calibration data beat plain rounding, and why training with rounding can help.</li>
+<li>Weight-only formats save memory. Check which kernel really runs before you compare speed or quality.</li>
+</ul>

@@ -4,156 +4,484 @@ LAB.module("ai-system-design", {
   "title": "Inference optimization, AI engineering architecture and user feedback",
   "summary": "AIE ch.9 (Inference Optimization) and ch.10 (AI Engineering Architecture and User Feedback). Part one is the physics of serving: why prefill is compute-bound and decode is bandwidth-bound (the roofline argument), the latency, throughput and goodput metrics that follow from it, the KV-cache memory budget, and the model-level (quantization, speculative decoding, attention and KV-cache design, kernels) and service-level (batching, prefill/decode disaggregation, prompt caching, parallelism) techniques that attack each bottleneck. Part two is the application around the model: context construction, guardrails, router and gateway, exact and semantic caches, agent patterns, monitoring, observability and orchestration, and finally user feedback as a biased, self-influencing data source. Running case: serving the exam-prep study assistant through exam-season peaks at a defensible cost per student.",
   "sources": [
-    { "label": "AIE ch.9 — Inference Optimization (Huyen, AI Engineering, O'Reilly 2025)", "url": "" },
-    { "label": "AIE ch.10 — AI Engineering Architecture and User Feedback", "url": "" },
-    { "label": "Huyen (2024) — Building A Generative AI Platform", "url": "https://huyenchip.com/2024/07/25/genai-platform.html" },
-    { "label": "Yan (2023) — Patterns for Building LLM-based Systems & Products", "url": "https://eugeneyan.com/writing/llm-patterns/" },
-    { "label": "Agarwal et al. (Databricks, 2023) — LLM Inference Performance Engineering: Best Practices", "url": "https://www.databricks.com/blog/llm-inference-performance-engineering-best-practices" },
-    { "label": "Leviathan, Kalman & Matias (ICML 2023) — Fast Inference from Transformers via Speculative Decoding", "url": "https://arxiv.org/abs/2211.17192" },
-    { "label": "Kwon et al. (SOSP 2023) — Efficient Memory Management for Large Language Model Serving with PagedAttention", "url": "https://arxiv.org/abs/2309.06180" },
-    { "label": "Yu et al. (OSDI 2022) — Orca: A Distributed Serving System for Transformer-Based Generative Models", "url": "https://www.usenix.org/conference/osdi22/presentation/yu" },
-    { "label": "Zhong et al. (OSDI 2024) — DistServe: Disaggregating Prefill and Decoding for Goodput-optimized LLM Serving", "url": "https://arxiv.org/abs/2401.09670" },
-    { "label": "Yan, Bischof, Frye, Husain, Liu & Shankar (2024) — What We've Learned From A Year of Building with LLMs", "url": "https://applied-llms.org/" }
+    {
+      "label": "AIE ch.9 — Inference Optimization (Huyen, AI Engineering, O'Reilly 2025)",
+      "url": ""
+    },
+    {
+      "label": "AIE ch.10 — AI Engineering Architecture and User Feedback",
+      "url": ""
+    },
+    {
+      "label": "Huyen (2024) — Building A Generative AI Platform",
+      "url": "https://huyenchip.com/2024/07/25/genai-platform.html"
+    },
+    {
+      "label": "Yan (2023) — Patterns for Building LLM-based Systems & Products",
+      "url": "https://eugeneyan.com/writing/llm-patterns/"
+    },
+    {
+      "label": "Agarwal et al. (Databricks, 2023) — LLM Inference Performance Engineering: Best Practices",
+      "url": "https://www.databricks.com/blog/llm-inference-performance-engineering-best-practices"
+    },
+    {
+      "label": "Leviathan, Kalman & Matias (ICML 2023) — Fast Inference from Transformers via Speculative Decoding",
+      "url": "https://arxiv.org/abs/2211.17192"
+    },
+    {
+      "label": "Kwon et al. (SOSP 2023) — Efficient Memory Management for Large Language Model Serving with PagedAttention",
+      "url": "https://arxiv.org/abs/2309.06180"
+    },
+    {
+      "label": "Yu et al. (OSDI 2022) — Orca: A Distributed Serving System for Transformer-Based Generative Models",
+      "url": "https://www.usenix.org/conference/osdi22/presentation/yu"
+    },
+    {
+      "label": "Zhong et al. (OSDI 2024) — DistServe: Disaggregating Prefill and Decoding for Goodput-optimized LLM Serving",
+      "url": "https://arxiv.org/abs/2401.09670"
+    },
+    {
+      "label": "Yan, Bischof, Frye, Husain, Liu & Shankar (2024) — What We've Learned From A Year of Building with LLMs",
+      "url": "https://applied-llms.org/"
+    }
   ],
   "lessons": [
     {
       "id": "asd-inference-arch-1",
-      "title": "Inference overview: bottlenecks, prefill versus decode, online versus batch",
-      "minutes": 20,
+      "title": "Where the time goes: prefill, decode and the ceiling from bandwidth",
+      "minutes": 30,
       "links": [
-        { "label": "AIE ch.9, §Understanding Inference Optimization: §Inference Overview (computational bottlenecks; online and batch inference APIs)", "url": "" },
-        { "label": "Agarwal et al. (Databricks 2023), LLM Inference Performance Engineering: Best Practices", "url": "https://www.databricks.com/blog/llm-inference-performance-engineering-best-practices" },
-        { "label": "Additional: Pope et al. (2022), Efficiently Scaling Transformer Inference", "url": "https://arxiv.org/abs/2211.05102" }
+        {
+          "label": "AIE ch.9, §Inference Overview (Chip Huyen, AI Engineering, O'Reilly 2025)",
+          "url": ""
+        },
+        {
+          "label": "vLLM blog (April 2026): 8-bit KV cache, with time per token against context length",
+          "url": "https://vllm.ai/blog/2026-04-22-fp8-kvcache"
+        },
+        {
+          "label": "NVIDIA: H100 data sheet",
+          "url": "https://www.nvidia.com/en-us/data-center/h100/"
+        },
+        {
+          "label": "NVIDIA: H200 data sheet",
+          "url": "https://www.nvidia.com/en-us/data-center/h200/"
+        },
+        {
+          "label": "Claude: batch processing",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/batch-processing"
+        }
       ],
-      "focus": "<h3>Outline</h3><ul><li>Inference server versus inference service: the server runs models on hardware, the service also receives, routes and preprocesses requests.</li><li>Two kinds of bottleneck: compute-bound (time set by arithmetic) and memory-bandwidth-bound (time set by moving bytes), with a note that \"memory-bound\" is used ambiguously for capacity as well.</li><li>The roofline model and arithmetic intensity (operations per byte moved) as the test that decides which bound applies.</li><li>Prefill (all prompt tokens at once, compute-bound) versus decode (one token per step, bandwidth-bound), and why production systems may run them on separate machines.</li><li>Online APIs (latency first, streaming) versus batch APIs (cost first, hours of turnaround, roughly half price at the time of writing), and why foundation-model batch APIs are not the same thing as precomputed batch predictions in classic ML.</li></ul><h3>Key ideas</h3><p><strong>Roofline.</strong> A chip with peak compute $F$ (FLOP/s) and memory bandwidth $W$ (bytes/s) can sustain at most $\\min(F,\\ I\\cdot W)$ FLOP/s on a kernel with arithmetic intensity $I$ (FLOP per byte). The ridge point $I^*=F/W$ separates the two regimes. For a modern data-centre GPU $I^*$ is a few hundred FLOP per byte.</p><p><strong>Why decode sits far left of the ridge.</strong> A dense matrix-vector product with an $n\\times n$ weight matrix in 16-bit precision reads $2n^2$ bytes and performs $2n^2$ FLOP, so $I\\approx1$. Batching $B$ sequences reuses each weight read $B$ times, so $I\\approx B$ for the weight matmuls. Each sequence also reads its own KV cache, which is not shared across the batch, so attention over long contexts stays near $I\\approx1$ whatever the batch. Prefill of a prompt of $S$ tokens is a matrix-matrix product with $I$ of order $S$, so it is compute-bound already for one request.</p><p><strong>Consequence for latency.</strong> A lower bound on time per output token at batch 1 is (bytes of weights) divided by bandwidth: an 8B-parameter model in 16-bit precision moves 16 GB per token, which at 3.35 TB/s is about 4.8 ms per token, whatever the FLOP/s rating. Quantization, batching and speculative decoding all work by changing the bytes-per-useful-token ratio.</p><h3>Predict before you read</h3><ol><li>Double the GPU's FLOP/s but keep the bandwidth. Which of TTFT and TPOT improves for a single user with a 2,000-token prompt?</li><li>Why can't the batch-API discount be reproduced by simply calling the online API at night?</li><li>Streaming makes the first token appear sooner. What does it make harder for the output guardrail?</li></ol><h3>Running case</h3><p>The study assistant has two workloads. Interactive tutoring (a student asks why option C is wrong) needs streaming and a short TTFT. Nightly jobs (regenerating explanations after the item bank is revised, tagging new items with syllabus codes, drafting weekly study-plan emails) have no user waiting and belong on a batch API or an off-peak queue. Splitting them early is the cheapest cost decision in the whole design: a large share of the token volume in an exam-prep product is content work, not chat.</p><h3>Equity-QR angle</h3><p>The roofline is the same reasoning as profiling a backtest: a factor research loop that scans years of tick data is I/O-bound and gains nothing from a faster CPU, while a covariance shrinkage step on a small panel is compute-bound. Batch versus online maps onto end-of-day research jobs versus intraday signal serving. Where the analogy breaks: in a backtest you control the batch shape completely, while an LLM server sees an arrival process you do not control, so the intensity it achieves depends on how many users happen to be in flight at that moment.</p><h3>Leave with</h3><p>Decode is a memory-movement problem. Every serving technique in this chapter either moves fewer bytes per generated token or shares each byte across more tokens.</p>"
+      "focus": "<h3>Outline</h3>\n<ul><li>Two phases with two different limits: reading the prompt, writing the answer.</li><li>Worked example: the ceiling on writing speed from one division, and a check against a published measurement.</li><li>What a batch changes, and where the gain ends.</li><li>What this decides: the card, the batch API, streaming.</li></ul>\n<h3>Key ideas</h3>\n<p>The starting point is the section \"Inference Overview\" of chapter 9 of Chip Huyen, <em>AI Engineering</em>. The roofline model and the reason why a cache of past tokens is valid are assumed; both are in <a href=\"#/m/agt-foundations/learn/1\">the lesson on how a language model runs</a>. The calculations are ours. Data sheets, prices and blog posts were read on 30 December 2026.</p>\n<p>A language model answers in two phases.</p>\n<ul><li><strong>Prefill</strong> reads the prompt. All its tokens go through the model together. The weights are read from memory once and used for thousands of tokens, so the arithmetic units are the limit. The phase ends with the first output token.</li>\n<li><strong>Decode</strong> writes the rest, one token per step. Each step reads all the weights again, and the stored state of all earlier tokens (the KV cache), to do a small amount of arithmetic. The memory bandwidth is the limit.</li></ul>\n<p>The two limits are different numbers on the data sheet. A card with twice the arithmetic and the same bandwidth reads prompts faster and writes no faster.</p>\n<h3>Worked example: the ceiling on writing speed</h3>\n<p>Take Llama 3.1 8B with <a href=\"https://huggingface.co/unsloth/Meta-Llama-3.1-8B-Instruct\">8.03 billion parameters</a> in 16-bit numbers: 16.06 GB. The card is an <a href=\"https://www.nvidia.com/en-us/data-center/h100/\">H100 SXM</a>: 3.35 TB/s of memory bandwidth and about 989 TFLOP/s for 16-bit numbers. (The data sheet prints 1,979 \"with sparsity\". Halve it for ordinary models.)</p>\n<div class=\"ex\"><p><strong>One request.</strong> A step reads at least the weights:</p>\n<p>$$\\frac{16.06\\ \\text{GB}}{3{,}350\\ \\text{GB/s}}=4.79\\ \\text{ms per token},\\qquad \\text{at most }209\\ \\text{tokens per second.}$$</p>\n<p>The arithmetic for one token is about two operations per parameter, 16 billion, which takes 0.016 ms. So the arithmetic units are idle for more than 99% of the time. Reading a prompt of 3,000 tokens is the opposite case: one pass over the weights, still 4.8 ms, but 48.2 trillion operations, 48.7 ms at the peak rate and in practice longer.</p>\n<p><strong>The cache.</strong> This model stores 131,072 bytes per past token (<a href=\"#/m/asd-inference-arch/learn/3\">the lesson on the KV cache</a> derives it). With 3,200 tokens in the context that is 0.42 GB more per step, and 4.92 ms.</p></div>\n<p>Is a bound from a data sheet close to reality? The authors of vLLM, a serving library, <a href=\"https://vllm.ai/blog/2026-04-22-fp8-kvcache\">measured</a> this model on an H100 in 2026. Time per token was a straight line: 6.44 ms, plus 0.0000437 ms for each token of context. Our bounds are 4.79 ms and $131{,}072/3.35\\cdot10^{12}$ seconds, which is 0.0000391 ms. So the weights were read at 74% of the printed bandwidth, if all of the fixed time was reading, and the cache at 90%. For planning, 70 to 80% of the bandwidth is a reasonable assumption until you have measured.</p>\n<p><strong>Three changes to the example.</strong></p>\n<ul><li>An <a href=\"https://www.nvidia.com/en-us/data-center/h200/\">H200</a> has the same arithmetic and 4.8 TB/s. The ceiling rises to 299 tokens per second; the prompt is not read any faster.</li>\n<li>A consumer card with 12 GB and 360 GB/s cannot hold the 16-bit weights. In a 4-bit format, at about 4.5 bits per parameter with its scales, they are 4.5 GB. The ceiling is 80 tokens per second.</li>\n<li>If the prompt grows to 100,000 tokens, the cache is 13.1 GB, and a step reads almost twice as much. Long conversations also write more slowly.</li></ul>\n<h3>What a batch changes</h3>\n<p>If the server advances $B$ requests in the same step, the weights are still read once. Only the caches are read per request. With $S$ tokens of context each, $M$ bytes of weights, $k$ bytes of cache per token and bandwidth $W$, all requests together write</p>\n<p>$$\\frac{B\\,W}{M+B\\,S\\,k}\\ \\text{tokens per second, and never more than}\\ \\frac{W}{S\\,k}.$$</p>\n<table><thead><tr><th>Requests in the batch</th><th>Bytes per step</th><th>Time per step</th><th>Tokens/s, each</th><th>Tokens/s, all</th></tr></thead><tbody>\n<tr><td>1</td><td>16.5 GB</td><td>4.9 ms</td><td>203</td><td>203</td></tr>\n<tr><td>8</td><td>19.4 GB</td><td>5.8 ms</td><td>173</td><td>1,380</td></tr>\n<tr><td>32</td><td>29.5 GB</td><td>8.8 ms</td><td>114</td><td>3,636</td></tr>\n<tr><td>128</td><td>69.7 GB</td><td>20.8 ms</td><td>48</td><td>6,148</td></tr></tbody></table>\n<p>These are ceilings for $S=3{,}200$, not measurements. The first requests are almost free: eight of them cost each user 15% of the speed and give 6.8 times the output. Later ones are not. At 128 requests the cache is 77% of the traffic, and the limit for any batch is 7,987 tokens per second. This is why servers batch, and why the cache, not the weights, decides what a busy server can do.</p>\n<h3>What it decides</h3>\n<ul><li><strong>Which card.</strong> Long inputs with short answers (classify a filing, extract five numbers) need arithmetic. Long answers and chat need bandwidth, and memory for the caches.</li>\n<li><strong>Which API.</strong> Work that nobody waits for can go to a batch endpoint, where the provider fills its machines at quiet times. Claude's <a href=\"https://platform.claude.com/docs/en/build-with-claude/batch-processing\">batch API</a> costs half the normal price for input and output. Most batches finish within an hour, and one that has not finished after 24 hours expires. A plan must allow for that second case.</li>\n<li><strong>Streaming.</strong> Showing tokens as they are written hides the decode time, because people read more slowly than the model writes. It does not shorten the prefill. And a check of the finished answer, for instance that each figure is in the source, can then only correct what the reader has already seen. Stream explanations; hold back numbers until they are checked.</li></ul>\n<h3>Predict before you read</h3>\n<ul><li>You move the 8B model to a card with twice the arithmetic and the same bandwidth. Which of the two phases gets faster, and what does a user of a chat with short prompts notice?</li><li>Before looking at the table: does a batch of 32 write 32 times as much as a batch of one? What takes the difference?</li><li>A provider charges five times as much for an output token as for an input token. Which part of this lesson explains the direction?</li></ul>\n<h3>Running case</h3>\n<p>An invented exam-preparation course runs a study assistant. A question arrives with 3,000 tokens of evidence and gets 400 tokens of explanation. If the course hosted the 8B model itself, the ceilings above say 49 ms for the prompt and $400\\times4.92\\ \\text{ms}\\approx2.0$ seconds for the answer, alone on the card. With 32 students at once the answer takes $400\\times8.8\\ \\text{ms}=3.5$ seconds. Students read explanations as they appear, so 114 tokens per second for each is far more than enough. The nightly job that tags 20,000 exercises has no reader at all and goes to the batch endpoint.</p>\n<h3>Equity-QR angle</h3>\n<p>A research archive has the opposite shape. Extracting 10 fields from a filing means 60,000 tokens in and perhaps 300 out. More than 99% of the tokens are prefill, and on a shared server so is most of the time. For such work compare cards by arithmetic per dollar, ignore the advertised tokens per second, which describe decode, and send whatever can wait until the next morning to a batch endpoint. A daily run that must be ready before the open needs a fallback for the batch that expires.</p>\n<h3>For the design document</h3>\n<table><thead><tr><th>Item</th><th>Filled in (invented)</th></tr></thead><tbody>\n<tr><td>Workloads</td><td>A: explanations, 3,000 in / 400 out, a student waits. B: tagging, 800 in / 20 out, overnight.</td></tr>\n<tr><td>Limit in each</td><td>A: bandwidth, then cache memory. B: arithmetic.</td></tr>\n<tr><td>Floor</td><td>8B model, 16-bit, 3.35 TB/s: 4.8 ms per token alone, 8.8 ms with 32 requests. Planned: floor divided by 0.75, until measured.</td></tr>\n<tr><td>API</td><td>A: online, streamed; the check of quoted figures runs before they are shown. B: batch; submitted 20:00, needed 07:00, online fallback at 05:00.</td></tr>\n<tr><td>To measure</td><td>Time per token against context length on our server; the slope and the intercept should be near the floor.</td></tr></tbody></table>\n<h3>Leave with</h3>\n<p>Prefill is limited by arithmetic, decode by memory bandwidth. Divide the bytes read per step by the bandwidth, and you have a floor on the time per token before you rent anything. Batching shares the reading of the weights but not of the caches, so its gain has a limit you can compute. <a href=\"#/m/asd-inference-arch/learn/1\">The next lesson</a> adds the load: what happens when requests arrive at random times.</p>"
     },
     {
       "id": "asd-inference-arch-2",
-      "title": "Performance metrics and AI accelerators",
-      "minutes": 22,
+      "title": "Metrics and load: what users wait for and what a server can promise",
+      "minutes": 95,
       "links": [
-        { "label": "AIE ch.9, §Inference Performance Metrics (latency, TTFT, TPOT; throughput and goodput; utilization, MFU and MBU)", "url": "" },
-        { "label": "AIE ch.9, §AI Accelerators (what an accelerator is; computational capabilities; memory size and bandwidth; power; selecting accelerators)", "url": "" },
-        { "label": "Zhong et al. (OSDI 2024), DistServe (goodput as the objective)", "url": "https://arxiv.org/abs/2401.09670" }
+        {
+          "label": "AIE ch.9, §Inference Performance Metrics; §AI Accelerators (Chip Huyen, AI Engineering, O'Reilly 2025)",
+          "url": ""
+        },
+        {
+          "label": "Agrawal et al. (2025), On Evaluating Performance of LLM Inference Serving Systems",
+          "url": "https://arxiv.org/abs/2507.09019"
+        },
+        {
+          "label": "Zhong et al. (2024), DistServe",
+          "url": "https://arxiv.org/abs/2401.09670"
+        },
+        {
+          "label": "Schroeder, Wierman and Harchol-Balter (2006), Open Versus Closed: A Cautionary Tale",
+          "url": "https://www.usenix.org/conference/nsdi-06/open-versus-closed-cautionary-tale"
+        },
+        {
+          "label": "vLLM: benchmark tool",
+          "url": "https://docs.vllm.ai/en/latest/benchmarking/cli/"
+        },
+        {
+          "label": "Patil (2026), Beyond Per-Token Pricing",
+          "url": "https://arxiv.org/abs/2606.11690"
+        }
       ],
-      "focus": "<h3>Outline</h3><ul><li>Latency split into time to first token (TTFT, set by prefill and queueing) and time per output token (TPOT, set by decode); total latency is TTFT plus TPOT times the output length; time-to-publish when hidden reasoning or tool steps precede the visible answer.</li><li>Latency is a distribution: report p50, p90, p95, p99, and plot TTFT against prompt length.</li><li>Throughput in output tokens per second (input and output counted separately), requests per minute, and the link from throughput to cost per token.</li><li>Goodput: requests per second that meet the SLO, the honest objective when throughput can be bought with latency.</li><li>Utilization: why nvidia-smi's GPU utilization is time-busy, not work done; MFU (achieved over peak FLOP/s) and MBU (achieved over peak bandwidth).</li><li>Accelerators: CPUs versus GPUs and specialised chips, FLOP/s by numerical precision, the memory hierarchy (CPU DRAM, GPU HBM, on-chip SRAM), power and TDP, and the three buying questions: can it run the workload, how fast, at what cost.</li></ul><h3>Key ideas</h3><p><strong>Cost from throughput.</strong> A machine billed at $p$ dollars per hour that sustains $\\tau$ output tokens per second costs $p/(3600\\,\\tau)$ per token. At USD 2 per hour and 100 tokens/s that is about USD 5.56 per million output tokens. Prefill cost is computed the same way from prompts processed per hour. This is why throughput gains are cost gains, and why a cost comparison between servers is safer in dollars per request than in tokens per second (tokenizers differ).</p><p><strong>Goodput versus throughput.</strong> Raising the batch size raises throughput and also TPOT and queueing delay (where the book says batching can \"reduce latency\", read: worsen it). A server can double tokens per second while the share of requests inside the SLO falls. Goodput (completed requests per second that meet both the TTFT and the TPOT target) is the metric that cannot be gamed by that trade.</p><p><strong>MBU as a sanity check.</strong> At batch 1, achieved bandwidth is roughly (weight bytes plus KV-cache bytes read) times tokens per second. A 7B model in FP16 at 100 tokens/s moves about 1.4 TB/s from weights alone; on a 2 TB/s part that is an MBU near 70%. This is the book's example; the book prints the intermediate product as 700 GB/s, a slip for 1.4 TB/s, and its final 70% is right. An MBU far below that at batch 1 points to overhead (kernel launches, Python, small kernels), not to the hardware.</p><p><strong>Accelerator choice follows the bottleneck.</strong> Decode-heavy chat traffic buys bandwidth and memory capacity; prefill-heavy long-document work buys FLOP/s. Spec-sheet peak FLOP/s often quote structured sparsity, which dense inference does not use, so halve them before doing a roofline.</p><h3>Predict before you read</h3><ol><li>Ten requests with TTFT around 100 ms and one at 3 s. Which statistic moves most, the mean or the p50, and which one would you alert on?</li><li>A team reports 100% GPU utilization. Name two ways the GPU can still be wasting most of its capability.</li><li>Is MFU higher during prefill or during decode, and why?</li></ol><h3>Running case</h3><p>Write the assistant's SLOs before choosing anything: for example TTFT p95 at most 1.5 s on a 3,000-token prompt and TPOT p95 at most 60 ms (faster than a student reads a worked solution), and a cost ceiling per active student per month. Then measure goodput, not throughput, on a replay of last year's exam-week traffic. The peak hour the night before a mock exam is the load test that matters; a median weekday hour tells you almost nothing.</p><h3>Equity-QR angle</h3><p>Goodput is fill rate inside a slippage tolerance: a trading system that executes more volume but blows the tolerance more often is not better. Percentile latency is tail risk; nobody manages a book on mean drawdown. MFU and MBU are capacity utilisation of a scarce resource, like gross exposure against a risk budget. The analogy breaks on independence: LLM latency outliers are often caused by the workload itself (one very long prompt slows the whole batch), so tail latency is driven by the request mix, which you partly control through routing and admission.</p><h3>Leave with</h3><p>Pick the SLO first and optimise goodput under it; throughput and utilization numbers mean nothing without the latency distribution they were bought with.</p>"
+      "focus": "<h3>Outline</h3><ul><li>Time to first token, time per output token, the gaps the average hides, and the thinking nobody sees.</li><li>Percentiles, throughput, and goodput with its two definitions.</li><li>Proof of Little's law, and what it does and does not need.</li><li>Worked example: one GPU near saturation, by formula and by simulation, with even and with bursty arrivals.</li><li>Why a test with 64 looping clients looks better than reality; a protocol for an honest benchmark.</li><li>Accelerators as a buyer sees them: four numbers and a price.</li></ul>\n<h3>Key ideas</h3><ul><li>An average over the answer hides stalls, and an average over users hides the slow ones. State limits as percentiles, for the first token and for the later ones separately.</li><li>$L=\\lambda W$ holds for any stable system with finite averages, whatever the distributions. It converts between load, time and memory.</li><li>If each request costs $D$ seconds of the GPU, time per token grows like $a/(1-\\lambda D)$. It is flat for a long time and then rises quickly.</li><li>Goodput, the requests per second that meet the limits, peaks below capacity and then falls to zero. Bursts lower the peak.</li><li>A closed test cannot overload the server, because slow answers slow down the test.</li></ul>\n<h3>Predict before you read</h3><ul><li>A GPU can serve at most 6.2 requests per second. At what rate would you stop accepting more if 9 of 10 answers have to be on time? Write down a number first.</li><li>Same average rate, but requests come in bursts. How much of that number is left?</li><li>A server passes a load test at 5 requests per second with all answers on time, and in production at the same rate one answer in seven is late. Nobody lied. What differs?</li></ul>\n<h3>Running case</h3><p>The invented exam-preparation course considers hosting an 8B model for its study assistant. The lesson sizes that server for the evening before an exam, writes the limits down, and finds that one card is enough for 4.5 requests per second with even arrivals, and for 3 with bursts.</p>\n<h3>Equity-QR angle</h3><p>The numbers are those of an execution desk: a mean fill time says little, the tail costs money, and requests come in clusters. On a results day all analysts ask at once, about the same companies. Size the server with arrivals recorded on such a day. A Poisson stream with the same average gives a wrong answer in the pleasant direction, as a Gaussian does for returns.</p>\n<h3>Leave with</h3><ul><li>A table of limits per workload: percentile, value, and the load at which it must hold.</li><li>The formula for time per token under load, and its two inputs.</li><li>A benchmark protocol you can apply to a vendor's claim.</li></ul>"
     },
     {
       "id": "asd-inference-arch-3",
-      "title": "Model optimization I: compression and the autoregressive bottleneck",
-      "minutes": 22,
+      "title": "Compression and speculative decoding: faster, and still the same model?",
+      "minutes": 95,
       "links": [
-        { "label": "AIE ch.9, §Inference Optimization: §Model Optimization (model compression; overcoming the autoregressive decoding bottleneck: speculative decoding, inference with reference, parallel decoding)", "url": "" },
-        { "label": "Leviathan, Kalman & Matias (ICML 2023), Fast Inference from Transformers via Speculative Decoding", "url": "https://arxiv.org/abs/2211.17192" },
-        { "label": "Chen et al. (2023), Accelerating Large Language Model Decoding with Speculative Sampling", "url": "https://arxiv.org/abs/2302.01318" },
-        { "label": "Cai et al. (2024), Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads", "url": "https://arxiv.org/abs/2401.10774" },
-        { "label": "Kurtic et al. (2024), \"Give Me BF16 or Give Me Death\"? Accuracy-Performance Trade-Offs in LLM Quantization", "url": "https://arxiv.org/abs/2411.02355" }
+        {
+          "label": "AIE ch.9, §Model Optimization (Chip Huyen, AI Engineering, O'Reilly 2025)",
+          "url": ""
+        },
+        {
+          "label": "Leviathan, Kalman and Matias (2023), Fast Inference from Transformers via Speculative Decoding",
+          "url": "https://arxiv.org/abs/2211.17192"
+        },
+        {
+          "label": "Chen et al. (2023), Accelerating LLM Decoding with Speculative Sampling",
+          "url": "https://arxiv.org/abs/2302.01318"
+        },
+        {
+          "label": "Liu et al. (2026), Speculative Decoding: Performance or Illusion?",
+          "url": "https://arxiv.org/abs/2601.11580"
+        },
+        {
+          "label": "Kurtic et al. (2024), Give Me BF16 or Give Me Death?",
+          "url": "https://arxiv.org/abs/2411.02355"
+        },
+        {
+          "label": "Mekala et al. (2025), quantization with long inputs and outputs",
+          "url": "https://arxiv.org/abs/2505.20276"
+        },
+        {
+          "label": "vLLM: speculative decoding",
+          "url": "https://docs.vllm.ai/en/latest/features/speculative_decoding/"
+        }
       ],
-      "focus": "<h3>Outline</h3><ul><li>Three properties make transformer inference expensive: model size, autoregressive decoding and attention. Model-level techniques may change model behaviour; providers serving the same open model can score differently.</li><li>Compression: quantization (the workhorse), distillation, and pruning (structured removal versus zeroing weights; sparse results need hardware that exploits sparsity).</li><li>Speculative decoding: a draft model proposes $K$ tokens, the target verifies them in one parallel pass, accepts the longest agreeing prefix and adds one token of its own.</li><li>Inference with reference: copy draft spans from the prompt (useful when outputs quote the context).</li><li>Parallel decoding: Lookahead (Jacobi iteration) and Medusa (extra heads plus tree attention) predict several future positions at once and then verify.</li></ul><h3>Key ideas</h3><p><strong>Quantization pays twice in decode.</strong> Weight-only quantization from 16 to 4 bits cuts the weight bytes moved per decode step by four, so at small batch it nearly quarters the bandwidth floor on TPOT. It does nothing for the KV-cache bytes, so at large batch and long context the speedup shrinks toward the share of traffic that is weights. Quality loss is task-dependent: broad benchmark averages can hide large drops on hard reasoning or on languages with non-Latin scripts.</p><p><strong>Speculative decoding expectation (Leviathan et al.).</strong> Let $\\alpha$ be the expected probability that the target accepts a draft token and $\\gamma$ the number of draft tokens per round. If acceptances are i.i.d., the tokens produced per target pass are capped-geometric with mean</p>$$\\mathbb E[\\text{tokens per round}]=\\frac{1-\\alpha^{\\gamma+1}}{1-\\alpha}.$$<p>With $c$ the cost of one draft step relative to one target step, and assuming the $\\gamma+1$ parallel target evaluations cost no more wall time than one, the expected wall-time speedup is</p>$$\\text{speedup}=\\frac{1-\\alpha^{\\gamma+1}}{(1-\\alpha)(\\gamma c+1)}.$$<p>For $\\alpha=0.8$, $c=0.05$: $\\gamma=4$ gives 3.36 tokens per round and a 2.80x speedup; the optimum is near $\\gamma=8$ at about 3.09x. With modified rejection sampling the output distribution is exactly the target's, so the method is lossless in distribution. The price is extra arithmetic (a factor of roughly $(1-\\alpha)(\\gamma\\hat c+\\gamma+1)/(1-\\alpha^{\\gamma+1})$ more operations), which is free only while decode leaves FLOP/s idle. At high batch, when the server is already near its compute roof, the gain shrinks.</p><h3>Predict before you read</h3><ol><li>Would you expect a higher acceptance rate when the assistant writes a worked solution full of formula substitutions or when it writes an encouraging free-text study tip?</li><li>Speculative decoding is lossless. Is a 4-bit quantized model also lossless? What evidence would you demand?</li><li>Why does speculative decoding help a single user more than it helps a server running at batch 128?</li></ol><h3>Running case</h3><p>Self-hosting a mid-sized open model for the cheap tier is an option only if quantization does not damage the items that matter: multi-step numerical explanations (bond pricing, ratio analysis) are exactly where low-bit models lose first. Build an evaluation slice of 300 numerical QBank explanations graded against the official answer key, and accept a quantized model only if its error rate on that slice is not worse than the 16-bit model's by more than an agreed margin with a paired test. Inference with reference is a natural fit for the assistant: explanations quote the item stem and the cited course passage, which are in the prompt.</p><h3>Equity-QR angle</h3><p>Speculative decoding is a cheap signal screened by an expensive one: a fast model proposes, the slow model confirms, and the expected payoff depends on the hit rate of the cheap stage, exactly like a two-stage alpha screen where a cheap filter proposes candidates and a costly model validates them. Unlike most screens, the verification here is exact (the output distribution is unchanged), so there is no false-positive cost, only wasted draft work. Quantization is closer to factor compression: nearly lossless on average, lossy in the tails you care about, so test on the tail slice, not on the aggregate.</p><h3>Leave with</h3><p>Know which techniques preserve the output distribution (speculative decoding with rejection sampling, batching, caching of identical prefixes) and which change it (quantization, pruning, distillation, architectural changes), and evaluate the second group on your hardest slice.</p>"
+      "focus": "<h3>Outline</h3><ul><li>Methods that change the model, and methods that leave its distribution alone.</li><li>Worked example: what 4-bit weights gain with one request and with 128.</li><li>How to test quality after quantization: which data, how many, on which server.</li><li>Speculative decoding: a proof that whole answers keep their distribution, and the change that breaks it.</li><li>Expected tokens per round, with constant and with varying acceptance.</li><li>Worked example: when speculation slows the server down.</li></ul>\n<h3>Key ideas</h3><ul><li>Quantizing the weights shrinks the part of the traffic that a batch shares. The gain is large for one user and small on a full server.</li><li>A quantized model is another model. Test it like a new version, on the server that will run it, and look at long contexts, numbers and languages other than English.</li><li>Speculative sampling gives output with exactly the law of the large model, for any draft model. A bad draft costs time, not quality.</li><li>With acceptance $\\alpha$ and $\\gamma$ draft tokens a round gives $1+\\alpha+\\dots+\\alpha^\\gamma$ tokens. It pays as long as checking $\\gamma+1$ tokens costs about as much as making one. On a busy server with short contexts that stops being true.</li></ul>\n<h3>Predict before you read</h3><ul><li>4-bit weights are 3.6 times smaller. How much faster is a step with 64 requests of 3,200 tokens each?</li><li>The draft model proposes a token, and you discard proposals it was unsure about. Does the output keep the distribution of the large model?</li><li>Two pairs of models: one accepts 75% of the drafts, the other 81%. Can the first give the larger speed-up?</li></ul>\n<h3>Running case</h3><p>The invented equity assistant extracts figures from filings and drafts notes. A colleague proposes a 4-bit version of the model and, as a second step, speculative decoding. The lesson decides both: the first with a test of 1,500 paired documents, the second with a calculation at the load the server really has.</p>\n<h3>Equity-QR angle</h3><p>The test after quantization is a paired comparison of two strategies on the same days. The variance comes from the cases where they differ, and the question is not \"is the difference significant\" but \"can I rule out a loss of more than two points\". A small sample that finds no significant difference has shown nothing.</p>\n<h3>Leave with</h3><ul><li>One sentence each on what quantization and speculation preserve.</li><li>The three-step argument of the proof, and why it fails when proposals are filtered.</li><li>A test plan with a margin, a sample size and named slices.</li></ul>"
     },
     {
       "id": "asd-inference-arch-4",
-      "title": "Model optimization II: attention, the KV cache, kernels and compilers",
-      "minutes": 22,
+      "title": "Attention and the KV cache: size, paging and number format",
+      "minutes": 85,
       "links": [
-        { "label": "AIE ch.9, §Model Optimization: §Attention mechanism optimization (box: Calculating the KV Cache Size; redesigning attention; optimizing the KV cache; attention kernels); §Kernels and compilers", "url": "" },
-        { "label": "Kwon et al. (SOSP 2023), Efficient Memory Management for LLM Serving with PagedAttention", "url": "https://arxiv.org/abs/2309.06180" },
-        { "label": "Ainslie et al. (EMNLP 2023), GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints", "url": "https://arxiv.org/abs/2305.13245" },
-        { "label": "Dao et al. (2022), FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness", "url": "https://arxiv.org/abs/2205.14135" },
-        { "label": "Hooper et al. (NeurIPS 2024), KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization", "url": "https://arxiv.org/abs/2401.18079" }
+        {
+          "label": "AIE ch.9, §Model Optimization: attention mechanism optimization; kernels and compilers (Chip Huyen, AI Engineering, O'Reilly 2025)",
+          "url": ""
+        },
+        {
+          "label": "Kwon et al. (2023), Efficient Memory Management for LLM Serving with PagedAttention",
+          "url": "https://arxiv.org/abs/2309.06180"
+        },
+        {
+          "label": "Ainslie et al. (2023), GQA",
+          "url": "https://arxiv.org/abs/2305.13245"
+        },
+        {
+          "label": "DeepSeek-V2 (2024), multi-head latent attention",
+          "url": "https://arxiv.org/abs/2405.04434"
+        },
+        {
+          "label": "vLLM blog (April 2026): the state of the 8-bit KV cache",
+          "url": "https://vllm.ai/blog/2026-04-22-fp8-kvcache"
+        },
+        {
+          "label": "vLLM blog (May 2026): a study of TurboQuant",
+          "url": "https://vllm.ai/blog/2026-05-11-turboquant"
+        },
+        {
+          "label": "Dao et al. (2022), FlashAttention",
+          "url": "https://arxiv.org/abs/2205.14135"
+        }
       ],
-      "focus": "<h3>Outline</h3><ul><li>The KV cache: store keys and values of past tokens so each decode step computes them only for the newest token; used at inference only. Its size grows linearly with sequence length and batch size, while the attention computation grows quadratically (the book's text says \"exponentially\"; its own footnote gives the correct $O(n^2)$).</li><li>The book's sizing formula for multi-head attention and a worked example (Llama 2 13B, batch 32, 2,048 tokens: about 54 GB).</li><li>Redesigning attention (needs training or finetuning): local windowed attention, multi-query, grouped-query and cross-layer attention.</li><li>Managing the cache: PagedAttention (fixed-size blocks, no contiguous reservation), KV quantization, adaptive and selective caches.</li><li>Kernels: hardware-specific code; vectorization, parallelization, loop tiling, operator fusion; FlashAttention as the fused attention kernel; compilers that lower model graphs to kernels (torch.compile, XLA, TensorRT).</li></ul><h3>Key ideas</h3><p><strong>KV-cache bytes, derived.</strong> Every layer stores one key and one value vector per KV head per token. With $L$ layers, $h_{kv}$ KV heads of dimension $d_h$, and $b$ bytes per element,</p>$$\\text{KV bytes per token}=2\\,L\\,h_{kv}\\,d_h\\,b,\\qquad \\text{KV total}=2\\,B\\,S\\,L\\,h_{kv}\\,d_h\\,b.$$<p>For multi-head attention $h_{kv}d_h$ equals the model dimension $H$, which gives the book's $2BSLHM$. With grouped-query attention the cache shrinks by the ratio of query heads to KV heads. Worked example with the Llama 3 8B shape (32 layers, 8 KV heads of dimension 128, 16-bit): $2\\cdot32\\cdot8\\cdot128\\cdot2=131{,}072$ bytes, i.e. 128 KiB per token, so a 4,096-token conversation holds 512 MiB. The same model with full multi-head attention (32 KV heads) would need 512 KiB per token.</p><p><strong>Why the cache decides throughput.</strong> On an 80 GB GPU with 16 GB of weights and a few GB of runtime overhead, roughly 60 GB is left for KV. That is about 458,000 tokens with GQA, so the number of sequences decoded together, and hence the amortisation of every weight read, is set by how efficiently those 60 GB are used.</p><p><strong>PagedAttention.</strong> Earlier servers reserved a contiguous region per request sized for its maximum length. Kwon et al. measure that only 20.4% to 38.2% of KV memory held actual token states in Orca-style allocation, against 96.3% in vLLM, which stores the cache in 16-token blocks addressed through a block table, like virtual memory pages. More resident sequences means bigger batches, which is where the reported 2 to 4 times throughput gain at equal latency comes from. Blocks can also be shared between sequences (parallel sampling, common prefixes) with copy-on-write.</p><p><strong>FlashAttention</strong> computes exact attention in tiles that stay in on-chip SRAM, so the $S\\times S$ score matrix is never written to HBM. It changes memory traffic, not the result.</p><h3>Predict before you read</h3><ol><li>The attention computation grows with the square of sequence length but the KV cache grows linearly. Which one limits a long-context chat server first, and why?</li><li>Sliding-window attention with window 1,000 on 10,000-token conversations shrinks the cache by ten. What does it cost the study assistant that cites a passage from early in a long session?</li><li>Why does a block size of 16 tokens beat both 1 and 256?</li></ol><h3>Running case</h3><p>Students paste long material (a whole chapter summary, their own notes) and keep sessions open for an evening of revision. Budget the KV cache per concurrent session, not per request: with the 8B GQA shape, 200 concurrent sessions at an average of 2,000 resident tokens need about 52 GB. Cap session context, summarise older turns, and make the eviction policy explicit, otherwise peak-night concurrency is set by a few students with 30,000-token sessions.</p><h3>Equity-QR angle</h3><p>The KV cache is state you carry per position, like a per-instrument order book and signal state in an intraday engine: memory scales with instruments times history, and the engineering choice is how much history each needs (windowing, compression) against what it costs in signal quality. Paging is the same trick as a pooled memory allocator for variable-length tick buffers. Where it breaks: compressing a KV cache can change outputs in ways that no aggregate metric reveals, so you need the same slice-level testing as for quantization.</p><h3>Leave with</h3><p>KV bytes per token $=2Lh_{kv}d_hb$. Compute it for every model you consider; it, not the weight size, usually sets how many users one GPU can serve.</p>"
+      "focus": "<h3>Outline</h3><ul><li>Bytes per token from a published configuration: many, few or one key-value head.</li><li>Windows, latent attention and hybrids: what 2026 models do to the formula.</li><li>How many requests fit: average, spread and declared maximum.</li><li>Paging: the waste of a reservation, a bound on the waste of blocks, and what happens when memory runs out.</li><li>An 8-bit cache: gains, evidence, and one instructive failure. Then 4 bits.</li><li>Kernels and compilers, and attention kernels in one paragraph.</li><li>Design exercise: seven filings or eighteen on one card.</li></ul>\n<h3>Key ideas</h3><ul><li>The cache takes $2Lhdb$ bytes per token: layers, key-value heads, dimension of a head, bytes per number. Only full-attention layers grow without limit.</li><li>Fewer key-value heads are a decision of whoever trained the model. You can only choose a model that has them.</li><li>Paging replaces a reservation for the worst case with blocks taken when needed. The waste is less than one block per request.</li><li>An 8-bit cache doubles the number of requests and speeds up long contexts. Its quality depends on the kernel as well as on the format.</li></ul>\n<h3>Predict before you read</h3><ul><li>An 8B and a 30B model, both 2025 or later. Which needs more cache for a document of 60,000 tokens? Are you sure?</li><li>A server reserves 8,192 tokens for each request, and requests use 3,200 on average. What part of the memory is used?</li><li>You store the cache in 8 bits. Is a chat of 2,000 tokens faster afterwards?</li></ul>\n<h3>Running case</h3><p>The invented equity assistant should keep whole filings of 60,000 tokens in context so that analysts can ask several questions. The first plan counted the weights, found 16 GB on an 80 GB card, and promised 20 parallel documents. The lesson finds the real number, seven, and three ways to raise it.</p>\n<h3>Equity-QR angle</h3><p>Paging is margining by actual use instead of by gross limits. It lets many more positions on the same capital, and it needs a rule for the day when everybody draws at once. In a server that rule is preemption: somebody's work is thrown away and redone. Know who pays, and how often it happens, before you raise the limit.</p>\n<h3>Leave with</h3><ul><li>The cache of any model from five numbers in its configuration file.</li><li>A capacity estimate that includes the spread of lengths.</li><li>A list of what to test before you switch on a smaller cache format.</li></ul>"
     },
     {
       "id": "asd-inference-arch-5",
-      "title": "Inference service optimization: batching, disaggregation, prompt caching, parallelism",
-      "minutes": 22,
+      "title": "Batching, disaggregation, prefix caching and parallel serving",
+      "minutes": 100,
       "links": [
-        { "label": "AIE ch.9, §Inference Service Optimization (batching; decoupling prefill and decode; prompt caching; parallelism)", "url": "" },
-        { "label": "Yu et al. (OSDI 2022), Orca: iteration-level scheduling and selective batching", "url": "https://www.usenix.org/conference/osdi22/presentation/yu" },
-        { "label": "Zhong et al. (OSDI 2024), DistServe", "url": "https://arxiv.org/abs/2401.09670" },
-        { "label": "Agrawal et al. (2024), Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve", "url": "https://arxiv.org/abs/2403.02310" },
-        { "label": "Gim et al. (MLSys 2024), Prompt Cache: Modular Attention Reuse for Low-Latency Inference", "url": "https://arxiv.org/abs/2311.04934" }
+        {
+          "label": "AIE ch.9, §Inference Service Optimization (Chip Huyen, AI Engineering, O'Reilly 2025)",
+          "url": ""
+        },
+        {
+          "label": "Yu et al. (2022), Orca: iteration-level scheduling",
+          "url": "https://www.usenix.org/conference/osdi22/presentation/yu"
+        },
+        {
+          "label": "Agrawal et al. (2024), Sarathi-Serve: chunked prefill",
+          "url": "https://arxiv.org/abs/2403.02310"
+        },
+        {
+          "label": "Zhong et al. (2024), DistServe: disaggregated prefill and decoding",
+          "url": "https://arxiv.org/abs/2401.09670"
+        },
+        {
+          "label": "vLLM: Optimization and Tuning",
+          "url": "https://docs.vllm.ai/en/stable/configuration/optimization/"
+        },
+        {
+          "label": "vLLM: Automatic Prefix Caching, design",
+          "url": "https://docs.vllm.ai/en/stable/design/prefix_caching/"
+        },
+        {
+          "label": "vLLM: Disaggregated prefilling",
+          "url": "https://docs.vllm.ai/en/stable/features/disagg_prefill/"
+        },
+        {
+          "label": "vLLM: Parallelism and scaling",
+          "url": "https://docs.vllm.ai/en/stable/serving/parallelism_scaling/"
+        },
+        {
+          "label": "Claude: prompt caching",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+        }
       ],
-      "focus": "<h3>Outline</h3><ul><li>Service-level techniques manage resources and should not change outputs.</li><li>Batching: static (wait for a full batch), dynamic (full batch or time window, whichever first), continuous or in-flight (requests join and leave the running batch at every decode iteration, from Orca).</li><li>Prefill/decode disaggregation: separate instance pools so a new prompt's prefill does not stall everyone's decode; the prefill-to-decode instance ratio depends on prompt lengths and on which of TTFT and TPOT is prioritised.</li><li>Prompt (prefix, context) caching: reuse the KV states of a repeated prefix such as the system prompt, a long document or the earlier turns of a conversation; provider pricing and the latency and cost reductions reported at the time of writing.</li><li>Parallelism: replica (data) parallelism and its bin-packing problem; tensor parallelism (lower latency, fits larger models, costs communication); pipeline parallelism (throughput, adds latency); context and sequence parallelism for long inputs.</li></ul><h3>Key ideas</h3><p><strong>Why request-level batching fails for LLMs.</strong> Outputs vary from ten to thousands of tokens. If a batch returns only when its longest member ends, a 10-token answer batched with a 1,000-token one at 25 ms per step waits 25 s instead of 0.25 s, and the slot it occupied idles after it finished. Continuous batching schedules per iteration, so short answers leave as soon as they finish and new requests take their slot.</p><p><strong>Interference and its two cures.</strong> A large prefill inserted into a running decode batch stalls every in-flight stream for the prefill's duration, which shows up as TPOT spikes. Disaggregation (DistServe, Mooncake) moves prefill to other GPUs and ships the KV cache over a fast link. Chunked prefill (Sarathi-Serve) keeps both phases on the same GPU but cuts each prefill into small chunks that piggyback on decode iterations, so no step is long. Which wins depends on prompt-length mix, SLOs and interconnect; this is an open engineering debate, taken up in the deep questions.</p><p><strong>Prompt caching economics.</strong> Savings scale with (shared prefix length) times (request rate) times (hit probability within the cache's lifetime). A 1,000-token system prompt on a million calls a day is a billion repeated input tokens. Cache hits require an exact token prefix match, so put stable material first (system prompt, tool definitions, course passages) and volatile material last (the student's question, timestamps).</p><h3>Predict before you read</h3><ol><li>Dynamic batching with a 100 ms window under very light traffic: what happens to the TTFT of the first request in each batch?</li><li>Your system prompt embeds today's date at the top. What does that do to the prompt-cache hit rate?</li><li>For long-prompt, TTFT-sensitive traffic, should the prefill-to-decode instance ratio be above or below one?</li></ol><h3>Running case</h3><p>The assistant's prompt has a natural cacheable prefix: system prompt, safety policy, output format, then retrieved course passages. Order the retrieval block by a stable key (passage id) so two students asking about the same learning outcome share a longer prefix. During exam week, put explanation regeneration and study-plan jobs on the batch path so continuous batching on the online path serves only interactive tutoring.</p><h3>Equity-QR angle</h3><p>Continuous batching is a crossing engine that matches as orders arrive instead of a periodic call auction: utilisation rises and nobody waits for the slowest order. Prefill/decode disaggregation is separating research compute from the execution path so a heavy backfill job cannot delay live order handling. Prompt caching resembles caching precomputed factor exposures: only valuable if the inputs are bit-identical, and silently useless the moment a timestamp leaks into the key.</p><h3>Leave with</h3><p>Batching, disaggregation and caching are scheduling choices about where waiting happens. Decide which latency you are willing to spend (TTFT or TPOT, interactive or batch) and schedule for goodput under that choice.</p>"
+      "focus": "<h3>Outline</h3><ul><li>One card as a line: a step costs $a+bB$ for $B$ sequences.</li><li>Static groups against continuous batching, and what the longest answer costs.</li><li>Prefill that stops everybody, chunks, and the load $\\rho$ of a card.</li><li>Prefix reuse: how a server finds a prefix, the best order of a prompt, the life of an entry.</li><li>Separate cards for prefill and decoding; copies, slices and stages.</li></ul><h3>Key ideas</h3><ul><li><strong>The spread of the lengths is the gain.</strong> Continuous batching produces $\\mathbb E[M_B]/\\mathbb E[N]$ times the tokens of fixed groups if steps take equally long, where $M_B$ is the longest of $B$ answers.</li><li><strong>Load adds up over questions.</strong> $\\rho=\\lambda(P_u/R+bO)$ and mean time per token $a/(1-\\rho)$. The weights do not appear in $\\rho$.</li><li><strong>Chunks move time, they do not save it.</strong> The worst gap shrinks, the average stays.</li><li><strong>Order the parts of a prompt by $pL/(1-p)$,</strong> not by stability alone. A date in line one makes the reuse zero.</li><li><strong>Separation serves strict limits, not throughput.</strong> Two sources that seem to disagree about it count different things.</li></ul><h3>Predict before you read</h3><ol><li>Four answers of 100, 200, 300 and 1,000 tokens run as one fixed group. Which share of the places does work?</li><li>A paper reports 7.4 times more requests with separate prefill cards. The documentation of a server says the technique does not improve throughput. How can both be true?</li><li>You have four cards and a model that fits on one. When would you still cut it into four slices?</li></ol><h3>Running case</h3><p>The course provider has to run its study assistant inside a hospital group's data center: 3 questions per second, bursts of 6, one card may fail. The text computes how many cards are needed and which of these techniques earns its place.</p><h3>Equity-QR angle</h3><p>A weekly job that reads 50,000 filings is limited by tokens per second and not by the first word. Sort the prompt so that instructions and the schema come first and the filing last, use a serving library, and ignore separation. If the job shares a card with an interactive assistant, Result 2 tells you what it does to the others: every filing is a long prefill.</p><h3>Leave with</h3><p>The load of one card for your own question, in card-seconds, with the part a better order of the prompt would remove.</p>"
     },
     {
       "id": "asd-inference-arch-6",
-      "title": "The AI engineering architecture, built in five steps",
-      "minutes": 24,
+      "title": "The architecture in five steps: context, guardrails, router, cache, agent",
+      "minutes": 90,
       "links": [
-        { "label": "AIE ch.10, §AI Engineering Architecture: Step 1 Enhance Context; Step 2 Put in Guardrails; Step 3 Add Model Router and Gateway; Step 4 Reduce Latency with Caches; Step 5 Add Agent Patterns", "url": "" },
-        { "label": "Huyen (2024), Building A Generative AI Platform", "url": "https://huyenchip.com/2024/07/25/genai-platform.html" },
-        { "label": "Yan (2023), Patterns for Building LLM-based Systems & Products (guardrails, caching, defensive UX)", "url": "https://eugeneyan.com/writing/llm-patterns/" },
-        { "label": "Ong et al. (2024), RouteLLM: Learning to Route LLMs with Preference Data", "url": "https://arxiv.org/abs/2406.18665" },
-        { "label": "Chen, Zaharia & Zou (2023), FrugalGPT", "url": "https://arxiv.org/abs/2305.05176" }
+        {
+          "label": "AIE ch.10, §AI Engineering Architecture (Chip Huyen, AI Engineering, O'Reilly 2025)",
+          "url": ""
+        },
+        {
+          "label": "Amazon Bedrock Guardrails: streaming responses",
+          "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-streaming.html"
+        },
+        {
+          "label": "Claude: pricing",
+          "url": "https://platform.claude.com/docs/en/about-claude/pricing"
+        },
+        {
+          "label": "Switchcraft (2026): routing for agents that use tools",
+          "url": "https://arxiv.org/abs/2605.07112"
+        },
+        {
+          "label": "vCache (2025): semantic caching with an error limit",
+          "url": "https://arxiv.org/abs/2502.03771"
+        },
+        {
+          "label": "Synchronous Verified Semantic Caching (2026)",
+          "url": "https://arxiv.org/abs/2611.40702"
+        }
       ],
-      "focus": "<h3>Outline</h3><ul><li>Start from query, model, response; add components only when a need appears.</li><li>Step 1, context: retrieval and tools are feature engineering for foundation models; providers differ in what they support.</li><li>Step 2, guardrails: input guardrails against sending private data to external APIs and against prompt attacks (detect, block or mask PII with a reverse map); output guardrails that catch quality failures (format, factual inconsistency, bad answers) and security failures (toxicity, leaked private data, unsafe tool calls, brand risk), with a policy per failure (retry, parallel calls, hand-off to a human); the latency and streaming trade-offs; track false refusals as well as failures.</li><li>Step 3, router and gateway: an intent classifier sends each query to the right model, tool, stock answer or human, rejects out-of-scope queries and asks for clarification; a gateway gives one interface to many models with access control, cost limits, fallbacks, load balancing and logging.</li><li>Step 4, caches: exact caching (eviction policies, what not to cache, the cross-user leak example) and semantic caching (embedding similarity above a threshold; fragile, compute cost, wrong answers when the match is wrong).</li><li>Step 5, agent patterns: loops, branching and write actions, each adding capability and risk.</li></ul><h3>Key ideas</h3><p><strong>Routing economics.</strong> If a cheap model costs $c_w$ and a strong one $c_s$ per query and a router sends a share $\\rho$ to the cheap model, cost is $\\rho c_w+(1-\\rho)c_s$ plus the router's own cost. The quality side is a classification problem: the expensive error is a hard query routed to the cheap model. Learned routers (RouteLLM) and cascades that escalate when a scorer rejects the cheap answer (FrugalGPT) both report large cost cuts on benchmarks, but the cut depends entirely on the query mix, which is not stationary.</p><p><strong>The semantic cache is a nearest-neighbour classifier with a threshold.</strong> Every hit is a prediction that two queries deserve the same answer. Its value is (hit rate times cost saved) minus (false-hit rate times the cost of a wrong answer) minus the lookup cost. When a wrong answer is expensive, as in an exam-prep product, a tiny false-hit rate wipes out the saving. Two questions that differ only in a number, a negation or the exam year are close in embedding space and have different answers.</p><p><strong>Personalised content must never enter a shared cache.</strong> The book's example: an answer generated with one user's account data is cached under a generic-looking question and served to another user. The cure is in the key: include every input the answer depended on (user scope, content version, policy version), or do not cache.</p><h3>Predict before you read</h3><ol><li>Which guardrail would you run in parallel with the router to save latency, and which must run after generation?</li><li>Give a pair of QBank-style questions with embedding similarity above 0.95 and different correct answers.</li><li>Why does a gateway make silent model changes both easier to cause and easier to detect?</li></ol><h3>Running case</h3><p>The assistant's request path: input guardrail (PII scrub; detection of pasted secure exam content), router (out-of-scope; administrative questions to a stock answer or support; conceptual question; worked numerical problem; request about a specific QBank item), retrieval over the provider's own course material, generation with citations, output guardrail (citation present and resolvable; no verbatim reproduction of secure items; no answer keys for items in an active mock exam window), then the response. Cache by QBank item id and content version, not by embedding: \"explain item 4127\" is an exact key, whereas two free-text questions about duration may differ in a sign. Never cache anything that used the student's attempt history.</p><h3>Equity-QR angle</h3><p>A router is a smart order router: send easy flow to the cheap venue, hard flow to the venue with depth, and measure the cost of misrouting, not just the average fee. A semantic cache is a stale-quote problem: serving a nearby answer is fine until the difference that matters is the one the similarity metric ignores. Guardrails are pre-trade risk checks; like risk checks they must be fast, they are tuned against a false-reject rate, and they are worthless if they run after the order has gone out, which is what streaming does to output guardrails.</p><h3>Leave with</h3><p>Each component is a classifier or a policy with its own error rates. Write down what a false positive and a false negative cost for each one before adding it.</p>"
+      "focus": "<h3>Outline</h3><ul><li>Four questions for each component: what it adds, costs, breaks, and does when it is down.</li><li>Context and permissions; guardrails, false alarms and streaming.</li><li>Gateway, router and cascade, and the price of changing models inside a conversation.</li><li>Three kinds of cache; when a semantic cache pays, and why it gets worse as it fills.</li><li>The agent step; a plan for six weeks.</li></ul><h3>Key ideas</h3><ul><li><strong>Parts in a row multiply their failures.</strong> Five at 99.9% give 99.5%, unless some of them may fail without stopping the answer.</li><li><strong>Rare attacks make weak filters unfair.</strong> At 0.2% attacks and 1% false alarms, 85% of the stopped questions are honest.</li><li><strong>Compare money with mistakes.</strong> A router is worth it below a certain cost per wrong answer, and this limit falls when questions get harder.</li><li><strong>A switched model has read nothing.</strong> One large answer at the end of a small conversation can cost as much as several.</li><li><strong>A semantic cache is a classifier.</strong> It pays only if the wrong share among its hits is below $c/\\ell$. If mistakes are expensive, there may be no good threshold at all.</li></ul><h3>Predict before you read</h3><ol><li>A cache fires for 80% of true matches and 10% of false ones. 60% of the questions have a true match. Which share of the hits is wrong?</li><li>Every other question of a conversation goes to a model that costs a twentieth. How much of the bill do you expect to save?</li><li>Which component of your own system should stop the answer when it fails, and which should not?</li></ol><h3>Running case</h3><p>The provider's assistant is one call with retrieval. Five additions are proposed, and two engineers have six weeks. The worked answer builds three and refuses two, with numbers.</p><h3>Equity-QR angle</h3><p>\"Revenue of the company in the third quarter\" and the same question about the second quarter are near neighbors in most vector spaces. For a research assistant a semantic cache is therefore a machine for wrong numbers with a source. Use an exact cache whose key contains company, period, field and the analysis date $T$.</p><h3>Leave with</h3><p>One line per component of your system: what it prevents, what it costs, how it fails, and which number would make you remove it.</p>"
     },
     {
       "id": "asd-inference-arch-7",
-      "title": "Monitoring, observability and pipeline orchestration",
-      "minutes": 18,
+      "title": "Monitoring and orchestration: a metric per failure, and the delay until you notice",
+      "minutes": 40,
       "links": [
-        { "label": "AIE ch.10, §Monitoring and Observability (metrics; logs and traces; drift detection); §AI Pipeline Orchestration", "url": "" },
-        { "label": "Huyen (2022), Data Distribution Shifts and Monitoring (CS329S note)", "url": "https://huyenchip.com/2022/02/07/data-distribution-shifts-and-monitoring.html" },
-        { "label": "Chen, Zaharia & Zou (2023), How is ChatGPT's behavior changing over time?", "url": "https://arxiv.org/abs/2307.09009" },
-        { "label": "Husain (2024), Your AI Product Needs Evals", "url": "https://hamel.dev/blog/posts/evals/" }
+        {
+          "label": "AIE ch.10, §Monitoring and Observability; §AI Pipeline Orchestration (Chip Huyen, AI Engineering, O'Reilly 2025)",
+          "url": ""
+        },
+        {
+          "label": "Chen, Zaharia, Zou (2023), How Is ChatGPT's Behavior Changing over Time?",
+          "url": "https://arxiv.org/abs/2307.09009"
+        },
+        {
+          "label": "OpenTelemetry: semantic conventions for generative AI",
+          "url": "https://github.com/open-telemetry/semantic-conventions-genai"
+        }
       ],
-      "focus": "<h3>Outline</h3><ul><li>Monitoring and evaluation share a goal (reduce risk, find opportunities); observability quality measured by MTTD, MTTR and change failure rate.</li><li>Monitoring versus observability: watching outputs versus instrumenting the system so internal state can be inferred without shipping new code.</li><li>Metrics designed from failure modes: format failures, factual consistency, safety, guardrail trigger and refusal rates, conversational signals, length and token distributions, per-component metrics, latency (TTFT, TPOT, total) and cost; correlation with the north-star metric; spot versus exhaustive checks; breakdowns by user, release, prompt version and time.</li><li>Logs (log everything, with ids and tags) and traces (one request's full path with timing and cost per step); look at production data daily.</li><li>Drift: system prompt changes, user behaviour changes, silent changes in the model behind an unchanged API.</li><li>Orchestration: component definition and chaining; parallelise independent steps; start without a framework; evaluate integration, complex-pipeline support, and hidden calls or latency.</li></ul><h3>Key ideas</h3><p><strong>Metrics follow failure modes.</strong> A metric earns its place only if a change in it means something you would act on. For each failure you fear, name the metric that detects it, how fast it can be computed, and the action when it fires.</p><p><strong>Trace is the unit of debugging.</strong> For a retrieval-augmented answer, the question \"why was this wrong?\" decomposes into router decision, retrieved passages, final prompt, raw output, guardrail verdicts. Without a trace id linking them, every incident becomes an argument.</p><p><strong>Silent model change is real drift.</strong> Chen et al. document behaviour shifts between two releases of the same API name within three months. If you call a model through an alias, pin the version where the provider allows it, log the resolved model id on every request, and run a fixed canary set daily.</p><h3>Predict before you read</h3><ol><li>Average response length drops 20% over a month with no deploy. List three causes and the log field that distinguishes them.</li><li>Why is a 15-minute log delay worse for MTTR than a 15-minute metric delay is for MTTD?</li><li>When does an orchestration framework make a system less observable?</li></ol><h3>Running case</h3><p>Monitoring for the assistant: citation-resolvable rate, secure-content guardrail triggers per thousand requests, false-refusal rate on a weekly labelled sample, cost per active student per day, TTFT p95 by hour (exam-eve peaks), cache hit and false-hit rates on an audited sample, conversational signals (rephrase within 30 seconds, stop mid-stream, \"that's not what the answer key says\"), and a north-star proxy: performance of students on the next attempt at items in the same learning outcome, not thumbs-up. Logs hold student text, so retention, access control and pseudonymous ids are part of the observability design, not an afterthought.</p><h3>Equity-QR angle</h3><p>MTTD, MTTR and change failure rate are what a good production-signal desk already tracks for data feeds and model releases. The sharp difference: a factor model's inputs are numeric and checkable against a vendor; an LLM's input distribution is free text and its failures are semantic, so monitoring needs sampled human or judge review, with its own error rates, on top of numeric dashboards.</p><h3>Leave with</h3><p>Instrument for the incident you have not had yet: log resolved model id, prompt version, retrieved ids and guardrail verdicts on every request, linked by one trace id.</p>"
+      "focus": "<h3>Outline</h3><ul><li>What the general lessons on monitoring already give you.</li><li>From feared failures to metrics, one each.</li><li>What to log for one answer.</li><li>Worked example: how many wrong answers before somebody notices?</li><li>Orchestration: when a framework earns its place.</li></ul><h3>What is already covered</h3><p>Service levels, alarms, traces and incidents are in <a href=\"#/m/asd-deploy-monitor/learn/7\">Service levels, observability and incidents</a>. Audits of quality by samples are in <a href=\"#/m/asd-deploy-monitor/learn/9\">Measuring quality in production</a>, and changes in the questions in <a href=\"#/m/asd-deploy-monitor/learn/6\">Drift</a>. This lesson adds what is special about a language model in the path. It fails without an error code. A wrong answer arrives in time, in good grammar, with status 200. Three numbers from operations still describe how good you are at this: the mean time to detection, the mean time to recovery, and the share of changes that cause a failure.</p><h3>A metric for each failure</h3><p>Do not start from the list of metrics a tool offers. Write down what you fear, then ask which number would move first. For the study assistant of our invented course provider:</p><table><thead><tr><th>Failure</th><th>Metric that moves first</th><th>Check</th></tr></thead><tbody><tr><td>Invents a source</td><td>Share of answers citing a passage that was not in the context</td><td>Code, every answer</td></tr><tr><td>Claims more than the source says</td><td>Share of claims without support</td><td><a href=\"#/m/agt-evaluation/learn/2\">Model as judge</a>, compared with people on a sample</td></tr><tr><td>Retrieval finds nothing useful</td><td>Share of questions with no passage above the usual score, per course</td><td>Code, every answer</td></tr><tr><td>Refuses too often</td><td>Share of refusals and of filter stops, per course</td><td>Code; read 50 a month</td></tr><tr><td>The model behind the name has changed</td><td>Score on a fixed set of questions; answer length</td><td>Daily run</td></tr><tr><td>Becomes slow</td><td>First word and time per token, 95th percentile</td><td>Code</td></tr><tr><td>Becomes expensive</td><td>Cost per answer; share of cached input tokens</td><td>Usage fields of the response</td></tr><tr><td>Agent runs in circles</td><td>Steps per task; share stopped by the limit</td><td>Code</td></tr></tbody></table><p>Two remarks. Most rows need no model to judge them, and these are the ones that can run on every answer. And each metric should be split by course, language, prompt version and model version, because failures are rarely spread evenly.</p><p>The fifth row is no theory. <a href=\"https://arxiv.org/abs/2307.09009\">Chen, Zaharia and Zou (2023)</a> compared two versions of the same service, three months apart. On one task, telling prime from composite numbers, accuracy went from 84% to 51%; on others it improved. If a provider offers model names with a date, use them, and treat a change as a release of your own.</p><h3>What to log for one answer</h3><p>One record per answer, all steps under one identifier:</p><ul><li><strong>Versions:</strong> code, prompt, index of the course material, model asked for <em>and</em> model reported in the response, settings.</li><li><strong>Steps:</strong> the query sent to the search, identifiers and scores of the passages, each tool call with result, each filter with its decision, retries.</li><li><strong>Numbers:</strong> tokens in, tokens from the cache, tokens out, cost, time to the first word, total time, reason for the end of the answer.</li><li><strong>Text:</strong> question and answer, stored separately with stricter access and a date of deletion.</li></ul><p>The test for this list is a complaint: \"On Tuesday it told me the wrong formula.\" Can you find the answer, see what the model saw, and run it again? For names of fields there is a public convention by <a href=\"https://github.com/open-telemetry/semantic-conventions-genai\">OpenTelemetry</a>. In December 2026 its schema versions are still marked as development, so expect changes, and keep a thin layer of your own in between.</p><h3>Worked example: wrong answers before the alarm</h3><p>The assistant gives 4,000 answers a day in 33 courses. Normally 5% contain an unsupported claim. A new version of the material breaks retrieval in one course, which has 120 answers a day. There the share jumps to 35%, which is 36 additional wrong answers a day. When does somebody notice?</p><p><strong>Checked by code, one number for the whole product.</strong> Normal is 200 a day, with standard deviation $\\sqrt{4{,}000\\cdot0.05\\cdot0.95}=13.8$. An alarm at 242 or more is false on 0.17% of the days. After the break 236 are expected. The alarm goes off with probability 35% each day, so after 2.9 days on average, and 103 additional wrong answers.</p><p><strong>Checked by code, one number per course.</strong> Normal is 6 of 120. With an alarm at 15 or more, one course gives a false alarm on 0.10% of the days, and any of 33 on 3.3%, about one a month. After the break 42 are expected, and the alarm on the first full day is practically certain: 36 wrong answers.</p><p><strong>People read a sample.</strong> Let a share $s$ of all answers be read, let a reader recognize an error with probability $d$, and let somebody act after the $k$-th additional error found. Each wrong answer is found with probability $sd$. So on average $k/(sd)$ wrong answers have been given by then. The traffic does not appear in this formula. With $s=2\\%$, $d=1$ and $k=3$ it is 150 wrong answers, 4.2 days here.</p><p><strong>Students complain.</strong> The same formula with 1% who report: 300 wrong answers, 8.3 days.</p><table><thead><tr><th>Design</th><th>Mean delay</th><th>Additional wrong answers</th></tr></thead><tbody><tr><td>Code, per course</td><td>1 day</td><td>36</td></tr><tr><td>Code, whole product</td><td>2.9 days</td><td>103</td></tr><tr><td>2% read by people</td><td>4.2 days</td><td>150</td></tr><tr><td>1% complain</td><td>8.3 days</td><td>300</td></tr></tbody></table><p>The same check, split by course, is almost three times as fast, at the price of one false alarm a month. And reading a small random sample is good for <em>estimating</em> quality, but slow as an alarm. Now the limit of the example: the first two rows need a check that code can do. For a subtle error in reasoning only the last two exist, and then a check before the release is worth more than any alarm after it. A daily fixed set of questions finds this break only if it contains the broken course. It is made for changes in the model.</p><h3>Orchestration</h3><p>Something has to call search, filters, model and checks in the right order, pass on the data, and handle errors. At first this is a function of fifty lines. Three rules carry over to any tool:</p><ul><li><strong>Parallel where nothing depends.</strong> Classifying the question (150 ms) and masking personal data (100 ms) take 250 ms in a row and 150 ms side by side. But a search with the unmasked question must not leave the house before the mask is ready.</li><li><strong>One time limit for the whole answer,</strong> handed from step to step, so that three patient steps do not add up to a minute.</li><li><strong>No hidden calls.</strong> Some frameworks retry, rewrite prompts or call a model a second time on their own. Compare the number of calls on the bill with the number in your log.</li></ul><p>A framework earns its place when tasks run for minutes, must survive a restart, or wait for a person. <a href=\"#/m/agt-harness/learn/0\">Orchestration and durable execution</a> treats this. Before that, it is one more layer between you and the error.</p><h3>For the design document</h3><blockquote><p><strong>Fear:</strong> retrieval breaks in one course after an update. <strong>Metric:</strong> share of answers citing a passage outside the context, per course and day. <strong>Alarm:</strong> 15 or more of 120; about one false alarm a month over all courses. <strong>Expected delay:</strong> one day, about 36 wrong answers. <strong>Reaction:</strong> back to the previous index, tested in November, 10 minutes. <strong>Owner:</strong> the developer on duty.</p></blockquote><h3>Predict and check</h3><ol><li>You double the traffic and still read 2% of the answers. What happens to the delay, and what to the number of wrong answers before the alarm? (The delay halves, the number stays at 150.)</li><li>Which row of the table of failures would have caught the last error you made in production?</li></ol><h3>Equity-QR angle</h3><p>A signal built from model output has no students who complain. Log the reported model version with every extracted value, as you would log the vintage of a dataset, and run the same 100 filings each day. A step in that series is a break in the data and not news about companies.</p><h3>Leave with</h3><p>A table with your three worst failures, the metric for each, and the number of wrong results you expect before the alarm.</p>"
     },
     {
       "id": "asd-inference-arch-8",
-      "title": "User feedback: extraction, design and limitations",
-      "minutes": 22,
+      "title": "User feedback: who clicks, what it means, and what a system learns from applause",
+      "minutes": 90,
       "links": [
-        { "label": "AIE ch.10, §User Feedback: §Extracting Conversational Feedback; §Feedback Design; §Feedback Limitations", "url": "" },
-        { "label": "Yan (2023), Patterns for Building LLM-based Systems & Products (collect user feedback)", "url": "https://eugeneyan.com/writing/llm-patterns/" },
-        { "label": "Sharma et al. (2023), Towards Understanding Sycophancy in Language Models", "url": "https://arxiv.org/abs/2310.13548" }
+        {
+          "label": "AIE ch.10, §User Feedback (Chip Huyen, AI Engineering, O'Reilly 2025)",
+          "url": ""
+        },
+        {
+          "label": "Liu, Zhang, Choi (2025), implicit feedback in real conversations",
+          "url": "https://arxiv.org/abs/2507.23158"
+        },
+        {
+          "label": "Chen, Simchi-Levi, Xiong (2026), missing feedback and weak shadow variables",
+          "url": "https://arxiv.org/abs/2602.16061"
+        },
+        {
+          "label": "Sharma et al. (2023), Towards Understanding Sycophancy in Language Models",
+          "url": "https://arxiv.org/abs/2310.13548"
+        },
+        {
+          "label": "OpenAI (2025), Expanding on what we missed with sycophancy",
+          "url": "https://openai.com/index/expanding-on-sycophancy/"
+        },
+        {
+          "label": "Cheng et al. (2025), Sycophantic AI decreases prosocial intentions",
+          "url": "https://arxiv.org/abs/2510.01395"
+        },
+        {
+          "label": "Williams et al. (2024), optimizing for user feedback",
+          "url": "https://arxiv.org/abs/2411.02306"
+        },
+        {
+          "label": "Bastani et al. (2025), Generative AI without guardrails can harm learning",
+          "url": "https://ideas.repec.org/a/nas/journl/v122y2025pe2422633122.html"
+        }
       ],
-      "focus": "<h3>Outline</h3><ul><li>Why feedback matters more for AI products: it is proprietary data for evaluation, development and personalisation, and it is user data with privacy obligations.</li><li>Explicit feedback (thumbs, stars, \"did this solve it\") versus implicit feedback inferred from actions.</li><li>Natural-language signals: early termination, error correction and rephrasing, action-correcting feedback, requests for confirmation, user edits as preference pairs, complaints (with a clustering of complaint types from a public dialogue dataset), sentiment, model refusal rate.</li><li>Action signals: regeneration, conversation organisation (delete, rename, share, bookmark), conversation length and dialogue diversity; each ambiguous on its own.</li><li>Design: when to ask (onboarding, when something goes wrong, when the model is unsure, possibly when something goes well), how to ask (inside the workflow, easy to ignore, clear options, an \"I don't know\" choice, consent for context, private versus public signals).</li><li>Limitations: leniency, randomness, position and preference biases (length, recency), and degenerate feedback loops in which the system's outputs shape the feedback it later learns from, including sycophancy.</li></ul><h3>Key ideas</h3><p><strong>Feedback is a selected sample.</strong> Who answers depends on how they feel. If satisfied users leave feedback with probability $a$ and unsatisfied users with probability $b$, the observed positive share is $\\frac{sa}{sa+(1-s)b}$, not the true satisfaction $s$. With $s=0.7$, $a=0.02$, $b=0.08$ the dashboard shows 37% positive. Only a randomised prompt with a measured response rate, or a correction using estimated response propensities, recovers $s$.</p><p><strong>You only see feedback on what you showed.</strong> Ranking by past clicks gives the top item more exposure and therefore more clicks. Training a generator on its own approval signal teaches it what earns approval, which is not the same as what is correct: Sharma et al. find that human and preference-model judgments sometimes favour convincing agreement over correct answers, and optimising against them trades truthfulness for sycophancy.</p><p><strong>Design for an outcome signal.</strong> The best feedback is a behaviour that is hard to fake and tied to the real goal, such as accepting a code suggestion. In learning, the outcome is later performance, not satisfaction with an answer.</p><h3>Predict before you read</h3><ol><li>A student asks \"are you sure?\" after an explanation. Name two readings, and what extra signal separates them.</li><li>The assistant shows two explanations side by side and the first is chosen 62% of the time. What experiment tells you how much of that is position?</li><li>Thumbs-up rate rises after you make explanations shorter and more encouraging. Why might learning outcomes fall at the same time?</li></ol><h3>Running case</h3><p>Students are an especially biased feedback population: tired the night before a mock exam, inclined to upvote an explanation that agrees with the option they picked, and inclined to downvote a correct explanation that marks them wrong. Never train on thumbs alone. Collect feedback by randomised sampling with position-randomised comparisons, attach consented context, keep an \"I'm not sure which is right\" option, and validate any feedback-trained change against a held-out outcome: accuracy on the next items in the same learning outcome, measured with a holdout group that keeps the old behaviour.</p><h3>Equity-QR angle</h3><p>Feedback selection is the survivorship and selection bias of trade outcome data: you only learn the fill quality of orders you sent, at the venues you chose. Degenerate feedback loops are reflexivity and crowding: a signal that trades on prices it moves learns its own impact as alpha. The usual remedies transfer: randomised exploration (small random allocations), holdout books, and evaluation on an outcome the system cannot influence. The difference is that sycophancy has no market to correct it: a model that tells students what they want to hear can look better on every satisfaction metric until exam results arrive.</p><h3>Leave with</h3><p>Treat user feedback as a biased, endogenous measurement: model who responds and why, randomise what you can, and validate on an outcome the feedback cannot shape.</p>"
+      "focus": "<h3>Outline</h3><ul><li>Explicit and implicit signals, and how much one of them tells.</li><li>What a share of thumbs up says about satisfaction, and what it can never say.</li><li>Propensity weighting: what it repairs and what it leaves.</li><li>Asking a random sample, and asking well.</li><li>Learning from approval: loops, sycophancy, a check that must be strong enough.</li><li>Privacy of feedback; a plan for one term.</li></ul><h3>Key ideas</h3><ul><li><strong>Silence is not random.</strong> $q/(1-q)=r\\,s/(1-s)$ with the ratio $r=a/b$ of response rates. If unsatisfied students click four times as often, 70% satisfaction looks like 37%.</li><li><strong>More clicks do not help.</strong> Without knowledge of $r$ almost every value of $s$ fits the same clicks.</li><li><strong>Weighting repairs the mix, not the motive.</strong> It converges to $\\mathbb E[q(x)]$, which is the truth only if satisfaction does not drive the response.</li><li><strong>A sample you choose beats a crowd that chooses itself.</strong></li><li><strong>Approval compounds.</strong> Each round of selection multiplies the odds of the pleasing answer, while the dashboard improves.</li></ul><h3>Predict before you read</h3><ol><li>The share of thumbs up rises from 37% to 44% in a month. Name an explanation in which nobody has become more satisfied.</li><li>You know the response rate of every type of question exactly and weight by it. What can still be wrong?</li><li>A model agrees with a wrong belief in 5% of the cases. Agreement is approved in 75% of the cases, correction in 45%. After how many rounds of training on approved answers does it agree in most cases?</li></ol><h3>Running case</h3><p>The provider's dashboard shows 37% thumbs up, and management wants to switch the assistant off. The text finds out what is known, asks 500 students, and plans the feedback of a term, including the answer to \"let us fine-tune on the thumbs up\".</p><h3>Equity-QR angle</h3><p>You know this problem from data that report themselves: funds that send returns to a database when they are good. The cure is the same, a sample that you define before you see results. For a research assistant with a few analysts, the edits they make to a draft are better than any rating.</p><h3>Leave with</h3><p>For each feedback signal you collect: the group that gives it, the ratio you assume, and one decision it must not be used for.</p>"
     }
   ],
   "cheatsheet": [
-    { "term": "Roofline", "formula": "\\text{attainable FLOP/s}=\\min\\bigl(F,\\ I\\cdot W\\bigr),\\qquad I^*=F/W", "note": "F peak compute, W memory bandwidth, I arithmetic intensity (FLOP per byte moved). Left of the ridge point I* the kernel is bandwidth-bound. Use dense, not sparse, peak FLOP/s." },
-    { "term": "Decode arithmetic intensity", "formula": "I_{\\text{decode}}\\approx\\frac{2PB}{2P+B\\cdot S\\cdot k}", "note": "P parameters in 16-bit (2P bytes), batch B, mean context S, k KV bytes per token. Weight traffic is shared across the batch, KV traffic is not, so long contexts cap I however large B gets." },
-    { "term": "TPOT floor at small batch", "formula": "\\text{TPOT}\\ \\gtrsim\\ \\frac{\\text{weight bytes}+\\text{KV bytes read}}{W}", "note": "8B model in FP16 on 3.35 TB/s: about 4.8 ms per token at batch 1. Higher FLOP/s does not lower it; fewer bytes (quantization) or more tokens per pass (batching, speculation) do." },
-    { "term": "Latency decomposition", "formula": "T_{\\text{total}}=\\text{TTFT}+\\text{TPOT}\\times n_{\\text{out}}", "note": "TTFT = queueing + prefill (+ hidden reasoning or tool steps for time-to-publish). Report p50/p90/p95/p99, never only the mean." },
-    { "term": "Cost from throughput", "formula": "\\text{cost per token}=\\frac{p_{\\text{hour}}}{3600\\,\\tau}", "note": "p_hour hourly price, tau sustained tokens per second. USD 2 per hour at 100 tok/s gives about USD 5.56 per million output tokens. Compare servers in cost per request (tokenizers differ)." },
-    { "term": "Goodput", "formula": "\\text{goodput}=\\frac{\\#\\{\\text{requests with TTFT}\\le s_1\\ \\text{and TPOT}\\le s_2\\}}{\\text{time}}", "note": "The metric to maximise once an SLO is fixed; throughput can rise while goodput falls." },
-    { "term": "MFU and MBU", "formula": "\\text{MFU}=\\frac{\\text{achieved FLOP/s}}{\\text{peak FLOP/s}},\\qquad \\text{MBU}=\\frac{(\\text{weight}+\\text{KV bytes})\\cdot\\text{tokens/s}}{\\text{peak bandwidth}}", "note": "Prefill has high MFU, decode high MBU. nvidia-smi utilization is time-busy, not work done." },
-    { "term": "KV cache size", "formula": "M_{KV}=2\\,B\\,S\\,L\\,h_{kv}\\,d_h\\,b", "note": "Keys and values (2), batch B, sequence S, layers L, KV heads h_kv of dimension d_h, b bytes. MHA: h_kv d_h = model dimension (book form 2BSLHM). Llama 3 8B shape: 128 KiB per token in 16-bit." },
-    { "term": "GQA saving", "formula": "\\frac{M_{KV}^{\\text{MHA}}}{M_{KV}^{\\text{GQA}}}=\\frac{h_q}{h_{kv}}", "note": "32 query heads sharing 8 KV heads: a 4x smaller cache. MQA is the extreme h_kv = 1. Requires training or uptraining." },
-    { "term": "Speculative decoding: tokens per target pass", "formula": "\\mathbb E[N]=\\frac{1-\\alpha^{\\gamma+1}}{1-\\alpha}", "note": "alpha mean acceptance probability, gamma draft tokens per round; assumes i.i.d. acceptances (Leviathan et al. 2023)." },
-    { "term": "Speculative decoding: wall-time speedup", "formula": "\\text{speedup}=\\frac{1-\\alpha^{\\gamma+1}}{(1-\\alpha)(\\gamma c+1)}", "note": "c = draft step cost relative to target step. alpha = 0.8, c = 0.05: gamma = 4 gives 2.80x, best gamma about 8 gives 3.09x. A gain exists for some gamma whenever alpha > c. Assumes idle compute for parallel verification." },
-    { "term": "Speculative decoding: extra arithmetic", "formula": "\\frac{(1-\\alpha)(\\gamma\\hat c+\\gamma+1)}{1-\\alpha^{\\gamma+1}}", "note": "Factor increase in total operations (c-hat = draft-to-target ratio of arithmetic). Why the speedup fades when the server is already compute-bound at large batch." },
-    { "term": "Batching variants", "note": "Static: wait for B requests. Dynamic: B requests or a time window, whichever first. Continuous (iteration-level, Orca): requests join and leave at every decode step, so short outputs return immediately." },
-    { "term": "Little's law for capacity", "formula": "N_{\\text{in flight}}=\\lambda\\cdot T", "note": "Arrival rate times mean time in system gives concurrent streams, hence KV memory and batch size needed at peak. 8.3 req/s with 12.5 s per streamed answer is about 104 concurrent streams." },
-    { "term": "Routing cost", "formula": "\\bar c=\\rho\\,c_{\\text{weak}}+(1-\\rho)\\,c_{\\text{strong}}+c_{\\text{router}}", "note": "rho share routed to the cheap model. The quality risk is hard queries sent cheap; measure it per segment, since the mix shifts (e.g. exam season)." },
-    { "term": "Semantic cache value per query", "formula": "V=h\\,(c_{\\text{gen}})-h\\,f\\,c_{\\text{wrong}}-c_{\\text{lookup}}", "note": "h hit rate, f share of hits that are false matches, c_wrong cost of serving a wrong answer. With costly errors, break-even f is tiny." },
-    { "term": "Selected-feedback bias", "formula": "\\Pr(+\\mid\\text{responded})=\\frac{s\\,a}{s\\,a+(1-s)\\,b}", "note": "s true satisfaction, a and b response rates of satisfied and unsatisfied users. s = 0.7, a = 0.02, b = 0.08 shows 37% positive." },
-    { "term": "Observability quality", "note": "MTTD (time to detect), MTTR (time to resolve), CFR (share of changes needing a fix or rollback). Log resolved model id, prompt version, retrieved ids, guardrail verdicts; link by trace id." }
+    {
+      "term": "Roofline",
+      "formula": "\\text{attainable FLOP/s}=\\min\\bigl(F,\\ I\\cdot W\\bigr),\\qquad I^*=F/W",
+      "note": "F peak compute, W memory bandwidth, I arithmetic intensity (FLOP per byte moved). Left of the ridge point I* the kernel is bandwidth-bound. Use dense, not sparse, peak FLOP/s."
+    },
+    {
+      "term": "Decode arithmetic intensity",
+      "formula": "I_{\\text{decode}}\\approx\\frac{2PB}{2P+B\\cdot S\\cdot k}",
+      "note": "P parameters in 16-bit (2P bytes), batch B, mean context S, k KV bytes per token. Weight traffic is shared across the batch, KV traffic is not, so long contexts cap I however large B gets."
+    },
+    {
+      "term": "TPOT floor at small batch",
+      "formula": "\\text{TPOT}\\ \\gtrsim\\ \\frac{\\text{weight bytes}+\\text{KV bytes read}}{W}",
+      "note": "8B model in FP16 on 3.35 TB/s: about 4.8 ms per token at batch 1. Higher FLOP/s does not lower it; fewer bytes (quantization) or more tokens per pass (batching, speculation) do."
+    },
+    {
+      "term": "Latency decomposition",
+      "formula": "T_{\\text{total}}=\\text{TTFT}+(n_{\\text{out}}-1)\\,\\text{TPOT}",
+      "note": "TTFT = queueing + prefill (+ hidden reasoning or tool steps for time-to-publish). Report p50/p90/p95/p99, never only the mean."
+    },
+    {
+      "term": "Cost from throughput",
+      "formula": "\\text{cost per token}=\\frac{p_{\\text{hour}}}{3600\\,\\tau}",
+      "note": "p_hour hourly price, tau sustained tokens per second. USD 2 per hour at 100 tok/s gives about USD 5.56 per million output tokens. Compare servers in cost per request (tokenizers differ)."
+    },
+    {
+      "term": "Goodput",
+      "formula": "\\text{goodput}=\\frac{\\#\\{\\text{requests with TTFT}\\le s_1\\ \\text{and TPOT}\\le s_2\\}}{\\text{time}}",
+      "note": "The metric to maximise once an SLO is fixed; throughput can rise while goodput falls."
+    },
+    {
+      "term": "MFU and MBU",
+      "formula": "\\text{MFU}=\\frac{\\text{achieved FLOP/s}}{\\text{peak FLOP/s}},\\qquad \\text{MBU}=\\frac{(\\text{weight}+\\text{KV bytes})\\cdot\\text{tokens/s}}{\\text{peak bandwidth}}",
+      "note": "Prefill has high MFU, decode high MBU. nvidia-smi utilization is time-busy, not work done."
+    },
+    {
+      "term": "KV cache size",
+      "formula": "M_{KV}=2\\,B\\,S\\,L\\,h_{kv}\\,d_h\\,b",
+      "note": "Keys and values (2), batch B, sequence S, layers L, KV heads h_kv of dimension d_h, b bytes. MHA: h_kv d_h = model dimension (book form 2BSLHM). Llama 3 8B shape: 128 KiB per token in 16-bit."
+    },
+    {
+      "term": "GQA saving",
+      "formula": "\\frac{M_{KV}^{\\text{MHA}}}{M_{KV}^{\\text{GQA}}}=\\frac{h_q}{h_{kv}}",
+      "note": "32 query heads sharing 8 KV heads: a 4x smaller cache. MQA is the extreme h_kv = 1. Requires training or uptraining."
+    },
+    {
+      "term": "Speculative decoding: tokens per target pass",
+      "formula": "\\mathbb E[N]=\\frac{1-\\alpha^{\\gamma+1}}{1-\\alpha}",
+      "note": "alpha mean acceptance probability, gamma draft tokens per round; assumes i.i.d. acceptances (Leviathan et al. 2023)."
+    },
+    {
+      "term": "Speculative decoding: wall-time speedup",
+      "formula": "\\text{speedup}=\\frac{1-\\alpha^{\\gamma+1}}{(1-\\alpha)(\\gamma c+1)}",
+      "note": "c = draft step cost relative to target step. alpha = 0.8, c = 0.05: gamma = 4 gives 2.80x, best gamma about 8 gives 3.09x. A gain exists for some gamma whenever alpha > c. Assumes idle compute for parallel verification."
+    },
+    {
+      "term": "Speculative decoding: extra arithmetic",
+      "formula": "\\frac{(1-\\alpha)(\\gamma\\hat c+\\gamma+1)}{1-\\alpha^{\\gamma+1}}",
+      "note": "Factor increase in total operations (c-hat = draft-to-target ratio of arithmetic). Why the speedup fades at large batch with short contexts, where the check of gamma + 1 positions takes longer than reading the bytes. With long contexts the cache traffic keeps the arithmetic idle and the gain stays."
+    },
+    {
+      "term": "Batching variants",
+      "note": "Static: wait for B requests. Dynamic: B requests or a time window, whichever first. Continuous (iteration-level, Orca): requests join and leave at every decode step, so short outputs return immediately."
+    },
+    {
+      "term": "Little's law for capacity",
+      "formula": "N_{\\text{in flight}}=\\lambda\\cdot T",
+      "note": "Arrival rate times mean time in system gives concurrent streams, hence KV memory and batch size needed at peak. 8.3 req/s with 12.5 s per streamed answer is about 104 concurrent streams."
+    },
+    {
+      "term": "Routing cost",
+      "formula": "\\bar c=\\rho\\,c_{\\text{weak}}+(1-\\rho)\\,c_{\\text{strong}}+c_{\\text{router}}",
+      "note": "rho share routed to the cheap model. The quality risk is hard queries sent cheap; measure it per segment, since the mix shifts (e.g. exam season)."
+    },
+    {
+      "term": "Semantic cache value per query",
+      "formula": "V=h\\,(c-\\varphi\\,\\ell)-k,\\qquad h=\\pi\\tau+(1-\\pi)f,\\qquad \\varphi=\\frac{(1-\\pi)f}{h}",
+      "note": "h hit rate, phi share of the hits that are wrong, c saving per hit, l additional loss from a wrong hit (beyond what would have happened without the cache), k lookup cost. pi share of questions whose nearest entry has the same answer; tau and f are the firing rates for true and for false matches, so f is not the wrong share among hits. With k = 0 the cache pays only if phi < c/l: 2.1% for c = 1.07 cents and l = USD 0.50. The false-match rate grows with the size of the cache."
+    },
+    {
+      "term": "Selected-feedback bias",
+      "formula": "\\Pr(+\\mid\\text{responded})=\\frac{s\\,a}{s\\,a+(1-s)\\,b}",
+      "note": "s true satisfaction, a and b response rates of satisfied and unsatisfied users. s = 0.7, a = 0.02, b = 0.08 shows 37% positive."
+    },
+    {
+      "term": "Observability quality",
+      "note": "MTTD (time to detect), MTTR (time to resolve), CFR (share of changes needing a fix or rollback). Log resolved model id, prompt version, retrieved ids, guardrail verdicts; link by trace id."
+    }
   ],
   "flashcards": [
-    { "q": "Why is prefill compute-bound and decode bandwidth-bound?", "a": "Prefill processes all prompt tokens in one matrix-matrix pass, so each weight byte is reused for every prompt token (intensity of order the prompt length). Decode produces one token per sequence per step, so each weight byte loaded from HBM is used for only B tokens (intensity about the batch size), far below the ridge point of a few hundred FLOP per byte." },
-    { "q": "What is the ridge point of a roofline and how do you compute it?", "a": "$I^*=F/W$, peak FLOP/s divided by memory bandwidth. Kernels with arithmetic intensity below $I^*$ are bandwidth-bound. With 1,000 TFLOP/s and 3.35 TB/s it is about 300 FLOP per byte." },
-    { "q": "Why does batching help decode throughput but not attention over long contexts?", "a": "Weights are shared across the batch, so one read serves B tokens. Each sequence's KV cache is private, so its bytes scale with B and the attention part stays at intensity about 1 regardless of batch size." },
-    { "q": "Define TTFT, TPOT and goodput.", "a": "TTFT: time from request to first token (queueing plus prefill). TPOT: time per subsequent output token (decode). Goodput: completed requests per unit time that meet the SLO on both, e.g. TTFT at most 500 ms and TPOT at most 60 ms." },
-    { "q": "Why is nvidia-smi GPU utilization a poor efficiency metric?", "a": "It reports the fraction of time any kernel is running, not how much of the chip's capability is used. A GPU doing one operation per second while busy shows 100%. Use MFU (FLOP/s) and MBU (bandwidth) instead." },
-    { "q": "Write the KV-cache size for a GQA model and evaluate it for 32 layers, 8 KV heads of dimension 128, 16-bit.", "a": "$2\\,L\\,h_{kv}\\,d_h\\,b$ per token $=2\\cdot32\\cdot8\\cdot128\\cdot2=131{,}072$ bytes, 128 KiB per token; 512 MiB for a 4,096-token sequence. Multiply by batch size for the total." },
-    { "q": "What problem does PagedAttention solve, and what did Kwon et al. measure?", "a": "Contiguous per-request reservations sized for maximum length waste KV memory through reservation and fragmentation; only 20.4% to 38.2% of KV memory held token states in the Orca-style baselines, against 96.3% in vLLM. Paging into 16-token blocks lets more sequences fit, hence larger batches and 2 to 4 times throughput at equal latency." },
-    { "q": "State the expected tokens per round and the speedup of speculative decoding.", "a": "$\\mathbb E[N]=(1-\\alpha^{\\gamma+1})/(1-\\alpha)$ and speedup $=(1-\\alpha^{\\gamma+1})/((1-\\alpha)(\\gamma c+1))$, with acceptance rate $\\alpha$, $\\gamma$ draft tokens and draft-to-target cost ratio $c$ (Leviathan et al.)." },
-    { "q": "Why is speculative decoding lossless while quantization is not?", "a": "Speculative sampling accepts or rejects draft tokens with a rejection rule that leaves the output distribution exactly the target model's. Quantization changes the model's weights, so it changes the distribution, and the size of the change depends on the task and must be measured." },
-    { "q": "Static, dynamic and continuous batching in one line each.", "a": "Static: run when B requests have arrived. Dynamic: run at B requests or after a time window, whichever first. Continuous: schedule at every decode iteration, so finished sequences leave and new ones join immediately." },
-    { "q": "Why disaggregate prefill and decode, and what is the alternative?", "a": "A prefill inserted into a running decode batch stalls all in-flight streams and raises TPOT. Disaggregation runs the phases on separate GPU pools and transfers the KV cache (DistServe, Mooncake). The alternative is chunked prefill on shared GPUs, which caps the length of each mixed step (Sarathi-Serve)." },
-    { "q": "What breaks a prompt cache hit?", "a": "Any change in the token prefix before the cached segment: a timestamp, a user name or a reordered retrieval block at the top of the prompt. Put stable content first and volatile content last." },
-    { "q": "Exact versus semantic caching: the main risk of each.", "a": "Exact: caching an answer that depended on unkeyed context (user data, content version) and serving it to someone else. Semantic: a near-duplicate query with a different correct answer (changed number, negation, different year) gets the cached answer." },
-    { "q": "What does a model gateway provide beyond a unified API?", "a": "Central access control and key management, usage limits and cost tracking, fallbacks when a provider fails or rate-limits, load balancing, logging and analytics, and sometimes caching and guardrails." },
-    { "q": "Name the three classes of drift the book lists for AI applications.", "a": "System prompt changes (often unnoticed template edits), user behaviour changes (users adapt to the system), and underlying model changes behind an unchanged API." },
-    { "q": "MTTD, MTTR, CFR?", "a": "Mean time to detection, mean time to response or resolution, and change failure rate (share of deployments needing a fix or rollback)." },
-    { "q": "Give four natural-language feedback signals and one ambiguity for each.", "a": "Early termination (could be satisfied early), rephrasing (could be a new question), \"are you sure?\" (distrust or a request for detail), regeneration (dissatisfaction or wanting options). Combine signals and study users to disambiguate." },
-    { "q": "What is a degenerate feedback loop?", "a": "The system's outputs influence the feedback it later trains on, amplifying initial biases: what is shown gets clicked, what is clicked gets shown. With generative models it can produce sycophancy, answers tuned to approval rather than correctness." },
-    { "q": "How do you correct position bias in side-by-side feedback?", "a": "Randomise which response appears first and estimate the position effect from the randomisation; or fit a model of choice with a position term. Never infer preference from an unrandomised layout." }
+    {
+      "q": "Why is prefill compute-bound and decode bandwidth-bound?",
+      "a": "Prefill processes all prompt tokens in one matrix-matrix pass, so each weight byte is reused for every prompt token (intensity of order the prompt length). Decode produces one token per sequence per step, so each weight byte loaded from HBM is used for only B tokens (intensity about the batch size), far below the ridge point of a few hundred FLOP per byte."
+    },
+    {
+      "q": "What is the ridge point of a roofline and how do you compute it?",
+      "a": "$I^*=F/W$, peak FLOP/s divided by memory bandwidth. Kernels with arithmetic intensity below $I^*$ are bandwidth-bound. With 1,000 TFLOP/s and 3.35 TB/s it is about 300 FLOP per byte."
+    },
+    {
+      "q": "Why does batching help decode throughput but not attention over long contexts?",
+      "a": "Weights are shared across the batch, so one read serves B tokens. Each sequence's KV cache is private, so its bytes scale with B and the attention part stays at intensity about 1 regardless of batch size."
+    },
+    {
+      "q": "Define TTFT, TPOT and goodput.",
+      "a": "TTFT: time from request to first token (queueing plus prefill). TPOT: time per subsequent output token (decode). Goodput: completed requests per unit time that meet the SLO on both, e.g. TTFT at most 500 ms and TPOT at most 60 ms."
+    },
+    {
+      "q": "Why is nvidia-smi GPU utilization a poor efficiency metric?",
+      "a": "It reports the fraction of time any kernel is running, not how much of the chip's capability is used. A GPU doing one operation per second while busy shows 100%. Use MFU (FLOP/s) and MBU (bandwidth) instead."
+    },
+    {
+      "q": "Write the KV-cache size for a GQA model and evaluate it for 32 layers, 8 KV heads of dimension 128, 16-bit.",
+      "a": "$2\\,L\\,h_{kv}\\,d_h\\,b$ per token $=2\\cdot32\\cdot8\\cdot128\\cdot2=131{,}072$ bytes, 128 KiB per token; 512 MiB for a 4,096-token sequence. Multiply by batch size for the total."
+    },
+    {
+      "q": "What problem does PagedAttention solve, and what did Kwon et al. measure?",
+      "a": "Contiguous per-request reservations sized for maximum length waste KV memory through reservation and fragmentation; only 20.4% to 38.2% of KV memory held token states in the Orca-style baselines, against 96.3% in vLLM. Paging into 16-token blocks lets more sequences fit, hence larger batches and 2 to 4 times throughput at equal latency."
+    },
+    {
+      "q": "State the expected tokens per round and the speedup of speculative decoding.",
+      "a": "$\\mathbb E[N]=(1-\\alpha^{\\gamma+1})/(1-\\alpha)$ and speedup $=(1-\\alpha^{\\gamma+1})/((1-\\alpha)(\\gamma c+1))$, with acceptance rate $\\alpha$, $\\gamma$ draft tokens and draft-to-target cost ratio $c$ (Leviathan et al.)."
+    },
+    {
+      "q": "Why is speculative decoding lossless while quantization is not?",
+      "a": "Speculative sampling accepts or rejects draft tokens with a rejection rule that leaves the output distribution exactly the target model's. Quantization changes the model's weights, so it changes the distribution, and the size of the change depends on the task and must be measured."
+    },
+    {
+      "q": "Static, dynamic and continuous batching in one line each.",
+      "a": "Static: run when B requests have arrived. Dynamic: run at B requests or after a time window, whichever first. Continuous: schedule at every decode iteration, so finished sequences leave and new ones join immediately."
+    },
+    {
+      "q": "Why disaggregate prefill and decode, and what is the alternative?",
+      "a": "A prefill inserted into a running decode batch stalls all in-flight streams and raises TPOT. Disaggregation runs the phases on separate GPU pools and transfers the KV cache (DistServe, Mooncake). The alternative is chunked prefill on shared GPUs, which caps the length of each mixed step (Sarathi-Serve). Separation buys tail latency and goodput under strict limits; vLLM's documentation states that it does not improve throughput."
+    },
+    {
+      "q": "What breaks a prompt cache hit?",
+      "a": "Any change in the token prefix before the cached segment: a timestamp, a user name or a reordered retrieval block at the top of the prompt. Put stable content first and volatile content last."
+    },
+    {
+      "q": "Exact versus semantic caching: the main risk of each.",
+      "a": "Exact: caching an answer that depended on unkeyed context (user data, content version) and serving it to someone else. Semantic: a near-duplicate query with a different correct answer (changed number, negation, different year) gets the cached answer."
+    },
+    {
+      "q": "What does a model gateway provide beyond a unified API?",
+      "a": "Central access control and key management, usage limits and cost tracking, fallbacks when a provider fails or rate-limits, load balancing, logging and analytics, and sometimes caching and guardrails."
+    },
+    {
+      "q": "Name the three classes of drift the book lists for AI applications.",
+      "a": "System prompt changes (often unnoticed template edits), user behaviour changes (users adapt to the system), and underlying model changes behind an unchanged API."
+    },
+    {
+      "q": "MTTD, MTTR, CFR?",
+      "a": "Mean time to detection, mean time to response or resolution, and change failure rate (share of deployments needing a fix or rollback)."
+    },
+    {
+      "q": "Give four natural-language feedback signals and one ambiguity for each.",
+      "a": "Early termination (could be satisfied early), rephrasing (could be a new question), \"are you sure?\" (distrust or a request for detail), regeneration (dissatisfaction or wanting options). Combine signals and study users to disambiguate."
+    },
+    {
+      "q": "What is a degenerate feedback loop?",
+      "a": "The system's outputs influence the feedback it later trains on, amplifying initial biases: what is shown gets clicked, what is clicked gets shown. With generative models it can produce sycophancy, answers tuned to approval rather than correctness."
+    },
+    {
+      "q": "How do you correct position bias in side-by-side feedback?",
+      "a": "Randomise which response appears first and estimate the position effect from the randomisation; or fit a model of choice with a position term. Never infer preference from an unrandomised layout."
+    }
   ],
   "projects": [
     {
@@ -221,52 +549,120 @@ LAB.module("ai-system-design", {
   ],
   "frontier": {
     "asOf": "2026-12",
-    "summary": "Serving research since the book's writing has moved from single-GPU kernels to cluster scheduling around the KV cache. Continuous batching and paged KV memory are standard in open engines; the live questions are how to place prefill and decode (disaggregated pools versus chunked prefill on shared GPUs), how to treat the KV cache as a tiered, shareable store across requests and machines, and how far speculative and multi-token decoding can go once batch sizes are large. Low-bit weight quantization is routine, KV-cache quantization is catching up, and the evidence on quality loss is split between broad benchmark studies that find it small and targeted studies that find large losses on hard tasks and under-served languages. At the application layer, routing and cascades are widespread, semantic caching remains contested for correctness-critical products, and the feedback literature has turned from collecting more signal to understanding how approval-based signals produce sycophancy.",
+    "summary": "Serving research since the book's writing has moved from single-GPU kernels to cluster scheduling around the KV cache. Continuous batching and paged KV memory are standard in open engines; the live questions are how to place prefill and decode (disaggregated pools versus chunked prefill on shared GPUs), how to treat the KV cache as a tiered, shareable store across requests and machines, and how far speculative and multi-token decoding can go once batch sizes are large. Low-bit weight quantization is routine. An 8-bit (FP8) KV cache is a normal option in vLLM, while 4-bit caches cost throughput (75% of a 16-bit cache on a 70B model in a vLLM study of 2026) and accuracy. And the evidence on quality loss is split between broad benchmark studies that find it small and targeted studies that find large losses on hard tasks and under-served languages. At the application layer, routing and cascades are widespread, semantic caching remains contested for correctness-critical products, and the feedback literature has turned from collecting more signal to understanding how approval-based signals produce sycophancy.",
     "threads": [
       {
         "title": "Disaggregated, KV-cache-centric serving",
-        "why": "DistServe shows that separating prefill and decode and optimising each for its own SLO raises goodput sharply; Mooncake builds a production system around a distributed KV-cache pool; Sarathi-Serve argues that chunked prefill on shared GPUs achieves much of the benefit without moving the cache. The engineering choice depends on interconnect, prompt-length mix and SLOs, and is still being settled.",
+        "why": "DistServe shows that separating prefill and decode and optimising each for its own SLO raises goodput sharply; Mooncake builds a production system around a distributed KV-cache pool; Sarathi-Serve argues that chunked prefill on shared GPUs achieves much of the benefit without moving the cache. The engineering choice depends on interconnect, prompt-length mix and SLOs, and is still being settled. The gain is goodput under latency limits, not throughput. Work of 2025 and 2026 treats the fixed split as the problem: multiplexing both phases inside one GPU, or sending prefill chunks to underused decode nodes.",
         "refs": [
-          { "label": "Zhong et al. (OSDI 2024) — DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving", "url": "https://arxiv.org/abs/2401.09670" },
-          { "label": "Qin et al. (2024) — Mooncake: A KVCache-centric Disaggregated Architecture for LLM Serving", "url": "https://arxiv.org/abs/2407.00079" },
-          { "label": "Agrawal et al. (2024) — Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve", "url": "https://arxiv.org/abs/2403.02310" },
-          { "label": "Kwon et al. (SOSP 2023) — Efficient Memory Management for Large Language Model Serving with PagedAttention", "url": "https://arxiv.org/abs/2309.06180" }
+          {
+            "label": "Zhong et al. (OSDI 2024) — DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving",
+            "url": "https://arxiv.org/abs/2401.09670"
+          },
+          {
+            "label": "Qin et al. (2024) — Mooncake: A KVCache-centric Disaggregated Architecture for LLM Serving",
+            "url": "https://arxiv.org/abs/2407.00079"
+          },
+          {
+            "label": "Agrawal et al. (2024) — Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve",
+            "url": "https://arxiv.org/abs/2403.02310"
+          },
+          {
+            "label": "Chen et al. (2025) — Towards High-Goodput LLM Serving with Prefill-decode Multiplexing",
+            "url": "https://arxiv.org/abs/2504.14489"
+          },
+          {
+            "label": "Arun et al. (2026) — Towards Load-Aware Prefill Deflection for Disaggregated LLM Serving",
+            "url": "https://arxiv.org/abs/2607.02043"
+          },
+          {
+            "label": "Kwon et al. (SOSP 2023) — Efficient Memory Management for Large Language Model Serving with PagedAttention",
+            "url": "https://arxiv.org/abs/2309.06180"
+          }
         ]
       },
       {
         "title": "Speculative and multi-token decoding",
         "why": "From a separate draft model (Leviathan et al.; Chen et al.) to draft heads on the target itself (Medusa) and feature-level drafting (EAGLE), the trend is higher acceptance with less extra machinery. The open problem is the interaction with large-batch serving, where idle compute is scarce and the speedup formula's assumptions fail.",
         "refs": [
-          { "label": "Leviathan, Kalman & Matias (ICML 2023) — Fast Inference from Transformers via Speculative Decoding", "url": "https://arxiv.org/abs/2211.17192" },
-          { "label": "Chen et al. (2023) — Accelerating Large Language Model Decoding with Speculative Sampling", "url": "https://arxiv.org/abs/2302.01318" },
-          { "label": "Cai et al. (2024) — Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads", "url": "https://arxiv.org/abs/2401.10774" },
-          { "label": "Li et al. (2024) — EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty", "url": "https://arxiv.org/abs/2401.15077" }
+          {
+            "label": "Leviathan, Kalman & Matias (ICML 2023) — Fast Inference from Transformers via Speculative Decoding",
+            "url": "https://arxiv.org/abs/2211.17192"
+          },
+          {
+            "label": "Chen et al. (2023) — Accelerating Large Language Model Decoding with Speculative Sampling",
+            "url": "https://arxiv.org/abs/2302.01318"
+          },
+          {
+            "label": "Cai et al. (2024) — Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads",
+            "url": "https://arxiv.org/abs/2401.10774"
+          },
+          {
+            "label": "Li et al. (2024) — EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty",
+            "url": "https://arxiv.org/abs/2401.15077"
+          }
         ]
       },
       {
         "title": "How lossy is low-bit inference?",
         "why": "A 500,000-evaluation study of Llama 3.1 finds FP8 essentially lossless and 4-bit weight-only competitive; a multilingual study finds that a 1.7% average drop on automatic tasks in Japanese corresponds to a 16% drop in human evaluation, with hard tasks and non-Latin scripts worst affected. KV-cache quantization extends the question to the cache. The practical lesson is slice-level evaluation on your own hardest content.",
         "refs": [
-          { "label": "Kurtic et al. (2024) — \"Give Me BF16 or Give Me Death\"? Accuracy-Performance Trade-Offs in LLM Quantization", "url": "https://arxiv.org/abs/2411.02355" },
-          { "label": "Marchisio et al. (Findings of EMNLP 2024) — How Does Quantization Affect Multilingual LLMs?", "url": "https://arxiv.org/abs/2407.03211" },
-          { "label": "Hooper et al. (NeurIPS 2024) — KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization", "url": "https://arxiv.org/abs/2401.18079" }
+          {
+            "label": "Kurtic et al. (2024) — \"Give Me BF16 or Give Me Death\"? Accuracy-Performance Trade-Offs in LLM Quantization",
+            "url": "https://arxiv.org/abs/2411.02355"
+          },
+          {
+            "label": "Marchisio et al. (Findings of EMNLP 2024) — How Does Quantization Affect Multilingual LLMs?",
+            "url": "https://arxiv.org/abs/2407.03211"
+          },
+          {
+            "label": "Hooper et al. (NeurIPS 2024) — KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization",
+            "url": "https://arxiv.org/abs/2401.18079"
+          }
         ]
       },
       {
         "title": "Routing, cascades and silent model change",
         "why": "Learned routers and cascades promise large cost cuts at equal quality on benchmarks, but their savings depend on a query mix that drifts, and the models behind provider aliases change too. Routing, monitoring and drift detection are becoming one problem.",
         "refs": [
-          { "label": "Ong et al. (2024) — RouteLLM: Learning to Route LLMs with Preference Data", "url": "https://arxiv.org/abs/2406.18665" },
-          { "label": "Chen, Zaharia & Zou (2023) — FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance", "url": "https://arxiv.org/abs/2305.05176" },
-          { "label": "Chen, Zaharia & Zou (2023) — How is ChatGPT's behavior changing over time?", "url": "https://arxiv.org/abs/2307.09009" }
+          {
+            "label": "Ong et al. (2024) — RouteLLM: Learning to Route LLMs with Preference Data",
+            "url": "https://arxiv.org/abs/2406.18665"
+          },
+          {
+            "label": "Chen, Zaharia & Zou (2023) — FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance",
+            "url": "https://arxiv.org/abs/2305.05176"
+          },
+          {
+            "label": "Chen, Zaharia & Zou (2023) — How is ChatGPT's behavior changing over time?",
+            "url": "https://arxiv.org/abs/2307.09009"
+          }
         ]
       },
       {
         "title": "Feedback, approval and sycophancy",
         "why": "Training on human approval teaches models to agree with users. For educational products this is the central feedback risk: satisfaction metrics and learning outcomes can move in opposite directions.",
         "refs": [
-          { "label": "Sharma et al. (2023) — Towards Understanding Sycophancy in Language Models", "url": "https://arxiv.org/abs/2310.13548" },
-          { "label": "Yan (2023) — Patterns for Building LLM-based Systems & Products", "url": "https://eugeneyan.com/writing/llm-patterns/" }
+          {
+            "label": "Sharma et al. (2023) — Towards Understanding Sycophancy in Language Models",
+            "url": "https://arxiv.org/abs/2310.13548"
+          },
+          {
+            "label": "Williams et al. (2024) — On Targeted Manipulation and Deception when Optimizing LLMs for User Feedback",
+            "url": "https://arxiv.org/abs/2411.02306"
+          },
+          {
+            "label": "Cheng et al. (2025) — Sycophantic AI Decreases Prosocial Intentions and Promotes Dependence",
+            "url": "https://arxiv.org/abs/2510.01395"
+          },
+          {
+            "label": "OpenAI (2025) — Expanding on what we missed with sycophancy",
+            "url": "https://openai.com/index/expanding-on-sycophancy/"
+          },
+          {
+            "label": "Yan (2023) — Patterns for Building LLM-based Systems & Products",
+            "url": "https://eugeneyan.com/writing/llm-patterns/"
+          }
         ]
       }
     ],
@@ -284,5 +680,4 @@ LAB.module("ai-system-design", {
       "Where in your own research stack is there a 'stale quote' risk like a semantic cache: a result reused because the inputs looked similar enough?"
     ]
   }
-}
-);
+});

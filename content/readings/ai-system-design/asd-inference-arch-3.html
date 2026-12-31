@@ -1,0 +1,185 @@
+<p>This lesson starts from the section "Model Optimization" of chapter 9 of Chip Huyen, <em>AI Engineering</em> (O'Reilly, 2025), in particular "Model compression" and "Overcoming the autoregressive decoding bottleneck". The ceiling from bandwidth is assumed, from <a href="#/m/asd-inference-arch/learn/0">the lesson on where the time goes</a>. Number formats and rounding errors are in <a href="#/m/asd-finetune-data/learn/1">the lesson on memory and number formats</a>. The one-token version of speculative sampling, with an example of three tokens, is in <a href="#/m/agt-foundations/learn/1">the lesson on how a language model runs</a>; here we prove the statement for whole answers and look for the point where the method stops paying. The proofs, calculations and models of cost are ours. Papers and documentation were read on 30 December 2026. The equity assistant and its data are invented.</p>
+
+<h3>Two kinds of faster</h3>
+<p>There are two ways to make a given model answer faster on a given card. One changes the model. The other computes the same model differently.</p>
+<table>
+<thead><tr><th>Method</th><th>What it does</th><th>The output</th></tr></thead>
+<tbody>
+<tr><td>Quantization</td><td>Stores weights, and possibly activations and cache, with fewer bits</td><td>Another model, usually close</td></tr>
+<tr><td>Pruning</td><td>Removes weights, heads or layers</td><td>Another model</td></tr>
+<tr><td>Distillation</td><td>Trains a smaller model on answers of the larger</td><td>Another model, with its own errors</td></tr>
+<tr><td>Speculative decoding</td><td>A cheap draft proposes tokens, the model checks several at once</td><td>The same distribution</td></tr>
+<tr><td>Better kernels, batching, prefix caching</td><td>Same formulas, less traffic</td><td>The same distribution, up to rounding</td></tr>
+</tbody>
+</table>
+<p>The table decides how much testing you owe. After a change in the first three rows you have a new model and repeat the evaluation. After a change in the last two rows you check that it was implemented correctly.</p>
+<p>Distillation is a training project, treated in <a href="#/m/asd-finetune-data/learn/5">the lesson on synthetic data and distillation</a>. Pruning needs one remark. Setting single weights to zero does not make a dense matrix smaller. The zeros are still stored, read and multiplied, unless format and hardware can skip them. What helps on ordinary hardware is to remove whole columns, heads or layers, and that usually needs more training to repair the model. For someone who serves a model, quantization is the first thing to look at.</p>
+
+<h3>What quantized weights gain</h3>
+<p>A decoding step reads the weights once and the cache of every request. With $M$ bytes of weights and $K$ bytes of cache in the batch, shrinking the weights by a factor $r$ gives a speed-up of</p>
+<p>$$\frac{M+K}{rM+K}.$$</p>
+<p>That is $1/r$ if the cache is small and nearly 1 if it is large.</p>
+<div class="ex"><p><strong>4-bit weights, one user and many.</strong> The 8B model of the earlier lessons has 16.06 GB of 16-bit weights and stores 131,072 bytes of cache per token. In a 4-bit format we count 4.5 bits per parameter, because each group of weights brings a scale: $8.03\cdot10^9\cdot4.5/8=4.52$ GB. Each request has 3,200 tokens in context, 0.42 GB.</p>
+<ul>
+<li>One request: $(16.06+0.42)/(4.52+0.42)=3.3$ times as fast.</li>
+<li>64 requests, 26.8 GB of cache: $42.9/31.4=1.37$.</li>
+<li>128 requests, 53.7 GB of cache: $69.7/58.2=1.20$.</li>
+</ul></div>
+<p>With an 8-bit cache instead of 8-bit or 4-bit weights the pattern is reversed: 1.01 for one request, 1.63 for 128.</p>
+<p><strong>The picture.</strong> The two methods help at opposite ends, and together they help everywhere.</p>
+<!--fig asd-inference-arch-3-compress-->
+<p>Three things are not in this formula.</p>
+<ul>
+<li><strong>Space.</strong> The 4-bit weights free 11.5 GB. That is room for 27 more requests of 3,200 tokens, or it lets the model run on a 12 GB card at all. For many people this is the real reason to quantize.</li>
+<li><strong>Reading the prompt.</strong> Most 4-bit formats quantize only the weights ("W4A16": weights 4 bits, activations 16). The arithmetic is still done in 16 bits, so the prefill does not get faster. Formats with 8-bit weights and activations ("W8A8", in FP8 or INT8) can use the faster 8-bit units of the card.</li>
+<li><strong>The hardware.</strong> Not every card has such units for every format. According to its <a href="https://docs.vllm.ai/en/latest/features/quantization/">documentation</a>, vLLM falls back to 16-bit activations, with a warning, if a kernel for the requested format is missing. Then you have the errors of the format without its speed. The option <code>VLLM_STRICT_QUANT_SCHEME=1</code> turns the warning into an error. Use it in tests.</li>
+</ul>
+<p>Measurements agree with the pattern. <a href="https://arxiv.org/abs/2411.02355">Kurtic et al.</a> evaluated the Llama 3.1 family with vLLM. When requests came one at a time, 4-bit weights with 16-bit activations gave the lowest cost. With many requests in a running batch, 8-bit weights and activations were ahead.</p>
+
+<h3>Is it still good enough?</h3>
+<p>The published record, in short:</p>
+<ul>
+<li><strong>8 bits are mostly safe.</strong> In more than 500,000 evaluations by Kurtic et al., FP8 was "effectively lossless", carefully tuned INT8 lost 1 to 3%, and 4-bit weights did better than expected, close to 8 bits.</li>
+<li><strong>Long contexts are harder.</strong> <a href="https://arxiv.org/abs/2505.20276">Mekala et al.</a> used inputs of 64,000 tokens and more. The two 8-bit methods lost 0.2 and 0.8% on average (the paper is not consistent about which is which). Three 4-bit methods lost 1.8, 2.7 and 6.9%. On single tasks the drop was up to 59%. The same 4-bit method that hardly hurt one 70B-class model cost another one 32% on the same task.</li>
+<li><strong>Automatic scores miss some of it.</strong> <a href="https://arxiv.org/abs/2407.03211">Marchisio et al.</a> studied other languages. For Japanese the automatic tests showed an average drop of 1.7%. Human evaluators, on realistic prompts, saw 16.0%. Languages in other scripts and mathematical reasoning suffered most.</li>
+</ul>
+<p>So an average on public benchmarks does not answer your question. Neither does a colleague's experience with another model.</p>
+<h4>How to test</h4>
+<p><strong>1. Test the thing you will serve.</strong> Same file, same library version, same card, same options, same cache format. Errors can sit in the kernel rather than in the format. In 2026 the vLLM authors <a href="https://vllm.ai/blog/2026-04-22-fp8-kvcache">reported</a> a needle-in-a-haystack test at 128,000 tokens in which accuracy fell from 91% to 13% when cache and attention ran in 8 bits on one generation of cards. The cause was how a kernel added up long sums. After the repair it was 89%. No test of the format on another server would have found that.</p>
+<p><strong>2. Do not ask for identical text.</strong> Suppose each token has a chance of 0.2% to come out differently. Then only $0.998^{400}=45\%$ of answers with 400 tokens are identical, and most of the changed ones are as good as before. Score the answers, not the characters.</p>
+<p><strong>3. Compare in pairs, against a margin.</strong> Run both versions on the same $n$ items. Let $b$ be the number that only the old version got right, $c$ the number that only the new one got right. The loss is $\hat\delta=(b-c)/n$ with standard error</p>
+<p>$$\sqrt{\frac{1}{n}\left(\frac{b+c}{n}-\hat\delta^2\right)} .$$</p>
+<p>The question is not whether the loss is significant. It is whether you can exclude a loss larger than a margin you fixed before. Accept if the upper end of a one-sided 95% interval, $\hat\delta+1.645\,\text{SE}$, lies below the margin.</p>
+<p><strong>4. Look at slices named in advance.</strong> Long inputs. Numbers, units and signs. Every language you serve. Structured output. Refusals. The cases that failed before. A mean over all of them can hide a slice that broke.</p>
+<h4>Design exercise: may we ship the 4-bit version?</h4>
+<p>The equity assistant extracts figures from filings. The 16-bit model extracts 91% correctly. The team proposes 4-bit weights and is willing to lose at most 2 points.</p>
+<div class="ex"><p><strong>Sample size.</strong> In a pilot, old and new disagreed on about 10% of the items. If there is no true loss, a test with 80% power needs about</p>
+<p>$$n\approx\frac{(1.645+0.842)^2\cdot0.10}{0.02^2}\approx1{,}550\ \text{pairs}.$$</p>
+<p><strong>The first test.</strong> The team had 1,200 items. Old only: $b=66$. New only: $c=50$. So $\hat\delta=16/1{,}200=1.33$ points with a standard error of 0.90. The upper end is $1.33+1.645\cdot0.90=2.81$ points.</p>
+<p><strong>Reading it.</strong> The loss is not significant: 1.33 is less than two standard errors. It would be wrong to conclude "no loss". A loss of 2.8 points is still possible, and the margin was 2. The answer is "not shown", and the 4-bit version does not ship yet.</p></div>
+<p>A worked decision from there:</p>
+<ol>
+<li>Classify the 66 items that only the old version got right. If 30 of them are negative numbers in brackets, there is a cause, not a rate. Perhaps a check in code repairs it.</li>
+<li>Try 8 bits. The formula above says what is lost: with 64 requests, 8-bit weights give 1.23 instead of 1.37. If the evidence for 8 bits is much better, the difference in speed is cheap insurance.</li>
+<li>If 4 bits are needed for space, collect more items first. How many depends on the true loss: if it really is 1.3 points, only 0.7 points separate it from the margin, and the required number is about nine times as large.</li>
+<li>State what the slices can show. With 150 filings in a second language and 15% disagreement, a test can only exclude losses of about 8 points. Write that into the report instead of "no problem found".</li>
+</ol>
+<p>The background for such paired tests is in <a href="#/m/asd-prompt-rag-agents/learn/1">the lesson on prompts as versioned software</a>.</p>
+
+<h3>Speculative decoding: the idea</h3>
+<p>Decoding is slow because each token needs a pass over all the weights, and most of the arithmetic is unused. Checking a given piece of text is different: like a prompt, five tokens can go through the model in one pass and cost about as much as one. So let something cheap guess the next tokens, and let the large model check them together.</p>
+<p>One round, with $\gamma$ draft tokens:</p>
+<ol>
+<li>The draft model writes $x_1,\dots,x_\gamma$, one after the other, by sampling from its distributions $q$.</li>
+<li>The large model, the target, reads all of them in one pass. That gives its distribution $p$ at each of the $\gamma+1$ positions.</li>
+<li>From left to right, accept $x_i$ with probability $\min(1,\,p(x_i)/q(x_i))$.</li>
+<li>At the first rejection, draw a replacement from the <strong>residual</strong> $r(x)=\max(0,\,p(x)-q(x))/Z$, where $Z=\sum_x\max(0,\,p(x)-q(x))$, and end the round. If all are accepted, draw one more token from $p$.</li>
+</ol>
+<p>Each round gives between 1 and $\gamma+1$ tokens. The method was published twice, by <a href="https://arxiv.org/abs/2211.17192">Leviathan, Kalman and Matias</a> and by <a href="https://arxiv.org/abs/2302.01318">Chen et al.</a></p>
+
+<h3>Why the answers do not change</h3>
+<p>It is easy to believe that something must be lost. A rejected token is thrown away, the round stops at a random place, and a bad draft model has touched every sentence. The proof has two parts.</p>
+<div class="thm"><p><strong>Result 1 (one position).</strong> Let $p$ and $q$ be distributions on the same finite vocabulary. Draw $x$ from $q$, accept it with probability $\min(1,p(x)/q(x))$, and otherwise draw from $r$. Then the token that comes out has distribution $p$. The probability of acceptance is</p>
+<p>$$\alpha=\sum_x\min(p(x),q(x))=1-\tfrac12\sum_x|p(x)-q(x)| .$$</p></div>
+<p><em>Proof.</em> The token $y$ is proposed and accepted with probability $q(y)\min(1,p(y)/q(y))=\min(p(y),q(y))$. Summing gives $\alpha$. Now $\max(0,p-q)=p-\min(p,q)$, so its sum is $Z=1-\alpha$. With probability $1-\alpha$ the token is rejected, and then $y$ comes out with probability $r(y)$. If $\alpha\lt1$, the total is $\min(p(y),q(y))+(1-\alpha)\cdot\frac{p(y)-\min(p(y),q(y))}{1-\alpha}=p(y)$. If $\alpha=1$, then $p=q$ and nothing is ever rejected. The second formula for $\alpha$ follows from $\min(p,q)=\frac12(p+q-|p-q|)$. $\blacksquare$</p>
+<p>The probability of acceptance is one minus the total variation distance. The two models need not agree on the best token. They must put their mass in similar places.</p>
+<div class="thm"><p><strong>Result 2 (whole answers).</strong> For every text $h$ let $p(\cdot\mid h)$ and $q(\cdot\mid h)$ be the next-token distributions of target and draft. Let rounds follow one another until the answer is complete, all random draws being fresh. Whether a position gets a draft may be decided in any way that does not look at that draft or at later ones: from the text, the earlier drafts of the round and their probabilities, earlier rounds, or the load of the server. Then the output $Y_1,Y_2,\dots$ satisfies, for every $n$ and every text $y_1\dots y_n$,</p>
+<p>$$P(Y_1=y_1,\dots,Y_n=y_n)=\prod_{i=1}^n p(y_i\mid y_1\dots y_{i-1}),$$</p>
+<p>which is the law of ordinary sampling from the target. (The prompt is part of every condition and is not written.)</p></div>
+<p><em>Proof.</em> Follow the output from left to right. Before position $i$ is filled, let $H_i$ be everything decided so far: the text $Y_1\dots Y_{i-1}$, how the earlier acceptances went, and whether this position has a draft in the current round. We show that, given $H_i$, the token $Y_i$ has distribution $p(\cdot\mid Y_1\dots Y_{i-1})$. There are two cases.</p>
+<p><em>There is a draft.</em> The round has reached this position, so all earlier drafts of the round were accepted, and they are the last tokens of the text. The draft model therefore sampled its token from $q(\cdot\mid Y_1\dots Y_{i-1})$, with a fresh draw. It was made earlier in time than the acceptances before it, but those used only earlier drafts and other fresh draws, so they carry no information about it. By assumption the decision to have a draft here did not depend on it either. Hence, given $H_i$, its distribution is still $q(\cdot\mid Y_1\dots Y_{i-1})$, and Result 1 with $p(\cdot\mid Y_1\dots Y_{i-1})$ applies.</p>
+<p><em>There is no draft.</em> All drafts of the round were accepted, and the extra token is drawn from $p(\cdot\mid Y_1\dots Y_{i-1})$ directly.</p>
+<p>In both cases the conditional probability of $Y_i=y$ depends on $H_i$ only through the text. Averaging over the rest of $H_i$ gives $P(Y_i=y\mid Y_1\dots Y_{i-1})=p(y\mid Y_1\dots Y_{i-1})$. Multiply these over $i=1,\dots,n$. $\blacksquare$</p>
+<p>Whether the round goes on does depend on the token that was chosen. That does no harm, because the next position again has the right law for every possible past.</p>
+<h4>How to break it</h4>
+<p>The condition on the drafts is not a formality. Suppose somebody discards a drafted token because the draft model gave it a low probability, and samples from $p$ instead.</p>
+<div class="ex"><p><strong>A filter that biases.</strong> Two tokens, and both models give A 0.7 and B 0.3. The filter drops a draft whose probability is below one half. The draft proposes A with probability 0.7; it is kept and always accepted. It proposes B with probability 0.3; B is thrown away, and the target samples: A with 0.7, B with 0.3. Now A comes out with probability $0.7+0.3\cdot0.7=0.91$. Both models said 0.7.</p></div>
+<p>Deciding to stop drafting <em>before</em> the next token is drawn, because the draft distribution is flat, is allowed. So is stopping <em>after</em> an unlikely token, if that token stays in the round and is checked like the others. Looking at a token and then dropping it is not.</p>
+<h4>Three practical points</h4>
+<ul>
+<li><strong>$p$ and $q$ are the distributions actually used,</strong> after temperature and truncation. At temperature 0 both put all their mass on one token. A draft is accepted exactly if it is the target's first choice, and the result is the target's greedy answer.</li>
+<li><strong>The draft may be deterministic.</strong> If it always proposes its favorite $x$, then $q(x)=1$, and $x$ is accepted with probability $p(x)$. This is still exact. It is also what vLLM's <a href="https://docs.vllm.ai/en/latest/features/speculative_decoding/">documentation</a> describes as the default for draft sampling.</li>
+<li><strong>Some options are not exact.</strong> Leviathan et al. describe a version with "lenience", and vLLM marks one of its verifiers as lossy. They accept tokens that the rule above would reject. That is a change of the model and belongs in the first group of the table, with its tests.</li>
+</ul>
+<p>And the theorem is about exact numbers. <a href="https://arxiv.org/abs/2601.11580">Liu et al. (2026)</a> found that answers with and without speculation differed in practice, even with greedy decoding. Batches of other sizes add the same numbers in another order and round differently, and now and then the first two tokens change places. The same happens without speculation; see <a href="#/m/asd-fm-eval/learn/2">the lesson on sampling</a>. So test an implementation by comparing scores, or by comparing the frequencies of the next token on a few hundred prompts, not by comparing texts.</p>
+
+<h3>How many tokens per round?</h3>
+<div class="thm"><p><strong>Result 3 (tokens per round).</strong> Let $\pi_i$ be the probability that the first $i$ drafts of a round are all accepted. The expected number of tokens of a round with $\gamma$ drafts is $1+\pi_1+\dots+\pi_\gamma$. If each draft is accepted with probability $\alpha\lt1$, whatever happened before, this is</p>
+<p>$$E_\gamma(\alpha)=1+\alpha+\dots+\alpha^\gamma=\frac{1-\alpha^{\gamma+1}}{1-\alpha}.$$</p>
+<p>If $\alpha$ is constant within a round but varies randomly between rounds with mean $\bar\alpha$, the expected number is at least $E_\gamma(\bar\alpha)$.</p></div>
+<p><em>Proof.</em> Let $A$ be the number of accepted drafts. The round gives $A+1$ tokens, and $E[A]=\sum_{i=1}^\gamma P(A\ge i)=\sum_i\pi_i$. With constant probability, $\pi_i=\alpha^i$. For the last statement, $E_\gamma$ is a sum of the functions $\alpha^i$, which are convex on $[0,1]$, so $E[E_\gamma(\alpha)]\ge E_\gamma(E[\alpha])$ by Jensen's inequality. $\blacksquare$</p>
+<p>With $\gamma=4$ and $\alpha=0.8$ a round gives 3.36 tokens. If half of the rounds have 0.95 and half 0.65, for example quoted passages and free text, it gives $(4.52+2.53)/2=3.53$. Two consequences. An average acceptance rate alone does not determine the speed-up. And one value of $\gamma$ for all texts is a compromise, so newer servers adapt it.</p>
+<p>More drafts give less and less. The tenth is useful only if the nine before it were accepted. With $\alpha=0.6$, three drafts give 2.18 tokens and an infinite number gives 2.5.</p>
+
+<h3>Worked example: when it slows the server down</h3>
+<p>Let drafting one token take a fraction $c$ of a normal step. With one user, checking $\gamma+1$ tokens takes about one normal step, so</p>
+<p>$$\text{speed-up}=\frac{E_\gamma(\alpha)}{1+\gamma c}.$$</p>
+<div class="ex"><p><strong>Better acceptance, smaller gain.</strong> Liu et al. report two pairs on the same mathematics test. A 70B target with a small draft: acceptance 75%, and a draft step takes about 12.5% of a target step. An 8B target with a 0.6B draft: acceptance 81%, but the draft step takes 37.5% (an estimate of the authors). With $\gamma=3$, treating the acceptance rates as constant, our formula gives $2.73/1.375=1.99$ for the first pair and $3.00/2.125=1.41$ for the second. The second accepts more and gains less. More than half of its time goes into drafting: $1.125/2.125=53\%$. The authors measured about 47% with one request.</p></div>
+<p>The 0.6B model has 14 times fewer parameters than the 8B model (0.596 against 8.19 billion). Its step is not 14 times shorter, because a step also has fixed costs. Measure $c$; do not compute it from parameter counts.</p>
+<h4>Now with a batch</h4>
+<p>The argument for speculation was unused arithmetic. A full batch uses it. We take the 8B model on the H100 again, with 80% of the bandwidth and 50% of the arithmetic, 2.68 TB/s and 494.5 TFLOP/s. A pass takes the longer of two times: reading the bytes, or doing the arithmetic. A normal step does the arithmetic for $B$ tokens, a check for $B(\gamma+1)$. We assume $\alpha=0.6$ and $c=0.06$, as for a small drafting head.</p>
+<div class="ex"><p><strong>128 requests with 500 tokens of context, $\gamma=3$.</strong></p>
+<ul>
+<li>Bytes: $16.06+128\cdot500\cdot131{,}072\ \text{B}=24.4$ GB, so 9.1 ms. The arithmetic of a normal step takes 4.2 ms. A normal step takes 9.1 ms and gives one token to each request.</li>
+<li>Check: arithmetic for 512 tokens, $512\cdot16.06\cdot10^9/494.5\cdot10^{12}=16.6$ ms. That is longer than the reading. Drafting adds $3\cdot0.06\cdot9.1=1.6$ ms.</li>
+<li>A round takes 18.3 ms and gives 2.18 tokens: 8.4 ms per token instead of 9.1. The speed-up is 1.09.</li>
+</ul>
+<p>With 256 requests a normal step takes 12.3 ms, the check 33.3 ms, the drafts 2.2 ms. A round takes 35.5 ms for 2.18 tokens, 16.3 ms per token. The server is now <strong>slower</strong> by a quarter.</p></div>
+<table>
+<thead><tr><th>Requests</th><th>$\gamma=1$, 500 tokens</th><th>$\gamma=3$, 500 tokens</th><th>$\gamma=3$, 4,000 tokens</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>1.51</td><td>1.84</td><td>1.84</td></tr>
+<tr><td>32</td><td>1.51</td><td>1.84</td><td>1.84</td></tr>
+<tr><td>64</td><td>1.51</td><td>1.70</td><td>1.84</td></tr>
+<tr><td>100</td><td>1.51</td><td>1.27</td><td>1.84</td></tr>
+<tr><td>128</td><td>1.51</td><td>1.09</td><td>memory full</td></tr>
+<tr><td>256</td><td>1.13</td><td>0.75</td><td>memory full</td></tr>
+</tbody>
+</table>
+<p><strong>The picture.</strong> The gain is constant as long as reading is the limit. Then it falls, first for the longer drafts.</p>
+<!--fig asd-inference-arch-3-batch-->
+<p>With long contexts nothing falls. Each request then brings enough cache traffic to keep the arithmetic waiting. In this model that is so when the context is longer than about 2,700 tokens, for $\gamma=3$ and any batch: reading the cache of one request then takes longer than the arithmetic for its four tokens. So "speculation is for small batches" is too simple. Short contexts with large batches are the bad case.</p>
+<h4>What measurements say</h4>
+<ul>
+<li>Liu et al. tested several methods in vLLM. The gain of one of them fell from 1.73 with one request to 1.21 with 128 on short mathematics questions, and stayed above 1. A version that checks wide trees of 21 proposals fell below 1.</li>
+<li><a href="https://arxiv.org/abs/2608.24004">AgentSpec (2026)</a> reports a crossing on agent workloads: above a maximum batch size of 32, the methods it tried first were slower than normal decoding.</li>
+<li><a href="https://arxiv.org/abs/2604.09557">SPEED-Bench (2026)</a> found that the best number of drafts falls with the load, down to one at high load for a large model with experts.</li>
+<li><a href="https://arxiv.org/abs/2408.11049">MagicDec</a> confirms the case of long contexts: up to 2.51 times faster with batches of 32 to 256, with a draft that uses a reduced cache.</li>
+</ul>
+<p>These are different models, cards and versions. They agree on what matters: the answer depends on load and length, and has to be measured at yours.</p>
+<h4>What the user sees</h4>
+<p>Tokens now arrive in groups. The mean gap falls, but there are many gaps of almost zero and some longer ones. In a case study by <a href="https://arxiv.org/abs/2507.09019">Agrawal et al.</a> speculation improved the median time per token and worsened its 99th percentile and the time to the first token. Judge it with the limits from <a href="#/m/asd-inference-arch/learn/1">the lesson on metrics and load</a>, not with the mean.</p>
+
+<h3>Where the drafts come from</h3>
+<table>
+<thead><tr><th>Source</th><th>Cost of a draft</th><th>Good for</th></tr></thead>
+<tbody>
+<tr><td>A small model of the same family</td><td>A real model: memory and time</td><td>Large targets</td></tr>
+<tr><td>Extra heads on the target, such as Medusa and EAGLE, or a module trained with the model (MTP)</td><td>Small</td><td>General use, if they exist for your model</td></tr>
+<tr><td>Copying from the prompt or from earlier text (n-grams)</td><td>Almost none</td><td>Edits of code or text, extraction, quotations</td></tr>
+</tbody>
+</table>
+<p>The last row is worth a try in document work. When an answer quotes the source, most drafts are right. With $\alpha=0.9$, $\gamma=8$ and free drafts, a round gives 6.1 tokens. When nothing is quoted and $\alpha=0.1$, it gives 1.1, and with one user almost nothing is lost. No second model has to be trained, stored or updated.</p>
+
+<h3>For the design document</h3>
+<p>The entry of the equity assistant, filled in with invented numbers:</p>
+<table>
+<thead><tr><th>Item</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td>Weights</td><td>FP8 for weights and activations. 4-bit version tested on 1,200 items: loss 1.3 points, upper limit 2.8, margin 2. Not accepted; repeat after the error with bracketed numbers is fixed.</td></tr>
+<tr><td>Test after each change of file, library, card or cache format</td><td>1,550 pairs; slices: inputs over 50,000 tokens, negative numbers and units, second language, table output. On the serving stack, strict mode on.</td></tr>
+<tr><td>Speculation</td><td>N-gram drafts from the prompt, $\gamma=4$, for extraction. Off for free text above 60 parallel requests until measured.</td></tr>
+<tr><td>Accept speculation if</td><td>Goodput at 1, 2 and 3 requests per second is higher and the p99 of the gaps is not worse. Score on the test unchanged within noise.</td></tr>
+<tr><td>Not allowed</td><td>Lossy verification without the full test of a new model.</td></tr>
+</tbody>
+</table>
+
+<h3>Summary</h3>
+<ul>
+<li>Quantization, pruning and distillation give another model. Speculative decoding gives the same distribution in less time.</li>
+<li>Quantized weights speed up a step by $(M+K)/(rM+K)$: 3.3 times for one user in our example, 1.2 times with 128. With many users the main gains are space and, with 8-bit arithmetic, prefill.</li>
+<li>After quantization, test in pairs, against a margin, on the real server, with slices for long inputs, numbers and languages. "Not significant" is not "no loss".</li>
+<li>Speculative sampling is exact because every position gets the right law whatever happened before. Filtering proposals after seeing them breaks this.</li>
+<li>A round gives $1+\alpha+\dots+\alpha^\gamma$ tokens. The gain depends as much on the cost of drafting as on the acceptance.</li>
+<li>Speculation spends unused arithmetic. With short contexts and large batches there is none left, and the server becomes slower. Choose $\gamma$ by load, and measure goodput.</li>
+</ul>

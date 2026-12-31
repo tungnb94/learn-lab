@@ -1,0 +1,147 @@
+<p>Open this after your own design document, your misses log and the debrief. It is one worked answer to the brief of the feature that turns a question into a query. The write-up is <a href="https://www.honeycomb.io/blog/hard-stuff-nobody-talks-about-llm">Honeycomb's post of May 2023</a> (page last changed in August 2024). The company published two sequels with numbers, on <a href="https://www.honeycomb.io/blog/improving-llms-production-observability">observing the feature in production</a> (updated September 2023) and on <a href="https://www.honeycomb.io/blog/we-shipped-ai-product">whether it worked</a> (updated October 2023). All three were read on 30 December 2026. What is not attributed to them is our own.</p>
+
+<h3>Assumptions</h3>
+<table>
+<thead><tr><th>Input</th><th>Value</th><th>Where from</th></tr></thead>
+<tbody>
+<tr><td>Runnable, editable query; free of charge; small team; regulated customers</td><td>as in the brief</td><td>given</td></tr>
+<tr><td>Size of a schema</td><td>some above 5,000 fields; those with data in the last seven days usually fit into the small model of 2023</td><td>write-up</td></tr>
+<tr><td>Our customers</td><td>typical 150 recent fields, large 3,000; 10 tokens per field with its type</td><td>assumed</td></tr>
+<tr><td>Traffic</td><td>20,000 requests a month, 4,000 of them from large customers</td><td>assumed</td></tr>
+<tr><td>Prompt</td><td>1,500 tokens of rules and examples (cached), 100 fields, 150 tokens for the question and the present query; 120 tokens out</td><td>assumed</td></tr>
+<tr><td>Model</td><td>Claude Sonnet 5.6: USD 2 per million input tokens, 10 output, 2.50 cache write, 0.10 cache read. Claude Haiku 5.5: 0.10, 0.50, 0.125, 0.01</td><td><a href="https://platform.claude.com/docs/en/about-claude/pricing">price list</a>, 30 December 2026</td></tr>
+<tr><td>Speed</td><td>first token after 0.7 s, 12 ms per token, reading 20,000 uncached tokens per second</td><td>assumed; measure yours</td></tr>
+</tbody>
+</table>
+
+<h3>A worked design</h3>
+<h4>Requirements</h4>
+<p>The user is an engineer who knows what is wrong in words and does not know the query builder. The output is a starting point. The user decides whether to run on with it, to change it or to throw it away.</p>
+<ul>
+<li><strong>Business metric.</strong> Share of new teams that still write queries by hand after six weeks. The feature should make itself superfluous. If only its own use grew, it would have failed.</li>
+<li><strong>Correct</strong>: for a precise question, the query returns the same result as the reference query. Target 85%.</li>
+<li><strong>Useful</strong>: for a vague question, the user keeps or edits the query and does not clear it. Target 60%.</li>
+<li><strong>Runnable</strong>: at least 97% of all requests end with a query that runs, counting code repairs and the fallback.</li>
+<li><strong>Latency.</strong> Query and result on the screen after 3 seconds in the median, 6 at the 95th percentile.</li>
+<li><strong>Guardrails.</strong> No request contains data of another customer. No stored value of the customer's events is sent, only field names, types and the question.</li>
+<li><strong>Cost.</strong> Below one US cent per request.</li>
+<li><strong>Out of scope.</strong> Explaining results, creating alerts, a conversation.</li>
+</ul>
+
+<h4>Data</h4>
+<p><strong>At request time:</strong> the question (at most 300 characters), the query now in the builder, the fields that received data in the last seven days, and how often this team used each field in its own queries. The last item is the best signal and costs nothing. Teams ask about the same thirty fields again and again.</p>
+<p><strong>Test set:</strong> 300 requests on four schemas of our own product: 120 precise, 80 broad, 50 of one or two words, 50 that change an existing query. Precise ones have a reference query. For the others an engineer lists which queries would be acceptable. Later, real requests replace the invented ones, because nobody foresees what people type. In the third post the company reports that users pasted bare trace ids and whole expressions from another part of the product, and that it worked.</p>
+<p><strong>Privacy class.</strong> Field names look harmless and are not. A field <code>patient_name</code> or a project code says something about the customer. They go to the model vendor, so they belong in the contract and in the notice shown at the switch.</p>
+<p><strong>Data risk.</strong> The feature changes the queries that teams write. If later examples are taken from those queries, the system learns from itself. Mark every query with its origin.</p>
+
+<h4>Architecture</h4>
+<table>
+<thead><tr><th>Step</th><th>Seconds</th><th>Done at</th></tr></thead>
+<tbody>
+<tr><td>Request; is the feature on for this team?</td><td>0.05</td><td>0.05</td></tr>
+<tr><td>Choose at most 100 fields</td><td>0.10</td><td>0.15</td></tr>
+<tr><td>Model call: first token 0.70, then 120 tokens</td><td>2.14</td><td>2.29</td></tr>
+<tr><td>Parse, repair, check against the schema</td><td>0.02</td><td>2.31</td></tr>
+<tr><td>Run the query with the user's rights</td><td>0.50</td><td>2.81</td></tr>
+<tr><td>Draw</td><td>0.10</td><td>2.91</td></tr>
+</tbody>
+</table>
+<p><strong>The picture.</strong> The path and the line that the model cannot cross. On its side there are names and a question. On the other side code decides what is run, and with whose rights.</p>
+<!--fig asd-cases-9-path-->
+<p><strong>One call.</strong> The model writes a small object: calculations, filters, groupings, order, time range. A second call to improve it would double the largest line of the budget, and the write-up found no gain from chaining. When a chain helps is worked out in <a href="#/m/asd-prompt-rag-agents/learn/1">the lesson on splitting prompts</a>.</p>
+<p><strong>The form</strong> is enforced by constrained output, the field names are not. It is tempting to list the customer's fields as the allowed values in the output schema. According to the <a href="https://platform.claude.com/docs/en/build-with-claude/structured-outputs">vendor's documentation</a> such a schema is compiled and cached separately from the messages, for up to 24 hours after its last use, does not get the protection of prompts under health-data rules, and must not contain protected data. A new schema per customer also costs compile time. So names go into the prompt and the check is ours. A name that is not in the schema is replaced only if exactly one field differs by case or separator. Otherwise that clause is dropped and the user is told.</p>
+<p><strong>Vague input.</strong> For one or two words we do not ask back. Code first looks into a table of fifteen words written by our support engineers. "slow" becomes: distribution of duration, slowest tenth, grouped by endpoint, last two hours. If the word is not there, the model answers. If nothing valid comes out, the user gets a count of events by the most used grouping field and the sentence "I did not understand this, here is a start". So something editable is always shown.</p>
+<p><strong>Boundaries.</strong> The model has no tools and sees one team's names. The code runs the object as the user, in the user's data set, with the limits of any other query. Injection can therefore produce a strange query of the user's own data. That is the whole damage. The principle is in <a href="#/m/asd-prompt-rag-agents/learn/2">Untrusted text</a>.</p>
+<p><strong>Version 0,</strong> three weeks: teams with at most 300 recent fields get all of them; larger teams do not see the feature; English only; no change of existing queries; a feedback box; a switch per team, off for customers with a health-data agreement. We go to large teams when the choice of fields has passed the test of the first decision below.</p>
+
+<h4>Evaluation</h4>
+<p>Three layers, each cheap enough to run on every change. <strong>Form</strong>: parses, all fields exist, runs. <strong>Meaning</strong>: for precise requests, same result as the reference on stored data. <strong>Use</strong>: an engineer judges broad and one-word requests with "would keep, would edit, would clear".</p>
+<p>With 300 cases a rate of 80% has an interval of $\pm4.5$ points. Two prompts are compared on the same cases. If their verdicts differ on 12% of them and the true gain is 5 points, 80% power needs $7.85\cdot(0.12-0.05^2)/0.05^2=369$ cases (<a href="#/m/agt-evaluation/learn/2">derivation</a>). So 300 cases find a gain of 5 points in about 70% of the attempts, and a gain of 2 points in about one of six. Report the four groups separately. A step-by-step prompt that improves precise questions and returns nothing for "slow" looks good on average.</p>
+<p><strong>In production,</strong> the runnable rate is the first number, by team size. The company began with a target of 75% and raised it to 80% after some weeks of repairs, by its second post. We consider our 97% reachable only because the fallback counts. Hence the fallback rate is reported next to it, with a limit of 8%.</p>
+
+<h4>Cost</h4>
+<ul>
+<li>One request: $1{,}500\cdot0.1+1{,}150\cdot2+120\cdot10=3{,}650$ millionths of a dollar, USD 0.0037.</li>
+<li>20,000 a month: USD 73. With 2,000 active users (assumed) that is less than four cents each.</li>
+<li>With the small model: USD 0.00019 per request, 3.80 a month.</li>
+</ul>
+<p>The ratio is 19 and the difference is 69 dollars a month, about one engineering hour. So choose the model by correctness and speed. The company reports the same finding from practice: about 1,800 tokens in and 100 out per request, and a monthly bill of about USD 30 for the model, plus servers for the field vectors. The worry in the brief about cost per query disappears once the product is multiplied out.</p>
+
+<h4>Risks</h4>
+<table>
+<thead><tr><th>What goes wrong</th><th>Mitigation</th><th>How we notice</th></tr></thead>
+<tbody>
+<tr><td>Query runs and answers another question</td><td>Query shown above the result in words and clauses; every clause editable</td><td>Edits and clears after a result; 50 requests a week read by an engineer</td></tr>
+<tr><td>Attempt to reach another customer's data</td><td>Structural: no such data in the prompt, rights of the user when running</td><td>Test with two teams and a marked field in one of them; the mark must never appear in the other's requests</td></tr>
+<tr><td>Vendor slow or down</td><td>8 seconds limit, then the fallback query; builder works without the feature</td><td>Timeouts per hour</td></tr>
+<tr><td>A script uses the free feature as a model</td><td>Input and output length capped, 50 requests per user and day</td><td>Users at the limit</td></tr>
+</tbody>
+</table>
+<p><strong>Legal work</strong> starts in the first week, in parallel: a review of the vendor's storage and training terms, a notice of what is sent, the switch, a list of customers for whom it is off. A customer who refuses loses only the text box.</p>
+<h4>Monitoring</h4>
+<p>Log per request: question, chosen fields, raw output, repaired query, error class, times, tokens, what the user did next. The text of questions is kept 30 days. Alerts: runnable rate below 95% over a day, response: go back to the last prompt. 95th percentile over 6 seconds for 15 minutes, response: small model. One error class over 2% of requests, response: a repair rule or a changed example, by the owning engineer in the same week.</p>
+
+<h3>Two decisions that could go the other way</h3>
+<h4>1. Send every recent field, or choose a hundred</h4>
+<p>In 2023 the context window forced a choice. Now the price list includes models with a window of a million tokens, and 3,000 fields are 30,000 tokens. The question has become one of accuracy, seconds and money.</p>
+<p><strong>Accuracy.</strong> A query needs $m$ fields, and all of them must be among the chosen. If each is chosen with probability $\rho$, all are there with a probability of at least $1-m(1-\rho)$, whatever the dependence, and at most $\rho$ (<a href="#/m/asd-prompt-rag-agents/learn/3">same argument as for passages</a>). For $\rho=0.97$ and $m=3$ this is between 0.91 and 0.97. Suppose the model is right in 86% of the cases with 100 fields, given that the needed ones are there. Then the choice gives at least $0.91\cdot0.86=78\%$. Sending everything is better if the model keeps more than that with 30,000 tokens of names, that is, if the long list costs it fewer than 8 points. The write-up reports for a model of that time that the full schema was several times slower and led to more invented content than a selection. That was one model in 2023. Test yours.</p>
+<p><strong>Seconds and money.</strong></p>
+<table>
+<thead><tr><th>Large team, one request</th><th>Extra time before the first token</th><th>USD</th></tr></thead>
+<tbody>
+<tr><td>100 chosen fields</td><td>none</td><td>0.0037</td></tr>
+<tr><td>3,000 fields, first request in five minutes</td><td>1.5 s</td><td>0.077</td></tr>
+<tr><td>3,000 fields, still in the cache</td><td>small</td><td>0.0047</td></tr>
+</tbody>
+</table>
+<p>With 4,000 requests a month from large teams and 70% of them cold, sending everything costs about USD 220 a month instead of 15. Affordable. The 1.5 seconds hurt more, since they push the typical large customer beyond the target.</p>
+<p>Our choice: all fields up to 300, above that 100 chosen ones, namely 50 by the team's own past use, 40 by similarity to the question, 10 by matching letters. The choice can be tested without the model and without labels: take 1,000 named queries that people saved, use the name as the question, and count how often all fields of the query are among the hundred. <strong>It flips</strong> to "send everything" if that count stays below about 90% after repairs, or if the paired test shows a loss of fewer than 8 points for the long list and large teams accept five seconds. The opposite surprise is in the company's second post: the teams with the largest schemas used the feature most, against the team's expectation. So this decision concerns the best customers and not a fringe.</p>
+
+<h4>2. Does the feature keep teams, or do serious teams use the feature?</h4>
+<p>The third post reports that 26.5% of new teams that had used the feature still queried by hand in week six, against 4.5% of those that had not. The next decision hangs on this: put a quarter of engineering time into it and push every new team towards it, or run an experiment first? The company itself speaks of correlation. How strong would a hidden cause have to be to produce the whole gap?</p>
+<div class="thm"><p><strong>Result (Cornfield's condition).</strong> Let $U$ be a yes-or-no property of a team, present in a share $p_1$ of the users of the feature and $p_0\gt0$ of the others. Suppose the feature has no effect: a team stays with probability $r_1$ if it has $U$ and $r_0$ if not, whether it uses the feature or not, and $r_1\ge r_0$, $r_1\gt0$. If the observed ratio of staying rates is $R\gt1$, then</p>
+$$\frac{p_1}{p_0}\ge R\qquad\text{and}\qquad \frac{r_1}{r_0}\ge R$$
+<p>(the second for $r_0\gt0$).</p></div>
+<p><em>Proof.</em> The rates are $A=r_0+(r_1-r_0)p_1$ and $B=r_0+(r_1-r_0)p_0$, and $R=A/B\gt1$ requires $r_1\gt r_0$ and $p_1\gt p_0$. First, $p_1B-p_0A=(p_1-p_0)\,r_0\ge0$, so $A/B\le p_1/p_0$. Second, $A\le r_1$ and $B\ge r_0$, since both are averages of $r_0$ and $r_1$, so $A/B\le r_1/r_0$. $\blacksquare$</p>
+<p>The argument goes back to the debate on smoking and lung cancer, where the ratio was large enough to make a hidden cause implausible. Here $R=26.5/4.5=5.9$.</p>
+<div class="ex"><p><strong>Is a factor of six implausible?</strong> Let $U$ be "the team has a real service to observe and somebody responsible for it". Take $r_1=35\%$ and $r_0=1\%$. The observed rates then follow without any effect if $p_1=(0.265-0.01)/0.34=75\%$ of the users and $p_0=(0.045-0.01)/0.34=10\%$ of the others have it. A team that signs up out of curiosity and leaves on the first day neither uses the feature nor stays. A factor of 7.3 between the groups is easy to believe.</p></div>
+<p>There is a second, more mechanical cause. If "has used the feature" means at any time in the six weeks, a team that stays longer has more chances to use it. The post does not say how the groups were formed. Counting only use on the first day would remove this.</p>
+<p>So the figure does not carry the decision to push. An experiment would: show the feature prominently to a random half of the new teams, and compare <em>all</em> teams of both halves, users or not. Now the difficulty. If prominence raises use from 40% to 60% and use truly adds 5 points of retention among the teams it moves, the halves differ by one point. From 15% to 16% the formula needs 20,559 teams per half. A stronger push, from 40% to 80%, needs 5,271. A small company has neither. It should choose a nearer outcome, such as a query written by hand in the second week, or accept that the effect stays unknown.</p>
+<p><strong>Our decision:</strong> keep the feature, because at USD 73 a month and a corner of the screen it needs no proof. Do not spend a quarter on it on the strength of this gap. <strong>It flips</strong> when a comparison of similar teams (same source, same size, active on the first day) still shows a ratio that no named property could produce. If serious teams are at most twice as frequent among the users, a remaining ratio above 2 cannot be explained by seriousness alone.</p>
+
+<h3>What the write-up teaches</h3>
+<ul>
+<li><strong>Vague input is normal.</strong> Many requests are vague, some a single word. A test set of well-formed questions would have led to a prompt that returns nothing for them. The team saw exactly this with a step-by-step instruction.</li>
+<li><strong>Correct is not enough.</strong> An average hides the distribution, so the product knows that a chart of the distribution should come with it. This kind of house knowledge is missing in our requirements.</li>
+<li><strong>The present query is part of the input.</strong> We left the change of existing queries out of version 0. By the third post, users did it a lot, and it was missing at the start. We would move it into version 0.</li>
+<li><strong>A small early-access group misleads,</strong> because its input is not the input of everybody.</li>
+</ul>
+<p>What <a href="https://www.honeycomb.io/blog/hard-stuff-nobody-talks-about-llm">the first post</a> claims without evidence: that few-shot examples work well, that chaining brings nothing, that showing something is better than showing nothing (the authors call this a hypothesis). No test set and no accuracy is given. The sequels add the success rate, the bill and the usage figures, but "success" there means that no step failed, and a query with the wrong meaning counts as a success. The list of protections against injection is presented honestly as incomplete.</p>
+
+<h3>Grading notes</h3>
+<table>
+<thead><tr><th>Row</th><th>Full marks in this case</th></tr></thead>
+<tbody>
+<tr><td>Requirements (3)</td><td>Starting point and not final answer; correct and useful defined apart; something is shown for every input.</td></tr>
+<tr><td>Data (3)</td><td>What exactly leaves the company; a rule for schemas that are too long; origin of queries marked.</td></tr>
+<tr><td>Architecture (4)</td><td>One call with a reason; parse, repair, check, run with the user's rights; a fallback; version 0 that excludes someone.</td></tr>
+<tr><td>Evaluation (4)</td><td>Vague inputs in the set; comparison of results and not of query text; form and meaning reported apart.</td></tr>
+<tr><td>Cost (2)</td><td>Tokens with the schema, times volume, and the conclusion drawn from it.</td></tr>
+<tr><td>Risks (2)</td><td>Damage of a successful injection bounded by design; customers who refuse.</td></tr>
+<tr><td>Monitoring (2)</td><td>Error classes, fallback rate, what the user does after the result.</td></tr>
+</tbody>
+</table>
+<p><strong>Three weak answers that look good.</strong></p>
+<ul>
+<li><strong>"99% of the generated queries are valid, so the feature is accurate."</strong> With constrained output and repairs that is the expected result for form. It says nothing about the question.</li>
+<li><strong>"A classifier detects injection attempts and blocks them."</strong> It blocks some attempts and some honest questions. If the model had access to other customers' data, the rest would be enough. The grader looks for what a successful attempt can reach.</li>
+<li><strong>"To save cost we use a cascade of a small and a large model."</strong> It is correct engineering for a bill of 73 dollars. The complexity costs more than the saving, and the team has weeks.</li>
+</ul>
+
+<h3>Summary</h3>
+<ul>
+<li>Let the model write an object, and let code check and run it with the user's rights. Then injection has little to gain.</li>
+<li>Multiply cost by volume before designing for it. Here accuracy and seconds decide, not cents.</li>
+<li>Choosing fields loses at most $m(1-\rho)$. Compare this with what a long list costs the model.</li>
+<li>A hidden cause explains a ratio $R$ only if it is at least $R$ times as frequent among the users. For $R=5.9$ that is easily possible here.</li>
+</ul>
