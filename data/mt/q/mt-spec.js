@@ -987,6 +987,100 @@ LAB.extend("mt-spec", {
     }
    ],
    "takeaway": "Averages over time cannot separate a break from long memory. The date of the energy can, if there are enough blocks."
+  },
+  {
+   "id": "mt-spec-x8",
+   "title": "The hedge ratio of a stock that seldom trades",
+   "points": 12,
+   "difficulty": 2,
+   "source": {
+    "label": "Lesson on intraday bars; own problem",
+    "url": "#/m/mt-spec/learn/7",
+    "relation": "original"
+   },
+   "stem": "<p>A stock has true beta $1$ to an index future that trades all the time. The stock trades every $10$ minutes on average, at Poisson times independent of prices. You estimate beta from $15$-minute bars with last-trade prices. A day has $26$ bars. The index has a volatility of $1\\%$ a day and the stock's own noise $1.5\\%$ a day.</p>",
+   "parts": [
+    {
+     "label": "a",
+     "points": 3,
+     "prompt": "What does the same-bar slope converge to? You hold USD 10 million of the stock and hedge with this ratio. What is the standard deviation of the market risk left in one day?",
+     "hints": [
+      "$x=\\lambda\\Delta$ is the expected number of trades per bar."
+     ],
+     "solution": "<p>$x=1.5$ and $\\varphi_0=1-\\frac{1-e^{-1.5}}{1.5}=1-0.518=0.482$. The remaining beta is $0.518$, so USD 5.18 million of market exposure stays, with a standard deviation of about USD 51,800 a day.</p>",
+     "rubric": [
+      {
+       "pts": 2,
+       "item": "x = 1.5 and limit 0.482"
+      },
+      {
+       "pts": 1,
+       "item": "About USD 52,000 a day"
+      }
+     ]
+    },
+    {
+     "label": "b",
+     "points": 3,
+     "prompt": "How many lags of the index return do you need so that the sum of the slopes reaches at least $95\\%$ of beta?",
+     "hints": [
+      "The missing part after $K$ lags is $\\frac{1-e^{-x}}xe^{-Kx}$."
+     ],
+     "solution": "<p>We need $0.518\\,e^{-1.5K}\\le0.05$, so $K\\ge\\ln(10.36)/1.5=1.56$. Two lags: the sum is $1-0.518e^{-3}=0.974$. One lag gives $0.884$.</p>",
+     "rubric": [
+      {
+       "pts": 2,
+       "item": "Inequality solved, K = 2"
+      },
+      {
+       "pts": 1,
+       "item": "Sums 0.884 and 0.974"
+      }
+     ]
+    },
+    {
+     "label": "c",
+     "points": 3,
+     "prompt": "Treat the regression errors as white with variance $\\frac{1.5^2}{26}$ in $\\%^2$ per bar and the index returns as uncorrelated over time. What is the standard error of the sum of three slopes after one day, and after how many days is it $0.05$?",
+     "hints": [
+      "The three estimated slopes are nearly uncorrelated."
+     ],
+     "solution": "<p>Each slope has variance about $\\frac{1.5^2}{26}=0.0865$. The sum has variance $0.260$, a standard error of $0.51$. We need $0.260/d=0.05^2$, so $d\\approx104$ days. The two lags triple the number of days.</p><p>The assumption flatters the estimate. Old prices add variance that the three slopes do not explain: in a simulation of this stock the error variance is about $2.85$ a day instead of $2.25$. The standard error after one day is then about $0.6$, and it takes about $130$ days to reach $0.05$.</p>",
+     "rubric": [
+      {
+       "pts": 2,
+       "item": "Standard error 0.51 for one day"
+      },
+      {
+       "pts": 1,
+       "item": "About 104 days"
+      }
+     ]
+    },
+    {
+     "label": "d",
+     "points": 3,
+     "prompt": "A colleague proposes to use daily closing returns instead, over the same 104 days, with no lags. Compare the bias and the standard error, and say which you would use.",
+     "hints": [
+      "A trading day has $390$ minutes, so $x=39$ if you count trading time only."
+     ],
+     "solution": "<p>Bias: $\\varphi_0\\approx1-\\frac1{39}=0.974$, the same as with two lags on 15-minute bars. Standard error: $\\frac{1.5}{\\sqrt{104}}=0.147$, about three times that of the bars in part (c). Bars with lags are better on this count, if trades are independent of prices. Daily returns include the night, which matters if you hold overnight, and they need no model of trading times. A fair answer uses the bars for the day part and daily returns as a check. An official close from an auction would remove most of the staleness in the daily returns.</p>",
+     "rubric": [
+      {
+       "pts": 1,
+       "item": "Daily bias factor about 0.974"
+      },
+      {
+       "pts": 1,
+       "item": "Standard error 0.147 against 0.05"
+      },
+      {
+       "pts": 1,
+       "item": "A choice with a reason: overnight risk, auction close, or dependence of trades on prices"
+      }
+     ]
+    }
+   ]
   }
  ]
 });

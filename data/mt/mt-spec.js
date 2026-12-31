@@ -2,7 +2,7 @@ LAB.module("mt", {
  "id": "mt-spec",
  "order": 1,
  "title": "Spectra, filters and wavelets",
- "summary": "Reading a series by how fast it moves. The Fourier transform of a sample, the spectrum of a process, what a smoother removes and how late it is, how to estimate a spectrum and test a peak, the best causal filter, two series at once, and wavelets for questions about time and scale. The thread to follow: a filter acts on each frequency by one complex number, and causality limits which numbers you can have.",
+ "summary": "Reading a series by how fast it moves. The Fourier transform of a sample, the spectrum of a process, what a smoother removes and how late it is, how to estimate a spectrum and test a peak, the best causal filter, two series at once, wavelets for questions about time and scale, and what intraday bars add to a beta or a covariance matrix. The thread to follow: a filter acts on each frequency by one complex number, and causality limits which numbers you can have.",
  "sources": [
   {
    "label": "Shumway & Stoffer (2017) — Time Series Analysis and Its Applications, 4th ed. (SS), ch. 4: §4.1–4.4, 4.6, 4.7 (paid book, optional)",
@@ -19,6 +19,22 @@ LAB.module("mt", {
   {
    "label": "Kenneth R. French — Data Library (daily factors and 49 industries used in the experiments)",
    "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html"
+  },
+  {
+   "label": "Andersen, Bollerslev, Diebold & Wu (2004) — Realized Beta: Persistence and Predictability (working paper)",
+   "url": "https://economics.sas.upenn.edu/sites/default/files/filevault/working-papers/04-018.pdf"
+  },
+  {
+   "label": "Barndorff-Nielsen, Kinnebrock & Shephard (2008) — Measuring Downside Risk: Realised Semivariance",
+   "url": "https://repec.econ.au.dk/repec/creates/rp/08/rp08_42.pdf"
+  },
+  {
+   "label": "Patton & Sheppard (2009 draft) — Good Volatility, Bad Volatility",
+   "url": "https://www.econ.upenn.edu/sites/default/files/filevault/event_papers/Econometrics040620090.pdf"
+  },
+  {
+   "label": "Barndorff-Nielsen, Hansen, Lunde & Shephard (2008) — Multivariate Realised Kernels",
+   "url": "https://repec.econ.au.dk/repec/creates/rp/08/rp08_63.pdf"
   }
  ],
  "lessons": [
@@ -169,6 +185,38 @@ LAB.module("mt", {
     }
    ],
    "focus": "<h3>Watch for</h3><ul><li>One identity does most of the work: $|G(\\omega)|^2+|H(\\omega)|^2=2$. It gives the energy split for any sample size and the variance by scale.</li><li>Haar wavelet variance is $V(L)-V(2L)$, a difference of variances of block means. Follow the parallelogram step.</li><li>The factor is one quarter, not one half. The Allan variance is the one with one half.</li><li>In every formula ask which days it uses. The thinned transform, the aligned details and the periodic continuation all reach into the future.</li></ul><h3>Predict before you read</h3><ol><li>A series and the same series backwards: how do their periodograms differ?</li><li>Remove the fast half of pure-noise daily returns with a full-sample Haar transform and trade the rest. What Sharpe ratio do you expect?</li><li>The causal Haar detail at level 5 is an indicator that every charting package has. Which one?</li><li>Which forecasts volatility better out of sample: eight Haar scales or two EWMAs?</li></ol><h3>Leave with</h3><p>A wavelet transform is a bank of band-pass filters, one per octave, with short windows for fast movements. It is very good for describing the past by scale and date. As a causal signal it is a set of moving-average crossovers.</p><h3>Equity-QR angle</h3><p>Use variance by scale to see at which horizon a factor trends or reverses, with intervals that survive volatility clustering. Treat “denoised returns” in a backtest as lookahead until the replace-the-future test has passed.</p>"
+  },
+  {
+   "id": "mt-spec-8",
+   "title": "Intraday bars: beta, covariance, and up and down variance",
+   "minutes": 40,
+   "links": [
+    {
+     "label": "Andersen, Bollerslev, Diebold & Wu (2004) — Realized Beta: Persistence and Predictability (working paper)",
+     "url": "https://economics.sas.upenn.edu/sites/default/files/filevault/working-papers/04-018.pdf"
+    },
+    {
+     "label": "Barndorff-Nielsen, Kinnebrock & Shephard (2008) — Measuring Downside Risk: Realised Semivariance",
+     "url": "https://repec.econ.au.dk/repec/creates/rp/08/rp08_42.pdf"
+    },
+    {
+     "label": "Patton & Sheppard (2009 draft) — Good Volatility, Bad Volatility",
+     "url": "https://www.econ.upenn.edu/sites/default/files/filevault/event_papers/Econometrics040620090.pdf"
+    },
+    {
+     "label": "Barndorff-Nielsen, Hansen, Lunde & Shephard (2008) — Multivariate Realised Kernels",
+     "url": "https://repec.econ.au.dk/repec/creates/rp/08/rp08_63.pdf"
+    },
+    {
+     "label": "On this site: noise, realised variance, jumps (intraday book, ch. 6)",
+     "url": "intraday-book/ch06.html#sec-ir-measures"
+    },
+    {
+     "label": "On this site: the Epps effect and Hayashi–Yoshida (intraday book, 8.4)",
+     "url": "intraday-book/ch08.html#sec-mr-async"
+    }
+   ],
+   "focus": "<p>Intraday prices give many more observations a day. For one variance the tools exist already: noise, signature plots, two-scale and kernel estimators, and jump tests are in <a href=\"intraday-book/ch06.html#sec-ir-noise\">the intraday book, chapter 6</a>. This short lesson adds what a daily equity book also needs: a beta, a covariance matrix, and the split of variance into up and down moves. In each case: what do the extra observations buy?</p>\n<h3>Realised beta</h3>\n<p>Let $m_i$ and $s_i$ be the returns of the index and of a stock over the $n$ bars of a day. The realised beta is the slope of a regression through the origin:</p>\n$$\\hat\\beta=\\frac{\\sum_is_im_i}{\\sum_im_i^2}.$$\n<div class=\"thm\"><p><strong>Precision.</strong> Let $s_i=\\beta m_i+e_i$, where the $e_i$ have mean zero and variance $\\sigma_e^2/n$ and are uncorrelated given the index returns ($\\sigma_e^2$ is the stock's own variance of the day). Then, given the index returns, $\\hat\\beta$ is unbiased with variance $\\dfrac{\\sigma_e^2/n}{\\sum_im_i^2}\\approx\\dfrac{\\sigma_e^2}{n\\,\\sigma_m^2}$, with $\\sigma_m^2$ the index variance of the day.</p></div>\n<p><em>Proof.</em> $\\hat\\beta-\\beta=\\sum_im_ie_i/\\sum_im_i^2$. Given the $m_i$, the variance of the numerator is $\\frac{\\sigma_e^2}n\\sum_im_i^2$. Divide by $(\\sum_im_i^2)^2$. $\\blacksquare$</p>\n<p><strong>By hand.</strong> Take $\\sigma_e/\\sigma_m=1.5$ and $78$ five-minute bars. One day gives a standard error of $1.5/\\sqrt{78}=0.17$, and a month of $21$ days $1.5/\\sqrt{1638}=0.037$. A year of daily returns gives $1.5/\\sqrt{252}=0.094$. So one month of bars is more precise than a year of closes, and it is a beta of this month, not of last spring. All this assumes clean prices, observed at the same moment.</p>\n<h3>Old prices pull beta to zero</h3>\n<p>A stock that trades every few minutes has no price at the end of the bar, only the last trade. <a href=\"intraday-book/ch08.html#sec-mr-epps\">Section 8.4 of the intraday book</a> gives an approximation for two such assets. If one side is the index future, which trades all the time, the answer is exact.</p>\n<div class=\"thm\"><p><strong>Theorem (beta with old prices).</strong> The index is a Brownian motion, observed at every moment. The stock is $\\beta$ times the index plus a Brownian motion independent of it. It trades at the times of a Poisson process with rate $\\lambda$, independent of all prices, and its recorded price is that of the last trade. Bars have length $\\Delta$; put $x=\\lambda\\Delta$, the expected number of trades in a bar. Ignore the start of the day. Then, as the number of bars grows, the slope of the recorded stock return on the index return $k$ bars earlier tends to $\\beta\\varphi_k$ with</p>\n$$\\varphi_0=1-\\frac{1-e^{-x}}x,\\qquad\\varphi_k=\\frac{(1-e^{-x})^2}x\\,e^{-(k-1)x}\\quad(k\\ge1),\\qquad\\sum_{k=0}^K\\varphi_k=1-\\frac{1-e^{-x}}x\\,e^{-Kx}.$$</div>\n<p><em>Proof.</em> Index bars are uncorrelated with equal variance, so each slope is a covariance divided by that variance. The recorded return of a bar is the true return between two last trades. Trade times are independent of prices, so its covariance with an index bar is $\\beta$ times the index variance per minute times the expected time the two intervals share. Let $A$ be the age of the last trade at a fixed time; $\\Pr(A\\gt u)=e^{-\\lambda u}$.</p>\n<p><em>Same bar.</em> The shared time is $(\\Delta-A)^+$ with $A$ the age at the end of the bar. Its mean is $\\int_0^\\Delta\\Pr(A\\le u)\\,du=\\Delta-\\frac{1-e^{-x}}\\lambda$.</p>\n<p><em>$k$ bars earlier.</em> Let $A'$ be the age at the start of the bar. If there is a trade in the bar, which has probability $1-e^{-x}$ and is independent of $A'$, the recorded return reaches back by $A'$. The part of that reach inside the $k$-th earlier bar has mean $\\int_{(k-1)\\Delta}^{k\\Delta}\\Pr(A'\\gt u)\\,du=e^{-(k-1)x}\\frac{1-e^{-x}}\\lambda$. If there is no trade, the recorded return is zero. Divide by $\\Delta$. The sum over $k$ is geometric. $\\blacksquare$</p>\n<p>So nothing is lost, only late: the slopes on current and past index returns add up to $\\beta$. Adding slopes on lagged index returns is the idea of the correction for daily betas that goes under Dimson's name (the name is common usage; his paper was not consulted), and here you see how many lags it needs. The table is a simulation of $2{,}000$ days with $\\beta=1.2$; the theorem agrees within $0.03$. Its grid of $0.1$ minutes makes prices slightly fresher than in the theorem.</p>\n<table><thead><tr><th>Mean time between trades</th><th>5-minute bars</th><th>15-minute bars</th><th>30-minute bars</th><th>5-minute bars, one lag added</th></tr></thead><tbody><tr><td>30 seconds</td><td>1.11</td><td>1.17</td><td>1.18</td><td>1.20</td></tr><tr><td>2 minutes</td><td>0.78</td><td>1.04</td><td>1.12</td><td>1.16</td></tr><tr><td>5 minutes</td><td>0.46</td><td>0.84</td><td>1.01</td><td>0.93</td></tr><tr><td>15 minutes</td><td>0.19</td><td>0.43</td><td>0.67</td><td>0.46</td></tr></tbody></table>\n<p>A hedge ratio of $0.46$ for a stock with beta $1.2$ leaves more than half of the market risk in the book. Longer bars cost precision, and so do lags, because each slope has its own error. Three checks before you trust a realised beta: the number of trades per bar, the slope on the first lag, and the change of $\\hat\\beta$ from 5- to 30-minute bars. The theorem does not cover trades that cluster when prices move, or a stock that truly reacts late. For the second the sum of the slopes is still the hedge ratio for a longer holding time.</p>\n<h3>The night is missing</h3>\n<p>Bars from open to close say nothing about the night. A position held overnight needs the close-to-open return in both the variance and the covariance. That is one observation per day with a large share of the risk, so the gain in precision above does not apply to it. Report the two parts separately before you add them.</p>\n<h3>Many assets</h3>\n<p>Stack the bar returns of $p$ stocks in an $n\\times p$ matrix $R$. The realised covariance matrix is $R^TR$.</p>\n<ul><li>It is positive semidefinite, since $w^TR^TRw=\\|Rw\\|^2$, and its rank is at most $n$. With one day of five-minute bars and $100$ stocks it is singular: some portfolio has a measured risk of exactly zero.</li>\n<li>More bars help as more days would. If the true matrix is the identity and the returns are independent, the sample eigenvalues spread over about $(1\\pm\\sqrt{p/n})^2$. For $p=100$ that is from $0.57$ to $1.56$ for a month of bars ($n=1638$), against $0.14$ to $2.66$ for a year of days. The spread remains, so <a href=\"#/m/hds-rmt/learn/1\">cleaning the matrix</a> is still needed.</li>\n<li>The <a href=\"intraday-book/ch08.html#sec-mr-hy\">Hayashi–Yoshida estimator</a> removes the bias of old prices for each pair, but the matrix of all pairs need not be positive semidefinite. In our simulation of ten assets with correlation $0.8$, each trading every two minutes on average, it had a negative eigenvalue on $51$ of $60$ days. An optimiser will find that direction. The multivariate realised kernel of Barndorff-Nielsen, Hansen, Lunde and Shephard is built to be positive semidefinite and to allow for noise and different trading times.</li></ul>\n<h3>Up and down variance</h3>\n<p>Split the realised variance by the sign of the bar: $RS^+=\\sum r_i^2\\mathbf 1\\{r_i\\gt0\\}$ and $RS^-=\\sum r_i^2\\mathbf 1\\{r_i\\lt0\\}$, so $RV=RS^++RS^-$. As the bars shrink, each part tends to half of the integrated variance plus the squared jumps of its own sign (Barndorff-Nielsen, Kinnebrock and Shephard, Corollary 1, for finitely many jumps; stated here without proof). So $RS^+-RS^-$ isolates signed jumps. Patton and Sheppard report for a US index fund and about a hundred large US stocks that variance from negative jumps is followed by higher volatility, and from positive jumps by lower volatility. In their draft the positive side is the weaker one and is not significant in every specification.</p>\n<p>With $78$ bars, how much of the difference is noise? Let $D=\\frac{RS^+-RS^-}{RV}$.</p>\n<div class=\"thm\"><p><strong>Fact.</strong> If the $n$ bar returns are independent $N(0,\\sigma^2/n)$, so that there are no jumps at all, then $\\mathbb E D=0$ and $\\operatorname{Var}D=\\frac3{n+2}$. As $n$ grows, the correlation of $D$ with the return of the day tends to $\\sqrt{\\frac8{3\\pi}}=0.92$.</p></div>\n<p><em>Proof.</em> Write $r_i=\\epsilon_i|r_i|$. The signs $\\epsilon_i$ are independent of the sizes and of each other, so $\\mathbb ED=0$ and $\\mathbb ED^2=\\mathbb E\\sum_ir_i^4/(\\sum_jr_j^2)^2$. The shares $r_i^2/\\sum_jr_j^2$ have a Dirichlet law with all parameters $\\frac12$, whose second moment is $\\frac3{n(n+2)}$; add $n$ of them. For the correlation, $RV$ tends to $\\sigma^2$, so $D$ behaves like $\\sum_i\\epsilon_ir_i^2/\\sigma^2$. With $r_i=\\sigma z_i/\\sqrt n$, the correlation of $\\epsilon z^2$ and $z$ is $\\frac{\\mathbb E|z|^3}{\\sqrt{\\mathbb Ez^4}}=\\frac{2\\sqrt{2/\\pi}}{\\sqrt3}$. $\\blacksquare$</p>\n<p><strong>By hand.</strong> For $n=78$ the standard deviation of $D$ is $\\sqrt{3/80}=0.19$. A day with $D=-0.2$ is ordinary; in simulation $31\\%$ of days without jumps have $|D|\\gt0.2$. Volatility that is higher at the open and close widens this further. A real jump of $-1\\%$ on a day with $1\\%$ diffusive volatility gives, in the mean, $RS^-=1.5$ and $RS^+=0.5$ in $\\%^2$, so $D$ is about $-0.5$, with a standard deviation of $0.12$.</p>\n<p>The second half matters more in practice. Without jumps, $D$ is nearly the return of the day in other units. That falling days are followed by higher volatility is the old leverage effect and needs no bars. So a claim for semivariance has to be tested next to the daily return, not alone.</p>\n<h3>In code</h3>\n<p>The plain and the corrected beta, in simulation (one second to run):</p>\n<pre><code class=\"language-python\">import numpy as np\nrng = np.random.default_rng(0)\nbeta, days, step = 1.2, 2000, 0.1                   # minutes; index vol 1% a day, own noise 1.5% a day\nn = int(390 / step); m = rng.normal(0, 1/np.sqrt(n), (days, n)); s = beta*m + rng.normal(0, 1.5/np.sqrt(n), (days, n))\nM, S = np.cumsum(m, 1), np.cumsum(s, 1)\ndef last_trade(P, gap):                            # price at the last trade at or before each instant\n    hit = rng.random(P.shape) &lt; step/gap\n    idx = np.maximum.accumulate(np.where(hit, np.arange(n), 0), 1)\n    return np.take_along_axis(P, idx, 1)\nfor gap in (0.5, 2, 5, 15):\n    Q = last_trade(S, gap)\n    for D in (5, 15, 30):\n        k = int(D/step); rm = np.diff(M[:, k-1::k], axis=1); rq = np.diff(Q[:, k-1::k], axis=1)\n        v = (rm**2).mean(); b0 = (rq[:, 1:]*rm[:, 1:]).mean()/v; b1 = (rq[:, 1:]*rm[:, :-1]).mean()/v\n        x = D/gap; f0 = 1-(1-np.exp(-x))/x; f1 = 1-np.exp(-x)*(1-np.exp(-x))/x\n        print(gap, D, \"plain %.2f (theory %.2f)  plus one lag %.2f (theory %.2f)\" % (b0, beta*f0, b0+b1, beta*f1))\n# 2 5 plain 0.78 (theory 0.76)  plus one lag 1.16 (theory 1.16)\n# 5 5 plain 0.46 (theory 0.44)  plus one lag 0.93 (theory 0.92)</code></pre>\n<h3>What it means in practice</h3>\n<ul><li>You trade daily and hold for weeks: five-minute $RV$, and a realised beta over a month for liquid names, are the parts worth having. Compare them with a daily estimate on out-of-sample hedged variance before you switch.</li>\n<li>Thin names: use long bars or add lags, or stay with daily returns and lags. A low realised beta there is first of all a sign of few trades.</li>\n<li>Variance forecasts from these measures (HAR) are in <a href=\"intraday-book/ch14.html#sec-risk-har\">the intraday book, section 14.1.2</a>. Andersen, Bollerslev, Diebold and Wu find that quarterly realised betas of large US stocks are less persistent than the variances and covariances they are made of. Their long sample builds each quarter from daily returns, not from bars.</li></ul>\n<h3>Summary</h3>\n<ul><li>Realised beta: standard error about $\\frac{\\sigma_e}{\\sigma_m\\sqrt n}$. A month of clean bars beats a year of closes.</li>\n<li>Old prices: the same-bar slope is $\\beta\\big(1-\\frac{1-e^{-x}}x\\big)$ with $x$ trades per bar. The rest sits in the lags and the sum is $\\beta$.</li>\n<li>Realised covariance is positive semidefinite with rank at most $n$. A matrix of pairwise Hayashi–Yoshida estimates may not be.</li>\n<li>Without jumps the signed share $D$ has standard deviation $\\sqrt{3/(n+2)}$ and correlation about $0.92$ with the return of the day.</li></ul>"
   }
  ],
  "cheatsheet": [
@@ -266,6 +314,16 @@ LAB.module("mt", {
    "term": "Energy by scale",
    "formula": "|G(\\omega)|^2+|H(\\omega)|^2=2\\ \\Rightarrow\\ \\sum_tx_t^2=\\sum_{j\\le J}\\sum_t\\tilde W_{j,t}^2+\\sum_t\\tilde V_{J,t}^2",
    "note": "Undecimated transform, any n. Level j covers periods of about 2^j to 2^(j+1), with leakage."
+  },
+  {
+   "term": "Realised beta with old prices",
+   "formula": "\\varphi_0=1-\\frac{1-e^{-x}}x,\\quad\\sum_{k\\le K}\\varphi_k=1-\\frac{1-e^{-x}}xe^{-Kx},\\quad x=\\lambda\\Delta",
+   "note": "Share of beta found in the same bar, and with K lags of the index. Poisson trades independent of prices, index always observed."
+  },
+  {
+   "term": "Signed share of variance",
+   "formula": "D=\\frac{RS^+-RS^-}{RV},\\quad\\operatorname{Var}D=\\frac3{n+2},\\quad\\operatorname{corr}(D,r_{\\rm day})\\to\\sqrt{\\tfrac8{3\\pi}}=0.92",
+   "note": "For equal-variance normal bars without jumps. Test semivariance next to the daily return."
   }
  ],
  "flashcards": [
@@ -352,6 +410,14 @@ LAB.module("mt", {
   {
    "q": "What is the causal Haar detail of level $j$ in market language?",
    "a": "The mean of the last $L=2^{j-1}$ days minus the mean of the last $2L$ days: a moving-average crossover."
+  },
+  {
+   "q": "A thin stock has a realised beta of 0.46 on five-minute bars. What do you check first?",
+   "a": "Trades per bar. With $x$ trades per bar the slope tends to $\\beta\\big(1-\\frac{1-e^{-x}}x\\big)$; at $x=1$ that is $0.37\\beta$. Add lagged index returns or use longer bars and see whether the sum rises."
+  },
+  {
+   "q": "Why may negative semivariance add little to the daily return as a predictor?",
+   "a": "Without jumps, $(RS^+-RS^-)/RV$ has a correlation of about $0.92$ with the return of the day. Only jumps, or unusual paths, separate them."
   }
  ],
  "projects": [
